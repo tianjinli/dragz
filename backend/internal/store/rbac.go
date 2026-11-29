@@ -36,12 +36,13 @@ type Role struct {
 
 // SaveRoleInput is the payload shared by create and update.
 type SaveRoleInput struct {
-	Code      string
-	Name      string
-	DataScope int16
-	Sort      int
-	Status    int8
-	Remark    string
+	Code          string
+	Name          string
+	DataScope     int16
+	Sort          int
+	Status        int8
+	Remark        string
+	DepartmentIDs []uint64
 }
 
 // RoleGrants is the single grant tree: menu nodes and permission buttons are
@@ -111,19 +112,61 @@ func (r *AuthRepository) ListRoles(ctx context.Context, keyword string, status *
 	return items, nil
 }
 
+func (r *AuthRepository) replaceRoleDepartments(
+	ctx context.Context,
+	q *sqlcstore.Queries,
+	roleID uint64,
+	dataScope int16,
+	departmentIDs []uint64,
+) error {
+	if err := q.DeleteRoleDepartments(ctx, roleID); err != nil {
+		return err
+	}
+	if dataScope != DataScopeCustom {
+		return nil
+	}
+	for _, departmentID := range distinctIDs(departmentIDs) {
+		if err := q.InsertRoleDepartment(ctx, sqlcstore.InsertRoleDepartmentParams{
+			RoleID: roleID, DepartmentID: departmentID,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // CreateRole inserts a role and reports a code clash as ErrDuplicateEntry.
 func (r *AuthRepository) CreateRole(ctx context.Context, input SaveRoleInput) (uint64, error) {
-	id, err := r.queries.CreateRole(ctx, sqlcstore.CreateRoleParams{
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := r.qtx(tx)
+	id, err := q.CreateRole(ctx, sqlcstore.CreateRoleParams{
 		Code: input.Code, Name: input.Name, DataScope: input.DataScope,
 		Sort: int32(input.Sort), Status: int16(input.Status), Remark: input.Remark,
 		CreatedBy: actorID(ctx),
 	})
-	return uint64(id), wrapDuplicate(err)
+	if err != nil {
+		return 0, wrapDuplicate(err)
+	}
+	roleID := uint64(id)
+	if err := r.replaceRoleDepartments(ctx, q, roleID, input.DataScope, input.DepartmentIDs); err != nil {
+		return 0, err
+	}
+	return roleID, tx.Commit()
 }
 
 // UpdateRole rewrites a role. The built-in super administrator is refused by the query's WHERE clause and surfaces as ErrRoleProtected.
 func (r *AuthRepository) UpdateRole(ctx context.Context, roleID uint64, input SaveRoleInput) error {
-	affected, err := r.queries.UpdateRole(ctx, sqlcstore.UpdateRoleParams{
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := r.qtx(tx)
+	affected, err := q.UpdateRole(ctx, sqlcstore.UpdateRoleParams{
 		Code: input.Code, Name: input.Name, DataScope: input.DataScope,
 		Sort: int32(input.Sort), Status: int16(input.Status), Remark: input.Remark, ID: int64(roleID),
 		UpdatedBy: actorID(ctx),
@@ -134,7 +177,10 @@ func (r *AuthRepository) UpdateRole(ctx context.Context, roleID uint64, input Sa
 	if affected != 1 {
 		return ErrRoleProtected
 	}
-	return nil
+	if err := r.replaceRoleDepartments(ctx, q, roleID, input.DataScope, input.DepartmentIDs); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // UpdateRoleStatus enables or disables a role.

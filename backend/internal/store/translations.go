@@ -20,26 +20,18 @@ func translationPattern(keyword string) string {
 	return "%" + keyword + "%"
 }
 
-// The entity_key namespaces of sys_translation, each one produced by a branch
-// of v_preset_entity:
+// The entity_key namespaces the translation management page may offer. Other
+// namespaces (role/dept/post/job/storage/dicttype) may still exist in
+// sys_translation for runtime lookups, but are not listed or created here:
 //   menu.<menu code>          page/directory rows of sys_menu
 //   perm.<permission code>    button rows of sys_menu (written by the sync)
-//   role.<role code>[.remark] sys_role
-//   dept.<department code>    sys_department
-//   post.<position code>      sys_position (its remark column too)
-//   job.<job code>            sys_scheduled_job
-//   storage.<storage type>    sys_storage_config
-//   dicttype.<dict code>      sys_dict_type (its name)
-//   dict.<dict code>.<value>  sys_dict_item (its label; the value half of the
-//                             key is the item's business value, so item keys
-//                             may contain further dots)
+//   dict.<dict code>.<value>  built-in (is_system) sys_dict_item labels
 
 // knownTranslationNamespaces is the fixed set the translation page may filter
-// by. An empty filter means "all"; anything outside this set is refused so a
-// typo cannot silently return an empty page.
+// by. An empty filter means "all of these"; anything outside this set is
+// refused so a typo cannot silently return an empty page.
 var knownTranslationNamespaces = map[string]struct{}{
-	"menu": {}, "perm": {}, "role": {}, "dept": {}, "post": {}, "job": {}, "storage": {},
-	"dicttype": {}, "dict": {},
+	"menu": {}, "perm": {}, "dict": {},
 }
 
 // NormalizeTranslationNamespace trims a list filter. Empty is valid (no

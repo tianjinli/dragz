@@ -2,7 +2,7 @@
 
 **English** | [中文](COMPONENTS_CN.md)
 
-Sources: `backend/go.mod`, `deploy/docker-compose.yml`, `backend/docs/CONVENTIONS.md`.
+Sources: `backend/go.mod`, `deploy/compose/docker-compose.yml`, `backend/docs/CONVENTIONS.md`.
 
 ## Runtime Processes
 
@@ -16,7 +16,7 @@ Sources: `backend/go.mod`, `deploy/docker-compose.yml`, `backend/docs/CONVENTION
 - **PostgreSQL 16** — primary database (`postgres:16-alpine`)
 - **Redis 7.4** — cache, permission cache, Asynq queue (`redis:7.4-alpine`)
 - Local upload volume `upload-data` (object storage not mandatory; MinIO client is wired in and can be switched on via configuration)
-- **Migrations**: on first database creation, `deploy/docker-compose.yml` mounts `001_system_init.sql` (system foundation) into `/docker-entrypoint-initdb.d/`; it runs only when the data volume is empty. `001_system_init` defines `sys_user.token_version`; existing databases predating that column require a one-time `ALTER TABLE sys_user ADD COLUMN IF NOT EXISTS token_version BIGINT NOT NULL DEFAULT 0;` (or a rebuilt data volume). `migrations/` keeps only the scripts that participate in database creation (001 / 009); scripts for retired business lines have been removed from the repository, and leftover data in existing databases is idempotently cleaned at startup by `retiredModuleStatements` in `store.PluginRepository.Seed`.
+- **Migrations**: `deploy/docker/Dockerfile.postgres` bakes every `backend/migrations/*.sql` into the postgres image; initdb runs them (plus `deploy/postgres-init.sql` as `999_roles.sql`) only when the data volume is empty. The application has no core-migration runner, so a fresh database needs the full set. Leftover data from retired business lines in existing databases is idempotently cleaned at startup by `retiredModuleStatements` in `store.PluginRepository.Seed`.
 
 ```mermaid
 flowchart LR
@@ -75,10 +75,9 @@ Pulled in through go-zero / Asynq, runtime-relevant:
 - `internal/jobs` + `jobs/runner` — task enqueueing, execution, scheduling
 - `internal/filestore` — local/MinIO file storage abstraction
 - `internal/security` — JWT, SecretBox config encryption
-- `internal/webhook` — webhook delivery
 - `internal/pkg` — errors, i18n, casbinx, ctxkey
 - `internal/config` — configuration structs
 
 ## Business Capability Surface (HTTP side)
 
-As seen in `internal/httpapi`: auth / captcha, users and RBAC, organizations, dictionary, notifications, audit, settings, OAuth, files, tasks, Webhook, Dashboard, feature flags, login lockout, cache.
+As seen in `internal/httpapi`: auth / captcha, users and RBAC, organizations, dictionary, notifications, audit, settings, OAuth, files, tasks, Dashboard, feature flags, login lockout, cache.

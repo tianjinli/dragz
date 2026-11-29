@@ -19,7 +19,7 @@
   border-radius: 6px;
   color: var(--text);
   text-decoration: none;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .vxe-demo-nav a.is-active {
@@ -33,14 +33,14 @@
   border-radius: 6px;
   background: color-mix(in srgb, var(--primary) 8%, transparent);
   font-family: monospace;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .vxe-demo-tag {
   display: inline-block;
   padding: 1px 8px;
   border-radius: 4px;
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 20px;
 }
 

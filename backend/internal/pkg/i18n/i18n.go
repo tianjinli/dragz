@@ -6,6 +6,7 @@ import (
 	"embed"
 	"encoding/json"
 	"net/http"
+	"sort"
 	"strings"
 
 	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
@@ -64,6 +65,22 @@ func (t *Translator) Has(messageID string) bool {
 		return false
 	}
 	return t.ids[messageID]
+}
+
+// IDs returns every message ID that starts with prefix, sorted. Callers use it
+// to enumerate translatable label spaces (e.g. "perm.") without a live request.
+func (t *Translator) IDs(prefix string) []string {
+	if t == nil {
+		return nil
+	}
+	var out []string
+	for id := range t.ids {
+		if strings.HasPrefix(id, prefix) {
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Localizer builds a localizer for one request from its Accept-Language header, falling back to Chinese.

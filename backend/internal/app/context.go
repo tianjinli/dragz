@@ -26,7 +26,6 @@ import (
 	"dragz-admin/backend/internal/ws"
 	"dragz-admin/backend/platform/eventbus"
 	"dragz-admin/backend/platform/mailer"
-	"dragz-admin/backend/platform/notifier"
 	redisstore "github.com/zeromicro/go-zero/core/stores/redis"
 )
 
@@ -47,14 +46,9 @@ type Context struct {
 	Tokens     *security.TokenManager
 	Secrets    *security.SecretBox
 	Cache *redisstore.Redis
-	// Notifier is the outbound notification capability contributed by the
-	// notify plugin. NewContext installs notifier.Noop; RegisterRoutes replaces
-	// it with the live provider after the plugin catalog is up. Other plugins
-	// depend on this interface, never on plugins/notify.
-	Notifier notifier.Notifier
-	// Mailer is the system-level SMTP sender (platform/mailer). Unlike
-	// Notifier it never depends on a plugin: NewContext wires the config
-	// reader and it returns mailer.ErrUnconfigured when mail.* is unset.
+	// Mailer is the system-level SMTP sender (platform/mailer). It never
+	// depends on a plugin: NewContext wires the config reader and it returns
+	// mailer.ErrUnconfigured when mail.* is unset.
 	Mailer mailer.Sender
 	// RateLimit enforces per-route request budgets. It is backed by Cache and
 	// falls back to a per-process counter when Redis is unavailable.
@@ -222,7 +216,6 @@ func NewContext(c config.Config) (*Context, error) {
 		Cache:           cache,
 		RateLimit: ratelimit.New(cache),
 		Metrics:   metricsFor(c),
-		Notifier:  notifier.Noop{},
 		Mailer:          NewConfigMailer(authRepo, secretBox),
 		Jobs:            jobService,
 		Translator:      translator,

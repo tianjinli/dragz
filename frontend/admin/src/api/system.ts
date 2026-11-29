@@ -88,8 +88,10 @@ export const testStorageConfigApi = (id: number) =>
   apiPost<void>(`/system/storage-configs/${id}/test`);
 export const listNoticesApi = (params?: ListQuery) =>
   apiGet<PagedResult<ResourceRecord>>("/system/notices", { params });
+export const getNoticeApi = (id: number) =>
+  apiGet<ResourceRecord>(`/system/notices/${id}`);
 export const publishNoticeApi = (id: number) =>
-  apiPost<void>(`/system/notices/${id}/publish`);
+  apiPost<{ success: boolean }>(`/system/notices/${id}/publish`);
 export const revokeNoticeApi = (id: number) =>
   apiPost<void>(`/system/notices/${id}/revoke`);
 export const listMyNoticesApi = (params?: ListQuery & { unreadOnly?: boolean }) =>
@@ -107,13 +109,6 @@ export const markAllNotificationsReadApi = (channel?: string) =>
   apiPost<void>("/system/my-notifications/read-all", undefined, {
     params: channel ? { channel } : undefined,
   });
-export const listNotifyPrefsApi = () =>
-  apiGet<{ items: Array<{ channel: string; enabled: boolean }> }>(
-    "/system/notification-prefs",
-  );
-export const putNotifyPrefsApi = (
-  items: Array<{ channel: string; enabled: boolean }>,
-) => apiPut<void>("/system/notification-prefs", { items });
 export const testNotificationApi = (data: {
   channel: string;
   title: string;
@@ -211,27 +206,48 @@ export async function downloadFileApi(id: number, filename: string) {
   anchor.click();
   URL.revokeObjectURL(url);
 }
-export const listSessionsApi = (params?: ListQuery) =>
-  apiGet<PagedResult<ResourceRecord>>("/system/sessions", { params });
+export const listSessionsApi = (
+  params?: ListQuery & {
+    userId?: number;
+    username?: string;
+    displayName?: string;
+    ip?: string;
+    location?: string;
+    loginFrom?: string;
+    loginTo?: string;
+  },
+) =>
+  apiGet<PagedResult<ResourceRecord> & { currentSessionId?: number }>(
+    "/system/sessions",
+    { params },
+  );
 export const revokeSessionApi = (id: number) =>
   apiPost<void>(`/system/sessions/${id}/revoke`);
-export const listTokensApi = (params?: ListQuery) =>
-  apiGet<{ items: ResourceRecord[] }>("/system/tokens", { params });
-export const createTokenApi = (data: unknown) =>
-  apiPost<{ id: number; shownOnce: boolean; token: string }>(
-    "/system/tokens",
-    data,
-  );
-export const revokeTokenApi = (id: number) =>
-  apiPost<void>(`/system/tokens/${id}/revoke`);
-export const listLoginLogsApi = (params?: ListQuery) =>
+export const revokeUserSessionsApi = (userId: number) =>
+  apiPost<void>(`/system/sessions/by-user/${userId}/revoke`);
+export const revokeSessionsBatchApi = (ids: number[]) =>
+  apiPost<{ success: boolean; revoked: number }>("/system/sessions/revoke-batch", {
+    ids,
+  });
+export const listLoginLogsApi = (
+  params?: ListQuery & {
+    username?: string;
+    ip?: string;
+    loginFrom?: string;
+    loginTo?: string;
+    success?: boolean;
+  },
+) =>
   apiGet<PagedResult<ResourceRecord>>("/system/logs/login", { params });
-export const listOperationLogsApi = (params?: ListQuery) =>
-  apiGet<PagedResult<ResourceRecord>>("/system/logs/operation", { params });
-export const listErrorLogsApi = (params?: ListQuery) =>
-  apiGet<PagedResult<ResourceRecord>>("/system/logs/error", { params });
-export const resolveErrorLogApi = (id: number) =>
-  apiPost<void>(`/system/logs/error/${id}/resolve`);
+export const listOperationLogsApi = (
+  params?: ListQuery & {
+    username?: string;
+    ip?: string;
+    operation?: string;
+    createdFrom?: string;
+    createdTo?: string;
+  },
+) => apiGet<PagedResult<ResourceRecord>>("/system/logs/operation", { params });
 export const getDashboardApi = () =>
   apiGet<Record<string, unknown>>("/dashboard");
 
@@ -243,10 +259,6 @@ export const updateJobApi = (id: number, data: unknown) =>
   apiPut<void>(`/system/jobs/${id}`, data);
 export const listJobLogsApi = (id: number, params?: ListQuery) =>
   apiGet<PagedResult<ResourceRecord>>(`/system/jobs/${id}/logs`, { params });
-export const listWebhooksApi = () =>
-  apiGet<ResourceRecord[]>("/system/webhooks");
-export const testWebhookApi = (id: number) =>
-  apiPost<void>(`/system/webhooks/${id}/test`);
 export const listCacheKeysApi = (params?: ListQuery) =>
   apiGet<{ items: ResourceRecord[]; nextCursor: number }>("/system/cache", {
     params,
@@ -284,8 +296,15 @@ export const updateUserStatusApi = (id: number, status: number) =>
   apiPut<void>(`/system/users/${id}/status`, { status });
 export const deleteUserApi = (id: number) =>
   apiDelete<void>(`/system/users/${id}`);
-export const resetUserPasswordApi = (id: number, password: string) =>
-  apiPost<void>(`/system/users/${id}/reset-password`, { password });
+export const resetUserPasswordApi = (
+  id: number,
+  password: string,
+  mustChangePassword: boolean,
+) =>
+  apiPost<void>(`/system/users/${id}/reset-password`, {
+    password,
+    mustChangePassword,
+  });
 export const forceLogoutUserApi = (id: number) =>
   apiPost<void>(`/system/users/${id}/logout`);
 

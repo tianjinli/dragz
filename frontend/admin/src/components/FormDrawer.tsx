@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, Drawer, Modal, Space, Tooltip, type FormInstance } from 'antd';
-import { Maximize2, Minimize2 } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Button, Drawer, Modal, Tooltip, type FormInstance } from 'antd';
+import { Maximize2, Minimize2, Save, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { FORM_DRAWER_WIDTH } from '@/constants/layout';
 import { usePreferencesStore } from '@/stores/preferences';
 
 export interface FormDrawerProps {
+  afterClose?: () => void;
   cancelText?: string;
   children: ReactNode;
   confirmLoading?: boolean;
@@ -16,6 +17,13 @@ export interface FormDrawerProps {
    * one, so it closes silently.
    */
   form?: FormInstance;
+  /**
+   * Values the drawer opened with. Prefer this over reading the form store:
+   * antd 6 marks setFieldsValue as touched, so isFieldsTouched cannot mean
+   * "the operator edited something". A change (async detail, option default)
+   * refreshes the comparison baseline.
+   */
+  initialValues?: Record<string, unknown>;
   /** Explicit dirty flag, for drawers whose form is not a single antd Form. */
   dirty?: boolean;
   okText?: string;
@@ -25,37 +33,57 @@ export interface FormDrawerProps {
   /** Unmount the body while closed. Defaults to true so every open remounts its form. */
   destroyOnHidden?: boolean;
   title: ReactNode;
-  /** Restored (non-maximized) width. Defaults to 576px. */
+  /** Restored (non-maximized) width. Defaults to 600px. */
   width?: number;
 }
 
-/**
- * Serialized form values, used to tell "edited" from "typed and typed back".
- * JSON is enough here: antd values are primitives, arrays and Dayjs (which
- * serializes to ISO through its own `toJSON`).
- */
-function valuesSignature(form?: FormInstance): string | null {
-  if (!form) return null;
+/** Stable serialization; undefined / null / '' are treated as the same empty value. */
+function valuesSignature(values: unknown): string | null {
   try {
-    return JSON.stringify(form.getFieldsValue());
+    return (
+      JSON.stringify(values, (_key, value: unknown) => {
+        if (value === undefined || value === null || value === '') return null;
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+        if (typeof (value as { toJSON?: unknown }).toJSON === 'function') return value;
+        return Object.fromEntries(
+          Object.entries(value).sort(([left], [right]) => left.localeCompare(right)),
+        );
+      }) ?? null
+    );
   } catch {
     return null;
   }
 }
 
+/** True when any field differs from the opening baseline. */
+function changedFromBaseline(
+  current: Record<string, unknown>,
+  baseline: Record<string, unknown>,
+): boolean {
+  const keys = new Set([...Object.keys(baseline), ...Object.keys(current)]);
+  const pick = (source: Record<string, unknown>) =>
+    Object.fromEntries([...keys].map((key) => [key, source[key]]));
+  const left = valuesSignature(pick(baseline));
+  const right = valuesSignature(pick(current));
+  return left !== null && right !== null && left !== right;
+}
+
 /**
- * Create/edit form side drawer: maximize in the header, no X close,
- * sticky Cancel + Save footer. Closing via Cancel or Esc asks first when the
- * form holds unsaved edits; clicking the mask is ignored so a stray click can
- * neither discard input nor pop the confirmation.
+ * Create/edit form side drawer. The header carries every action: close and
+ * maximize sit to the left of the title, save to its far right, so there is no
+ * footer. Closing via the close icon, Esc or a mask click runs the unsaved-changes
+ * guard — a prompt appears only when a field actually differs from the value the
+ * drawer opened with.
  */
 export function FormDrawer({
+  afterClose,
   cancelText,
   children,
   confirmLoading = false,
   destroyOnHidden = true,
   dirty,
   form,
+  initialValues,
   okText,
   onClose,
   onOk,
@@ -64,7 +92,6 @@ export function FormDrawer({
   width = FORM_DRAWER_WIDTH,
 }: FormDrawerProps) {
   const { t } = useTranslation();
-  const cancelLabel = cancelText ?? t('common.cancel');
   const okLabel = okText ?? t('common.save');
   const [maximized, setMaximized] = useState(false);
   const maximizeEnabled = usePreferencesStore((state) => state.preferences.custom.enableFormFullscreen);
@@ -73,41 +100,46 @@ export function FormDrawer({
     if (!open) setMaximized(false);
   }, [open]);
 
-  // Read on demand rather than rendered: isFieldsTouched() is not reactive, and
-  // a value captured at render time would be one keystroke stale at close time.
-  //
-  // Three gates, cheapest first:
-  //  1. nothing typed → no prompt (an untouched form is never "unsaved", even
-  //     when the opener pre-filled create defaults or an edit record);
-  //  2. typed but the values match what the drawer opened with → no prompt
-  //     (changed a field and changed it back);
-  //  3. otherwise → prompt.
-  const openedValuesRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!open) {
-      openedValuesRef.current = null;
+  // Opening baseline. Prefer initialValues (callers bump it when detail/option
+  // defaults land). Fall back to a form-store snapshot. antd 6 marks
+  // setFieldsValue as touched, so touch state is never used here.
+  const baselineRef = useRef<Record<string, unknown> | null>(null);
+  const initialValuesRef = useRef(initialValues);
+  initialValuesRef.current = initialValues;
+  const initialValuesKey = valuesSignature(initialValues);
+  useLayoutEffect(() => {
+    if (!open || !form) {
+      baselineRef.current = null;
       return;
     }
-    // The child <Form>'s `initialValues` land in the store from its own effect,
-    // so the parent effect still sees an empty form. Capture now, then once
-    // more on the next task — but never after the operator has touched the
-    // form, otherwise their input would become the baseline.
+    const latestInitial = initialValuesRef.current;
+    if (latestInitial !== undefined) {
+      baselineRef.current = { ...latestInitial };
+      return;
+    }
     const capture = () => {
-      if (form && !form.isFieldsTouched())
-        openedValuesRef.current = valuesSignature(form);
+      baselineRef.current = {
+        ...(form.getFieldsValue(true) as Record<string, unknown>),
+      };
     };
     capture();
-    const timer = window.setTimeout(capture, 0);
+    const first = valuesSignature(baselineRef.current);
+    const timer = window.setTimeout(() => {
+      if (first && first !== '{}' && first !== 'null') return;
+      capture();
+    }, 0);
     return () => window.clearTimeout(timer);
-  }, [form, open]);
+  }, [form, initialValuesKey, open]);
 
   const hasUnsavedChanges = () => {
     if (dirty !== undefined) return dirty;
     if (!form) return false;
-    if (!form.isFieldsTouched()) return false;
-    const current = valuesSignature(form);
-    if (current === null || openedValuesRef.current === null) return true;
-    return current !== openedValuesRef.current;
+    const baseline = baselineRef.current;
+    if (baseline === null) return false;
+    return changedFromBaseline(
+      form.getFieldsValue(true) as Record<string, unknown>,
+      baseline,
+    );
   };
   // The unload handler outlives a render, so it reads the latest check through
   // a ref instead of a captured closure.
@@ -150,43 +182,61 @@ export function FormDrawer({
   };
 
   const maximizeLabel = maximized ? t('tabbar.restore') : t('tabbar.maximize');
+  const closeLabel = cancelText ?? t('common.close');
 
   return (
     <Drawer
+      afterOpenChange={(nextOpen) => {
+        if (!nextOpen) afterClose?.();
+      }}
       className="form-drawer"
       closable={false}
       destroyOnHidden={destroyOnHidden}
+      // Save lives in the header's trailing slot so the whole action bar is one row.
       extra={
-        maximizeEnabled ? (
-          <Tooltip title={maximizeLabel}>
-            <Button
-              aria-label={maximizeLabel}
-              icon={maximized ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-              type="text"
-              onClick={() => setMaximized((value) => !value)}
-            />
-          </Tooltip>
-        ) : null
+        <Tooltip title={okLabel}>
+          <Button
+            aria-label={okLabel}
+            loading={confirmLoading}
+            icon={<Save size={15} />}
+            type="primary"
+            onClick={() => void onOk()}
+          />
+        </Tooltip>
       }
-      footer={
-        <div className="form-drawer-footer">
-          <Space>
-            <Button onClick={() => void handleClose()}>{cancelLabel}</Button>
-            <Button loading={confirmLoading} type="primary" onClick={() => void onOk()}>
-              {okLabel}
-            </Button>
-          </Space>
-        </div>
-      }
-      // Clicking the mask does nothing: it used to run the discard guard, which
-      // turned a stray click into a "放弃未保存的修改？" prompt.
-      mask={{ closable: false }}
+      // A mask click now closes; handleClose runs the unsaved-changes guard, so an
+      // edited form still asks before discarding and an untouched one just closes.
+      mask={{ closable: true }}
       onClose={() => void handleClose()}
       open={open}
       placement="right"
       rootClassName={maximized ? 'form-drawer-maximized' : undefined}
       size={maximized ? '100vw' : width}
-      title={title}
+      title={
+        <div className="form-drawer-title">
+          <div className="form-drawer-title-actions">
+            <Tooltip title={closeLabel}>
+              <Button
+                aria-label={closeLabel}
+                icon={<X size={16} />}
+                type="text"
+                onClick={() => void handleClose()}
+              />
+            </Tooltip>
+            {maximizeEnabled ? (
+              <Tooltip title={maximizeLabel}>
+                <Button
+                  aria-label={maximizeLabel}
+                  icon={maximized ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+                  type="text"
+                  onClick={() => setMaximized((value) => !value)}
+                />
+              </Tooltip>
+            ) : null}
+          </div>
+          <span className="form-drawer-title-text">{title}</span>
+        </div>
+      }
     >
       {children}
     </Drawer>

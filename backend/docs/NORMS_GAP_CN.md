@@ -51,7 +51,7 @@
 ### sqlc 迁移进度
 
 - **Schema**：`schema/tables.sql` 自 `migrations/001_init.sql` DDL 同步（含 `token_version`、`menu_parent_is_descendant`）。
-- **已迁 sqlc**：users / refresh_tokens / auth_rbac / jobs / settings / oauth / dictionaries / roles·menus·menu_buttons / organizations·positions / notices / files / webhooks / audit（含列表筛选） / data_scope。可选筛选统一用 `sqlc.narg`（见 `ListRolesFiltered` 模式）。
+- **已迁 sqlc**：users / refresh_tokens / auth_rbac / jobs / settings / oauth / dictionaries / roles·menus·menu_buttons / organizations·positions / notices / files / audit（含列表筛选） / data_scope。可选筛选统一用 `sqlc.narg`（见 `ListRolesFiltered` 模式）。
 - **菜单环检测**：sqlc 分析器不支持递归 CTE，故用 schema 函数 `menu_parent_is_descendant`（仅在 `001_init.sql` / `schema/tables.sql`）；查询 `MenuParentIsDescendant`。
 - **边界**：httpapi **不** import `internal/store/sqlc`；`repos.go` 扩展 `AuthStore` / `UserStore` / `JobStore` / `SettingsStore`。业务 SQL 仅在 `queries/`。
 

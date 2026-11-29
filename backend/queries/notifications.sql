@@ -34,26 +34,6 @@ SELECT id, user_id, channel, title, content, biz_type, biz_id, read_at, created_
 FROM sys_notification
 WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
 
--- name: IsNotifyChannelEnabled :one
--- Missing preference means the channel is on. enabled = 0 is the only off state.
-SELECT COALESCE((
-  SELECT (enabled = 1)
-  FROM sys_user_notify_pref
-  WHERE user_id = sqlc.arg(user_id) AND channel = sqlc.arg(channel)
-), TRUE)::boolean AS enabled;
-
--- name: UpsertNotifyPref :exec
-INSERT INTO sys_user_notify_pref (user_id, channel, enabled, updated_at, updated_by)
-VALUES (sqlc.arg(user_id), sqlc.arg(channel), sqlc.arg(enabled), NOW(), sqlc.arg(user_id))
-ON CONFLICT (user_id, channel) DO UPDATE
-SET enabled = EXCLUDED.enabled, updated_at = NOW(), updated_by = EXCLUDED.updated_by;
-
--- name: ListNotifyPrefsForUser :many
-SELECT user_id, channel, enabled, updated_at
-FROM sys_user_notify_pref
-WHERE user_id = sqlc.arg(user_id)
-ORDER BY channel;
-
 -- name: CountUnreadNotifications :one
 SELECT COUNT(*) FROM sys_notification
 WHERE user_id = sqlc.arg(user_id) AND read_at IS NULL;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Drawer, Form, Input, Modal, Switch, Tag, message } from "antd";
-import { Eraser, FlaskConical, Play, ScrollText, Trash2 } from "lucide-react";
+import { Eraser, Play, ScrollText, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   clearCacheApi,
@@ -9,12 +9,14 @@ import {
   listJobLogsApi,
   listJobsApi,
   runJobApi,
-  testWebhookApi,
   updateJobApi,
   type ResourceRecord,
 } from "@/api/system";
-import { DataTablePage } from "@/components/DataTablePage";
-import { ResourceCrudPage } from "@/components/ResourceCrudPage";
+import {
+  DataTablePage,
+  type DataTableQuery,
+} from "@/components/DataTablePage";
+import { ValidatedFormItem } from "@/components/FormItemLabel";
 
 export function JobPage() {
   const { t } = useTranslation();
@@ -120,8 +122,8 @@ function JobLogList({ id, refreshKey }: { id: number; refreshKey: number }) {
     return () => window.clearInterval(timer);
   }, []);
   const load = useCallback(
-    (q: { keyword: string; page: number; pageSize: number }) =>
-      listJobLogsApi(id, q),
+    (q: DataTableQuery) =>
+      listJobLogsApi(id, { keyword: q.keyword, page: q.page, pageSize: q.pageSize }),
     [id, refreshKey, tick],
   );
   return (
@@ -163,55 +165,21 @@ function JobLogList({ id, refreshKey }: { id: number; refreshKey: number }) {
     />
   );
 }
-export function WebhookPage() {
-  const { t } = useTranslation();
-  const actions = [
-    {
-      icon: <FlaskConical size={16} />,
-      label: t("system.tools.test"),
-      onClick: async (row: ResourceRecord) => {
-        await testWebhookApi(row.id);
-        void message.success(t("system.tools.testSent"));
-      },
-    },
-  ];
-  return (
-    <ResourceCrudPage
-      title={t("system.tools.webhookTitle")}
-      endpoint="/system/webhooks"
-      createCode="system:webhook:manage"
-      updateCode="system:webhook:manage"
-      deleteCode="system:webhook:manage"
-      rowActions={actions}
-      columns={[
-        { title: t("common.name"), dataIndex: "name" },
-        { title: t("system.tools.url"), dataIndex: "url", width: 300 },
-        { title: t("system.tools.events"), dataIndex: "events" },
-        { title: t("common.status"), dataIndex: "status" },
-      ]}
-      fields={[
-        { key: "name", label: t("common.name"), required: true },
-        { key: "url", label: t("system.tools.url"), required: true },
-        {
-          key: "secret",
-          label: t("system.tools.secret"),
-          type: "password",
-          placeholder: t("system.tools.secretPlaceholder"),
-        },
-        { key: "events", label: t("system.tools.events"), type: "select", mode: "tags" },
-        { key: "status", label: t("common.enabled"), type: "switch", numeric: true },
-      ]}
-    />
-  );
-}
 export function CachePage() {
   const { t } = useTranslation();
   const [version, setVersion] = useState(0);
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm();
   const load = useCallback(
-    (q: { keyword: string; page: number; pageSize: number }) =>
-      listCacheKeysApi({ ...q, pattern: q.keyword, cursor: 0, version }),
+    (q: DataTableQuery) =>
+      listCacheKeysApi({
+        keyword: q.keyword,
+        page: q.page,
+        pageSize: q.pageSize,
+        pattern: q.keyword,
+        cursor: 0,
+        version,
+      }),
     [version],
   );
   const clear = async () => {
@@ -260,21 +228,23 @@ export function CachePage() {
         onOk={() => void clear()}
       >
         <Form form={form} layout="vertical">
-          <Form.Item
-            name="pattern"
-            label={t("system.tools.pattern")}
+          <ValidatedFormItem
+            defaultPlaceholder={t("system.tools.patternPlaceholder")}
             initialValue=""
+            label={t("system.tools.pattern")}
+            name="pattern"
             rules={[{ required: true }]}
           >
             <Input placeholder={t("system.tools.patternPlaceholder")} />
-          </Form.Item>
-          <Form.Item
-            name="confirmation"
+          </ValidatedFormItem>
+          <ValidatedFormItem
+            defaultPlaceholder={t("system.tools.confirmationPlaceholder")}
             label={t("system.tools.confirmation")}
+            name="confirmation"
             rules={[{ required: true }]}
           >
             <Input placeholder={t("system.tools.confirmationPlaceholder")} />
-          </Form.Item>
+          </ValidatedFormItem>
         </Form>
       </Modal>
     </>

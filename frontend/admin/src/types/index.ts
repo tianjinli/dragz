@@ -40,7 +40,7 @@ export interface Preferences {
     authPageLayout: 'panel-center' | 'panel-left' | 'panel-right'; colorGrayMode: boolean;
     colorWeakMode: boolean; compact: boolean; contentCompact: 'compact' | 'wide';
     contentCompactWidth: number; contentPadding: number; defaultHomePath: string;
-    dynamicTitle: boolean; enableCheckUpdates: boolean; enableCopyPreferences: boolean; enablePreferences: boolean;
+    dynamicTitle: boolean; enableCheckUpdates: boolean; enablePreferences: boolean;
     enableRefreshToken: boolean; enableStickyPreferencesNavigationBar: boolean; layout: LayoutType;
     locale: LocaleCode; loginExpiredMode: 'modal' | 'page'; name: string;
     preferencesButtonPosition: PreferencesButtonPosition; timezone: string;
@@ -52,8 +52,8 @@ export interface Preferences {
   header: { enable: boolean; height: number; hidden: boolean; menuAlign: 'center' | 'end' | 'start'; mode: 'fixed' | 'static' };
   navigation: { accordion: boolean; split: boolean; styleType: 'plain' | 'rounded' };
   sidebar: { autoActivateChild: boolean; collapsed: boolean; collapsedButton: boolean; collapsedShowTitle: boolean; collapseWidth: number; draggable: boolean; enable: boolean; expandOnHover: boolean; extraCollapse: boolean; extraCollapsedWidth: number; fixedButton: boolean; hidden: boolean; mixedWidth: number; width: number };
-  tabbar: { draggable: boolean; enable: boolean; height: number; keepAlive: boolean; maxCount: number; middleClickToClose: boolean; persist: boolean; showIcon: boolean; showMaximize: boolean; showMore: boolean; showRefresh: boolean; styleType: TabStyle; visitHistory: boolean; wheelable: boolean };
-  theme: { builtinType: string; colorDestructive: string; colorPrimary: string; colorSuccess: string; colorWarning: string; fontSize: number; mode: ThemeMode; radius: string; semiDarkHeader: boolean; semiDarkSidebar: boolean; semiDarkSidebarSub: boolean };
+  tabbar: { draggable: boolean; enable: boolean; height: number; keepAlive: boolean; maxCount: number; middleClickToClose: boolean; persist: boolean; showIcon: boolean; showMaximize: boolean; showMore: boolean; showRefresh: boolean; styleType: TabStyle; visitHistory: boolean };
+  theme: { builtinType: string; colorDestructive: string; colorPrimary: string; colorSuccess: string; colorWarning: string; fontSize: number; mode: ThemeMode; radius: string; semiDarkHeader: boolean; semiDarkSidebar: boolean };
   transition: { enable: boolean; loading: boolean; name: string; progress: boolean };
   widget: {
     fullscreen: boolean; fullscreenButtonPosition: WidgetPosition; globalSearch: boolean; globalSearchButtonPosition: WidgetPosition;

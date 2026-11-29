@@ -9,6 +9,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 const findRefreshSession = `-- name: FindRefreshSession :one
@@ -47,11 +49,48 @@ func (q *Queries) FindRefreshSession(ctx context.Context, tokenHash string) (Fin
 	return i, err
 }
 
-const insertExternalRefreshToken = `-- name: InsertExternalRefreshToken :exec
+const findRefreshSessionByID = `-- name: FindRefreshSessionByID :one
+SELECT rt.id, rt.user_id, rt.tenant_id, u.username, rt.token_hash, rt.family_id,
+  rt.expires_at, rt.revoked_at
+FROM sys_refresh_token rt
+INNER JOIN sys_user u ON u.id = rt.user_id
+WHERE rt.id = $1 AND u.deleted_at IS NULL
+LIMIT 1
+`
+
+type FindRefreshSessionByIDRow struct {
+	ID        int64         `json:"id"`
+	UserID    uint64        `json:"user_id"`
+	TenantID  sql.NullInt64 `json:"tenant_id"`
+	Username  string        `json:"username"`
+	TokenHash string        `json:"token_hash"`
+	FamilyID  string        `json:"family_id"`
+	ExpiresAt time.Time     `json:"expires_at"`
+	RevokedAt sql.NullTime  `json:"revoked_at"`
+}
+
+func (q *Queries) FindRefreshSessionByID(ctx context.Context, id int64) (FindRefreshSessionByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, findRefreshSessionByID, id)
+	var i FindRefreshSessionByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.TenantID,
+		&i.Username,
+		&i.TokenHash,
+		&i.FamilyID,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+	)
+	return i, err
+}
+
+const insertExternalRefreshToken = `-- name: InsertExternalRefreshToken :one
 INSERT INTO sys_refresh_token
   (user_id, tenant_id, token_hash, family_id, login_method, ip, user_agent, expires_at,
    created_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $1)
+RETURNING id
 `
 
 type InsertExternalRefreshTokenParams struct {
@@ -65,8 +104,8 @@ type InsertExternalRefreshTokenParams struct {
 	ExpiresAt   time.Time     `json:"expires_at"`
 }
 
-func (q *Queries) InsertExternalRefreshToken(ctx context.Context, arg InsertExternalRefreshTokenParams) error {
-	_, err := q.db.ExecContext(ctx, insertExternalRefreshToken,
+func (q *Queries) InsertExternalRefreshToken(ctx context.Context, arg InsertExternalRefreshTokenParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, insertExternalRefreshToken,
 		arg.UserID,
 		arg.TenantID,
 		arg.TokenHash,
@@ -76,14 +115,17 @@ func (q *Queries) InsertExternalRefreshToken(ctx context.Context, arg InsertExte
 		arg.UserAgent,
 		arg.ExpiresAt,
 	)
-	return err
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
-const insertRefreshToken = `-- name: InsertRefreshToken :exec
+const insertRefreshToken = `-- name: InsertRefreshToken :one
 INSERT INTO sys_refresh_token
   (user_id, tenant_id, token_hash, family_id, device_id, device_name, ip, user_agent, expires_at,
    created_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $1)
+RETURNING id
 `
 
 type InsertRefreshTokenParams struct {
@@ -98,8 +140,8 @@ type InsertRefreshTokenParams struct {
 	ExpiresAt  time.Time     `json:"expires_at"`
 }
 
-func (q *Queries) InsertRefreshToken(ctx context.Context, arg InsertRefreshTokenParams) error {
-	_, err := q.db.ExecContext(ctx, insertRefreshToken,
+func (q *Queries) InsertRefreshToken(ctx context.Context, arg InsertRefreshTokenParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, insertRefreshToken,
 		arg.UserID,
 		arg.TenantID,
 		arg.TokenHash,
@@ -110,7 +152,9 @@ func (q *Queries) InsertRefreshToken(ctx context.Context, arg InsertRefreshToken
 		arg.UserAgent,
 		arg.ExpiresAt,
 	)
-	return err
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const markRefreshTokenRotated = `-- name: MarkRefreshTokenRotated :execrows
@@ -193,6 +237,45 @@ func (q *Queries) RevokeSession(ctx context.Context, arg RevokeSessionParams) (u
 	var user_id uint64
 	err := row.Scan(&user_id)
 	return user_id, err
+}
+
+const revokeSessionsByIDs = `-- name: RevokeSessionsByIDs :many
+UPDATE sys_refresh_token SET revoked_at = NOW(), revoke_reason = $1
+WHERE id = ANY($2::bigint[]) AND revoked_at IS NULL
+RETURNING id, user_id
+`
+
+type RevokeSessionsByIDsParams struct {
+	RevokeReason string   `json:"revoke_reason"`
+	Ids          []uint64 `json:"ids"`
+}
+
+type RevokeSessionsByIDsRow struct {
+	ID     int64  `json:"id"`
+	UserID uint64 `json:"user_id"`
+}
+
+func (q *Queries) RevokeSessionsByIDs(ctx context.Context, arg RevokeSessionsByIDsParams) ([]RevokeSessionsByIDsRow, error) {
+	rows, err := q.db.QueryContext(ctx, revokeSessionsByIDs, arg.RevokeReason, pq.Array(arg.Ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RevokeSessionsByIDsRow{}
+	for rows.Next() {
+		var i RevokeSessionsByIDsRow
+		if err := rows.Scan(&i.ID, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const revokeUserRefreshTokens = `-- name: RevokeUserRefreshTokens :exec

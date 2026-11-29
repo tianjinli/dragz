@@ -218,6 +218,7 @@ function PlanCatalog() {
       <FormDrawer
         confirmLoading={saving}
         form={createForm}
+        initialValues={{ status: 1, sort: 0, entitlements: [] }}
         open={createOpen}
         title={t("platform.createPlan")}
         onClose={() => setCreateOpen(false)}
@@ -237,6 +238,13 @@ function PlanCatalog() {
       <FormDrawer
         confirmLoading={saving}
         form={editForm}
+        initialValues={{
+          name: editing?.name,
+          remark: editing?.remark ?? "",
+          status: editing?.status ?? 1,
+          sort: editing?.sort ?? 0,
+          entitlements: editing?.entitlements ?? [],
+        }}
         open={!!editing}
         title={t("platform.editPlan")}
         onClose={() => setEditing(undefined)}
@@ -289,7 +297,10 @@ function PlanFields({ includeCode = false }: { includeCode?: boolean }) {
             { pattern: CODE_PATTERN, message: t("platform.codeInvalid") },
           ]}
         >
-          <Input maxLength={64} />
+          <Input
+            maxLength={64}
+            placeholder={t("common.inputPlaceholder", { label: t("platform.code") })}
+          />
         </Form.Item>
       ) : null}
       <Form.Item
@@ -300,14 +311,22 @@ function PlanFields({ includeCode = false }: { includeCode?: boolean }) {
           { max: 128, message: t("platform.nameRequired") },
         ]}
       >
-        <Input maxLength={128} />
+        <Input
+          maxLength={128}
+          placeholder={t("common.inputPlaceholder", { label: t("common.name") })}
+        />
       </Form.Item>
       <Form.Item
         name="remark"
         label={t("platform.remark")}
         rules={[{ max: 500, message: t("platform.remarkTooLong") }]}
       >
-        <Input.TextArea maxLength={500} rows={3} showCount />
+        <Input.TextArea
+          maxLength={500}
+          placeholder={t("common.inputPlaceholder", { label: t("platform.remark") })}
+          rows={3}
+          showCount
+        />
       </Form.Item>
       <Form.Item
         name="status"
@@ -351,14 +370,24 @@ function EntitlementFields() {
                     { pattern: ENTITLEMENT_KEY, message: t("platform.entitlementKeyInvalid") },
                   ]}
                 >
-                  <Input maxLength={128} placeholder={t("platform.entitlementKey")} />
+                  <Input
+                    maxLength={128}
+                    placeholder={t("common.inputPlaceholder", {
+                      label: t("platform.entitlementKey"),
+                    })}
+                  />
                 </Form.Item>
                 <Form.Item
                   {...restField}
                   name={[name, "value"]}
                   rules={[{ max: 2000, message: t("platform.entitlementValueInvalid") }]}
                 >
-                  <Input maxLength={2000} placeholder={t("platform.entitlementValue")} />
+                  <Input
+                    maxLength={2000}
+                    placeholder={t("common.inputPlaceholder", {
+                      label: t("platform.entitlementValue"),
+                    })}
+                  />
                 </Form.Item>
                 <Button
                   aria-label={t("platform.removeEntitlement")}

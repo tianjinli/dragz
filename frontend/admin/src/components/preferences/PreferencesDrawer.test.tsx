@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { defaultPreferences, usePreferencesStore } from '@/stores/preferences';
+import { useLocaleStore } from '@/stores/locale';
 import { PreferencesDrawer } from './PreferencesDrawer';
 
 function renderDrawer() {
@@ -44,30 +45,47 @@ describe('Golden Master preferences drawer', () => {
     expect(usePreferencesStore.getState().preferences).toEqual(defaultPreferences);
   });
 
+  it('resets language to Chinese along with preferences', () => {
+    useLocaleStore.setState({ locale: 'en-US' });
+    usePreferencesStore.setState({
+      preferences: { ...structuredClone(defaultPreferences), app: { ...defaultPreferences.app, locale: 'en-US' } },
+    });
+    renderDrawer();
+    fireEvent.click(screen.getByRole('tab', { name: '通用' }));
+    const reset = screen.getByRole('button', { name: '数据有变化，点击可进行重置' });
+    expect(reset).toBeEnabled();
+    fireEvent.click(reset);
+    expect(useLocaleStore.getState().locale).toBe('zh-CN');
+    expect(usePreferencesStore.getState().preferences).toEqual(defaultPreferences);
+  });
+
   it('applies header-nav and parent-child disabled rules', () => {
     renderDrawer();
     fireEvent.click(screen.getByRole('tab', { name: '布局' }));
     expect(screen.queryByText('内容全屏')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '水平' }));
-    expect(screen.getByRole('switch', { name: '显示侧边栏' })).toBeDisabled();
-    expect(screen.getByRole('switch', { name: '侧边栏边缘拖拽' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('switch', { name: '启用标签栏' }));
-    expect(screen.getByRole('switch', { name: '显示标签栏图标' })).toBeDisabled();
+    expect(screen.queryByRole('switch', { name: '显示侧边栏' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('spinbutton', { name: '侧边栏宽度' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('switch', { name: '显示标签栏' }));
+    expect(screen.getByRole('switch', { name: '显示标签页图标' })).toBeDisabled();
   });
 
-  it('toggles sidebar edge drag preference below show sidebar', () => {
+  it('shows breadcrumb settings only in vertical layout', () => {
     renderDrawer();
     fireEvent.click(screen.getByRole('tab', { name: '布局' }));
-    const edgeDrag = screen.getByRole('switch', { name: '侧边栏边缘拖拽' });
-    expect(edgeDrag).toBeEnabled();
-    expect(usePreferencesStore.getState().preferences.sidebar.draggable).toBe(true);
-    fireEvent.click(edgeDrag);
-    expect(usePreferencesStore.getState().preferences.sidebar.draggable).toBe(false);
-    fireEvent.click(screen.getByRole('switch', { name: '显示侧边栏' }));
-    expect(screen.getByRole('switch', { name: '侧边栏边缘拖拽' })).toBeDisabled();
+    expect(screen.getByRole('heading', { name: '面包屑' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '水平' }));
+    expect(screen.queryByRole('heading', { name: '面包屑' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '混合' }));
+    expect(screen.queryByRole('heading', { name: '面包屑' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '垂直' }));
+    expect(screen.getByRole('heading', { name: '面包屑' })).toBeInTheDocument();
   });
 
-  it('disables semi-dark sidebar/header when follow-system resolves to dark', () => {
+  it('hides semi-dark sidebar/header when follow-system resolves to dark', () => {
     mockMatchMedia(true);
     usePreferencesStore.setState({
       preferences: {
@@ -76,8 +94,20 @@ describe('Golden Master preferences drawer', () => {
       },
     });
     renderDrawer();
-    expect(screen.getByRole('switch', { name: '深色侧边栏' })).toBeDisabled();
-    expect(screen.getByRole('switch', { name: '深色顶栏' })).toBeDisabled();
+    expect(screen.queryByRole('switch', { name: '深色侧边栏' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: '深色顶栏' })).not.toBeInTheDocument();
+  });
+
+  it('hides semi-dark sidebar/header in explicit dark theme', () => {
+    usePreferencesStore.setState({
+      preferences: {
+        ...structuredClone(defaultPreferences),
+        theme: { ...defaultPreferences.theme, mode: 'dark' },
+      },
+    });
+    renderDrawer();
+    expect(screen.queryByRole('switch', { name: '深色侧边栏' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: '深色顶栏' })).not.toBeInTheDocument();
   });
 
   it('keeps semi-dark sidebar/header available when follow-system resolves to light', () => {
@@ -91,35 +121,6 @@ describe('Golden Master preferences drawer', () => {
     renderDrawer();
     expect(screen.getByRole('switch', { name: '深色侧边栏' })).toBeEnabled();
     expect(screen.getByRole('switch', { name: '深色顶栏' })).toBeEnabled();
-  });
-
-  it('disables collapsed menu title for dual-column layout', () => {
-    usePreferencesStore.setState({
-      preferences: {
-        ...structuredClone(defaultPreferences),
-        app: { ...defaultPreferences.app, layout: 'sidebar-mixed-nav' },
-        sidebar: { ...defaultPreferences.sidebar, collapsed: true, collapsedShowTitle: true },
-      },
-    });
-    renderDrawer();
-    fireEvent.click(screen.getByRole('tab', { name: '布局' }));
-    const titleSwitch = screen.getByRole('switch', { name: '折叠显示菜单名' });
-    expect(titleSwitch).toBeDisabled();
-    expect(titleSwitch).not.toBeChecked();
-  });
-
-  it('clears collapsed menu title when switching to dual-column layout', () => {
-    usePreferencesStore.setState({
-      preferences: {
-        ...structuredClone(defaultPreferences),
-        sidebar: { ...defaultPreferences.sidebar, collapsed: true, collapsedShowTitle: true },
-      },
-    });
-    renderDrawer();
-    fireEvent.click(screen.getByRole('tab', { name: '布局' }));
-    fireEvent.click(screen.getByRole('button', { name: '双列菜单' }));
-    expect(usePreferencesStore.getState().preferences.app.layout).toBe('sidebar-mixed-nav');
-    expect(usePreferencesStore.getState().preferences.sidebar.collapsedShowTitle).toBe(false);
   });
 
   it('opens the dropdown select with a check on the selected option and updates on pick', () => {

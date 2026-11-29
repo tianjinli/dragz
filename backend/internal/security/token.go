@@ -23,11 +23,13 @@ type TokenManager struct {
 }
 
 // AccessClaims is the payload of an access token. TokenVersion is compared against the database so a forced logout invalidates tokens that have not expired yet. TenantID is the tenant the token was issued for; zero means the platform domain.
+// SessionID (sid) is the sys_refresh_token row id for the login that minted this access token; used to mark the current session in 令牌列表 without relying on the refresh cookie reaching /api/system/*.
 type AccessClaims struct {
 	UserID       uint64 `json:"uid"`
 	Username     string `json:"username"`
 	TokenVersion int64  `json:"tv"`
 	TenantID     uint64 `json:"tid"`
+	SessionID    uint64 `json:"sid,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -52,24 +54,13 @@ func NewTokenManager(secret, issuer string, accessExpireSeconds, refreshExpireSe
 }
 
 // Issue mints an access token and a refresh token. tenantID is written as tid.
+// sessionID is the refresh-token row id (0 when the row is not inserted yet —
+// callers should re-mint access via IssueAccess after SaveRefreshToken).
 // The refresh token is returned in clear exactly once; only its hash is meant to be stored.
-func (m *TokenManager) Issue(userID uint64, username string, tokenVersion int64, tenantID uint64) (Pair, error) {
+func (m *TokenManager) Issue(userID uint64, username string, tokenVersion int64, tenantID, sessionID uint64) (Pair, error) {
 	now := time.Now()
 	accessExpiresAt := now.Add(m.accessExpire)
-	claims := AccessClaims{
-		UserID:       userID,
-		Username:     username,
-		TokenVersion: tokenVersion,
-		TenantID:     tenantID,
-		RegisteredClaims: jwt.RegisteredClaims{
-			Issuer:    m.issuer,
-			Subject:   fmt.Sprintf("%d", userID),
-			IssuedAt:  jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(accessExpiresAt),
-			ID:        uuid.NewString(),
-		},
-	}
-	accessToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(m.secret)
+	accessToken, err := m.signAccess(userID, username, tokenVersion, tenantID, sessionID, accessExpiresAt, now)
 	if err != nil {
 		return Pair{}, err
 	}
@@ -90,18 +81,27 @@ func (m *TokenManager) Issue(userID uint64, username string, tokenVersion int64,
 
 // IssueAccess mints an access token that expires after ttl and has no refresh
 // token. ttl <= 0 uses the manager's configured access lifetime. tenantID is
-// written as tid.
-func (m *TokenManager) IssueAccess(userID uint64, username string, tokenVersion int64, tenantID uint64, ttl time.Duration) (string, time.Time, error) {
+// written as tid. sessionID is embedded as sid (0 omits / means none).
+func (m *TokenManager) IssueAccess(userID uint64, username string, tokenVersion int64, tenantID uint64, ttl time.Duration, sessionID uint64) (string, time.Time, error) {
 	if ttl <= 0 {
 		ttl = m.accessExpire
 	}
 	now := time.Now()
 	expiresAt := now.Add(ttl)
+	accessToken, err := m.signAccess(userID, username, tokenVersion, tenantID, sessionID, expiresAt, now)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return accessToken, expiresAt, nil
+}
+
+func (m *TokenManager) signAccess(userID uint64, username string, tokenVersion int64, tenantID, sessionID uint64, expiresAt, now time.Time) (string, error) {
 	claims := AccessClaims{
 		UserID:       userID,
 		Username:     username,
 		TokenVersion: tokenVersion,
 		TenantID:     tenantID,
+		SessionID:    sessionID,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    m.issuer,
 			Subject:   fmt.Sprintf("%d", userID),
@@ -110,11 +110,7 @@ func (m *TokenManager) IssueAccess(userID uint64, username string, tokenVersion 
 			ID:        uuid.NewString(),
 		},
 	}
-	accessToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(m.secret)
-	if err != nil {
-		return "", time.Time{}, err
-	}
-	return accessToken, expiresAt, nil
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(m.secret)
 }
 
 // ValidateAccess parses and verifies an access token, rejecting a wrong issuer or a signing method other than HS256.
@@ -127,16 +123,6 @@ func (m *TokenManager) ValidateAccess(value string) (AccessClaims, error) {
 		return AccessClaims{}, fmt.Errorf("invalid access token: %w", err)
 	}
 	return claims, nil
-}
-
-// NewAPIToken mints a personal access token. The clear value is returned once and only its hash is stored.
-func NewAPIToken() (string, string, error) {
-	random, err := randomToken(36)
-	if err != nil {
-		return "", "", err
-	}
-	value := "ua_" + random
-	return value, HashOpaqueToken(value), nil
 }
 
 // HashOpaqueToken is the one-way hash used for every opaque token, so a database leak does not leak usable tokens.

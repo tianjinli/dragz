@@ -10,7 +10,6 @@ const apiMocks = vi.hoisted(() => ({
   listJobsApi: vi.fn(),
   reload: vi.fn(),
   runJobApi: vi.fn(),
-  testWebhookApi: vi.fn(),
   updateJobApi: vi.fn(),
   renderedRows: [] as Array<Record<string, unknown>>,
 }));
@@ -22,11 +21,8 @@ vi.mock('@/api/system', () => ({
   listJobLogsApi: apiMocks.listJobLogsApi,
   listJobsApi: apiMocks.listJobsApi,
   runJobApi: apiMocks.runJobApi,
-  testWebhookApi: apiMocks.testWebhookApi,
   updateJobApi: apiMocks.updateJobApi,
 }));
-
-vi.mock('@/components/ResourceCrudPage', () => ({ ResourceCrudPage: () => null }));
 
 vi.mock('@/components/DataTablePage', () => ({
   DataTablePage: ({
@@ -42,7 +38,7 @@ vi.mock('@/components/DataTablePage', () => ({
     actions?: Array<{ label: string; onClick: (row: Record<string, unknown>, reload: () => Promise<void>) => unknown }>;
     extra?: React.ReactNode;
   }) => {
-    void loadData({ keyword: '', page: 1, pageSize: 20 });
+    void loadData({ keyword: '', page: 1, pageSize: 20, filters: {} } as never);
     const rows = apiMocks.renderedRows as Array<Record<string, unknown>>;
     return (
       <div>

@@ -123,7 +123,7 @@ CREATE TABLE sys_dict_type (
   name VARCHAR(128) NOT NULL,
   display_type VARCHAR(32) NOT NULL DEFAULT 'segmented',
   status SMALLINT NOT NULL DEFAULT 1,
-  is_system SMALLINT NOT NULL DEFAULT 0,
+  is_system BOOLEAN NOT NULL DEFAULT FALSE,
   remark VARCHAR(500) NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -331,24 +331,6 @@ CREATE TABLE sys_refresh_token (
   CONSTRAINT uk_refresh_token_hash UNIQUE (token_hash)
 );
 
-CREATE TABLE sys_api_token (
-  id BIGSERIAL,
-  user_id BIGINT NOT NULL,
-  name VARCHAR(128) NOT NULL,
-  token_prefix VARCHAR(32) NOT NULL,
-  token_hash CHAR(64) NOT NULL,
-  scopes JSONB NOT NULL,
-  ip_allowlist JSONB NULL,
-  status SMALLINT NOT NULL DEFAULT 1,
-  expires_at TIMESTAMPTZ NULL,
-  last_used_at TIMESTAMPTZ NULL,
-  last_used_ip VARCHAR(64) NOT NULL DEFAULT '',
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  revoked_at TIMESTAMPTZ NULL,
-  PRIMARY KEY (id),
-  CONSTRAINT uk_api_token_hash UNIQUE (token_hash)
-);
-
 CREATE TABLE sys_login_log (
   id BIGSERIAL,
   user_id BIGINT NULL,
@@ -420,25 +402,6 @@ CREATE TABLE sys_config_log (
   before_json JSONB NULL,
   after_json JSONB NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  PRIMARY KEY (id)
-);
-
-CREATE TABLE sys_webhook (
-  id BIGSERIAL,
-  name VARCHAR(128) NOT NULL,
-  url VARCHAR(1000) NOT NULL,
-  secret_encrypted TEXT NOT NULL,
-  events JSONB NOT NULL,
-	  headers_encrypted TEXT NULL,
-	  allow_private_network SMALLINT NOT NULL DEFAULT 0,
-  timeout_seconds INT NOT NULL DEFAULT 10,
-  max_retries INT NOT NULL DEFAULT 3,
-  status SMALLINT NOT NULL DEFAULT 1,
-  last_success_at TIMESTAMPTZ NULL,
-  last_failure_at TIMESTAMPTZ NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  deleted_at TIMESTAMPTZ NULL,
   PRIMARY KEY (id)
 );
 
@@ -554,8 +517,6 @@ CREATE INDEX idx_refresh_token_user ON sys_refresh_token (user_id, revoked_at, e
 
 CREATE INDEX idx_refresh_token_family ON sys_refresh_token (family_id);
 
-CREATE INDEX idx_api_token_user ON sys_api_token (user_id, status);
-
 CREATE INDEX idx_login_log_user ON sys_login_log (user_id, created_at);
 
 CREATE INDEX idx_login_log_username ON sys_login_log (username, created_at);
@@ -577,8 +538,6 @@ CREATE INDEX idx_error_log_resolved ON sys_error_log (resolved, created_at);
 CREATE INDEX idx_error_log_request ON sys_error_log (request_id);
 
 CREATE INDEX idx_config_log_key ON sys_config_log (config_type, config_key, created_at);
-
-CREATE INDEX idx_webhook_deleted ON sys_webhook (deleted_at);
 
 CREATE INDEX idx_scheduled_job_deleted ON sys_scheduled_job (deleted_at);
 
@@ -617,35 +576,18 @@ CREATE INDEX idx_translation_lang ON sys_translation (lang);
 CREATE VIEW v_preset_entity AS
   -- Only the first branch carries the column names: a CREATE VIEW column list
   -- is legal SQL but sqlc cannot read it, so the aliases live on the SELECT.
+  -- Translation management is intentionally narrow: menu permissions plus
+  -- built-in dictionary items. Other namespaces keep their sys_translation
+  -- rows for runtime lookups but are not offered on the translation page.
   SELECT 'menu.' || code AS entity_key, name AS source, updated_at FROM sys_menu
     WHERE deleted_at IS NULL AND type IN ('page', 'directory')
   UNION ALL
   SELECT 'perm.' || code, name, updated_at FROM sys_menu
     WHERE deleted_at IS NULL AND type = 'button'
   UNION ALL
-  SELECT 'role.' || code, name, updated_at FROM sys_role WHERE deleted_at IS NULL
-  UNION ALL
-  SELECT 'role.' || code || '.remark', remark, updated_at FROM sys_role
-    WHERE deleted_at IS NULL AND remark <> ''
-  UNION ALL
-  SELECT 'dept.' || code, name, updated_at FROM sys_department WHERE deleted_at IS NULL
-  UNION ALL
-  SELECT 'post.' || code, name, updated_at FROM sys_position WHERE deleted_at IS NULL
-  UNION ALL
-  SELECT 'post.' || code || '.remark', remark, updated_at FROM sys_position
-    WHERE deleted_at IS NULL AND remark <> ''
-  UNION ALL
-  SELECT 'job.' || code, name, updated_at FROM sys_scheduled_job WHERE deleted_at IS NULL
-  UNION ALL
-  SELECT 'storage.' || storage_type, name, updated_at FROM sys_storage_config
-    WHERE deleted_at IS NULL
-  UNION ALL
-  SELECT 'dicttype.' || code, name, updated_at FROM sys_dict_type
-    WHERE deleted_at IS NULL
-  UNION ALL
   SELECT 'dict.' || dt.code || '.' || di.value, di.label, di.updated_at
     FROM sys_dict_item di JOIN sys_dict_type dt ON dt.id = di.dict_type_id
-    WHERE di.deleted_at IS NULL AND dt.deleted_at IS NULL;
+    WHERE di.deleted_at IS NULL AND dt.deleted_at IS NULL AND dt.is_system = TRUE;
 
 -- The same catalog addressed by row id instead of entity key, for the write
 -- side: a save made in another language has to keep the source columns intact
@@ -682,20 +624,18 @@ RETURNS BOOLEAN LANGUAGE sql STABLE AS $$
   SELECT EXISTS(SELECT 1 FROM descendants WHERE id = p_parent_id);
 $$;
 
-INSERT INTO sys_department (id, parent_id, ancestors, code, name, sort, status)
-VALUES (1, 0, '0', 'root', '总部', 0, 1);
-
 INSERT INTO sys_role (id, code, name, data_scope, sort, status, is_system, remark)
 VALUES (1, 'super_admin', '超级管理员', 'all', 0, 1, 1, '系统内置角色，不允许删除');
 
--- Development bootstrap administrator. The password is Dragz123 and must be
--- changed at first login. The bcrypt hash below (cost 10) is the only source
--- of truth for that password: Bootstrap.AdminPassword in etc/*.yaml is used
--- only when this row does not exist, which never happens on a fresh database.
+-- Development bootstrap administrator. The password is Dragz123 and the
+-- account is ready to use without a forced password change. The bcrypt hash
+-- below (cost 10) is the only source of truth for that password:
+-- Bootstrap.AdminPassword in etc/*.yaml is used only when this row does not
+-- exist, which never happens on a fresh database.
 INSERT INTO sys_user
-  (department_id, username, password_hash, display_name, status, is_super_admin, must_change_password)
+  (username, password_hash, display_name, status, is_super_admin, must_change_password)
 VALUES
-  (1, 'admin', '$2a$10$GsG.n57BtMaOq9w2dqZPqOzZGbROiaqmwpX0MOLQPot9RKwMvQKZ.', 'Administrator', 1, 1, 1);
+  ('admin', '$2a$10$nuqZMV9zJg1WabE0tlp1c.UaaBi28cYdl0gS3jm0bMONTrBdYnn0C', 'Administrator', 1, 1, 0);
 
 INSERT INTO sys_user_role (user_id, role_id)
 SELECT id, 1 FROM sys_user WHERE username = 'admin';
@@ -708,7 +648,6 @@ VALUES
   ('security', 'security.login.maxAttempts', 'config.label.security_login_maxAttempts', 'number', '5', '5', 'config.desc.security_login_maxAttempts'),
   ('security', 'security.login.lockMinutes', 'config.label.security_login_lockMinutes', 'number', '30', '30', 'config.desc.security_login_lockMinutes'),
   ('security', 'security.password.minLength', 'config.label.security_password_minLength', 'number', '8', '8', 'config.desc.security_password_minLength'),
-  ('feature', 'feature.apiToken.enabled', 'config.label.feature_apiToken_enabled', 'boolean', 'true', 'true', ''),
   ('feature', 'feature.notice.enabled', 'config.label.feature_notice_enabled', 'boolean', 'true', 'true', ''),
   ('feature', 'feature.fileUpload.enabled', 'config.label.feature_fileUpload_enabled', 'boolean', 'true', 'true', ''),
   ('feature', 'feature.scheduler.enabled', 'config.label.feature_scheduler_enabled', 'boolean', 'true', 'true', '');
@@ -736,33 +675,24 @@ INSERT INTO sys_menu
   (id, parent_id, type, name, code, route_name, route_path, component, icon, sort, status, visible, keep_alive, affix_tab, redirect)
 VALUES
   (1, 0, 'page', '工作台', 'dashboard', 'Analytics', '/analytics', '/dashboard/analytics/index', 'lucide:layout-dashboard', 0, 1, 1, 1, 1, ''),
-  (10, 0, 'directory', '组织权限', 'organization', 'Organization', '/organization', '', 'lucide:shield-check', 10, 1, 1, 0, 0, '/organization/members'),
+  (10, 0, 'directory', '组织权限', 'organization', 'Organization', '/organization', '', 'lucide:shield-check', 10, 1, 1, 0, 0, '/organization/users'),
   (11, 10, 'page', '用户管理', 'system_user', 'SystemUser', '/organization/users', '/system/user/index', 'lucide:users', 11, 1, 1, 1, 0, ''),
   (12, 10, 'page', '部门管理', 'system_department', 'SystemDepartment', '/organization/departments', '/system/department/index', 'lucide:network', 12, 1, 1, 1, 0, ''),
   (13, 10, 'page', '岗位管理', 'system_position', 'SystemPosition', '/organization/positions', '/system/position/index', 'lucide:briefcase-business', 13, 1, 1, 1, 0, ''),
   (14, 10, 'page', '角色管理', 'system_role', 'SystemRole', '/organization/roles', '/system/role/index', 'lucide:user-round-cog', 14, 1, 1, 1, 0, ''),
   (15, 10, 'page', '菜单管理', 'system_menu', 'SystemMenu', '/organization/menus', '/system/menu/index', 'lucide:list-tree', 15, 1, 1, 1, 0, ''),
-  (20, 0, 'directory', '系统设置', 'settings', 'Settings', '/settings', '', 'lucide:settings', 20, 1, 1, 0, 0, '/settings/dictionaries'),
+  (20, 0, 'directory', '系统管理', 'settings', 'Settings', '/settings', '', 'lucide:settings', 20, 1, 1, 0, 0, '/settings/dictionaries'),
   (21, 20, 'page', '字典管理', 'system_dict', 'SystemDict', '/settings/dictionaries', '/system/dict/index', 'lucide:book-key', 21, 1, 1, 1, 0, ''),
-  (22, 20, 'page', '参数配置', 'system_config', 'SystemConfig', '/settings/config', '/system/config/index', 'lucide:sliders-horizontal', 22, 1, 1, 1, 0, ''),
-  (23, 20, 'page', '存储配置', 'system_storage', 'SystemStorage', '/settings/storage', '/system/storage/index', 'lucide:hard-drive-upload', 23, 1, 1, 1, 0, ''),
-  (24, 20, 'page', '翻译管理', 'system_translation', 'SystemTranslation', '/settings/translations', '/system/translation/index', 'lucide:languages', 24, 1, 1, 1, 0, ''),
-  (30, 0, 'directory', '消息中心', 'messages', 'Messages', '/messages', '', 'lucide:bell', 30, 1, 1, 0, 0, '/messages/notices'),
-  (31, 30, 'page', '通知公告', 'system_notice', 'SystemNotice', '/messages/notices', '/system/notice/index', 'lucide:megaphone', 31, 1, 1, 1, 0, ''),
-  (32, 30, 'page', '我的消息', 'my_messages', 'MyMessages', '/messages/mine', '/system/message/index', 'lucide:mail', 32, 1, 1, 1, 0, ''),
-  (40, 0, 'directory', '文件中心', 'files', 'Files', '/files', '', 'lucide:folder-open', 40, 1, 1, 0, 0, '/files/list'),
-  (41, 40, 'page', '文件管理', 'system_file', 'SystemFile', '/files/list', '/system/file/index', 'lucide:files', 41, 1, 1, 1, 0, ''),
-  (42, 40, 'page', '回收站', 'system_file_recycle', 'SystemFileRecycle', '/files/recycle', '/system/file/recycle', 'lucide:trash-2', 42, 1, 1, 1, 0, ''),
-  (50, 0, 'directory', '安全审计', 'security', 'Security', '/security', '', 'lucide:shield', 50, 1, 1, 0, 0, '/security/online-users'),
-  (51, 50, 'page', '在线用户', 'system_online', 'SystemOnline', '/security/online-users', '/system/security/online-user', 'lucide:monitor-smartphone', 51, 1, 1, 1, 0, ''),
-  (52, 50, 'page', '令牌管理', 'system_token', 'SystemToken', '/security/tokens', '/system/security/token', 'lucide:key-round', 52, 1, 1, 1, 0, ''),
-  (53, 50, 'page', '登录日志', 'system_login_log', 'SystemLoginLog', '/security/login-logs', '/system/log/login', 'lucide:log-in', 53, 1, 1, 1, 0, ''),
-  (54, 50, 'page', '操作日志', 'system_operation_log', 'SystemOperationLog', '/security/operation-logs', '/system/log/operation', 'lucide:history', 54, 1, 1, 1, 0, ''),
-  (55, 50, 'page', '异常日志', 'system_error_log', 'SystemErrorLog', '/security/error-logs', '/system/log/error', 'lucide:triangle-alert', 55, 1, 1, 1, 0, ''),
-  (60, 0, 'directory', '运维工具', 'tools', 'Tools', '/tools', '', 'lucide:wrench', 60, 1, 1, 0, 0, '/tools/jobs'),
-  (61, 60, 'page', '定时任务', 'system_job', 'SystemJob', '/tools/jobs', '/system/job/index', 'lucide:clock-3', 61, 1, 1, 1, 0, ''),
-  (62, 60, 'page', '网络钩子', 'system_webhook', 'SystemWebhook', '/tools/webhooks', '/system/webhook/index', 'lucide:webhook', 62, 1, 1, 1, 0, ''),
-  (63, 60, 'page', '缓存管理', 'system_cache', 'SystemCache', '/tools/cache', '/system/cache/index', 'lucide:database-zap', 63, 1, 1, 1, 0, '');
+  (24, 20, 'page', '翻译管理', 'system_translation', 'SystemTranslation', '/settings/translations', '/system/translation/index', 'lucide:languages', 22, 1, 1, 1, 0, ''),
+  (41, 20, 'page', '文件管理', 'system_file', 'SystemFile', '/settings/files', '/system/file/index', 'lucide:files', 23, 1, 1, 1, 0, ''),
+  (22, 20, 'page', '配置管理', 'system_config', 'SystemConfig', '/settings/config', '/system/config/index', 'lucide:sliders-horizontal', 24, 1, 1, 1, 0, ''),
+  (31, 20, 'page', '通知公告', 'system_notice', 'SystemNotice', '/settings/notices', '/system/notice/index', 'lucide:megaphone', 25, 1, 1, 1, 0, ''),
+  (50, 0, 'directory', '运维审计', 'operations', 'Operations', '/operations', '', 'lucide:shield', 50, 1, 1, 0, 0, '/operations/online-users'),
+  (51, 50, 'page', '在线用户', 'system_online', 'SystemOnline', '/operations/online-users', '/system/security/online-user', 'lucide:monitor-smartphone', 51, 1, 1, 1, 0, ''),
+  (53, 50, 'page', '登录日志', 'system_login_log', 'SystemLoginLog', '/operations/login-logs', '/system/log/login', 'lucide:log-in', 52, 1, 1, 1, 0, ''),
+  (54, 50, 'page', '操作日志', 'system_operation_log', 'SystemOperationLog', '/operations/operation-logs', '/system/log/operation', 'lucide:history', 53, 1, 1, 1, 0, ''),
+  (61, 50, 'page', '定时任务', 'system_job', 'SystemJob', '/operations/jobs', '/system/job/index', 'lucide:clock-3', 54, 1, 1, 1, 0, ''),
+  (63, 50, 'page', '缓存管理', 'system_cache', 'SystemCache', '/operations/cache', '/system/cache/index', 'lucide:database-zap', 55, 1, 1, 1, 0, '');
 
 -- Grant every menu to the built-in super_admin role. Permission buttons are
 -- created and granted by the startup sync (see store.SyncPermissionMenus).
@@ -780,26 +710,17 @@ INSERT INTO sys_translation (entity_key, lang, value) VALUES
   ('menu.system_position', 'en', 'Positions'),
   ('menu.system_role', 'en', 'Roles'),
   ('menu.system_menu', 'en', 'Menus'),
-  ('menu.settings', 'en', 'Settings'),
+  ('menu.settings', 'en', 'System Management'),
   ('menu.system_dict', 'en', 'Dictionaries'),
-  ('menu.system_config', 'en', 'Config Parameters'),
-  ('menu.system_storage', 'en', 'Storage'),
-  ('menu.system_plugin', 'en', 'Plugin Center'),
-  ('menu.messages', 'en', 'Messages'),
+  ('menu.system_config', 'en', 'Configuration'),
+  ('menu.system_plugin', 'en', 'Plugins'),
   ('menu.system_notice', 'en', 'Announcements'),
-  ('menu.my_messages', 'en', 'My Messages'),
-  ('menu.files', 'en', 'Files'),
   ('menu.system_file', 'en', 'File Management'),
-  ('menu.system_file_recycle', 'en', 'Recycle Bin'),
-  ('menu.security', 'en', 'Security'),
+  ('menu.operations', 'en', 'Operations & Audit'),
   ('menu.system_online', 'en', 'Online Users'),
-  ('menu.system_token', 'en', 'API Tokens'),
   ('menu.system_login_log', 'en', 'Login Logs'),
   ('menu.system_operation_log', 'en', 'Operation Logs'),
-  ('menu.system_error_log', 'en', 'Error Logs'),
-  ('menu.tools', 'en', 'Operations Tools'),
   ('menu.system_job', 'en', 'Scheduled Jobs'),
-  ('menu.system_webhook', 'en', 'Webhooks'),
   ('menu.system_cache', 'en', 'Cache'),
   ('role.super_admin', 'en', 'Super Administrator'),
   ('role.super_admin.remark', 'en', 'Built-in role and cannot be deleted'),
@@ -833,10 +754,10 @@ INSERT INTO sys_translation (entity_key, lang, value) VALUES
 -- is_system rows are read-only templates: provisionTenant copies them into
 -- every new tenant, and their codes are locked once seeded.
 INSERT INTO sys_dict_type (id, code, name, display_type, status, is_system, remark) VALUES
-  (1, 'normal_disable', '系统状态', 'segmented', 1, 1, '通用启用/停用状态'),
-  (2, 'yes_no', '是否', 'segmented', 1, 1, '通用是/否选项'),
-  (3, 'user_sex', '性别', 'segmented', 1, 1, '通用性别选项'),
-  (4, 'priority', '优先级', 'segmented', 1, 1, '通用优先级选项');
+  (1, 'normal_disable', '系统状态', 'segmented', 1, TRUE, '通用启用/停用状态'),
+  (2, 'yes_no', '是否', 'segmented', 1, TRUE, '通用是/否选项'),
+  (3, 'user_sex', '性别', 'segmented', 1, TRUE, '通用性别选项'),
+  (4, 'priority', '优先级', 'segmented', 1, TRUE, '通用优先级选项');
 
 INSERT INTO sys_dict_item (id, dict_type_id, label, value, color, css_class, sort, status, is_default, remark) VALUES
   (1, 1, '正常', '1', 'green', '', 1, 1, 1, ''),

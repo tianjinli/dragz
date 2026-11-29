@@ -9,7 +9,7 @@ AllowDevSecrets: true
 
 Database:
   Driver: postgres
-  # Three identities, one job each — see deploy/postgres-init/002_roles.sql.
+  # Three identities, one job each — see deploy/postgres-init.sql.
   # DataSource must NOT be a superuser or have BYPASSRLS: either one silently
   # disables row-level security, which is the whole tenant boundary.
   DataSource: postgres://dragz_app:dragz_app@postgres:5432/dragz_admin?sslmode=disable

@@ -20,7 +20,7 @@ func (Plugin) Meta() plugin.Meta {
 		ID:          "system",
 		Name:        "系统管理",
 		Version:     "1.0.0",
-		Description: "用户、角色、菜单、权限、字典、配置、日志、任务、文件、缓存等平台基础能力",
+		Description: "平台核心基座：统一承载身份、权限、资源与治理能力",
 		Builtin:     true,
 	}
 }

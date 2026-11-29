@@ -166,9 +166,9 @@ RETURNING id, code, name, status, remark, created_at, purge_after, purge_status,
 		}
 		item = scanned
 		// A tenant created from the console has to be usable, not just
-		// present: it gets a root department, an administrator role with the
-		// menu grants, a trial subscription and the plan's quotas. Signup uses
-		// the same provisioning, so the two entry points cannot drift.
+		// present: it gets an administrator role with the menu grants, a trial
+		// subscription and the plan's quotas. Signup uses the same provisioning,
+		// so the two entry points cannot drift.
 		_, err := provisionTenant(ctx, tx, item.ID, "")
 		return err
 	})

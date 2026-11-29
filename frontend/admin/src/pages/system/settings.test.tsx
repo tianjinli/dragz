@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const apiMocks = vi.hoisted(() => ({
   deleteDictionaryItemApi: vi.fn(),
@@ -180,42 +180,47 @@ describe('ConfigPage inline save', () => {
   afterEach(cleanup);
 
   const configRows = [
-    { id: 1, group: 'site', name: '站点名称', key: 'site.name', value: 'old-name', valueType: 'string' },
-    { id: 2, group: 'site', name: '保留数量', key: 'site.keep', value: '5', valueType: 'number' },
-    { id: 3, group: 'site', name: '启用开关', key: 'site.enabled', value: 'false', valueType: 'boolean' },
-    { id: 4, group: 'site', name: '访问密钥', key: 'site.secret', value: '********', valueType: 'string', isSecret: true },
+    { id: 1, group: 'basic', name: '站点名称', key: 'system.name', value: 'old-name', valueType: 'string' },
+    { id: 2, group: 'basic', name: '保留数量', key: 'system.keep', value: '5', valueType: 'number' },
+    { id: 3, group: 'basic', name: '启用开关', key: 'system.enabled', value: 'false', valueType: 'boolean' },
+    { id: 4, group: 'basic', name: '访问密钥', key: 'system.secret', value: '********', valueType: 'string', isSecret: true },
   ];
 
+  beforeEach(() => {
+    apiMocks.listConfigsApi.mockImplementation(async (group?: string) =>
+      group === 'basic' ? configRows : [],
+    );
+  });
+
   it('saves text and number values on blur, saves on enter, saves switch on change', async () => {
-    apiMocks.listConfigsApi.mockResolvedValue(configRows);
     apiMocks.updateConfigApi.mockResolvedValue(undefined);
 
     render(<StrictMode><ConfigPage /></StrictMode>);
 
+    await screen.findByText('网站配置');
     const text = await screen.findByLabelText('站点名称');
     fireEvent.change(text, { target: { value: 'new-name' } });
     fireEvent.blur(text);
-    await waitFor(() => expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('site.name', 'new-name'));
+    await waitFor(() => expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('system.name', 'new-name'));
 
     fireEvent.change(text, { target: { value: 'new-name' } });
     fireEvent.blur(text);
-    await waitFor(() => expect(apiMocks.updateConfigApi.mock.calls.filter((call) => call[0] === 'site.name')).toHaveLength(1));
+    await waitFor(() => expect(apiMocks.updateConfigApi.mock.calls.filter((call) => call[0] === 'system.name')).toHaveLength(1));
 
     const number = screen.getByLabelText('保留数量');
     fireEvent.change(number, { target: { value: '8' } });
     fireEvent.blur(number);
-    await waitFor(() => expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('site.keep', '8'));
+    await waitFor(() => expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('system.keep', '8'));
 
     fireEvent.change(number, { target: { value: '9' } });
     fireEvent.keyDown(number, { key: 'Enter' });
-    await waitFor(() => expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('site.keep', '9'));
+    await waitFor(() => expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('system.keep', '9'));
 
     fireEvent.click(screen.getByRole('switch'));
-    await waitFor(() => expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('site.enabled', 'true'));
+    await waitFor(() => expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('system.enabled', 'true'));
   });
 
   it('skips saving untouched or cleared secret fields on blur', async () => {
-    apiMocks.listConfigsApi.mockResolvedValue(configRows);
     apiMocks.updateConfigApi.mockResolvedValue(undefined);
 
     render(<StrictMode><ConfigPage /></StrictMode>);
@@ -224,8 +229,8 @@ describe('ConfigPage inline save', () => {
     fireEvent.blur(secret);
     fireEvent.change(secret, { target: { value: 'brand-new' } });
     fireEvent.blur(secret);
-    await waitFor(() => expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('site.secret', 'brand-new'));
-    expect(apiMocks.updateConfigApi.mock.calls.filter((call) => call[0] === 'site.secret')).toHaveLength(1);
+    await waitFor(() => expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('system.secret', 'brand-new'));
+    expect(apiMocks.updateConfigApi.mock.calls.filter((call) => call[0] === 'system.secret')).toHaveLength(1);
   });
 });
 

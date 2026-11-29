@@ -1,72 +1,41 @@
 import { Button, Tooltip } from 'antd';
 import { Bell, Megaphone, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { getMyNoticeApi, type ResourceRecord } from '@/api/system';
+import { InboxDetailDrawer } from '@/components/InboxDetailDrawer';
 import { NoticePriorityTag } from '@/components/NoticePriorityTag';
-import { useMessagesStore } from '@/stores/messages';
+import { useMessagesStore, type InboxItem } from '@/stores/messages';
 import { normalizeNoticeType } from '@/utils/notice';
+import { richTextToPlainText } from '@/utils/rich-text';
 
 function MarqueeText({ text }: { text: string }) {
-  const trackRef = useRef<HTMLDivElement>(null);
-  const measureRef = useRef<HTMLSpanElement>(null);
-  const [shouldScroll, setShouldScroll] = useState(false);
-
-  useEffect(() => {
-    const track = trackRef.current;
-    const measure = measureRef.current;
-    if (!track || !measure) return;
-
-    const update = () => {
-      setShouldScroll(measure.scrollWidth > track.clientWidth + 1);
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(track);
-    observer.observe(measure);
-    return () => observer.disconnect();
-  }, [text]);
-
   return (
-    <div className="notice-marquee-body-track" ref={trackRef}>
-      <span aria-hidden className="notice-marquee-body-measure" ref={measureRef}>
-        {text}
-      </span>
-      {shouldScroll ? (
-        <div className="notice-marquee-body is-scrolling">
-          <span>{text}</span>
-          <span aria-hidden>{text}</span>
-        </div>
-      ) : (
-        <span className="notice-marquee-body">{text}</span>
-      )}
+    <div className="notice-marquee-body-track">
+      <div className="notice-marquee-body is-scrolling">
+        <span>{text}</span>
+        <span aria-hidden>{text}</span>
+      </div>
     </div>
   );
 }
 
-/** Urgent notices keep a top marquee; important/urgent also use OS notifications. */
-export function NoticeRealtimeAlerts() {
+function NoticeMarqueeBanner({ items, onOpen }: { items: InboxItem[]; onOpen: (item: InboxItem) => void }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-  const marqueeItems = useMessagesStore((state) => state.marqueeItems);
   const dismissMarquee = useMessagesStore((state) => state.dismissMarquee);
-
-  if (marqueeItems.length === 0) return null;
 
   return (
     <div className="notice-marquee" role="status">
       <div className="notice-marquee-items">
-        {marqueeItems.map((item) => {
+        {items.map((item) => {
           const isNotification = normalizeNoticeType(item.noticeType) === 'notification';
           const Icon = isNotification ? Bell : Megaphone;
+          const body = richTextToPlainText(item.content || item.summary);
           return (
             <button
               className="notice-marquee-item"
               key={item.id}
-              onClick={() => {
-                dismissMarquee(item.id);
-                navigate('/messages/mine');
-              }}
+              onClick={() => onOpen(item)}
               type="button"
             >
               <Icon
@@ -80,7 +49,7 @@ export function NoticeRealtimeAlerts() {
               />
               <NoticePriorityTag priority={item.priority} />
               <strong className="notice-marquee-title">{item.title}</strong>
-              {item.content ? <MarqueeText text={item.content} /> : null}
+              {body ? <MarqueeText text={body} /> : null}
             </button>
           );
         })}
@@ -90,11 +59,71 @@ export function NoticeRealtimeAlerts() {
           aria-label={t('common.close')}
           className="notice-marquee-close"
           icon={<X size={14} />}
-          onClick={() => marqueeItems.forEach((item) => dismissMarquee(item.id))}
+          onClick={() => items.forEach((item) => dismissMarquee(item.id))}
           size="small"
           type="text"
         />
       </Tooltip>
     </div>
+  );
+}
+
+export function NoticeRealtimeAlerts() {
+  const { t } = useTranslation();
+  const marqueeItems = useMessagesStore((state) => state.marqueeItems);
+  const markRead = useMessagesStore((state) => state.markRead);
+  const [selectedItem, setSelectedItem] = useState<InboxItem | null>(null);
+  const [detail, setDetail] = useState<ResourceRecord | null>(null);
+  const detailRequestId = useRef(0);
+
+  const openItem = (item: InboxItem) => {
+    setSelectedItem(item);
+    setDetail(null);
+    if (!item.read) void markRead(item);
+
+    const isNotification = item.kind === 'notification' || normalizeNoticeType(item.noticeType) === 'notification';
+    if (isNotification) {
+      detailRequestId.current += 1;
+      return;
+    }
+
+    const requestId = ++detailRequestId.current;
+    void getMyNoticeApi(item.id)
+      .then((itemDetail) => {
+        if (requestId === detailRequestId.current) setDetail(itemDetail);
+      })
+      .catch(() => {
+        if (requestId === detailRequestId.current) setDetail(item.raw ?? null);
+      });
+  };
+
+  const closeDetail = () => {
+    detailRequestId.current += 1;
+    setSelectedItem(null);
+    setDetail(null);
+  };
+
+  const isNotification = !!selectedItem &&
+    (selectedItem.kind === 'notification' || normalizeNoticeType(selectedItem.noticeType) === 'notification');
+
+  if (marqueeItems.length === 0 && !selectedItem) return null;
+
+  return (
+    <>
+      {marqueeItems.length > 0 ? <NoticeMarqueeBanner items={marqueeItems} onOpen={openItem} /> : null}
+      {/* Marking the marquee item read removes the banner, so the drawer must outlive it. */}
+      <InboxDetailDrawer
+        fallbackAt={selectedItem?.at}
+        headTitle={selectedItem?.title ?? ''}
+        html={selectedItem?.content || selectedItem?.summary}
+        isNotification={isNotification}
+        onClose={closeDetail}
+        open={!!selectedItem}
+        source={detail ?? selectedItem?.raw ?? { id: 0 }}
+        typeLabel={t(isNotification
+          ? 'system.content.notification'
+          : 'system.content.announcement')}
+      />
+    </>
   );
 }

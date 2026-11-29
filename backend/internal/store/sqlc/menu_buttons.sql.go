@@ -129,6 +129,50 @@ func (q *Queries) ListButtonMenuCodes(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const listButtonRouteLabels = `-- name: ListButtonRouteLabels :many
+SELECT code, name, method, path FROM sys_menu
+WHERE type = 'button' AND deleted_at IS NULL AND method <> '' AND path <> ''
+ORDER BY id
+`
+
+type ListButtonRouteLabelsRow struct {
+	Code   string `json:"code"`
+	Name   string `json:"name"`
+	Method string `json:"method"`
+	Path   string `json:"path"`
+}
+
+// Route labels for audit rows. A button row carries the guarded method/path
+// pattern; the caller resolves perm.<code> in sys_translation for the request
+// language and falls back to the stored Chinese name.
+func (q *Queries) ListButtonRouteLabels(ctx context.Context) ([]ListButtonRouteLabelsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listButtonRouteLabels)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListButtonRouteLabelsRow{}
+	for rows.Next() {
+		var i ListButtonRouteLabelsRow
+		if err := rows.Scan(
+			&i.Code,
+			&i.Name,
+			&i.Method,
+			&i.Path,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMenuCodeIDs = `-- name: ListMenuCodeIDs :many
 
 SELECT code, id FROM sys_menu

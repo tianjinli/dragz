@@ -18,10 +18,9 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { verifyPasswordApi } from '@/api/auth';
 import { AuthCopyright } from '@/components/auth/AuthCopyright';
 import { CheckUpdates } from '@/components/CheckUpdates';
-import { NoticeRealtimeAlerts } from '@/components/NoticeRealtimeAlerts';
 import { PreferencesDrawer } from '@/components/preferences/PreferencesDrawer';
 import { useMixedMenu } from '@/hooks/useMixedMenu';
-import { findMenu, firstLeafPath, flattenMenus, iconNode, isExternalPath, menuAncestors, menuIcon, menuItems, openExternalPath } from '@/router/menu-utils';
+import { fallbackRouteTitle, findMenu, firstLeafPath, flattenMenus, iconNode, isExternalPath, menuAncestors, menuIcon, menuItems, openExternalPath } from '@/router/menu-utils';
 import { LOGOUT_REDIRECT_FLAG, useAuthStore } from '@/stores/auth';
 import { useAccessStore } from '@/stores/access';
 import { useLockScreenStore } from '@/stores/lock-screen';
@@ -339,6 +338,7 @@ export function AdminLayout() {
   const navigate = useNavigate();
   const menus = useAccessStore((state) => state.menus);
   const homePath = useAccessStore((state) => state.userInfo?.homePath);
+  const userInfo = useAccessStore((state) => state.userInfo);
   const accessToken = useAccessStore((state) => state.accessToken);
   const prefs = usePreferencesStore((state) => state.preferences);
   const updatePrefs = usePreferencesStore((state) => state.update);
@@ -347,7 +347,6 @@ export function AdminLayout() {
   const addTab = useTabsStore((state) => state.add);
   const dark = effectiveDark(prefs);
   const semiDarkSidebar = !dark && prefs.theme.semiDarkSidebar;
-  const semiDarkSidebarSub = !dark && prefs.theme.semiDarkSidebarSub;
   const semiDarkHeader = !dark && prefs.theme.semiDarkHeader;
   const isHeaderNavLayout = prefs.app.layout === 'header-nav';
   const isHeaderSidebarNavLayout = prefs.app.layout === 'header-sidebar-nav';
@@ -486,11 +485,13 @@ export function AdminLayout() {
   }, [homePath, location.pathname, navigate, prefs.app.defaultHomePath]);
 
   useEffect(() => {
-    const title = currentMenu?.meta?.title || (location.pathname === '/profile' ? t('profile') : t('shell.page'));
+    const title = currentMenu?.meta?.title || fallbackRouteTitle(location.pathname, t);
     addTab(
       {
-        icon: currentMenu?.meta?.icon || (location.pathname === '/profile' ? 'lucide:user-round' : undefined),
-        key: fullPath,
+        icon: currentMenu?.meta?.icon || (location.pathname === '/profile'
+          ? 'lucide:user-round'
+          : location.pathname === '/messages/mine' ? 'lucide:bell' : undefined),
+        key: location.pathname,
         path: fullPath,
         title,
       },
@@ -557,7 +558,11 @@ export function AdminLayout() {
         } else if (shortcuts.escape) {
           if (store.tabs.length > 1) {
             const active = store.tabs.find((tab) => tab.key === store.activeKey);
-            if (active) navigate(store.close(active.key));
+            if (active) {
+              const targetKey = store.close(active.key);
+              const target = useTabsStore.getState().tabs.find((tab) => tab.key === targetKey);
+              navigate(target?.path || targetKey);
+            }
           }
         }
       }
@@ -759,7 +764,7 @@ export function AdminLayout() {
         className={prefs.app.contentCompact === 'compact' ? 'content-compact' : ''}
         style={{ maxWidth: prefs.app.contentCompact === 'compact' ? prefs.app.contentCompactWidth : undefined }}
       >
-        <CachedViews activePath={fullPath} menus={menus} tabs={tabs} />
+        <CachedViews activePath={location.pathname} menus={menus} tabs={tabs} />
       </div>
     </Content>
   );
@@ -806,7 +811,7 @@ export function AdminLayout() {
     </Layout>
   );
 
-  const watermarkContent = (prefs.app.watermarkContent || '').trim() || prefs.app.name;
+  const watermarkContent = (prefs.app.watermarkContent || '').trim() || userInfo?.realName || userInfo?.username || prefs.app.name;
   const shell = (
     <Layout
       className={`admin-layout layout-${prefs.app.layout}`}
@@ -816,7 +821,6 @@ export function AdminLayout() {
           : undefined
       }
     >
-      <NoticeRealtimeAlerts />
       {headerAboveWorkspace ? header : null}
       {/*
         Force hasSider when only the mixed icon rail is shown (secondary Sider hidden).
@@ -829,15 +833,15 @@ export function AdminLayout() {
             {/* In dual-column layouts the rail is the main sidebar; the
                 adjacent submenu Sider is the sidebar-sub region. */}
             {showMixedRail ? (
-              <SemiDarkScope active={sideMixed ? semiDarkSidebar : semiDarkSidebarSub}>
+              <SemiDarkScope active={semiDarkSidebar}>
                 <div
                   className={`mixed-menu-rail ${
                     mixed.isSidebarMixedNav || mixed.isHeaderMixedNav ? 'mixed-menu-rail-sidebar' : ''
-                  } ${(sideMixed ? semiDarkSidebar : semiDarkSidebarSub) ? 'semi-dark' : ''}`}
+                  } ${semiDarkSidebar ? 'semi-dark' : ''}`}
                   style={{
                     width: prefs.sidebar.mixedWidth,
                     flexBasis: prefs.sidebar.mixedWidth,
-                    ...((sideMixed ? semiDarkSidebar : semiDarkSidebarSub) ? { background: SEMI_DARK_BG } : {}),
+                    ...(semiDarkSidebar ? { background: SEMI_DARK_BG } : {}),
                   }}
                 >
                   <Brand compact />
@@ -863,16 +867,16 @@ export function AdminLayout() {
               </SemiDarkScope>
             ) : null}
             {showSubMenuColumn ? (
-            <SemiDarkScope active={sideMixed ? semiDarkSidebarSub : semiDarkSidebar}>
+            <SemiDarkScope active={semiDarkSidebar}>
               <Sider
-                className={`${(sideMixed ? semiDarkSidebarSub : semiDarkSidebar) ? 'semi-dark' : ''} ${showCollapsedTitle ? 'show-title' : ''}`}
+                className={`${semiDarkSidebar ? 'semi-dark' : ''} ${showCollapsedTitle ? 'show-title' : ''}`}
                 collapsed={collapsed}
                 collapsedWidth={
                   showCollapsedTitle && collapsed
                     ? Math.max(prefs.sidebar.collapseWidth, 80)
                     : prefs.sidebar.collapseWidth
                 }
-                style={(sideMixed ? semiDarkSidebarSub : semiDarkSidebar) ? { background: SEMI_DARK_BG } : undefined}
+                style={semiDarkSidebar ? { background: SEMI_DARK_BG } : undefined}
                 trigger={null}
                 width={siderWidth}
                 onMouseEnter={() => {

@@ -10,6 +10,7 @@ import {
 } from '@/api/lifecycle';
 import { listUsersApi } from '@/api/system';
 import { FormDrawer } from '@/components/FormDrawer';
+import { formFieldTooltip, ValidatedFormItem } from '@/components/FormItemLabel';
 import { ListPagePanel } from '@/components/ListPagePanel';
 import { Page } from '@/components/Page';
 import { TableActionGroup, actionColumnWidth } from '@/components/TableActionGroup';
@@ -195,17 +196,25 @@ export function PlatformOperatorsPage() {
       <FormDrawer
         confirmLoading={saving}
         form={form}
+        initialValues={{}}
         okText={t('platform.operators.grant')}
         open={open}
         title={t('platform.operators.grant')}
         onClose={() => setOpen(false)}
         onOk={() => void submit()}
       >
-        <Form form={form} layout="vertical" preserve={false}>
-          <Form.Item
-            extra={t('platform.operators.userHint')}
+        <Form
+          key={open ? 'operators-open' : 'operators-closed'}
+          form={form}
+          initialValues={{}}
+          layout="vertical"
+          preserve={false}
+        >
+          <ValidatedFormItem
+            defaultPlaceholder={t('platform.operators.userPlaceholder')}
             label={t('platform.operators.user')}
             name="userId"
+            tooltip={formFieldTooltip(t('platform.operators.userHint'))}
             rules={[{ required: true, message: t('platform.operators.userRequired') }]}
           >
             <Select
@@ -216,9 +225,13 @@ export function PlatformOperatorsPage() {
               showSearch
               onSearch={(value) => void searchUsers(value)}
             />
-          </Form.Item>
+          </ValidatedFormItem>
           <Form.Item label={t('platform.operators.note')} name="note">
-            <Input.TextArea maxLength={200} placeholder={t('platform.operators.notePlaceholder')} rows={3} />
+            <Input.TextArea
+              maxLength={200}
+              placeholder={t('common.inputPlaceholder', { label: t('platform.operators.note') })}
+              rows={3}
+            />
           </Form.Item>
         </Form>
       </FormDrawer>

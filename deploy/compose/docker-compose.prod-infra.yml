@@ -1,0 +1,82 @@
+# Production infrastructure for Dragz.
+#
+# PostgreSQL and Redis run on the host, OUTSIDE of k3s, so the cluster can be
+# rebuilt without touching data. k3s pods reach them through selector-less
+# Services whose Endpoints point at the node IP (see k3s/external-db.yaml).
+#
+# Start:
+#   docker compose --project-directory deploy --env-file deploy/.env.prod -f deploy/compose/docker-compose.prod-infra.yml up -d
+#
+# The SQL files only run when the postgres data directory is empty (first boot).
+# Never delete /data/dragz/pg to "upgrade" — take a pg_dump first.
+
+# Explicit project name — the directory is called "deploy", which other stacks
+# on the same host also use, and `down` removes containers by project label.
+name: dragz-prod
+
+services:
+  postgres:
+    # Same baked-bootstrap image as the local stack (deploy/docker/Dockerfile.postgres):
+    # ALL migrations plus the roles/grants script, so a fresh volume gets the
+    # full schema. The repo checkout must exist on this host anyway (compose
+    # runs from it); the image depends on no host-path bind mounts.
+    build:
+      context: ..
+      dockerfile: deploy/docker/Dockerfile.postgres
+    image: dragz-postgres-bootstrap:local
+    container_name: dragz-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${PG_DATABASE}
+      POSTGRES_USER: ${PG_USER}
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+      TZ: Asia/Shanghai
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "${DB_BIND_IP}:5432:5432"
+    volumes:
+      - /data/dragz/pg:/var/lib/postgresql/data
+      # Init scripts are baked into the image and run only on first empty
+      # volume. The roles SQL seeds dev-default passwords; production must
+      # override them afterwards — see APP_DB_PASSWORD etc. in
+      # deploy/.env.prod.example.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER} -d ${PG_DATABASE}"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: dragz-redis
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --requirepass
+      - "${REDIS_PASSWORD}"
+      - --appendonly
+      - "yes"
+      - --save
+      - "60"
+      - "1000"
+    environment:
+      TZ: Asia/Shanghai
+    ports:
+      - "${DB_BIND_IP}:6379:6379"
+    volumes:
+      - /data/dragz/redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD} ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"

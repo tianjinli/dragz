@@ -1,10 +1,12 @@
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRef } from 'react';
+import { createRef, StrictMode } from 'react';
 import type { TableRef } from 'antd/es/table';
 
 import {
   TablePanel,
+  decideAutoScrollY,
+  initialAutoScrollY,
   measureBodyContentHeight,
   measureHeaderGutterPad,
 } from './TablePanel';
@@ -59,6 +61,38 @@ describe('TablePanel (antd sticky Table)', () => {
     expect(container.querySelector('.ant-table-footer')).toHaveTextContent('原生页脚');
     expect(ref.current?.nativeElement).toBe(container.querySelector('.ant-table-wrapper'));
     expect(ref.current?.scrollTo).toBeTypeOf('function');
+  });
+
+  it('does not measure itself outside a list wrapper', () => {
+    const observed: Element[] = [];
+    class NoopResizeObserver {
+      observe(element: Element) { observed.push(element); }
+      disconnect() {}
+      unobserve() {}
+    }
+    vi.stubGlobal('ResizeObserver', NoopResizeObserver);
+    const { container } = render(
+      <TablePanel rowKey="id" dataSource={rows} columns={columns} pagination={false} />,
+    );
+    expect(observed).toEqual([]);
+    expect(container.querySelector('.ant-table-wrapper')).not.toHaveStyle({ height: '100%' });
+    vi.stubGlobal('ResizeObserver', ResizeObserverStub);
+  });
+
+  it('keeps auto-height updates bounded under StrictMode', () => {
+    const { container } = render(
+      <StrictMode>
+        <div className="list-table-main-wrapper">
+          <TablePanel
+            rowKey="id"
+            dataSource={rows}
+            columns={[{ title: '名称', dataIndex: 'name' }]}
+            pagination={false}
+          />
+        </div>
+      </StrictMode>,
+    );
+    expect(container.querySelector('.ant-table-wrapper')).toBeInTheDocument();
   });
 
   it('renders data, empty state, loading and pagination through antd', () => {
@@ -222,6 +256,42 @@ describe('TablePanel (antd sticky Table)', () => {
     expect(baseCss).not.toMatch(/\.ant-table-body(?:-inner)?[\s\S]{0,120}overflow-y:\s*auto/);
   });
 
+  it('starts wide tables in split mode so the horizontal bar never migrates', () => {
+    const wide = Array.from({ length: 8 }, (_, i) => ({
+      title: `c${i}`, dataIndex: `c${i}`, width: 160,
+    }));
+    // 8 * 160 = 1280px: antd must render header + body from the first paint.
+    expect(initialAutoScrollY(wide, false)).toBeGreaterThan(0);
+    expect(initialAutoScrollY([{ title: 'narrow', width: 90 }], false)).toBe(0);
+    // An explicit scroll.y belongs to the caller; do not inject a guess.
+    expect(initialAutoScrollY(wide, true)).toBe(0);
+  });
+
+  it('renders a wide table with a split body on the first paint', () => {
+    const wide = Array.from({ length: 8 }, (_, i) => ({
+      title: `c${i}`, dataIndex: `c${i}`, width: 160,
+    }));
+    const { container } = render(
+      <div className="list-table-main-wrapper" style={{ height: 360 }}>
+        <TablePanel
+          columns={wide} dataSource={[]} pagination={false}
+          scroll={{ x: 'max-content' }} rowKey="id"
+        />
+      </div>,
+    );
+    expect(container.querySelector('.ant-table-body')).not.toBeNull();
+    expect(container.querySelector('.ant-table-content')).toBeNull();
+  });
+
+  it('uses sticky hysteresis so scroll.y does not flip when the gutter appears', () => {
+    const available = 305;
+    expect(decideAutoScrollY(80, available, 0)).toBe(0);
+    expect(decideAutoScrollY(400, available, 0)).toBe(available);
+    // After enable, a split body can momentarily look shorter than available + 1.
+    expect(decideAutoScrollY(300, available, available)).toBe(available);
+    expect(decideAutoScrollY(280, available, available)).toBe(0);
+  });
+
   it('measures body content height from the split body table or flat tbody', () => {
     const split = document.createElement('div');
     const body = document.createElement('div');
@@ -356,12 +426,14 @@ describe('TablePanel (antd sticky Table)', () => {
     vi.stubGlobal('ResizeObserver', MeasuringResizeObserver);
 
     const { container, rerender } = render(
-      <div style={{ height: 360 }}>
+      <div className="list-table-main-wrapper" style={{ height: 360 }}>
         <TablePanel rowKey="id" dataSource={rows} columns={columns} pagination={false} scroll={{ x: 'max-content' }} />
       </div>,
     );
 
     expect(container.querySelector('.list-table-measure-header')).not.toBeNull();
+    const listWrapper = container.querySelector('.list-table-main-wrapper') as HTMLElement;
+    Object.defineProperty(listWrapper, 'clientHeight', { configurable: true, value: 360 });
     const wrapper = container.querySelector('.ant-table-wrapper') as HTMLElement;
     Object.defineProperty(wrapper, 'getBoundingClientRect', {
       value: () => ({ height: 360, width: 800, top: 0, left: 0, bottom: 360, right: 800, x: 0, y: 0, toJSON: () => ({}) }),
@@ -397,7 +469,8 @@ describe('TablePanel (antd sticky Table)', () => {
       expect(container.querySelector('.ant-table-body')).toBeNull();
     });
 
-    tbody.getBoundingClientRect = () =>
+    const overflowTbody = container.querySelector('.ant-table-tbody') as HTMLElement;
+    overflowTbody.getBoundingClientRect = () =>
       ({
         height: 480,
         width: 800,
@@ -409,11 +482,6 @@ describe('TablePanel (antd sticky Table)', () => {
         y: 0,
         toJSON: () => ({}),
       }) as DOMRect;
-    rerender(
-      <div style={{ height: 360 }}>
-        <TablePanel rowKey="id" dataSource={rows} columns={columns} pagination={false} scroll={{ x: 'max-content' }} />
-      </div>,
-    );
     observers.forEach(({ callback, element }) => {
       callback(
         [{ target: element } as ResizeObserverEntry],
@@ -442,6 +510,17 @@ describe('TablePanel (antd sticky Table)', () => {
     );
     expect(baseCss).not.toMatch(
       /\.list-table-scroll-frame[\s\S]*?\.ant-table-bordered[\s\S]*?border-top:\s*0/s,
+    );
+  });
+
+  it('keeps the sticky header copy free of a horizontal scrollbar', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { dirname, resolve } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const base = dirname(fileURLToPath(import.meta.url));
+    const baseCss = readFileSync(resolve(base, '../styles/base.css'), 'utf8');
+    expect(baseCss).toMatch(
+      /\.list-page-table\s+\.ant-table-header\.ant-table-sticky-holder\s*\{[^}]*overflow-x:\s*hidden/s,
     );
   });
 

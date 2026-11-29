@@ -91,7 +91,6 @@ export const defaultPreferences: Preferences = {
     defaultHomePath: '/analytics',
     dynamicTitle: true,
     enableCheckUpdates: true,
-    enableCopyPreferences: true,
     enablePreferences: true,
     enableRefreshToken: true,
     enableStickyPreferencesNavigationBar: true,
@@ -123,7 +122,7 @@ export const defaultPreferences: Preferences = {
     fixedButton: true,
     hidden: false,
     mixedWidth: 80,
-    width: 224,
+    width: 220,
   },
   tabbar: {
     draggable: true,
@@ -139,7 +138,6 @@ export const defaultPreferences: Preferences = {
     showRefresh: true,
     styleType: 'chrome',
     visitHistory: true,
-    wheelable: true,
   },
   theme: {
     builtinType: 'default',
@@ -148,11 +146,10 @@ export const defaultPreferences: Preferences = {
     colorSuccess: 'hsl(144 57% 58%)',
     colorWarning: 'hsl(42 84% 61%)',
     fontSize: 16,
-    mode: 'dark',
+    mode: 'auto',
     radius: '0.5',
     semiDarkHeader: false,
     semiDarkSidebar: false,
-    semiDarkSidebarSub: false,
   },
   transition: { enable: true, loading: true, name: 'fade-slide', progress: true },
   // widget positions/order match apps/web-antd/src/preferences.ts overrides

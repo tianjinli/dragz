@@ -12,8 +12,11 @@ import { useTabsStore } from '@/stores/tabs';
 import type { MenuRoute, TabDefinition } from '@/types';
 
 function componentFor(path: string, menus: MenuRoute[]) {
-  if (path.split('?')[0] === '/profile') return pageMap['/profile/index'];
-  const menu = findMenu(menus, path.split('?')[0]!);
+  const pathname = path.split('?')[0]!;
+  // Inbox stays reachable from the header bell after 我的消息 left the sidebar.
+  if (pathname === '/profile') return pageMap['/profile/index'];
+  if (pathname === '/messages/mine') return pageMap['/system/message/index'];
+  const menu = findMenu(menus, pathname);
   return menu?.component ? pageMap[menu.component] : undefined;
 }
 
@@ -31,7 +34,7 @@ function PageNode({
   const pathname = tab.path.split('?')[0]!;
   const Component = componentFor(tab.path, menus);
   const menu = findMenu(menus, pathname);
-  const isProfile = pathname === '/profile';
+  const isFixedRoute = pathname === '/profile' || pathname === '/messages/mine';
 
   return (
     <div className={transition.enable ? `transition-${transition.name}` : undefined} key={refreshKey}>
@@ -49,7 +52,7 @@ function PageNode({
           <Component />
         ) : menu ? (
           <UnknownComponentPage component={menu.component} />
-        ) : isProfile ? (
+        ) : isFixedRoute ? (
           <NotFoundPage />
         ) : (
           <ForbiddenPage />

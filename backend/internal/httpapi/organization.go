@@ -9,6 +9,8 @@ import (
 
 	"dragz-admin/backend/internal/app"
 	"dragz-admin/backend/internal/store"
+
+	"github.com/zeromicro/go-zero/core/logx"
 )
 
 type saveDepartmentRequest struct {
@@ -114,7 +116,7 @@ func updateDepartmentHandler(ctx *app.Context) http.HandlerFunc {
 func departmentInput(req saveDepartmentRequest) store.SaveDepartmentInput {
 	return store.SaveDepartmentInput{
 		ParentID: req.ParentID, Code: strings.TrimSpace(req.Code), Name: strings.TrimSpace(req.Name),
-		Remark: strings.TrimSpace(req.Remark),
+		Remark:       strings.TrimSpace(req.Remark),
 		LeaderUserID: req.LeaderUserID, Sort: req.Sort, Status: req.Status,
 	}
 }
@@ -348,6 +350,14 @@ func writeOrganizationError(w http.ResponseWriter, r *http.Request, err error, s
 		errors.Is(err, store.ErrProtected):
 		fail(w, r, http.StatusConflict, 40905, "errors.org.invalid_relation", data)
 	default:
+		// 50000 is the generic fallback; keep the underlying cause in the
+		// server log so a failed department save is diagnosable without
+		// exposing database details to the client.
+		logx.Errorw("department operation failed",
+			logx.Field("path", r.URL.Path),
+			logx.Field("method", r.Method),
+			logx.Field("error", err.Error()),
+		)
 		fail(w, r, http.StatusInternalServerError, 50000, "errors.org.failed", data)
 	}
 }

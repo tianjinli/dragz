@@ -27,7 +27,6 @@ import {
   UserRound,
   UserRoundCog,
   Users,
-  Webhook,
   Wrench,
 } from 'lucide-react';
 import { icons as lucideIconsSource } from 'lucide-react';
@@ -63,7 +62,6 @@ const iconMap: Record<string, React.ComponentType<{ size?: number }>> = {
   'user-round': UserRound,
   'user-round-cog': UserRoundCog,
   users: Users,
-  webhook: Webhook,
   wrench: Wrench,
 };
 
@@ -71,10 +69,8 @@ const rootIconByPath: Record<string, string> = {
   '/analytics': 'layout-dashboard',
   '/organization': 'shield-check',
   '/settings': 'settings',
-  '/messages': 'bell',
-  '/files': 'folder-open',
-  '/security': 'shield',
-  '/tools': 'wrench',
+  '/operations': 'shield',
+  '/platform': 'layers',
 };
 
 /* i18n-exempt-start: these needles match backend menu titles (data, not UI copy) */
@@ -85,18 +81,14 @@ const rootIconHints: Array<[string, string]> = [
   ['组织', 'shield-check'],
   ['权限', 'shield-check'],
   ['organization', 'shield-check'],
+  ['系统管理', 'settings'],
   ['设置', 'settings'],
   ['settings', 'settings'],
-  ['消息', 'bell'],
-  ['通知', 'bell'],
-  ['message', 'bell'],
-  ['文件', 'folder-open'],
-  ['file', 'folder-open'],
-  ['安全', 'shield'],
+  ['运维', 'shield'],
   ['审计', 'shield'],
-  ['security', 'shield'],
-  ['工具', 'wrench'],
-  ['tool', 'wrench'],
+  ['operations', 'shield'],
+  ['平台', 'layers'],
+  ['platform', 'layers'],
 ];
 /* i18n-exempt-end */
 
@@ -179,6 +171,12 @@ export function menuTitlesByPath(menus: MenuRoute[]): Record<string, string> {
     if (menu.meta?.title) titles[menu.path] = menu.meta.title;
   }
   return titles;
+}
+
+export function fallbackRouteTitle(pathname: string, t: (key: string) => string) {
+  if (pathname === '/profile') return t('profile');
+  if (pathname === '/messages/mine') return t('system.content.myMessages');
+  return t('shell.page');
 }
 
 /** Deepest first leaf under a menu (child → grandchild → …). */

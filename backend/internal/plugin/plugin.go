@@ -99,12 +99,6 @@ type Route struct {
 	// Platform restricts the route to a platform operator or a super administrator.
 	// It does not create a permission button.
 	Platform bool
-	// OpenScopes lists API-token scopes that may call this route. The guard
-	// allows the request when the token includes any listed scope, the blanket
-	// scope "open", or "*". Empty means the route is not on the open API.
-	// JWT callers have no token scopes and are rejected. Like Platform, this
-	// does not create a permission button.
-	OpenScopes []string
 	// AnyOf grants access when ANY of the codes matches (see requireAnyPermission).
 	AnyOf []string
 	// FeatureKey gates the route behind a plugin/tenant feature switch

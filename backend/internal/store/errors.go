@@ -10,6 +10,9 @@ import (
 var (
 	// ErrNotFound means the row does not exist or is soft deleted.
 	ErrNotFound = errors.New("not found")
+	// ErrPasswordConflict means the stored password hash changed since the
+	// caller read it, so a compare-and-swap password update lost the race.
+	ErrPasswordConflict = errors.New("password changed concurrently")
 	// ErrDuplicateEntry wraps a unique-constraint violation together with the driver error.
 	ErrDuplicateEntry = errors.New("duplicate entry")
 	// ErrProtected means the row is seeded or otherwise owned by the system.
@@ -83,11 +86,6 @@ var (
 	// presented again. The caller must revoke the whole rotation family: this is
 	// the signature of a stolen token being replayed.
 	ErrTokenReused = errors.New("refresh token was already used")
-	// ErrTokenExpired means an opaque token is past its expiry.
-	ErrTokenExpired = errors.New("token has expired")
-	// ErrIPNotAllowed means the caller's address is outside the token's
-	// allowlist.
-	ErrIPNotAllowed = errors.New("client IP is not allowed for this token")
 	// ErrOAuthSubjectMissing means the provider returned no subject id, so no
 	// identity can be resolved.
 	ErrOAuthSubjectMissing = errors.New("external user id is missing")

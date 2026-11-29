@@ -17,8 +17,8 @@ SELECT COUNT(*) FROM sys_user WHERE deleted_at IS NULL;
 
 -- name: CreateBootstrapAdmin :one
 INSERT INTO sys_user
-  (department_id, username, password_hash, display_name, status, is_super_admin, must_change_password)
-VALUES (1, $1, $2, 'Administrator', 1, 1, 1)
+  (username, password_hash, display_name, status, is_super_admin, must_change_password)
+VALUES ($1, $2, 'Administrator', 1, 1, 0)
 RETURNING id;
 
 -- name: InsertUserRole :exec
@@ -31,10 +31,13 @@ SET display_name = $1, email = $2, mobile = $3, avatar_file_id = $4, updated_at 
 WHERE id = $6 AND deleted_at IS NULL;
 
 -- name: ChangeSelfPassword :execrows
+-- The old hash is part of the predicate so two concurrent submissions (or an
+-- admin reset landing between the handler's read and this write) cannot both
+-- succeed: the loser sees zero affected rows and must re-authenticate.
 UPDATE sys_user
 SET password_hash = $1, must_change_password = 0, password_changed_at = NOW(),
   failed_login_count = 0, locked_until = NULL, token_version = token_version + 1, updated_at = NOW()
-WHERE id = $2 AND deleted_at IS NULL;
+WHERE id = $2 AND password_hash = $3 AND deleted_at IS NULL;
 
 -- name: IncrementFailedLogin :exec
 UPDATE sys_user SET failed_login_count = failed_login_count + 1
@@ -110,10 +113,10 @@ UPDATE sys_user SET deleted_at = NOW(), status = 0, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL AND is_super_admin = FALSE;
 
 -- name: ResetUserPassword :execrows
-UPDATE sys_user SET password_hash = $1, must_change_password = 1,
+UPDATE sys_user SET password_hash = $1, must_change_password = $2,
   password_changed_at = NOW(), failed_login_count = 0, locked_until = NULL,
   token_version = token_version + 1
-WHERE id = $2 AND deleted_at IS NULL AND is_super_admin = FALSE;
+WHERE id = $3 AND deleted_at IS NULL AND is_super_admin = FALSE;
 
 -- name: ClearFailedLogin :exec
 UPDATE sys_user SET failed_login_count = 0, locked_until = NULL, updated_at = NOW()
@@ -182,7 +185,6 @@ WHERE u.deleted_at IS NULL
   )
   AND (sqlc.narg('keyword_pattern')::text IS NULL OR (
     u.username LIKE sqlc.narg('keyword_pattern')
-    OR u.display_name LIKE sqlc.narg('keyword_pattern')
     OR u.mobile LIKE sqlc.narg('keyword_pattern')))
   AND (sqlc.narg('department_id')::bigint IS NULL OR u.department_id = sqlc.narg('department_id'))
   AND (sqlc.narg('status')::smallint IS NULL OR u.status = sqlc.narg('status'))
@@ -230,7 +232,6 @@ WHERE u.deleted_at IS NULL
   )
   AND (sqlc.narg('keyword_pattern')::text IS NULL OR (
     u.username LIKE sqlc.narg('keyword_pattern')
-    OR u.display_name LIKE sqlc.narg('keyword_pattern')
     OR u.mobile LIKE sqlc.narg('keyword_pattern')))
   AND (sqlc.narg('department_id')::bigint IS NULL OR u.department_id = sqlc.narg('department_id'))
   AND (sqlc.narg('status')::smallint IS NULL OR u.status = sqlc.narg('status'))

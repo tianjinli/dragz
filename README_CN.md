@@ -56,14 +56,14 @@ frontend/admin/       管理后台
 
 ## 快速开始
 
-需要 Docker Desktop（或任意 compose 运行时）+ Git Bash。
+需要 Linux 上的 Docker Engine + Compose 和 Bash。Windows 必须在 WSL2 内运行全部脚本；不支持 Git Bash、Windows 原生可执行文件或 macOS。宿主机重启后端需要 Linux Go 工具链，admin-ui 需要 Linux Node.js 可执行文件。
 
 ```bash
-bash deploy/up.sh            # 全栈：构建前端、起 postgres/redis/api/web
-bash deploy/ps.sh            # 状态 + 健康探针
-bash deploy/logs.sh          # 跟随日志
-bash deploy/down.sh          # 停止，保留数据卷
-bash deploy/reset.sh         # 清库重建
+bash deploy/scripts/up.sh            # 全栈：构建前端、起 postgres/redis/api/web
+bash deploy/scripts/ps.sh            # 状态 + 健康探针
+bash deploy/scripts/logs.sh          # 跟随日志
+bash deploy/scripts/down.sh          # 停止，保留数据卷
+bash deploy/scripts/reset.sh         # 清库重建
 ```
 
 启动后：
@@ -73,12 +73,12 @@ bash deploy/reset.sh         # 清库重建
 - 指标（Prometheus 文本格式）<http://127.0.0.1:5280/api/metrics>，需在配置里打开 `Metrics.Enabled`
 - 默认账号 `admin` / `Dragz123`（首次登录强制改密）
 
-端口被占用时用 `deploy/ports.override.yml` 改映射，不要改仓库里的 compose。细节见 [deploy/README_CN.md](deploy/README_CN.md)。
+端口被占用时用 `deploy/compose/ports.override.yml` 改映射，不要改仓库里的 compose。细节见 [deploy/README_CN.md](deploy/README_CN.md)。
 
 ## 本地开发（不用容器跑后端）
 
 ```bash
-bash deploy/dev-infra.sh                 # 只起 postgres + redis
+bash deploy/dev/install-infra.sh                 # 只起 postgres + redis
 
 cd backend
 go run ./cmd/admin-api -f etc/admin-api.yaml

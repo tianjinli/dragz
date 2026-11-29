@@ -134,27 +134,6 @@ func (q *Queries) GetNotificationForUser(ctx context.Context, arg GetNotificatio
 	return i, err
 }
 
-const isNotifyChannelEnabled = `-- name: IsNotifyChannelEnabled :one
-SELECT COALESCE((
-  SELECT (enabled = 1)
-  FROM sys_user_notify_pref
-  WHERE user_id = $1 AND channel = $2
-), TRUE)::boolean AS enabled
-`
-
-type IsNotifyChannelEnabledParams struct {
-	UserID  uint64 `json:"user_id"`
-	Channel string `json:"channel"`
-}
-
-// Missing preference means the channel is on. enabled = 0 is the only off state.
-func (q *Queries) IsNotifyChannelEnabled(ctx context.Context, arg IsNotifyChannelEnabledParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, isNotifyChannelEnabled, arg.UserID, arg.Channel)
-	var enabled bool
-	err := row.Scan(&enabled)
-	return enabled, err
-}
-
 const listMyNotifications = `-- name: ListMyNotifications :many
 SELECT id, user_id, channel, title, content, biz_type, biz_id, read_at, created_at
 FROM sys_notification
@@ -271,48 +250,6 @@ func (q *Queries) ListNoticeAudienceUserIDs(ctx context.Context, noticeID int64)
 	return items, nil
 }
 
-const listNotifyPrefsForUser = `-- name: ListNotifyPrefsForUser :many
-SELECT user_id, channel, enabled, updated_at
-FROM sys_user_notify_pref
-WHERE user_id = $1
-ORDER BY channel
-`
-
-type ListNotifyPrefsForUserRow struct {
-	UserID    uint64    `json:"user_id"`
-	Channel   string    `json:"channel"`
-	Enabled   int16     `json:"enabled"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
-
-func (q *Queries) ListNotifyPrefsForUser(ctx context.Context, userID uint64) ([]ListNotifyPrefsForUserRow, error) {
-	rows, err := q.db.QueryContext(ctx, listNotifyPrefsForUser, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListNotifyPrefsForUserRow{}
-	for rows.Next() {
-		var i ListNotifyPrefsForUserRow
-		if err := rows.Scan(
-			&i.UserID,
-			&i.Channel,
-			&i.Enabled,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const markAllNotificationsRead = `-- name: MarkAllNotificationsRead :execrows
 UPDATE sys_notification
 SET read_at = NOW()
@@ -350,22 +287,4 @@ func (q *Queries) MarkNotificationRead(ctx context.Context, arg MarkNotification
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const upsertNotifyPref = `-- name: UpsertNotifyPref :exec
-INSERT INTO sys_user_notify_pref (user_id, channel, enabled, updated_at, updated_by)
-VALUES ($1, $2, $3, NOW(), $1)
-ON CONFLICT (user_id, channel) DO UPDATE
-SET enabled = EXCLUDED.enabled, updated_at = NOW(), updated_by = EXCLUDED.updated_by
-`
-
-type UpsertNotifyPrefParams struct {
-	UserID  uint64 `json:"user_id"`
-	Channel string `json:"channel"`
-	Enabled int16  `json:"enabled"`
-}
-
-func (q *Queries) UpsertNotifyPref(ctx context.Context, arg UpsertNotifyPrefParams) error {
-	_, err := q.db.ExecContext(ctx, upsertNotifyPref, arg.UserID, arg.Channel, arg.Enabled)
-	return err
 }

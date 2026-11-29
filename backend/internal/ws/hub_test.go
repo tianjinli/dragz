@@ -113,6 +113,83 @@ func TestHubPushDeliversLocallyAndSkipsOwnOrigin(t *testing.T) {
 	}
 }
 
+func TestHubPushTenantBroadcastsWithoutUserIDs(t *testing.T) {
+	hub := newHub(nil)
+	published := &recordingPublisher{}
+	hub.remote = published
+	defer hub.Close()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hub.HandleHTTP(w, r, 1, 7)
+	}))
+	defer server.Close()
+
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer conn.Close()
+
+	incoming := make(chan []byte, 4)
+	go func() {
+		for {
+			_, msg, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			incoming <- msg
+		}
+	}()
+
+	payload := map[string]any{"type": "notice", "data": map[string]any{"id": float64(3)}}
+	want, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal payload: %v", err)
+	}
+	// Other tenants must not receive this broadcast.
+	if err := hub.PushTenant(2, payload); err != nil {
+		t.Fatalf("PushTenant other tenant: %v", err)
+	}
+	expectQuiet(t, incoming)
+	if err := hub.PushTenant(1, payload); err != nil {
+		t.Fatalf("PushTenant: %v", err)
+	}
+	got := readOne(t, incoming)
+	if string(got) != string(want) {
+		t.Fatalf("socket message = %s, want %s", got, want)
+	}
+
+	published.mu.Lock()
+	if len(published.bodies) != 2 {
+		published.mu.Unlock()
+		t.Fatalf("published %d envelopes, want 2", len(published.bodies))
+	}
+	raw := append([]byte(nil), published.bodies[len(published.bodies)-1]...)
+	published.mu.Unlock()
+
+	var env envelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatalf("envelope: %v", err)
+	}
+	if env.Scope != scopeTenant {
+		t.Fatalf("scope = %q, want %q", env.Scope, scopeTenant)
+	}
+	if len(env.UserIDs) != 0 {
+		t.Fatalf("userIds = %v, want empty", env.UserIDs)
+	}
+
+	// Own origin is dropped even for broadcasts.
+	hub.accept(env)
+	expectQuiet(t, incoming)
+
+	env.Origin = "other-process"
+	hub.accept(env)
+	got = readOne(t, incoming)
+	if string(got) != string(want) {
+		t.Fatalf("foreign broadcast envelope = %s, want %s", got, want)
+	}
+}
+
 func readOne(t *testing.T, incoming <-chan []byte) []byte {
 	t.Helper()
 	select {

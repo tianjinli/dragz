@@ -5,8 +5,8 @@
 -- omits tenant_id lands in tenant 1 even when the request belongs to another
 -- tenant. Dropping the default makes every write state its tenant explicitly.
 --
--- The same conversion is repeated at the top of bootstrapStatements because
--- a fresh database only runs 001_system_init.sql at image build time.
+-- The same conversion is repeated at the top of bootstrapStatements as a
+-- belt-and-suspenders for databases that predate the migration chain.
 BEGIN;
 
 DO $$
@@ -17,8 +17,8 @@ BEGIN
     'sys_department', 'sys_position', 'sys_user_position', 'sys_role',
     'sys_user_role', 'sys_role_department', 'sys_role_menu', 'sys_dict_type',
     'sys_dict_item', 'sys_file', 'sys_file_reference', 'sys_notice',
-    'sys_notice_read', 'sys_notification', 'sys_user_notify_pref', 'sys_api_token',
-    'sys_operation_log', 'sys_error_log', 'sys_webhook', 'sys_scheduled_job',
+    'sys_notice_read', 'sys_notification', 'sys_user_notify_pref',
+    'sys_operation_log', 'sys_error_log', 'sys_scheduled_job',
     'sys_job_log', 'sys_outbox'
   ]
   LOOP

@@ -11,8 +11,7 @@ import (
 )
 
 // Default per-minute budgets. They are deliberately generous: the limiter is
-// a safety net against floods and credential stuffing, not a usage plan. The
-// metered API quota is a separate mechanism (see the open API handlers).
+// a safety net against floods and credential stuffing, not a usage plan.
 const (
 	// anonymousRateLimit is the default for public routes that do not set
 	// their own budget.

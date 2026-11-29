@@ -4,9 +4,12 @@
 #   sudo bash deploy/k3s/scripts/deploy-app.sh
 #
 # Idempotent: safe to re-run after pushing new images.
-set -euo pipefail
+set -Eeuo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091
+source "$SCRIPT_DIR/../../scripts/common.sh"
 
-REPO_DIR="${REPO_DIR:-/opt/dragz}"
+REPO_DIR="${REPO_DIR:-$ROOT_DIR}"
 ENV_FILE="${ENV_FILE:-$REPO_DIR/deploy/.env.prod}"
 K8S_DIR="$REPO_DIR/deploy/k3s"
 NS=dragz-prod
@@ -17,6 +20,8 @@ if [ ! -f "$ENV_FILE" ]; then
 fi
 
 cd "$REPO_DIR"
+DEPLOY_DIR="$REPO_DIR/deploy"
+ROOT_DIR="$REPO_DIR"
 set -a
 # shellcheck disable=SC1090
 . "$ENV_FILE"
@@ -26,10 +31,29 @@ APP_TAG="${APP_TAG:-v1.0.1}"
 NODE_IP="${DB_BIND_IP:-$(hostname -I | awk '{print $1}')}"
 PG_HOST="dragz-postgres.${NS}.svc.cluster.local"
 REDIS_HOST="dragz-redis.${NS}.svc.cluster.local"
-DSN="postgres://${PG_USER}:${PG_PASSWORD}@${PG_HOST}:5432/${PG_DATABASE}?sslmode=disable"
+# RLS identities (see deploy/postgres-init.sql). The app must not
+# connect as the superuser: superusers are exempt from row-level security.
+APP_DB_USER="${APP_DB_USER:-dragz_app}"
+APP_DB_PASSWORD="${APP_DB_PASSWORD:-dragz_app}"
+MIGRATE_DB_USER="${MIGRATE_DB_USER:-dragz_migrate}"
+MIGRATE_DB_PASSWORD="${MIGRATE_DB_PASSWORD:-dragz_migrate}"
+PLATFORM_DB_USER="${PLATFORM_DB_USER:-dragz_platform}"
+PLATFORM_DB_PASSWORD="${PLATFORM_DB_PASSWORD:-dragz_platform}"
+DSN="postgres://${APP_DB_USER}:${APP_DB_PASSWORD}@${PG_HOST}:5432/${PG_DATABASE}?sslmode=disable"
+MIGRATE_DSN="postgres://${MIGRATE_DB_USER}:${MIGRATE_DB_PASSWORD}@${PG_HOST}:5432/${PG_DATABASE}?sslmode=disable"
+PLATFORM_DSN="postgres://${PLATFORM_DB_USER}:${PLATFORM_DB_PASSWORD}@${PG_HOST}:5432/${PG_DATABASE}?sslmode=disable"
 
 echo "==> Starting host infrastructure (Postgres + Redis), node IP ${NODE_IP}"
-docker compose --env-file "$ENV_FILE" -f deploy/docker-compose.prod-infra.yml up -d
+run_compose docker-compose.prod-infra.yml -- --env-file "$ENV_FILE" up -d
+
+echo "==> Ensuring RLS roles exist (postgres-init.sql is idempotent)"
+# Volumes created before postgres-init.sql was mounted never ran it; re-running
+# the script is a no-op once the roles exist.
+if docker ps --format '{{.Names}}' | grep -q '^dragz-postgres$'; then
+  docker exec -i dragz-postgres psql -U "${PG_USER}" -d "${PG_DATABASE}" \
+    -v ON_ERROR_STOP=1 < deploy/postgres-init.sql \
+    || echo "WARN: role bootstrap failed — check that the roles exist before relying on RLS"
+fi
 
 echo "==> Namespace + middleware"
 kubectl apply -f "$K8S_DIR/namespace.yaml"
@@ -42,7 +66,11 @@ kubectl -n "$NS" create configmap dragz-config \
 echo "==> Application secret"
 kubectl -n "$NS" create secret generic dragz-app-secrets \
   --from-literal=ADMIN_DB_DSN="$DSN" \
+  --from-literal=ADMIN_MIGRATE_DSN="$MIGRATE_DSN" \
+  --from-literal=ADMIN_PLATFORM_DSN="$PLATFORM_DSN" \
   --from-literal=JOBS_DB_DSN="$DSN" \
+  --from-literal=JOBS_MIGRATE_DSN="$MIGRATE_DSN" \
+  --from-literal=JOBS_PLATFORM_DSN="$PLATFORM_DSN" \
   --from-literal=REDIS_ADDR="${REDIS_HOST}:6379" \
   --from-literal=REDIS_PASSWORD="${REDIS_PASSWORD}" \
   --from-literal=ADMIN_AUTH_SECRET="${ADMIN_AUTH_SECRET}" \

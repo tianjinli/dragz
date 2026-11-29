@@ -165,7 +165,9 @@ func (r *AuthRepository) UpdateSelfProfile(ctx context.Context, userID uint64, d
 }
 
 // ChangeSelfPassword replaces the password hash and revokes every refresh token of the user, so other devices are logged out.
-func (r *AuthRepository) ChangeSelfPassword(ctx context.Context, userID uint64, passwordHash string) error {
+// oldHash is part of the UPDATE predicate: a concurrent change (or an admin
+// reset) makes this compare-and-swap fail instead of overwriting the winner.
+func (r *AuthRepository) ChangeSelfPassword(ctx context.Context, userID uint64, oldHash, passwordHash string) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -173,13 +175,13 @@ func (r *AuthRepository) ChangeSelfPassword(ctx context.Context, userID uint64, 
 	defer func() { _ = tx.Rollback() }()
 	q := r.qtx(tx)
 	affected, err := q.ChangeSelfPassword(ctx, sqlcstore.ChangeSelfPasswordParams{
-		PasswordHash: passwordHash, ID: int64(userID),
+		PasswordHash: passwordHash, ID: int64(userID), PasswordHash_2: oldHash,
 	})
 	if err != nil {
 		return err
 	}
 	if affected != 1 {
-		return ErrNotFound
+		return ErrPasswordConflict
 	}
 	if err := q.RevokeUserRefreshTokens(ctx, sqlcstore.RevokeUserRefreshTokensParams{
 		RevokeReason: "password changed", UserID: userID,
@@ -243,22 +245,25 @@ func (r *AuthRepository) RecordLoginSuccess(ctx context.Context, userID uint64, 
 	return tx.Commit()
 }
 
-// SaveRefreshToken stores a refresh token issued by an interactive login.
+// SaveRefreshToken stores a refresh token issued by an interactive login and
+// returns the new session row id (embedded in the access JWT as sid).
 // tenantID is recorded so a later refresh stays in the tenant the user logged
 // into instead of falling back to their first membership.
-func (r *AuthRepository) SaveRefreshToken(ctx context.Context, userID, tenantID uint64, tokenHash, familyID, deviceID, deviceName, ip, userAgent string, expiresAt time.Time) error {
-	return r.queries.InsertRefreshToken(ctx, sqlcstore.InsertRefreshTokenParams{
+func (r *AuthRepository) SaveRefreshToken(ctx context.Context, userID, tenantID uint64, tokenHash, familyID, deviceID, deviceName, ip, userAgent string, expiresAt time.Time) (uint64, error) {
+	id, err := r.queries.InsertRefreshToken(ctx, sqlcstore.InsertRefreshTokenParams{
 		UserID: userID, TenantID: optionalUint64Null(tenantID), TokenHash: tokenHash, FamilyID: familyID,
 		DeviceID: deviceID, DeviceName: deviceName, Ip: ip, UserAgent: userAgent, ExpiresAt: expiresAt,
 	})
+	return uint64(id), err
 }
 
 // SaveExternalRefreshToken stores a refresh token issued through an external identity provider, recording which method was used.
-func (r *AuthRepository) SaveExternalRefreshToken(ctx context.Context, userID, tenantID uint64, tokenHash, familyID, loginMethod, ip, userAgent string, expiresAt time.Time) error {
-	return r.queries.InsertExternalRefreshToken(ctx, sqlcstore.InsertExternalRefreshTokenParams{
+func (r *AuthRepository) SaveExternalRefreshToken(ctx context.Context, userID, tenantID uint64, tokenHash, familyID, loginMethod, ip, userAgent string, expiresAt time.Time) (uint64, error) {
+	id, err := r.queries.InsertExternalRefreshToken(ctx, sqlcstore.InsertExternalRefreshTokenParams{
 		UserID: userID, TenantID: optionalUint64Null(tenantID), TokenHash: tokenHash, FamilyID: familyID,
 		LoginMethod: loginMethod, Ip: ip, UserAgent: userAgent, ExpiresAt: expiresAt,
 	})
+	return uint64(id), err
 }
 
 // FindRefreshSession resolves a refresh token by hash.
@@ -267,34 +272,52 @@ func (r *AuthRepository) FindRefreshSession(ctx context.Context, tokenHash strin
 	if err != nil {
 		return RefreshSession{}, err
 	}
-	return RefreshSession{
-		ID: uint64(row.ID), UserID: row.UserID, TenantID: row.TenantID, Username: row.Username,
-		TokenHash: row.TokenHash, FamilyID: row.FamilyID, ExpiresAt: row.ExpiresAt, RevokedAt: row.RevokedAt,
-	}, nil
+	return refreshSessionFromRow(row.ID, row.UserID, row.TenantID, row.Username, row.TokenHash, row.FamilyID, row.ExpiresAt, row.RevokedAt), nil
 }
 
-// RotateRefreshToken marks the old token used and inserts its replacement in one transaction. If the old row was already rotated, ErrTokenReused is returned and the caller must revoke the whole family.
-func (r *AuthRepository) RotateRefreshToken(ctx context.Context, oldID uint64, userID, tenantID uint64, tokenHash, familyID, deviceID, deviceName, ip, userAgent string, expiresAt time.Time) error {
+// FindRefreshSessionByID resolves a refresh token by primary key (access JWT sid).
+func (r *AuthRepository) FindRefreshSessionByID(ctx context.Context, sessionID uint64) (RefreshSession, error) {
+	row, err := r.queries.FindRefreshSessionByID(ctx, int64(sessionID))
+	if err != nil {
+		return RefreshSession{}, err
+	}
+	return refreshSessionFromRow(row.ID, row.UserID, row.TenantID, row.Username, row.TokenHash, row.FamilyID, row.ExpiresAt, row.RevokedAt), nil
+}
+
+func refreshSessionFromRow(id int64, userID uint64, tenantID sql.NullInt64, username, tokenHash, familyID string, expiresAt time.Time, revokedAt sql.NullTime) RefreshSession {
+	return RefreshSession{
+		ID: uint64(id), UserID: userID, TenantID: tenantID, Username: username,
+		TokenHash: tokenHash, FamilyID: familyID, ExpiresAt: expiresAt, RevokedAt: revokedAt,
+	}
+}
+
+// RotateRefreshToken marks the old token used and inserts its replacement in one transaction.
+// It returns the new session row id. If the old row was already rotated, ErrTokenReused is returned and the caller must revoke the whole family.
+func (r *AuthRepository) RotateRefreshToken(ctx context.Context, oldID uint64, userID, tenantID uint64, tokenHash, familyID, deviceID, deviceName, ip, userAgent string, expiresAt time.Time) (uint64, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := r.qtx(tx)
 	affected, err := q.MarkRefreshTokenRotated(ctx, int64(oldID))
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if affected != 1 {
-		return ErrTokenReused
+		return 0, ErrTokenReused
 	}
-	if err := q.InsertRefreshToken(ctx, sqlcstore.InsertRefreshTokenParams{
+	id, err := q.InsertRefreshToken(ctx, sqlcstore.InsertRefreshTokenParams{
 		UserID: userID, TenantID: optionalUint64Null(tenantID), TokenHash: tokenHash, FamilyID: familyID,
 		DeviceID: deviceID, DeviceName: deviceName, Ip: ip, UserAgent: userAgent, ExpiresAt: expiresAt,
-	}); err != nil {
-		return err
+	})
+	if err != nil {
+		return 0, err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return uint64(id), nil
 }
 
 // RevokeRefreshToken revokes one refresh token by hash. Same as RevokeSession:

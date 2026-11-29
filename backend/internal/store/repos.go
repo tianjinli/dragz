@@ -18,8 +18,9 @@ type AuthStore interface {
 	RecordLoginFailure(ctx context.Context, username, ip, userAgent, reason string, lockUntil *time.Time) error
 	RecordLoginSuccess(ctx context.Context, userID uint64, username, ip, userAgent string) error
 	ClearLoginFailures(ctx context.Context, userID uint64) error
-	SaveRefreshToken(ctx context.Context, userID, tenantID uint64, tokenHash, familyID, deviceID, deviceName, ip, userAgent string, expiresAt time.Time) error
+	SaveRefreshToken(ctx context.Context, userID, tenantID uint64, tokenHash, familyID, deviceID, deviceName, ip, userAgent string, expiresAt time.Time) (uint64, error)
 	FindRefreshSession(ctx context.Context, tokenHash string) (RefreshSession, error)
+	FindRefreshSessionByID(ctx context.Context, sessionID uint64) (RefreshSession, error)
 	ForceLogoutUser(ctx context.Context, userID uint64) error
 	FeatureEnabled(ctx context.Context, key string, defaultValue bool) (bool, error)
 	UserRoleIDs(ctx context.Context, userID, tenantID uint64) ([]uint64, error)
@@ -37,9 +38,9 @@ type UserStore interface {
 	CreateUser(ctx context.Context, input SaveUserInput) (uint64, error)
 	UpdateUser(ctx context.Context, userID uint64, input SaveUserInput) error
 	DeleteUser(ctx context.Context, userID uint64) error
-	ResetUserPassword(ctx context.Context, userID uint64, passwordHash string) error
+	ResetUserPassword(ctx context.Context, userID uint64, passwordHash string, mustChangePassword bool) error
 	UpdateSelfProfile(ctx context.Context, userID uint64, displayName, email, mobile string, avatarFileID sql.NullInt64) error
-	ChangeSelfPassword(ctx context.Context, userID uint64, passwordHash string) error
+	ChangeSelfPassword(ctx context.Context, userID uint64, oldHash, passwordHash string) error
 }
 
 // JobStore covers scheduled jobs and job logs.

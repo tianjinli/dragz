@@ -50,16 +50,30 @@ CREATE OR REPLACE FUNCTION app_check_department_parent_tenant()
 RETURNS trigger
 LANGUAGE plpgsql
 AS $$
+DECLARE
+  current_tenant BIGINT;
 BEGIN
   IF NEW.parent_id IS NULL OR NEW.parent_id = 0 THEN
     RETURN NEW;
   END IF;
+  -- Trigger names sort alphabetically: trg_department_parent_tenant runs
+  -- before trg_fill_tenant_id, so NEW.tenant_id is still NULL on a normal
+  -- INSERT. Resolve the tenant from the session before comparing parents,
+  -- otherwise every child insert is rejected as "outside tenant <NULL>".
+  current_tenant := NEW.tenant_id;
+  IF current_tenant IS NULL OR current_tenant = 0 THEN
+    current_tenant := app_current_tenant_id();
+  END IF;
+  IF current_tenant IS NULL OR current_tenant = 0 THEN
+    -- Let app_fill_tenant_id (or the NOT NULL column) report a missing tenant.
+    RETURN NEW;
+  END IF;
   IF NOT EXISTS (
     SELECT 1 FROM sys_department parent
-    WHERE parent.id = NEW.parent_id AND parent.tenant_id = NEW.tenant_id
+    WHERE parent.id = NEW.parent_id AND parent.tenant_id = current_tenant
   ) THEN
     RAISE EXCEPTION 'department % references parent % outside tenant %',
-      NEW.id, NEW.parent_id, NEW.tenant_id
+      NEW.id, NEW.parent_id, current_tenant
       USING ERRCODE = '23503';
   END IF;
   RETURN NEW;

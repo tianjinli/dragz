@@ -243,8 +243,8 @@ INSERT INTO sys_menu
   (id, parent_id, type, name, code, route_name, route_path, component, redirect, icon,
    sort, status)
 VALUES
-  (87, 20, 'page', '插件中心', 'system_plugin', 'SystemPlugin', '/settings/plugins',
-   '/system/plugin/index', '', 'lucide:puzzle', 24, 1)
+  (87, 20, 'page', '插件管理', 'system_plugin', 'SystemPlugin', '/settings/plugins',
+   '/system/plugin/index', '', 'lucide:puzzle', 26, 1)
 ON CONFLICT DO NOTHING
 `
 

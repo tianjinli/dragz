@@ -518,6 +518,18 @@ export const MenuPage = resource(() => ({
     searchMode: "local-submit",
     searchKeys: MENU_SEARCH_KEYS,
     searchPlaceholder: i18n.t("system.org.menuName"),
+    // Name uses the keyword box, status uses the built-in select, and this
+    // text filter covers both the API path and the front-end route path.
+    extraSearchFilters: [
+      {
+        key: "path",
+        label: i18n.t("system.org.path"),
+        matchKeys: ["path", "routePath"],
+        placeholder: i18n.t("system.org.path"),
+        type: "text",
+        width: 200,
+      },
+    ],
     statusSwitchDisabled: isManagedButton,
   },
 }));

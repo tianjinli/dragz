@@ -38,6 +38,6 @@ func run(zipPath string, force bool) error {
 	}
 	fmt.Printf("assemble-plugin: installed %s@%s into %s\n", res.Manifest.ID, res.Manifest.Version, res.PluginDir)
 	fmt.Println("assemble-plugin: next — bash scripts/check-imports.sh && go build ./... && go run ./cmd/gen-api")
-	fmt.Println("assemble-plugin: then enable the plugin in 插件中心 (install/upgrade requires a rebuild)")
+	fmt.Println("assemble-plugin: then enable the plugin in 插件管理 (install/upgrade requires a rebuild)")
 	return nil
 }

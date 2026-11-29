@@ -1,16 +1,21 @@
-# routes.golden - P0 路由基线（180 条 = 18 公开 + 162 受保护）
+# routes.golden - P0 路由基线（155 条 = 18 公开 + 137 受保护）
+# 2026-11-29: 在线用户批量撤销增加 2 条 POST /api/system/sessions/revoke-batch、
+#            /api/system/sessions/by-user/:id/revoke（+2 受保护）。
+# 2026-11-28: 删除 API 令牌管理 3 条、网络钩子 6 条、开放 API 3 条（-12 受保护）；
+#            在线会话权限码由 system:token:manage 改为 system:session:manage。
+# 2026-11-27: 删除外部通知通道插件 13 条 /api/notify/* 路由，以及
+#            GET/PUT /api/system/notification-prefs（-15 受保护）。
 # 2026-11-27: 删除租户侧「我的账单」：GET /api/billing/summary、GET /api/billing/usage（-2 受保护）。
 #            同步前期已删代码残留的三条路由：GET /api/platform/tenants/:id/invoices、
 #            GET /api/platform/invoices、POST /api/billing/webhook/:provider。
 # 2026-11-23: 可观测性。GET /api/metrics（public，metrics.enabled 关闭时 404），公开路由 +1。
-#            成员管理页 system_member 独立成群，权限按钮从中挪出（路由本身未变）。
+#            成员管理页 system_member 挂在平台管理下，权限按钮独立成群（路由本身未变）。
 # 2026-11-23: P1 自助闭环。自助注册 signup-status/register（public，限流 5/min）、
 #            邀请预览与接受（预览 public）、租户成员与邀请 6 条（system:member:*）、
 #            平台人员 3 条（auth=platform，不产生按钮）。
 # 2026-11-22: 域名租户识别。GET /api/auth/tenant-context（public）与
 #            /api/platform/tenants/:id/slug|domains* 五条（auth=platform）。
 # 2026-11-21: 套餐 CRUD 三条 /api/platform/plans*（auth=platform）。
-# 2026-11-21: 开放 API /api/open/v1/{me,tenant,ping}，auth=open.*（仅 API 令牌；JWT 返回 401）。
 # 2026-11-21: 账单与租户导出/清除五条 /api/platform/*，auth=platform，不产生权限按钮。
 # 2026-11-21: 平台运营 /api/platform/* 六条，auth=platform（超管或平台运营），不产生权限按钮。
 # 2026-11-21: 新增 POST /api/auth/switch-tenant（登录后切换租户），受保护路由 +1。
@@ -28,7 +33,7 @@
 # 2026-10-29: 接口管理模块整体移除（5 条 /api/system/api-permissions 路由），
 #            权限码改为菜单按钮节点（sys_menu.type=button），详见 CONVENTIONS.md。
 # 列: METHOD|PATH|AUTH|FEATURE|AUDIT|SCOPE
-#   AUTH    = 鉴权要求（platform / OpenScopes / requirePermission / AnyOf[0]；- = 仅需登录）
+#   AUTH    = 鉴权要求（platform / requirePermission / AnyOf[0]；- = 仅需登录）
 #   FEATURE = requireFeature 开关键（- = 无）
 #   AUDIT   = 审计归属码（旧 routePermissionIndex；- = 现状无归属）
 # AUDIT 列为目标态：8 条 /status PUT 在旧 routePermissionIndex 中无归属，
@@ -131,27 +136,18 @@ POST|/api/system/files/:id/restore|system:file:delete|-|system:file:delete|prote
 DELETE|/api/system/files/:id/purge|system:file:delete|-|system:file:delete|protected
 POST|/api/system/files/:id/references|system:file:upload|-|system:file:upload|protected
 DELETE|/api/system/file-references/:id|system:file:delete|-|system:file:delete|protected
-GET|/api/system/sessions|system:token:manage|-|-|protected
-POST|/api/system/sessions/:id/revoke|system:token:manage|-|system:token:manage|protected
-GET|/api/system/tokens|system:token:manage|-|-|protected
-POST|/api/system/tokens|system:token:manage|feature.apiToken.enabled|system:token:manage|protected
-POST|/api/system/tokens/:id/revoke|system:token:manage|-|system:token:manage|protected
+GET|/api/system/sessions|system:session:manage|-|-|protected
+POST|/api/system/sessions/revoke-batch|system:session:manage|-|system:session:manage|protected
+POST|/api/system/sessions/by-user/:id/revoke|system:session:manage|-|system:session:manage|protected
+POST|/api/system/sessions/:id/revoke|system:session:manage|-|system:session:manage|protected
 GET|/api/system/logs/login|system:login-log:query|-|-|protected
 GET|/api/system/logs/operation|system:operation-log:query|-|-|protected
-GET|/api/system/logs/error|system:error-log:query|-|-|protected
-POST|/api/system/logs/error/:id/resolve|system:error-log:manage|-|system:error-log:manage|protected
 GET|/api/system/jobs|system:job:manage|-|-|protected
 POST|/api/system/jobs|system:job:manage|-|system:job:manage|protected
 PUT|/api/system/jobs/:id|system:job:manage|-|system:job:manage|protected
 DELETE|/api/system/jobs/:id|system:job:manage|-|system:job:manage|protected
 POST|/api/system/jobs/:id/run|system:job:manage|feature.scheduler.enabled|system:job:manage|protected
 GET|/api/system/jobs/:id/logs|system:job:manage|-|-|protected
-GET|/api/system/webhooks|system:webhook:manage|-|-|protected
-POST|/api/system/webhooks|system:webhook:manage|-|system:webhook:manage|protected
-PUT|/api/system/webhooks/:id|system:webhook:manage|-|system:webhook:manage|protected
-PUT|/api/system/webhooks/:id/status|system:webhook:manage|-|system:webhook:manage|protected
-DELETE|/api/system/webhooks/:id|system:webhook:manage|-|system:webhook:manage|protected
-POST|/api/system/webhooks/:id/test|system:webhook:manage|-|system:webhook:manage|protected
 GET|/api/system/cache|system:cache:manage|-|-|protected
 DELETE|/api/system/cache/:key|system:cache:manage|-|system:cache:manage|protected
 POST|/api/system/cache/clear|system:cache:manage|-|system:cache:manage|protected
@@ -162,8 +158,6 @@ POST|/api/system/plugins/:id/install|system:plugin:manage|-|system:plugin:manage
 GET|/api/system/my-notifications|-|feature.notice.enabled|-|protected
 POST|/api/system/my-notifications/read-all|-|feature.notice.enabled|-|protected
 POST|/api/system/my-notifications/:id/read|-|feature.notice.enabled|-|protected
-GET|/api/system/notification-prefs|-|feature.notice.enabled|-|protected
-PUT|/api/system/notification-prefs|-|feature.notice.enabled|-|protected
 POST|/api/system/notifications/test|system:notice:manage|feature.notice.enabled|system:notice:manage|protected
 GET|/api/ws|-|-|-|public
 POST|/api/auth/switch-tenant|-|-|-|protected
@@ -179,9 +173,6 @@ POST|/api/platform/tenants/:id/cancel-purge|platform|-|platform|protected
 POST|/api/platform/plans|platform|-|platform|protected
 PUT|/api/platform/plans/:id|platform|-|platform|protected
 PUT|/api/platform/plans/:id/status|platform|-|platform|protected
-GET|/api/open/v1/me|open.me|-|-|protected
-GET|/api/open/v1/tenant|open.tenant|-|-|protected
-GET|/api/open/v1/ping|open.ping|-|-|protected
 GET|/api/auth/tenant-context|-|-|-|public
 PUT|/api/platform/tenants/:id/slug|platform|-|platform|protected
 GET|/api/platform/tenants/:id/domains|platform|-|-|protected
@@ -202,16 +193,3 @@ GET|/api/platform/operators|platform|-|-|protected
 POST|/api/platform/operators|platform|-|platform|protected
 DELETE|/api/platform/operators/:id|platform|-|platform|protected
 GET|/api/example/ping|example:ping|-|-|protected
-GET|/api/notify/channels|notify:channel:query|-|-|protected
-GET|/api/notify/channels/:id|notify:channel:query|-|-|protected
-POST|/api/notify/channels|notify:channel:create|-|notify:channel:create|protected
-PUT|/api/notify/channels/:id|notify:channel:update|-|notify:channel:update|protected
-DELETE|/api/notify/channels/:id|notify:channel:delete|-|notify:channel:delete|protected
-POST|/api/notify/channels/:id/test|notify:channel:update|-|notify:channel:update|protected
-GET|/api/notify/templates|notify:template:query|-|-|protected
-GET|/api/notify/templates/:id|notify:template:query|-|-|protected
-POST|/api/notify/templates|notify:template:create|-|notify:template:create|protected
-PUT|/api/notify/templates/:id|notify:template:update|-|notify:template:update|protected
-DELETE|/api/notify/templates/:id|notify:template:delete|-|notify:template:delete|protected
-GET|/api/notify/logs|notify:log:query|-|-|protected
-POST|/api/notify/send|notify:send|-|notify:send|protected

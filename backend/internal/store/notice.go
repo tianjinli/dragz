@@ -12,24 +12,36 @@ import (
 
 // Notice is one announcement as the admin list shows it. Content is omitted from list responses.
 type Notice struct {
-	ID          uint64          `json:"id"`
-	TenantID    uint64          `json:"tenantId,omitempty"`
-	Title       string          `json:"title"`
-	NoticeType  string          `json:"noticeType"`
-	Priority    string          `json:"priority"`
-	Content     string          `json:"content,omitempty"`
-	TargetType  string          `json:"targetType"`
-	TargetIDs   json.RawMessage `json:"targetIds"`
-	Status      string          `json:"status"`
-	IsPinned    bool            `json:"isPinned"`
-	PublishAt   *time.Time      `json:"publishAt"`
-	PublishedBy *uint64         `json:"publishedBy"`
-	CreatedBy   uint64          `json:"createdBy"`
-	CreatorName string          `json:"creatorName"`
-	Read        bool            `json:"read"`
-	ReadCount   int64           `json:"readCount"`
-	CreatedAt   time.Time       `json:"createdAt"`
-	UpdatedAt   time.Time       `json:"updatedAt"`
+	ID            uint64          `json:"id"`
+	TenantID      uint64          `json:"tenantId,omitempty"`
+	Title         string          `json:"title"`
+	NoticeType    string          `json:"noticeType"`
+	Priority      string          `json:"priority"`
+	Content       string          `json:"content,omitempty"`
+	TargetType    string          `json:"targetType"`
+	TargetIDs     json.RawMessage `json:"targetIds"`
+	Status        string          `json:"status"`
+	IsPinned      bool            `json:"isPinned"`
+	PublishAt     *time.Time      `json:"publishAt"`
+	PublishedBy   *uint64         `json:"publishedBy"`
+	PublisherName string          `json:"publisherName"`
+	// PublisherAvatarFileID is resolved to a URL by the HTTP layer; it is only
+	// JSON-encoded (as a relative content path) for realtime pushes.
+	PublisherAvatarFileID uint64     `json:"-"`
+	PublisherAvatar       string     `json:"publisherAvatar,omitempty"`
+	NotifiedAt            *time.Time `json:"notifiedAt,omitempty"`
+	RevokedAt             *time.Time `json:"revokedAt,omitempty"`
+	RevokedBy             *uint64    `json:"revokedBy,omitempty"`
+	RevokerName           string     `json:"revokerName,omitempty"`
+	UpdatedBy             uint64     `json:"updatedBy,omitempty"`
+	UpdaterName           string     `json:"updaterName,omitempty"`
+	CreatedBy             uint64     `json:"createdBy"`
+	CreatorName           string     `json:"creatorName"`
+	Read                  bool       `json:"read"`
+	ReadAt                *time.Time `json:"readAt,omitempty"`
+	ReadCount             int64      `json:"readCount"`
+	CreatedAt             time.Time  `json:"createdAt"`
+	UpdatedAt             time.Time  `json:"updatedAt"`
 }
 
 // SaveNoticeInput is the payload shared by create and update.
@@ -44,20 +56,39 @@ type SaveNoticeInput struct {
 	PublishAt  *time.Time
 }
 
+// ListNoticesInput carries the admin list filters. Empty strings and nil times
+// are ignored.
+type ListNoticesInput struct {
+	Keyword     string
+	Status      string
+	NoticeType  string
+	Priority    string
+	CreatedFrom *time.Time
+	CreatedTo   *time.Time
+	Page        int
+	PageSize    int
+}
+
 // ListNotices returns one page of announcements plus the total count.
-func (r *AuthRepository) ListNotices(ctx context.Context, keyword, status string, page, pageSize int) ([]Notice, int64, error) {
-	page, pageSize = normalizePage(page, pageSize)
-	pattern := optionalPattern(keyword)
-	st := optionalString(status)
+func (r *AuthRepository) ListNotices(ctx context.Context, input ListNoticesInput) ([]Notice, int64, error) {
+	page, pageSize := normalizePage(input.Page, input.PageSize)
+	pattern := optionalPattern(input.Keyword)
+	st := optionalString(input.Status)
+	noticeType := optionalString(input.NoticeType)
+	priority := optionalString(input.Priority)
+	createdFrom := nullTimeFromPtr(input.CreatedFrom)
+	createdTo := nullTimeFromPtr(input.CreatedTo)
 	total, err := r.queries.CountNoticesFiltered(ctx, sqlcstore.CountNoticesFilteredParams{
-		KeywordPattern: pattern, Status: st,
+		KeywordPattern: pattern, Status: st, NoticeType: noticeType,
+		Priority: priority, CreatedFrom: createdFrom, CreatedTo: createdTo,
 	})
 	if err != nil {
 		return nil, 0, err
 	}
 	rows, err := r.queries.ListNoticesFiltered(ctx, sqlcstore.ListNoticesFilteredParams{
 		Limit: int32(pageSize), Offset: int32((page - 1) * pageSize),
-		KeywordPattern: pattern, Status: st,
+		KeywordPattern: pattern, Status: st, NoticeType: noticeType,
+		Priority: priority, CreatedFrom: createdFrom, CreatedTo: createdTo,
 	})
 	if err != nil {
 		return nil, 0, err
@@ -69,7 +100,8 @@ func (r *AuthRepository) ListNotices(ctx context.Context, keyword, status string
 			TargetType: row.TargetType, TargetIDs: nullRawArray(row.TargetIds), Status: row.Status,
 			IsPinned: row.IsPinned, PublishAt: nullTimePtr(row.PublishAt),
 			PublishedBy: nullInt64Ptr(row.PublishedBy), CreatedBy: row.CreatedBy, CreatorName: row.CreatorName,
-			ReadCount: row.ReadCount, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+			PublisherName: row.PublisherName,
+			ReadCount:     row.ReadCount, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 		})
 	}
 	return items, total, nil
@@ -87,7 +119,11 @@ func (r *AuthRepository) NoticeDetail(ctx context.Context, noticeID, readerID ui
 		ID: uint64(row.ID), Title: row.Title, NoticeType: row.NoticeType, Priority: row.Priority,
 		Content: row.Content, TargetType: row.TargetType, TargetIDs: nullRawArray(row.TargetIds),
 		Status: row.Status, IsPinned: row.IsPinned, PublishAt: nullTimePtr(row.PublishAt),
-		PublishedBy: nullInt64Ptr(row.PublishedBy), CreatedBy: row.CreatedBy, CreatorName: row.CreatorName,
+		PublishedBy: nullInt64Ptr(row.PublishedBy), PublisherName: row.PublisherName,
+		NotifiedAt: nullTimePtr(row.NotifiedAt), RevokedAt: nullTimePtr(row.RevokedAt),
+		RevokedBy: revokedByPtr(row.RevokedBy), RevokerName: row.RevokerName,
+		UpdatedBy: row.UpdatedBy, UpdaterName: row.UpdaterName,
+		CreatedBy: row.CreatedBy, CreatorName: row.CreatorName,
 		Read: row.IsRead, ReadCount: row.ReadCount, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}, nil
 }
@@ -118,7 +154,7 @@ func (r *AuthRepository) UpdateNotice(ctx context.Context, noticeID uint64, inpu
 	return nil
 }
 
-// PublishNotice moves a draft to published and records who did it.
+// PublishNotice publishes a draft immediately and records who did it.
 func (r *AuthRepository) PublishNotice(ctx context.Context, noticeID, publisherID uint64) error {
 	affected, err := r.queries.PublishNotice(ctx, sqlcstore.PublishNoticeParams{
 		PublishedBy: sql.NullInt64{Int64: int64(publisherID), Valid: true}, ID: int64(noticeID),
@@ -132,8 +168,8 @@ func (r *AuthRepository) PublishNotice(ctx context.Context, noticeID, publisherI
 	return nil
 }
 
-// PublishNoticeWithOutbox publishes the notice and appends one outbox row in the
-// same transaction. tenantID 0 is stored as the default tenant.
+// PublishNoticeWithOutbox publishes the notice immediately and appends one
+// outbox row in the same transaction. tenantID 0 is stored as the default tenant.
 func (r *AuthRepository) PublishNoticeWithOutbox(ctx context.Context, noticeID, publisherID, tenantID uint64, eventType string, payload []byte) error {
 	if tenantID == 0 {
 		tenantID = 1
@@ -174,8 +210,9 @@ func (r *AuthRepository) ListDueNoticesForNotify(ctx context.Context, limit int)
 		items = append(items, Notice{
 			ID: uint64(row.ID), TenantID: row.TenantID,
 			Title: row.Title, NoticeType: row.NoticeType, Priority: row.Priority,
-			Content: row.Content, PublishAt: nullTimePtr(row.PublishAt),
+			Content: row.Content, TargetType: row.TargetType, PublishAt: nullTimePtr(row.PublishAt),
 			PublishedBy: nullInt64Ptr(row.PublishedBy), Status: "published",
+			PublisherName: row.PublisherName, PublisherAvatarFileID: row.PublisherAvatarFileID,
 		})
 	}
 	return items, nil
@@ -247,8 +284,10 @@ func (r *AuthRepository) ListMyNotices(ctx context.Context, userID uint64, unrea
 			ID: uint64(row.ID), Title: row.Title, NoticeType: row.NoticeType, Priority: row.Priority,
 			Content: row.Content, TargetType: row.TargetType, TargetIDs: nullRawArray(row.TargetIds), Status: row.Status,
 			IsPinned: row.IsPinned, PublishAt: nullTimePtr(row.PublishAt),
-			PublishedBy: nullInt64Ptr(row.PublishedBy), CreatedBy: row.CreatedBy, CreatorName: row.CreatorName,
-			Read: row.IsRead, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+			PublishedBy: nullInt64Ptr(row.PublishedBy), PublisherName: row.PublisherName,
+			PublisherAvatarFileID: row.PublisherAvatarFileID,
+			CreatedBy:             row.CreatedBy, CreatorName: row.CreatorName,
+			Read: row.IsRead, ReadAt: nullTimePtr(row.ReadAt), CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 		})
 	}
 	return items, total, nil

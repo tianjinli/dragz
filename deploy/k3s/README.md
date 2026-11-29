@@ -30,8 +30,8 @@ host docker compose: postgres:16-alpine + redis:7.4-alpine
 | `daemon.json` | host Docker Hub mirror for Postgres/Redis pulls |
 | `scripts/bootstrap-server.sh` | installs docker, k3s, helm, cert-manager, mirrors |
 | `scripts/deploy-app.sh` | applies every manifest, creates secrets, starts compose |
-| `build-and-push.ps1` | local build + push to `hub.cszqq.top/dragz/*` |
-| `deploy.ps1` | end-to-end: build/push, upload, bootstrap, deploy |
+| `build-and-push.sh` | local build + push to `hub.cszqq.top/dragz/*` |
+| `deploy.sh` | end-to-end: build/push, upload, bootstrap, deploy |
 
 ## First deploy
 
@@ -41,12 +41,12 @@ host docker compose: postgres:16-alpine + redis:7.4-alpine
 2. Make sure `diy.cszqq.top` A record points at `111.230.232.233`.
 3. From the repo root:
 
-   ```powershell
-   powershell -File deploy/k3s/deploy.ps1
+   ```bash
+   bash deploy/k3s/deploy.sh
    ```
 
    The server only accepts the `ubuntu` user with the provided key
-   (`sudo` is passwordless); `deploy.ps1` handles that.
+   (`sudo` is passwordless); `deploy.sh` handles that.
 
 ## China-network notes (important)
 
@@ -138,7 +138,7 @@ loss:
 
 ```bash
 # 1. stop the old stack, move data, then let the new paths take over
-cd /opt/qinghe && sudo docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod-infra.yml down
+cd /opt/qinghe && sudo docker compose --project-directory deploy --env-file deploy/.env.prod -f deploy/compose/docker-compose.prod-infra.yml down
 sudo mv /data/qinghe /data/dragz
 sudo mv /opt/qinghe /opt/dragz
 
@@ -151,14 +151,14 @@ sudo docker exec dragz-postgres psql -U qinghe -d postgres \
 
 # 3. rotate the seeded admin password hash (optional, keeps the account usable)
 sudo docker exec dragz-postgres psql -U dragz -d dragz -c \
-  "UPDATE sys_user SET password_hash = '\$2a\$10\$GsG.n57BtMaOq9w2dqZPqOzZGbROiaqmwpX0MOLQPot9RKwMvQKZ.', must_change_password = 1 WHERE username = 'admin';"
+  "UPDATE sys_user SET password_hash = '\$2a\$10\$0xW75g6MqCAN3Vf8ogW2Nu6FhHBGiMXONjCZp5S7.OFnl/ZMa1aWi', must_change_password = 1 WHERE username = 'admin' AND password_hash = '\$2a\$10\$GsG.n57BtMaOq9w2dqZPqOzZGbROiaqmwpX0MOLQPot9RKwMvQKZ.';"
 
 # 4. re-apply into the new namespace, then drop the old one
 sudo bash /opt/dragz/deploy/k3s/scripts/deploy-app.sh
 sudo k3s kubectl delete namespace qinghe-prod
 ```
 
-Images must be rebuilt and pushed under the new path (`build-and-push.ps1`
+Images must be rebuilt and pushed under the new path (`build-and-push.sh`
 already targets `hub.cszqq.top/dragz/*`); `deploy-app.sh` pins
 `${REGISTRY_SERVER}/dragz/${d}` and will fail to pull the old tags otherwise.
 
@@ -202,13 +202,18 @@ sudo k3s kubectl -n dragz-prod get pods,svc,ingress,certificate
 # logs
 sudo k3s kubectl -n dragz-prod logs deploy/admin-api --tail=100 -f
 # host data layer
-cd /opt/dragz && sudo docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod-infra.yml ps
+cd /opt/dragz && sudo docker compose --project-directory deploy --env-file deploy/.env.prod -f deploy/compose/docker-compose.prod-infra.yml ps
 # database backup
 sudo docker exec dragz-postgres pg_dump -U dragz dragz > /data/dragz/backup/dragz-$(date +%F).sql
 ```
 
 To ship a new version: bump `APP_TAG` in `deploy/.env.prod`, run
-`build-and-push.ps1`, then `deploy-app.sh` (or `deploy.ps1 -SkipBootstrap`).
+`build-and-push.sh`, then `deploy-app.sh` (or `deploy.sh --skip-bootstrap`).
+All commands run in Bash on Linux or inside WSL2.
+
+Connection settings can be overridden with `SERVER`, `SSH_USER`, `SSH_KEY`, and
+`APP_TAG` environment variables or the script options shown by
+`bash deploy/k3s/deploy.sh --help`.
 
 ## Storage / CDN
 

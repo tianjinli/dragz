@@ -17,6 +17,21 @@ const MEASURE_HEADER = "list-table-measure-header";
 const MEASURE_PAGINATION = "list-table-measure-pagination";
 /** Ant Design skips the pager when total is 0. Middle size is 32px plus 16px margin on each side. */
 const EMPTY_PAGINATION_BLOCK = 64;
+/** Content must exceed available by this much before scroll.y turns on. */
+const AUTO_SCROLL_ENABLE_MARGIN = 2;
+/**
+ * Once scroll.y is active, keep it until content clearly fits without a gutter.
+ * Ant Design's scroll.y reserves ~15–17px even when the thumb is idle.
+ */
+const AUTO_SCROLL_DISABLE_MARGIN = 17;
+/**
+ * A list-layout table wider than this overflows horizontally on any normal
+ * viewport. Starting it in split header/body mode avoids the flat → split DOM
+ * swap — and the horizontal scrollbar jump — when rows arrive.
+ */
+const WIDE_TABLE_MIN_WIDTH = 1024;
+/** Placeholder scroll.y used only to force split mode before real measurement. */
+const INITIAL_SPLIT_SCROLL_Y = 320;
 
 function paginationBlockHeight(
   root: HTMLElement,
@@ -50,6 +65,24 @@ function withBoundedHorizontalScroll<RecordType>(
   if (scroll?.x !== 'max-content') return scroll;
   const x = listTableWidth(columns);
   return x == null ? scroll : { ...scroll, x };
+}
+
+/**
+ * Wide tables begin in split header/body mode so the horizontal scrollbar is
+ * anchored to the body from the first paint. Otherwise the flat table paints
+ * its scrollbar in `.ant-table-content`; when rows arrive and the measured
+ * scroll.y switches Ant to `.ant-table-body`, the bar visibly jumps position.
+ * Narrow tables keep the flat DOM (no pointless vertical gutter), and callers
+ * that pass an explicit scroll.y are left untouched.
+ */
+export function initialAutoScrollY<RecordType extends object>(
+  columns: TableColumnsType<RecordType> | undefined,
+  hasExplicitY: boolean,
+): number {
+  if (hasExplicitY) return 0;
+  return (listTableWidth(columns) ?? 0) >= WIDE_TABLE_MIN_WIDTH
+    ? INITIAL_SPLIT_SCROLL_Y
+    : 0;
 }
 
 type TableClassNames<RecordType extends object> = NonNullable<
@@ -182,6 +215,25 @@ export function measureBodyContentHeight(
  * column borders line up with the body. Zero when Ant Design already reserved
  * a matching `.ant-table-cell-scrollbar`.
  */
+/**
+ * Decides measured scroll.y from content vs available height. Uses asymmetric
+ * thresholds so toggling scroll.y cannot oscillate when the gutter changes width.
+ */
+export function decideAutoScrollY(
+  contentHeight: number,
+  available: number,
+  currentScrollY: number,
+): number {
+  if (contentHeight <= 0) return currentScrollY;
+  const scrollActive = currentScrollY > 0;
+  if (scrollActive) {
+    return contentHeight > available - AUTO_SCROLL_DISABLE_MARGIN
+      ? available
+      : 0;
+  }
+  return contentHeight > available + AUTO_SCROLL_ENABLE_MARGIN ? available : 0;
+}
+
 export function measureHeaderGutterPad(
   root: HTMLElement | null | undefined,
 ): number {
@@ -204,7 +256,11 @@ function TablePanelInner<RecordType extends object>(
 ): ReactElement {
   const { scroll, style, styles, classNames, ...restProps } = props;
   const rootRef = useRef<TableRef>(null);
-  const [scrollY, setScrollY] = useState(0);
+  const scrollYRef = useRef(0);
+  const [scrollY, setScrollY] = useState(() =>
+    initialAutoScrollY(restProps.columns, scroll?.y != null),
+  );
+  const sectionHeightRef = useRef(0);
   const [sectionHeight, setSectionHeight] = useState(0);
   const hasExplicitY = scroll?.y != null;
   const boundedScroll = withBoundedHorizontalScroll(scroll, restProps.columns);
@@ -215,20 +271,30 @@ function TablePanelInner<RecordType extends object>(
       : boundedScroll;
   const bodyScrollActive = hasExplicitY || scrollY > 0;
   const paginationProps = withVisibleEmptyPagination(restProps.pagination);
+  scrollYRef.current = scrollY;
+  sectionHeightRef.current = sectionHeight;
 
   useLayoutEffect(() => {
-    if (hasExplicitY) {
-      setScrollY(0);
-      setSectionHeight(0);
-      return;
-    }
     const element = rootRef.current?.nativeElement;
-    if (!element || typeof ResizeObserver === "undefined") return;
-
-    const container =
+    if (!element) return;
+    const measuredContainer =
       element.parentElement?.classList.contains("list-table-main-wrapper")
         ? element.parentElement
-        : element;
+        : null;
+    if (hasExplicitY || !measuredContainer) {
+      if (scrollYRef.current !== 0) {
+        scrollYRef.current = 0;
+        setScrollY(0);
+      }
+      if (sectionHeightRef.current !== 0) {
+        sectionHeightRef.current = 0;
+        setSectionHeight(0);
+      }
+      return;
+    }
+
+    const container = measuredContainer;
+    if (typeof ResizeObserver === "undefined") return;
 
     const measure = () => {
       // Prefer the list main wrapper's content box so the table fills that height.
@@ -248,40 +314,52 @@ function TablePanelInner<RecordType extends object>(
         0,
         Math.floor(totalHeight - headerHeight - paginationHeight),
       );
-      setSectionHeight(Math.max(0, totalHeight - paginationHeight));
+      const nextSectionHeight = Math.max(0, totalHeight - paginationHeight);
+      if (Math.abs(sectionHeightRef.current - nextSectionHeight) > 1) {
+        sectionHeightRef.current = nextSectionHeight;
+        setSectionHeight(nextSectionHeight);
+      }
 
       // Only enable scroll.y when rows actually overflow. Ant Design's scroll.y
       // always paints a vertical scrollbar gutter; forcing it on short lists is
       // what misaligns header/body borders (and a CSS overflow:auto override
       // breaks fixed columns — see ant-design#56479).
       const contentHeight = measureBodyContentHeight(element);
-      // A split body can report 0 before layout. Keep the previous scroll
-      // height instead of collapsing the scroller for one frame.
-      if (contentHeight <= 0) return;
-      const nextY = contentHeight > available + 1 ? available : 0;
-      // Measure before paint so the horizontal bar does not jump in after mount.
-      // Ignore a 1px oscillation between the scrollbar and the content box.
-      setScrollY((previous) =>
-        Math.abs(previous - nextY) <= 1 ? previous : nextY,
-      );
+      const previousY = scrollYRef.current;
+      const nextY = decideAutoScrollY(contentHeight, available, previousY);
+      const stableY =
+        previousY > 0 && nextY > 0 && Math.abs(previousY - nextY) <= 1
+          ? previousY
+          : nextY;
+      if (stableY !== previousY) {
+        scrollYRef.current = stableY;
+        setScrollY(stableY);
+      }
+    };
+
+    let measureFrame = 0;
+    const scheduleMeasure = () => {
+      if (measureFrame) return;
+      measureFrame = requestAnimationFrame(() => {
+        measureFrame = 0;
+        measure();
+      });
     };
 
     measure();
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(scheduleMeasure);
     observer.observe(container);
     if (container !== element) observer.observe(element);
-    const body = element.querySelector(".ant-table-body");
-    const tbody = element.querySelector(".ant-table-tbody");
-    if (body) observer.observe(body);
-    if (tbody) observer.observe(tbody);
-    return () => observer.disconnect();
+    return () => {
+      if (measureFrame) cancelAnimationFrame(measureFrame);
+      observer.disconnect();
+    };
   }, [
     hasExplicitY,
     restProps.dataSource,
     restProps.loading,
     restProps.pagination,
     restProps.columns,
-    scrollY,
   ]);
 
   useLayoutEffect(() => {
@@ -333,10 +411,7 @@ function TablePanelInner<RecordType extends object>(
       classNames={withMeasureClassNames(classNames)}
       tableLayout={restProps.tableLayout ?? (scroll?.x === 'max-content' ? 'fixed' : undefined)}
       scroll={activeScrollY}
-      style={{
-        ...style,
-        ...(hasExplicitY ? null : { height: "100%" }),
-      }}
+      style={style}
       styles={withAutoHeightStyles(styles, sectionHeight, !hasExplicitY)}
     />
   );

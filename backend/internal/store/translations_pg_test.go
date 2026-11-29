@@ -136,7 +136,7 @@ func TestListEntityTranslationsFiltersByNamespace(t *testing.T) {
 		   SELECT * FROM (VALUES
 		     ('menu.dashboard'::text, '工作台'::text, NOW()),
 		     ('menu.system', '系统管理', NOW()),
-		     ('role.admin', '管理员', NOW())
+		     ('dict.yes_no.Y', '是', NOW())
 		   ) AS t(entity_key, source, updated_at)`,
 	}
 	for _, stmt := range schema {
@@ -172,12 +172,12 @@ func TestListEntityTranslationsFiltersByNamespace(t *testing.T) {
 		t.Fatalf("system value = %q, want empty", items[1].Value)
 	}
 
-	items, total, err = repo.ListEntityTranslations(ctx, "en", "", "role", 1, 20)
+	items, total, err = repo.ListEntityTranslations(ctx, "en", "", "dict", 1, 20)
 	if err != nil {
-		t.Fatalf("list role: %v", err)
+		t.Fatalf("list dict: %v", err)
 	}
-	if total != 1 || len(items) != 1 || items[0].EntityKey != "role.admin" {
-		t.Fatalf("role filter = total %d items %+v, want one role.admin", total, items)
+	if total != 1 || len(items) != 1 || items[0].EntityKey != "dict.yes_no.Y" {
+		t.Fatalf("dict filter = total %d items %+v, want one dict.yes_no.Y", total, items)
 	}
 
 	_, total, err = repo.ListEntityTranslations(ctx, "en", "", "", 1, 20)

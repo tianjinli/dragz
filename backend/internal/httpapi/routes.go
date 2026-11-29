@@ -144,18 +144,16 @@ func Routes() []plugin.Route {
 		{Method: http.MethodPost, Path: "/api/system/files/:id/references", Permission: "system:file:upload", Handler: addFileReferenceHandler},
 		{Method: http.MethodDelete, Path: "/api/system/file-references/:id", Permission: "system:file:delete", Handler: deleteFileReferenceHandler},
 
-		// ---- sessions / api tokens ----
-		{Method: http.MethodGet, Path: "/api/system/sessions", Permission: "system:token:manage", Handler: listSessionsHandler},
-		{Method: http.MethodPost, Path: "/api/system/sessions/:id/revoke", Permission: "system:token:manage", Handler: revokeSessionHandler},
-		{Method: http.MethodGet, Path: "/api/system/tokens", Permission: "system:token:manage", Handler: listAPITokensHandler},
-		{Method: http.MethodPost, Path: "/api/system/tokens", Permission: "system:token:manage", FeatureKey: "feature.apiToken.enabled", Handler: createAPITokenHandler},
-		{Method: http.MethodPost, Path: "/api/system/tokens/:id/revoke", Permission: "system:token:manage", Handler: revokeAPITokenHandler},
+		// ---- sessions ----
+		// GET lists one row per account; ?userId= scopes to that account's tokens.
+		{Method: http.MethodGet, Path: "/api/system/sessions", Permission: "system:session:manage", MenuCode: "system_online", Handler: listSessionsHandler},
+		{Method: http.MethodPost, Path: "/api/system/sessions/revoke-batch", Permission: "system:session:manage", MenuCode: "system_online", Handler: revokeSessionsBatchHandler},
+		{Method: http.MethodPost, Path: "/api/system/sessions/by-user/:id/revoke", Permission: "system:session:manage", MenuCode: "system_online", Handler: revokeUserSessionsHandler},
+		{Method: http.MethodPost, Path: "/api/system/sessions/:id/revoke", Permission: "system:session:manage", MenuCode: "system_online", Handler: revokeSessionHandler},
 
 		// ---- logs ----
 		{Method: http.MethodGet, Path: "/api/system/logs/login", Permission: "system:login-log:query", Handler: listLoginLogsHandler},
 		{Method: http.MethodGet, Path: "/api/system/logs/operation", Permission: "system:operation-log:query", Handler: listOperationLogsHandler},
-		{Method: http.MethodGet, Path: "/api/system/logs/error", Permission: "system:error-log:query", Handler: listErrorLogsHandler},
-		{Method: http.MethodPost, Path: "/api/system/logs/error/:id/resolve", Permission: "system:error-log:manage", Handler: resolveErrorLogHandler},
 
 		// ---- jobs ----
 		{Method: http.MethodGet, Path: "/api/system/jobs", Permission: "system:job:manage", Handler: listJobsHandler},
@@ -164,14 +162,6 @@ func Routes() []plugin.Route {
 		{Method: http.MethodDelete, Path: "/api/system/jobs/:id", Permission: "system:job:manage", Handler: deleteJobHandler},
 		{Method: http.MethodPost, Path: "/api/system/jobs/:id/run", Permission: "system:job:manage", FeatureKey: "feature.scheduler.enabled", Handler: runJobHandler},
 		{Method: http.MethodGet, Path: "/api/system/jobs/:id/logs", Permission: "system:job:manage", Handler: listJobLogsHandler},
-
-		// ---- webhooks ----
-		{Method: http.MethodGet, Path: "/api/system/webhooks", Permission: "system:webhook:manage", Handler: listWebhooksHandler},
-		{Method: http.MethodPost, Path: "/api/system/webhooks", Permission: "system:webhook:manage", Handler: createWebhookHandler},
-		{Method: http.MethodPut, Path: "/api/system/webhooks/:id", Permission: "system:webhook:manage", Handler: updateWebhookHandler},
-		{Method: http.MethodPut, Path: "/api/system/webhooks/:id/status", Permission: "system:webhook:manage", Handler: updateWebhookStatusHandler},
-		{Method: http.MethodDelete, Path: "/api/system/webhooks/:id", Permission: "system:webhook:manage", Handler: deleteWebhookHandler},
-		{Method: http.MethodPost, Path: "/api/system/webhooks/:id/test", Permission: "system:webhook:manage", Handler: testWebhookHandler},
 
 		// ---- cache ----
 		{Method: http.MethodGet, Path: "/api/system/cache", Permission: "system:cache:manage", Handler: listCacheKeysHandler},
@@ -197,8 +187,6 @@ func Routes() []plugin.Route {
 		{Method: http.MethodGet, Path: "/api/system/my-notifications", FeatureKey: "feature.notice.enabled", Handler: listMyNotificationsHandler},
 		{Method: http.MethodPost, Path: "/api/system/my-notifications/read-all", FeatureKey: "feature.notice.enabled", Handler: markAllNotificationsReadHandler},
 		{Method: http.MethodPost, Path: "/api/system/my-notifications/:id/read", FeatureKey: "feature.notice.enabled", Handler: markNotificationReadHandler},
-		{Method: http.MethodGet, Path: "/api/system/notification-prefs", FeatureKey: "feature.notice.enabled", Handler: listNotifyPrefsHandler},
-		{Method: http.MethodPut, Path: "/api/system/notification-prefs", FeatureKey: "feature.notice.enabled", Handler: putNotifyPrefsHandler},
 		{Method: http.MethodPost, Path: "/api/system/notifications/test", Permission: "system:notice:manage", FeatureKey: "feature.notice.enabled", Handler: testNotificationHandler},
 		{Method: http.MethodGet, Path: "/api/ws", Public: true, Handler: wsHandler},
 
@@ -219,16 +207,6 @@ func Routes() []plugin.Route {
 		{Method: http.MethodPost, Path: "/api/platform/plans", Platform: true, AuditPermission: "platform", Handler: createPlatformPlanHandler},
 		{Method: http.MethodPut, Path: "/api/platform/plans/:id", Platform: true, AuditPermission: "platform", Handler: updatePlatformPlanHandler},
 		{Method: http.MethodPut, Path: "/api/platform/plans/:id/status", Platform: true, AuditPermission: "platform", Handler: updatePlatformPlanStatusHandler},
-		// Open API for third-party callers. authenticate rejects JWTs on
-		// /api/open/; guard checks OpenScopes against the token. Scopes are
-		// free-form strings on the token (see createAPITokenHandler).
-		// GETs set Audit false so a future non-GET copy stays quiet too.
-		// These routes are metered: meterOpenAPI counts one api_calls usage
-		// row per call and enforces the tenant's api_calls_per_day quota.
-		{Method: http.MethodGet, Path: "/api/open/v1/me", OpenScopes: []string{openScopeMe}, Audit: &openSkipAudit, Handler: openMeHandler},
-		{Method: http.MethodGet, Path: "/api/open/v1/tenant", OpenScopes: []string{openScopeTenant}, Audit: &openSkipAudit, Handler: openTenantHandler},
-		{Method: http.MethodGet, Path: "/api/open/v1/ping", OpenScopes: []string{openScopePing}, Audit: &openSkipAudit, Handler: openPingHandler},
-
 		// Public: the login page reads the host tenant before anyone signs in.
 		{Method: http.MethodGet, Path: "/api/auth/tenant-context", Public: true, Handler: tenantContextHandler},
 		{Method: http.MethodPut, Path: "/api/platform/tenants/:id/slug", Platform: true, AuditPermission: "platform", Handler: setPlatformTenantSlugHandler},
@@ -251,10 +229,10 @@ func Routes() []plugin.Route {
 		{Method: http.MethodPost, Path: "/api/auth/invites/:token/accept", RateLimit: sensitiveRateLimit, Handler: acceptInviteHandler},
 
 		// ---- tenant membership ----
-		// Membership has its own page (system_member): a member is a global
-		// account with a tenant-scoped membership row, an invitation, a role set
-		// and a seat. Hanging these buttons under the user page would let a
-		// tenant administrator grant "invite" to someone who cannot see the
+		// Membership has its own page under 平台管理 (system_member): a member
+		// is a global account with a tenant-scoped membership row, an invitation,
+		// a role set and a seat. Hanging these buttons under the user page would
+		// let a tenant administrator grant "invite" to someone who cannot see the
 		// member list.
 		{Method: http.MethodGet, Path: "/api/tenant/members", Permission: "system:member:query", MenuCode: "system_member", Handler: listMembersHandler},
 		{Method: http.MethodPut, Path: "/api/tenant/members/:id", Permission: "system:member:update", MenuCode: "system_member", Handler: updateMemberHandler},
@@ -291,8 +269,8 @@ func Hooks(ctx *app.Context) plugin.Hooks {
 	}
 }
 
-// guard nests wrappers so the last wrap runs first: open scope, platform,
-// permission, then feature. Feature stays innermost, matching
+// guard nests wrappers so the last wrap runs first: platform, permission,
+// then feature. Feature stays innermost, matching
 // requirePermission(ctx, code, requireFeature(ctx, key, handler)).
 func guard(ctx *app.Context, route plugin.Route, next http.HandlerFunc) http.HandlerFunc {
 	if route.FeatureKey != "" {
@@ -307,12 +285,6 @@ func guard(ctx *app.Context, route plugin.Route, next http.HandlerFunc) http.Han
 	if route.Platform {
 		next = requirePlatform(ctx, next)
 	}
-	if len(route.OpenScopes) > 0 {
-		next = requireOpenScope(route.OpenScopes, next)
-		// Metering sits inside the scope check: a rejected token must not
-		// consume the tenant's billed API calls.
-		next = meterOpenAPI(ctx, next)
-	}
 	// Outermost: block everything except the few routes the forced-change
 	// dialog needs before any permission or feature check runs.
 	return requirePasswordChanged(next)
@@ -321,7 +293,6 @@ func guard(ctx *app.Context, route plugin.Route, next http.HandlerFunc) http.Han
 // requirePasswordChanged keeps a first-login session inside the change-password
 // flow. The flag comes from the user row on every authenticated request, so it
 // clears immediately after ChangeSelfPassword without reissuing the token.
-// API tokens never set the flag and are unaffected.
 func requirePasswordChanged(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		required, ok := ctxkey.MustChangePasswordFrom(r.Context())

@@ -126,7 +126,8 @@ describe('StorageConfigPage', () => {
     const pathInput = document.getElementById('basePath') as HTMLInputElement;
     fireEvent.change(nameInput, { target: { value: '备份盘' } });
     fireEvent.change(pathInput, { target: { value: './data/backup' } });
-    fireEvent.click(document.querySelector('.form-drawer-footer .ant-btn-primary')!);
+    // FormDrawer keeps Save in the header trailing slot (no footer).
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
     await waitFor(() =>
       expect(apiMocks.createResourceApi).toHaveBeenCalledWith(

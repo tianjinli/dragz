@@ -48,6 +48,7 @@ func (l *UserLogic) DeleteUser(ctx context.Context, userID uint64) error {
 }
 
 // ResetUserPassword sets a new password and logs the user out everywhere.
-func (l *UserLogic) ResetUserPassword(ctx context.Context, userID uint64, passwordHash string) error {
-	return l.svcCtx.Auth.ResetUserPassword(ctx, userID, passwordHash)
+// mustChangePassword forces a password change on the user's next login.
+func (l *UserLogic) ResetUserPassword(ctx context.Context, userID uint64, passwordHash string, mustChangePassword bool) error {
+	return l.svcCtx.Auth.ResetUserPassword(ctx, userID, passwordHash, mustChangePassword)
 }

@@ -17,15 +17,6 @@ import (
 
 var notifyChannelPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,31}$`)
 
-type notifyPrefItem struct {
-	Channel string `json:"channel"`
-	Enabled bool   `json:"enabled"`
-}
-
-type putNotifyPrefsRequest struct {
-	Items []notifyPrefItem `json:"items"`
-}
-
 type testNotificationRequest struct {
 	UserID  uint64 `json:"userId"`
 	Channel string `json:"channel"`
@@ -87,46 +78,6 @@ func markAllNotificationsReadHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
-func listNotifyPrefsHandler(ctx *app.Context) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		userID, _ := currentUserID(r.Context())
-		items, err := ctx.Auth.ListNotifyPrefsForUser(r.Context(), userID)
-		if err != nil {
-			fail(w, r, http.StatusInternalServerError, 50000, "errors.notification_prefs_load_failed")
-			return
-		}
-		ok(w, r, map[string]any{"items": items})
-	}
-}
-
-func putNotifyPrefsHandler(ctx *app.Context) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var req putNotifyPrefsRequest
-		if !decode(w, r, &req) {
-			return
-		}
-		if len(req.Items) == 0 {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.notification_prefs_invalid")
-			return
-		}
-		for i := range req.Items {
-			req.Items[i].Channel = strings.TrimSpace(req.Items[i].Channel)
-			if !validNotifyChannel(req.Items[i].Channel) {
-				fail(w, r, http.StatusBadRequest, 40001, "errors.notification_channel_invalid")
-				return
-			}
-		}
-		userID, _ := currentUserID(r.Context())
-		for _, item := range req.Items {
-			if err := ctx.Auth.UpsertNotifyPref(r.Context(), userID, item.Channel, item.Enabled); err != nil {
-				fail(w, r, http.StatusInternalServerError, 50000, "errors.notification_prefs_save_failed")
-				return
-			}
-		}
-		ok(w, r, map[string]bool{"success": true})
-	}
-}
-
 func testNotificationHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req testNotificationRequest
@@ -176,19 +127,43 @@ func notifyNoticePublished(ctx *app.Context, r *http.Request, noticeID, publishe
 		logx.Errorf("notice %d detail: %v", noticeID, err)
 		return
 	}
+	// GetNoticeDetail predates the tenant-scoped push and returns no tenant;
+	// the publisher's request tenant is the notice's tenant under RLS.
+	if item.TenantID == 0 {
+		tenantID, _ := ctxkey.TenantIDFrom(r.Context())
+		item.TenantID = tenantID
+	}
 	if _, err := noticenotify.DeliverOne(r.Context(), ctx.Auth, ctx.WS, item); err != nil {
 		logx.Errorf("notice %d deliver: %v", noticeID, err)
 	}
 }
 
-func notifyNoticeRevoked(ctx *app.Context, r *http.Request, noticeID uint64, audienceIDs []uint64) {
-	if ctx.WS == nil || len(audienceIDs) == 0 {
+// notifyNoticeRevoked sync-deletes a revoked notice from client inboxes. For
+// broadcast notices it pushes a tenant-scoped envelope instead of an audience
+// list, so revoke cost stays O(connected sockets) at large audiences.
+func notifyNoticeRevoked(ctx *app.Context, r *http.Request, noticeID uint64, broadcast bool, audienceIDs []uint64) {
+	if ctx.WS == nil {
 		return
 	}
-	pushEvent(ctx, r, audienceIDs, map[string]any{
+	event := map[string]any{
 		"type": "notice_revoked",
 		"data": map[string]any{"id": noticeID},
-	})
+	}
+	if broadcast {
+		tenantID, _ := ctxkey.TenantIDFrom(r.Context())
+		if tenantID == 0 {
+			logx.Errorf("notice revoke broadcast skipped: no tenant on request")
+			return
+		}
+		if err := ctx.WS.PushTenant(tenantID, event); err != nil {
+			logx.Errorf("notice revoke broadcast: %v", err)
+		}
+		return
+	}
+	if len(audienceIDs) == 0 {
+		return
+	}
+	pushEvent(ctx, r, audienceIDs, event)
 	pushUnread(ctx, r, audienceIDs...)
 }
 

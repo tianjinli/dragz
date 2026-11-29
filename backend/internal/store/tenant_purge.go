@@ -307,8 +307,6 @@ var purgeTenantStatements = []string{
 	`DELETE FROM sys_role_menu WHERE tenant_id = $1`,
 	`UPDATE sys_notice SET deleted_at = NOW(), updated_at = NOW() WHERE tenant_id = $1 AND deleted_at IS NULL`,
 	`UPDATE sys_file SET deleted_at = NOW(), updated_at = NOW(), status = 'purged' WHERE tenant_id = $1 AND deleted_at IS NULL`,
-	`UPDATE sys_webhook SET deleted_at = NOW(), updated_at = NOW() WHERE tenant_id = $1 AND deleted_at IS NULL`,
-	`DELETE FROM sys_api_token WHERE tenant_id = $1`,
 	`DELETE FROM sys_notification WHERE tenant_id = $1`,
 	`DELETE FROM sys_outbox WHERE tenant_id = $1`,
 	`DELETE FROM sys_tenant_member WHERE tenant_id = $1`,

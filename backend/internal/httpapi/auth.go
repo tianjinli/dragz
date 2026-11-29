@@ -18,6 +18,7 @@ import (
 	"dragz-admin/backend/internal/app"
 	"dragz-admin/backend/internal/httpapi/logic"
 	"dragz-admin/backend/internal/pkg/ctxkey"
+	apierrors "dragz-admin/backend/internal/pkg/errors"
 	"dragz-admin/backend/internal/security"
 	"dragz-admin/backend/internal/store"
 	"dragz-admin/backend/internal/validation"
@@ -136,11 +137,20 @@ func loginHandler(ctx *app.Context) http.HandlerFunc {
 
 		if errors.Is(err, sql.ErrNoRows) {
 			_ = bcrypt.CompareHashAndPassword([]byte(dummyPasswordHash), []byte(req.Password))
-			_ = ctx.Auth.RecordLoginFailure(r.Context(), req.Username, clientIP(r), r.UserAgent(), "login_log.reason.invalid_credentials", nil)
+			// Unknown usernames have no account row to lock, so the failure count
+			// lives in Redis (keyed by username, refreshed on each attempt). Feed it
+			// into the penalty so repeated wrong passwords lock just like a real account.
 			nextCount := bumpUnknownFailCount(ctx, r.Context(), req.Username)
+			until, duration, locked := resolveLoginFailurePenalty(nextCount, securitySettings)
+			_ = ctx.Auth.RecordLoginFailure(r.Context(), req.Username, clientIP(r), r.UserAgent(), "login_log.reason.invalid_credentials", nil)
 			captchaRequired := shouldRequireCaptcha(securitySettings.CaptchaEnabled)
-			until, duration, _ := resolveLoginFailurePenalty(0, securitySettings)
-			failData(w, r, http.StatusUnauthorized, 40101, "errors.invalid_login", newLoginLockData(until, duration, false, nextCount, securitySettings.MaxAttempts, captchaRequired))
+			msg, msgData := loginFailureMessageKey(nextCount, locked, securitySettings.MaxAttempts)
+			data := newLoginLockData(until, duration, locked, nextCount, securitySettings.MaxAttempts, captchaRequired)
+			if locked {
+				failData(w, r, http.StatusLocked, 42301, msg, data, msgData)
+				return
+			}
+			failData(w, r, http.StatusUnauthorized, 40101, msg, data, msgData)
 			return
 		}
 		if err != nil {
@@ -187,14 +197,19 @@ func loginHandler(ctx *app.Context) http.HandlerFunc {
 		if failIssuedTenant(w, r, tenantErr) {
 			return
 		}
-		pair, err := ctx.Tokens.Issue(user.ID, user.Username, user.TokenVersion, tenantID)
+		pair, err := ctx.Tokens.Issue(user.ID, user.Username, user.TokenVersion, tenantID, 0)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.token_issue_failed")
 			return
 		}
-		if err := ctx.Auth.SaveRefreshToken(r.Context(), user.ID, tenantID, pair.RefreshHash, pair.RefreshFamilyID,
-			req.DeviceID, req.DeviceName, clientIP(r), r.UserAgent(), pair.RefreshExpiresAt); err != nil {
+		sessionID, err := ctx.Auth.SaveRefreshToken(r.Context(), user.ID, tenantID, pair.RefreshHash, pair.RefreshFamilyID,
+			req.DeviceID, req.DeviceName, clientIP(r), r.UserAgent(), pair.RefreshExpiresAt)
+		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.session_create_failed")
+			return
+		}
+		if err := bindAccessSession(ctx, &pair, user.ID, user.Username, user.TokenVersion, tenantID, sessionID); err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.token_issue_failed")
 			return
 		}
 		_ = ctx.Auth.RecordLoginSuccess(r.Context(), user.ID, user.Username, clientIP(r), r.UserAgent())
@@ -244,16 +259,21 @@ func refreshHandler(ctx *app.Context) http.HandlerFunc {
 		if failIssuedTenant(w, r, tenantErr) {
 			return
 		}
-		pair, err := ctx.Tokens.Issue(session.UserID, session.Username, user.TokenVersion, tenantID)
+		pair, err := ctx.Tokens.Issue(session.UserID, session.Username, user.TokenVersion, tenantID, 0)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.token_issue_failed")
 			return
 		}
 		pair.RefreshFamilyID = session.FamilyID
-		if err := ctx.Auth.RotateRefreshToken(r.Context(), session.ID, session.UserID, tenantID, pair.RefreshHash,
-			pair.RefreshFamilyID, req.DeviceID, req.DeviceName, clientIP(r), r.UserAgent(), pair.RefreshExpiresAt); err != nil {
+		sessionID, err := ctx.Auth.RotateRefreshToken(r.Context(), session.ID, session.UserID, tenantID, pair.RefreshHash,
+			pair.RefreshFamilyID, req.DeviceID, req.DeviceName, clientIP(r), r.UserAgent(), pair.RefreshExpiresAt)
+		if err != nil {
 			_ = ctx.Auth.RevokeRefreshFamily(r.Context(), session.FamilyID, "rotation failed")
 			fail(w, r, http.StatusUnauthorized, 40103, "errors.refresh_used")
+			return
+		}
+		if err := bindAccessSession(ctx, &pair, session.UserID, session.Username, user.TokenVersion, tenantID, sessionID); err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.token_issue_failed")
 			return
 		}
 		writeRefreshCookie(w, ctx, pair.RefreshToken)
@@ -431,6 +451,7 @@ func changePasswordHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusUnauthorized, 40100, "errors.invalid_session")
 			return
 		}
+		annotateAudit(r, "change_password", "password", strconv.FormatUint(userID, 10))
 		var req changePasswordRequest
 		if !decode(w, r, &req) {
 			return
@@ -462,7 +483,11 @@ func changePasswordHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.password_process_failed")
 			return
 		}
-		if err := ctx.Auth.ChangeSelfPassword(r.Context(), userID, string(hash)); err != nil {
+		if err := ctx.Auth.ChangeSelfPassword(r.Context(), userID, user.PasswordHash, string(hash)); err != nil {
+			if errors.Is(err, store.ErrPasswordConflict) {
+				fail(w, r, http.StatusConflict, apierrors.CodeConflict, "errors.password_changed_concurrently")
+				return
+			}
 			fail(w, r, http.StatusNotFound, 40401, "errors.user_not_found")
 			return
 		}
@@ -581,20 +606,45 @@ func pairResponse(ctx *app.Context, pair security.Pair) tokenResponse {
 	}
 }
 
+// bindAccessSession re-mints the access JWT with sid set to the refresh-token
+// row id so /api/system/sessions can mark the current session without the
+// refresh cookie.
+func bindAccessSession(ctx *app.Context, pair *security.Pair, userID uint64, username string, tokenVersion int64, tenantID, sessionID uint64) error {
+	access, exp, err := ctx.Tokens.IssueAccess(userID, username, tokenVersion, tenantID, 0, sessionID)
+	if err != nil {
+		return err
+	}
+	pair.AccessToken = access
+	pair.AccessExpiresAt = exp
+	return nil
+}
+
+// refreshCookiePath is "/api" (not only "/api/auth") so session-admin handlers
+// can resolve the caller's live refresh row via the cookie. The token itself
+// stays HttpOnly; logout clears both this path and the legacy "/api/auth" path.
+const refreshCookiePath = "/api"
+const legacyRefreshCookiePath = "/api/auth"
+
 func writeRefreshCookie(w http.ResponseWriter, ctx *app.Context, token string) {
-	http.SetCookie(w, &http.Cookie{
-		Name: ctx.Config.RefreshCookieName, Value: token, Path: "/api/auth",
-		Domain: ctx.Config.CookieDomain, MaxAge: int(ctx.Config.RefreshExpire),
-		HttpOnly: true, Secure: ctx.Config.CookieSecure, SameSite: http.SameSiteLaxMode,
-	})
+	// Write both paths during the /api/auth → /api migration so a refresh
+	// immediately makes the cookie visible to /api/system/sessions.
+	for _, path := range []string{refreshCookiePath, legacyRefreshCookiePath} {
+		http.SetCookie(w, &http.Cookie{
+			Name: ctx.Config.RefreshCookieName, Value: token, Path: path,
+			Domain: ctx.Config.CookieDomain, MaxAge: int(ctx.Config.RefreshExpire),
+			HttpOnly: true, Secure: ctx.Config.CookieSecure, SameSite: http.SameSiteLaxMode,
+		})
+	}
 }
 
 func clearRefreshCookie(w http.ResponseWriter, ctx *app.Context) {
-	http.SetCookie(w, &http.Cookie{
-		Name: ctx.Config.RefreshCookieName, Value: "", Path: "/api/auth",
-		Domain: ctx.Config.CookieDomain, MaxAge: -1, Expires: time.Unix(1, 0),
-		HttpOnly: true, Secure: ctx.Config.CookieSecure, SameSite: http.SameSiteLaxMode,
-	})
+	for _, path := range []string{refreshCookiePath, legacyRefreshCookiePath} {
+		http.SetCookie(w, &http.Cookie{
+			Name: ctx.Config.RefreshCookieName, Value: "", Path: path,
+			Domain: ctx.Config.CookieDomain, MaxAge: -1, Expires: time.Unix(1, 0),
+			HttpOnly: true, Secure: ctx.Config.CookieSecure, SameSite: http.SameSiteLaxMode,
+		})
+	}
 }
 
 func buildRouteTree(menus []store.Menu) []*routeNode {

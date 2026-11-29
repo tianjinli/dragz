@@ -273,24 +273,14 @@ Layers: `plugins/ → platform/ → kernel/`. Dependencies point one way only;
 
 Plugins must not import each other. When one plugin needs a capability from
 another, it consumes a narrow interface from `platform/` through the shared
-`app.Context` (`ctx.Notifier`, `ctx.Mailer`, …). The composition root in
-`api.RegisterRoutes` is the only place that names the provider implementation.
+`app.Context` (`ctx.Mailer`, …). The composition root in `api.RegisterRoutes`
+is the only place that names a provider implementation.
 
-For outbound notifications:
-
-- Depend on `platform/notifier` and call
-  `ctx.Notifier.Send(ctx, notifier.SendInput{Recipient: ..., Content: ...})`.
-  Do **not** import `plugins/notify`.
-- Declare `DependsOn: []string{notifier.PluginID}`. `plugincenter` then refuses
-  to enable the caller while notify is off, and refuses to disable notify while
-  an enabled caller exists.
-- The event-bus alternative is `notifier.EventName` (`notify.send`) with a typed
-  `notifier.SendInput` payload; `notifier.DecodePayload` also accepts the old
-  map shape. The subscription is installed once at boot by `api.wireNotifier`,
-  not lazily on the first HTTP request, so startup publishers are not lost.
-- `ctx.Notifier` is `notifier.Noop` until wiring and returns
-  `notifier.ErrUnavailable` when notify is disabled or has no database. Callers
-  must handle that error; a missing provider never silently drops a message.
+Outbound mail is a system-level guarantee: depend on `platform/mailer` and use
+`ctx.Mailer`, which works with every plugin disabled. The former
+`platform/notifier` capability and the `notify` plugin were retired on
+2026-11-27. In-app notifications still live in `sys_notification` and are
+delivered through the notice/notification store paths, not through a plugin.
 
 ### Bootstrap DDL vs migrations
 

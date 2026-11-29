@@ -22,9 +22,13 @@ export interface TableAction {
   onClick: () => void | Promise<void>;
 }
 
-export function splitTableActions(actions: TableAction[]) {
+export function splitTableActions(actions: TableAction[], showAll = false) {
   const primary = actions.filter((action) => !action.inMore);
   const forced = actions.filter((action) => action.inMore);
+
+  if (showAll) {
+    return { visibleActions: actions, overflowActions: [] };
+  }
 
   if (forced.length === 0) {
     if (actions.length <= 3)
@@ -61,6 +65,7 @@ const ACTION_CELL_PADDING_X = 32;
  */
 export function actionColumnSlotCount(
   actions: Array<{ inMore?: boolean }>,
+  showAll = false,
 ): number {
   if (actions.length === 0) return 0;
   const { visibleActions, overflowActions } = splitTableActions(
@@ -70,6 +75,7 @@ export function actionColumnSlotCount(
       label: "",
       onClick: () => undefined,
     })),
+    showAll,
   );
   return visibleActions.length + (overflowActions.length > 0 ? 1 : 0);
 }
@@ -81,13 +87,14 @@ export function actionColumnSlotCount(
  */
 export function actionColumnWidth(
   actionsOrCount: number | Array<{ inMore?: boolean }>,
+  showAll = false,
 ) {
   const raw =
     typeof actionsOrCount === "number"
       ? actionsOrCount <= 0
         ? 0
         : Math.min(actionsOrCount, 3)
-      : actionColumnSlotCount(actionsOrCount);
+      : actionColumnSlotCount(actionsOrCount, showAll);
   if (raw <= 0) return MIN_LIST_COLUMN_WIDTH;
   const slots = Math.max(raw, 2);
   const content =
@@ -95,10 +102,16 @@ export function actionColumnWidth(
   return Math.ceil(content + ACTION_CELL_PADDING_X);
 }
 
-export function TableActionGroup({ actions }: { actions: TableAction[] }) {
+export function TableActionGroup({
+  actions,
+  showAll = false,
+}: {
+  actions: TableAction[];
+  showAll?: boolean;
+}) {
   const { t } = useTranslation();
   const [moreOpen, setMoreOpen] = useState(false);
-  const { visibleActions, overflowActions } = splitTableActions(actions);
+  const { visibleActions, overflowActions } = splitTableActions(actions, showAll);
 
   const renderAction = (action: TableAction, options?: { closeMore?: boolean }) => {
     const run = () => {

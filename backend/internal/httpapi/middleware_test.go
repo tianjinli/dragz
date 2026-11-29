@@ -37,7 +37,7 @@ func TestAuthenticateAcceptsValidAccessToken(t *testing.T) {
 	defer db.Close()
 
 	tokens := security.NewTokenManager("test-secret", "dragz", 3600, 7200)
-	pair, err := tokens.Issue(42, "admin", 0, 0)
+	pair, err := tokens.Issue(42, "admin", 0, 0, 0)
 	if err != nil {
 		t.Fatalf("issue token: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestAuthenticateCarriesMustChangePasswordFlag(t *testing.T) {
 	defer db.Close()
 
 	tokens := security.NewTokenManager("test-secret", "dragz", 3600, 7200)
-	pair, err := tokens.Issue(42, "admin", 0, 0)
+	pair, err := tokens.Issue(42, "admin", 0, 0, 0)
 	if err != nil {
 		t.Fatalf("issue token: %v", err)
 	}
@@ -306,7 +306,7 @@ func TestRequirePasswordChangedAllowsBootstrapAndChange(t *testing.T) {
 }
 
 func TestRequirePasswordChangedSkipsRequestsWithoutFlag(t *testing.T) {
-	// API-token callers never carry the flag; they must keep working.
+	// Requests without the flag (for example internal/system callers) must keep working.
 	handler := requirePasswordChanged(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})

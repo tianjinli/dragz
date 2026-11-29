@@ -30,8 +30,8 @@ jobs-runner   -> asynq worker（不暴露 Service）
 | `daemon.json` | 宿主机 Docker Hub 加速，用于拉 Postgres/Redis |
 | `scripts/bootstrap-server.sh` | 安装 docker、k3s、helm、cert-manager、镜像加速 |
 | `scripts/deploy-app.sh` | 应用全部清单、创建 Secret、拉起 compose |
-| `build-and-push.ps1` | 本地构建并推送到 `hub.cszqq.top/dragz/*` |
-| `deploy.ps1` | 端到端：构建/推送、上传、初始化、部署 |
+| `build-and-push.sh` | 本地构建并推送到 `hub.cszqq.top/dragz/*` |
+| `deploy.sh` | 端到端：构建/推送、上传、初始化、部署 |
 
 ## 首次部署
 
@@ -41,11 +41,11 @@ jobs-runner   -> asynq worker（不暴露 Service）
 2. 确认 `diy.cszqq.top` 的 A 记录指向 `111.230.232.233`。
 3. 在仓库根目录：
 
-   ```powershell
-   powershell -File deploy/k3s/deploy.ps1
+   ```bash
+   bash deploy/k3s/deploy.sh
    ```
 
-   服务器只接受 `ubuntu` 用户 + 指定私钥登录（`sudo` 免密）；`deploy.ps1`
+   服务器只接受 `ubuntu` 用户 + 指定私钥登录（`sudo` 免密）；`deploy.sh`
    已经处理好这一点。
 
 ## 国内网络注意事项（重要）
@@ -133,7 +133,7 @@ sudo k3s kubectl apply -f /opt/dragz/deploy/k3s/tls.yaml
 
 ```bash
 # 1. 停掉旧栈，搬数据，再让新路径接管
-cd /opt/qinghe && sudo docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod-infra.yml down
+cd /opt/qinghe && sudo docker compose --project-directory deploy --env-file deploy/.env.prod -f deploy/compose/docker-compose.prod-infra.yml down
 sudo mv /data/qinghe /data/dragz
 sudo mv /opt/qinghe /opt/dragz
 
@@ -146,14 +146,14 @@ sudo docker exec dragz-postgres psql -U qinghe -d postgres \
 
 # 3. 轮换 seed 出来的管理员密码哈希（可选，保证账号可用）
 sudo docker exec dragz-postgres psql -U dragz -d dragz -c \
-  "UPDATE sys_user SET password_hash = '\$2a\$10\$GsG.n57BtMaOq9w2dqZPqOzZGbROiaqmwpX0MOLQPot9RKwMvQKZ.', must_change_password = 1 WHERE username = 'admin';"
+  "UPDATE sys_user SET password_hash = '\$2a\$10\$0xW75g6MqCAN3Vf8ogW2Nu6FhHBGiMXONjCZp5S7.OFnl/ZMa1aWi', must_change_password = 1 WHERE username = 'admin' AND password_hash = '\$2a\$10\$GsG.n57BtMaOq9w2dqZPqOzZGbROiaqmwpX0MOLQPot9RKwMvQKZ.';"
 
 # 4. 重新部署到新命名空间，然后删掉旧的
 sudo bash /opt/dragz/deploy/k3s/scripts/deploy-app.sh
 sudo k3s kubectl delete namespace qinghe-prod
 ```
 
-镜像必须按新路径重建并推送（`build-and-push.ps1` 已经指向
+镜像必须按新路径重建并推送（`build-and-push.sh` 已经指向
 `hub.cszqq.top/dragz/*`）；`deploy-app.sh` 钉死了
 `${REGISTRY_SERVER}/dragz/${d}`，否则拉不到旧 tag。
 
@@ -196,13 +196,17 @@ sudo k3s kubectl -n dragz-prod get pods,svc,ingress,certificate
 # 日志
 sudo k3s kubectl -n dragz-prod logs deploy/admin-api --tail=100 -f
 # 宿主机数据层
-cd /opt/dragz && sudo docker compose --env-file deploy/.env.prod -f deploy/docker-compose.prod-infra.yml ps
+cd /opt/dragz && sudo docker compose --project-directory deploy --env-file deploy/.env.prod -f deploy/compose/docker-compose.prod-infra.yml ps
 # 数据库备份
 sudo docker exec dragz-postgres pg_dump -U dragz dragz > /data/dragz/backup/dragz-$(date +%F).sql
 ```
 
 发布新版本：改 `deploy/.env.prod` 里的 `APP_TAG`，跑
-`build-and-push.ps1`，再跑 `deploy-app.sh`（或 `deploy.ps1 -SkipBootstrap`）。
+`build-and-push.sh`，再跑 `deploy-app.sh`（或 `deploy.sh --skip-bootstrap`）。
+全部命令在 Linux 原生 Bash 或 Windows WSL2 内执行。
+
+连接参数可通过 `SERVER`、`SSH_USER`、`SSH_KEY`、`APP_TAG` 环境变量覆盖，
+脚本选项可运行 `bash deploy/k3s/deploy.sh --help` 查看。
 
 ## 存储 / CDN
 

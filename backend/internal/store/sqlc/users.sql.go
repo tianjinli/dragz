@@ -27,16 +27,20 @@ const changeSelfPassword = `-- name: ChangeSelfPassword :execrows
 UPDATE sys_user
 SET password_hash = $1, must_change_password = 0, password_changed_at = NOW(),
   failed_login_count = 0, locked_until = NULL, token_version = token_version + 1, updated_at = NOW()
-WHERE id = $2 AND deleted_at IS NULL
+WHERE id = $2 AND password_hash = $3 AND deleted_at IS NULL
 `
 
 type ChangeSelfPasswordParams struct {
-	PasswordHash string `json:"password_hash"`
-	ID           int64  `json:"id"`
+	PasswordHash   string `json:"password_hash"`
+	ID             int64  `json:"id"`
+	PasswordHash_2 string `json:"password_hash_2"`
 }
 
+// The old hash is part of the predicate so two concurrent submissions (or an
+// admin reset landing between the handler's read and this write) cannot both
+// succeed: the loser sees zero affected rows and must re-authenticate.
 func (q *Queries) ChangeSelfPassword(ctx context.Context, arg ChangeSelfPasswordParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, changeSelfPassword, arg.PasswordHash, arg.ID)
+	result, err := q.db.ExecContext(ctx, changeSelfPassword, arg.PasswordHash, arg.ID, arg.PasswordHash_2)
 	if err != nil {
 		return 0, err
 	}
@@ -91,7 +95,6 @@ WHERE u.deleted_at IS NULL
   )
   AND ($2::text IS NULL OR (
     u.username LIKE $2
-    OR u.display_name LIKE $2
     OR u.mobile LIKE $2))
   AND ($3::bigint IS NULL OR u.department_id = $3)
   AND ($4::smallint IS NULL OR u.status = $4)
@@ -139,8 +142,8 @@ func (q *Queries) CountUsersFiltered(ctx context.Context, arg CountUsersFiltered
 
 const createBootstrapAdmin = `-- name: CreateBootstrapAdmin :one
 INSERT INTO sys_user
-  (department_id, username, password_hash, display_name, status, is_super_admin, must_change_password)
-VALUES (1, $1, $2, 'Administrator', 1, 1, 1)
+  (username, password_hash, display_name, status, is_super_admin, must_change_password)
+VALUES ($1, $2, 'Administrator', 1, 1, 0)
 RETURNING id
 `
 
@@ -682,7 +685,6 @@ WHERE u.deleted_at IS NULL
   )
   AND ($4::text IS NULL OR (
     u.username LIKE $4
-    OR u.display_name LIKE $4
     OR u.mobile LIKE $4))
   AND ($5::bigint IS NULL OR u.department_id = $5)
   AND ($6::smallint IS NULL OR u.status = $6)
@@ -811,19 +813,20 @@ func (q *Queries) RecordLoginSuccessUser(ctx context.Context, arg RecordLoginSuc
 }
 
 const resetUserPassword = `-- name: ResetUserPassword :execrows
-UPDATE sys_user SET password_hash = $1, must_change_password = 1,
+UPDATE sys_user SET password_hash = $1, must_change_password = $2,
   password_changed_at = NOW(), failed_login_count = 0, locked_until = NULL,
   token_version = token_version + 1
-WHERE id = $2 AND deleted_at IS NULL AND is_super_admin = FALSE
+WHERE id = $3 AND deleted_at IS NULL AND is_super_admin = FALSE
 `
 
 type ResetUserPasswordParams struct {
-	PasswordHash string `json:"password_hash"`
-	ID           int64  `json:"id"`
+	PasswordHash       string `json:"password_hash"`
+	MustChangePassword int16  `json:"must_change_password"`
+	ID                 int64  `json:"id"`
 }
 
 func (q *Queries) ResetUserPassword(ctx context.Context, arg ResetUserPasswordParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, resetUserPassword, arg.PasswordHash, arg.ID)
+	result, err := q.db.ExecContext(ctx, resetUserPassword, arg.PasswordHash, arg.MustChangePassword, arg.ID)
 	if err != nil {
 		return 0, err
 	}

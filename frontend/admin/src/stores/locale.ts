@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import { message } from 'antd';
 import i18n from '@/i18n';
 import { dropPendingGetDedupes } from '@/api/request';
+import { applyDayjsLocale } from '@/constants/locales';
 import type { LocaleCode } from '@/types';
 import { useTabsStore } from './tabs';
 import { storageKey } from './storage';
@@ -22,6 +23,7 @@ interface LocaleStore {
  */
 function applyLocale(locale: LocaleCode) {
   void i18n.changeLanguage(locale);
+  applyDayjsLocale(locale);
   const prefs = usePreferencesStore.getState();
   if (prefs.preferences.app.locale !== locale) {
     prefs.update({ app: { ...prefs.preferences.app, locale } });

@@ -1,8 +1,9 @@
-import { Avatar, Badge, Button, Dropdown, Empty, List, message, Popover, Select, Space, Tooltip } from 'antd';
+import { Avatar, Badge, Button, Dropdown, Empty, List, Modal, Select, Space, Tabs, Tooltip, message } from 'antd';
 import type { MenuProps } from 'antd';
 import {
   Bell,
   Camera,
+  CheckCircle2,
   Clock,
   Languages,
   LockKeyhole,
@@ -15,21 +16,24 @@ import {
   Sun,
   UserRound,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
+import { getMyNoticeApi, type ResourceRecord } from '@/api/system';
+import { NoticeDetailDrawer } from '@/components/NoticeDetailDrawer';
+import { DefaultAvatar } from '@/components/DefaultAvatar';
 import { ThemeModeButton } from '@/components/ThemeModeButton';
 import { LOCALE_CODES } from '@/constants/locales';
 import { useAccessStore } from '@/stores/access';
 import { useAuthStore } from '@/stores/auth';
 import { useLocaleStore } from '@/stores/locale';
-import { useMessagesStore } from '@/stores/messages';
+import { useMessagesStore, type InboxItem } from '@/stores/messages';
 import { effectiveDark, TIMEZONE_OPTIONS, usePreferencesStore } from '@/stores/preferences';
 import { useTabsStore } from '@/stores/tabs';
 import { formatDateTime } from '@/utils/format-time';
 import { confirmLogout } from '@/utils/confirm-logout';
-import { normalizeNoticePriority } from '@/utils/notice';
+import { normalizeNoticeType } from '@/utils/notice';
 import { applyPreferencesThemeNow, runThemeViewTransition } from '@/utils/theme-transition';
 import type { LocaleCode, Preferences, WidgetKey, WidgetPosition } from '@/types';
 
@@ -167,6 +171,54 @@ function UserAvatar({ size, src }: { size: number; src?: string }) {
   );
 }
 
+/** Click-triggered panel that shares the dropdown behaviour of the language switch. */
+export function TippedPopover({
+  title,
+  open,
+  popup,
+  onOpenChange,
+  placement = 'bottomRight',
+  rootClassName,
+  alignOffset,
+  children,
+}: {
+  title: string;
+  open: boolean;
+  popup: ReactElement;
+  onOpenChange: (open: boolean) => void;
+  placement?: 'bottomLeft' | 'bottomRight';
+  rootClassName?: string;
+  alignOffset?: number;
+  children: ReactElement;
+}) {
+  const [hovered, setHovered] = useState(false);
+  return (
+    <Dropdown
+      align={alignOffset ? { offset: [alignOffset, 0] } : undefined}
+      destroyOnHidden
+      onOpenChange={(next) => {
+        onOpenChange(next);
+        if (next) setHovered(false);
+      }}
+      open={open}
+      placement={placement}
+      popupRender={() => popup}
+      rootClassName={rootClassName}
+      trigger={['click']}
+    >
+      <Tooltip
+        onOpenChange={(next) => {
+          if (!open) setHovered(next);
+        }}
+        open={hovered && !open}
+        title={title}
+      >
+        {children}
+      </Tooltip>
+    </Dropdown>
+  );
+}
+
 export function HeaderWidgets({
   onPreferences,
   onSearch,
@@ -182,8 +234,15 @@ export function HeaderWidgets({
   const logout = useAuthStore((state) => state.logout);
   const switchTenant = useAuthStore((state) => state.switchTenant);
   const [switchingTenant, setSwitchingTenant] = useState(false);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  // Horizontal nudge so the panel's right edge lines up with the avatar's.
+  const [inboxOffsetX, setInboxOffsetX] = useState(0);
+  const [inboxTab, setInboxTab] = useState<'notification' | 'announcement'>('notification');
+  const [selectedInboxItem, setSelectedInboxItem] = useState<InboxItem | null>(null);
+  const [inboxDetail, setInboxDetail] = useState<ResourceRecord | null>(null);
+  const detailRequestId = useRef(0);
   const inboxItems = useMessagesStore((state) => state.items);
-  const unreadTotal = useMessagesStore((state) => state.unread.total);
+  const unread = useMessagesStore((state) => state.unread);
   const markRead = useMessagesStore((state) => state.markRead);
   const navigate = useNavigate();
   const { t } = useTranslation();
@@ -204,6 +263,171 @@ export function HeaderWidgets({
     if (document.fullscreenElement) void document.exitFullscreen();
     else void document.documentElement.requestFullscreen();
   };
+
+  const isNotificationItem = (item: InboxItem) =>
+    item.kind === 'notification' || normalizeNoticeType(item.noticeType) === 'notification';
+  // Publish time descending inside each tab, independent of how the merged
+  // store buffer happened to be assembled (refresh sort, live prepend, …).
+  const sortByPublishDesc = (items: InboxItem[]) =>
+    [...items].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const notificationItems = sortByPublishDesc(inboxItems.filter(isNotificationItem));
+  const announcementItems = sortByPublishDesc(inboxItems.filter((item) => !isNotificationItem(item)));
+  const notificationInHeader =
+    widgetEnabled(prefs, 'notification') &&
+    widgetPositionOf(prefs, 'notification') === 'header';
+  // Land on the tab that actually has unread items; when both (or neither)
+  // have unread, prefer the first tab.
+  const openInbox = () => {
+    setInboxTab(unread.notifications > 0 || unread.notices === 0 ? 'notification' : 'announcement');
+    setInboxOpen(true);
+  };
+  const openInboxItem = (item: InboxItem) => {
+    setInboxOpen(false);
+    setSelectedInboxItem(item);
+    setInboxDetail(null);
+    if (!item.read) void markRead(item);
+    // Notice rows only carry a subset of fields; fetch the full record for
+    // read count / publisher. Ignore stale replies when another row is opened.
+    if (!isNotificationItem(item)) {
+      const requestId = ++detailRequestId.current;
+      void getMyNoticeApi(item.id)
+        .then((detail) => {
+          if (requestId === detailRequestId.current) setInboxDetail(detail);
+        })
+        .catch(() => {
+          if (requestId === detailRequestId.current) setInboxDetail(item.raw ?? null);
+        });
+    } else {
+      detailRequestId.current += 1;
+    }
+  };
+  const viewAllInbox = () => {
+    setInboxOpen(false);
+    navigate(
+      `/messages/mine?tab=${inboxTab === 'notification' ? 'notification' : 'notice'}`,
+    );
+  };
+  const renderInboxList = (items: InboxItem[]) => (
+    <List
+      className="notification-list"
+      dataSource={items}
+      locale={{
+        emptyText: (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={t('shell.notificationEmpty')}
+          />
+        ),
+      }}
+      renderItem={(item) => {
+        const isNotification = isNotificationItem(item);
+        // Notifications are system-generated and have no publisher; notices
+        // carry the admin who published them.
+        const publisherName =
+          item.publisherName ||
+          (isNotification ? t('system.content.noticeType.system') : t('system.content.inboxNotices'));
+        return (
+          <List.Item
+            className={[
+              'notification-item',
+              item.read ? undefined : 'is-unread',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            key={`${item.kind}:${item.id}`}
+            onClick={() => openInboxItem(item)}
+            style={{ width: '100%' }}
+          >
+            <Avatar
+              className={`notification-item-avatar is-${isNotification ? 'notification' : 'announcement'}`}
+              src={item.publisherAvatar || undefined}
+            >
+              <DefaultAvatar />
+            </Avatar>
+            <div className="notification-item-body">
+              <div className="notification-item-row notification-item-publisher-row">
+                <span className="notification-item-publisher" title={publisherName}>
+                  {publisherName}
+                </span>
+              </div>
+              <div className="notification-item-row notification-item-title-row">
+                <span className="notification-item-title" title={item.title}>
+                  {item.title}
+                </span>
+              </div>
+              <div className="notification-item-time">{formatDateTime(item.at)}</div>
+            </div>
+            <div className="notification-item-side">
+              {!item.read ? <span aria-hidden className="notification-item-dot" /> : null}
+              {item.read ? (
+                <span aria-hidden className="notification-item-read" title={t('system.content.read')}>
+                  <CheckCircle2 size={15} strokeWidth={2} />
+                </span>
+              ) : null}
+            </div>
+          </List.Item>
+        );
+      }}
+      style={{ width: '100%' }}
+    />
+  );
+  const renderInboxPanel = (inModal = false) => (
+    <div
+      aria-label={t('shell.notificationCenter')}
+      className={`notification-popover${inModal ? ' is-modal' : ''}${
+        (inboxTab === 'notification' ? notificationItems : announcementItems).length === 0
+          ? ' is-empty'
+          : ''
+      }`}
+      role="dialog"
+    >
+      <Tabs
+        activeKey={inboxTab}
+        items={[
+          {
+            key: 'notification',
+            label: (
+              <span className="notification-tab-label">
+                {t('system.content.inboxNotifications')}
+                <Badge
+                  className="notification-tab-badge"
+                  count={unread.notifications}
+                  overflowCount={99}
+                  size="small"
+                />
+              </span>
+            ),
+            children: renderInboxList(notificationItems),
+          },
+          {
+            key: 'announcement',
+            label: (
+              <span className="notification-tab-label">
+                {t('system.content.inboxNotices')}
+                <Badge
+                  className="notification-tab-badge"
+                  count={unread.notices}
+                  overflowCount={99}
+                  size="small"
+                />
+              </span>
+            ),
+            children: renderInboxList(announcementItems),
+          },
+        ]}
+        onChange={(key) => setInboxTab(key as typeof inboxTab)}
+        tabBarExtraContent={
+          <button
+            className="notification-view-all"
+            onClick={viewAllInbox}
+            type="button"
+          >
+            {t('system.content.inboxAll')}
+          </button>
+        }
+      />
+    </div>
+  );
 
   const headerNode = (key: WidgetKey) => {
     switch (key) {
@@ -268,68 +492,41 @@ export function HeaderWidgets({
         );
       case 'notification':
         return (
-          <Tooltip key={key} title={t('shell.notificationCenter')}>
-            <Popover
-              content={
-                <div>
-                  <List
-                    className="notification-list"
-                    dataSource={inboxItems}
-                    locale={{
-                      emptyText: (
-                        <Empty
-                          image={Empty.PRESENTED_IMAGE_SIMPLE}
-                          description={t('shell.notificationEmpty')}
-                        />
-                      ),
-                    }}
-                    renderItem={(item) => {
-                      const priority =
-                        item.kind === 'notice'
-                          ? normalizeNoticePriority(item.priority)
-                          : 'normal';
-                      return (
-                        <List.Item
-                          className={[
-                            item.read ? undefined : 'is-unread',
-                            item.kind === 'notice' ? `is-priority-${priority}` : undefined,
-                          ]
-                            .filter(Boolean)
-                            .join(' ')}
-                          onClick={() => {
-                            void markRead(item);
-                            navigate('/messages/mine');
-                          }}
-                        >
-                          <List.Item.Meta
-                            avatar={
-                              <Badge dot={!item.read}>
-                                <Avatar icon={<Bell />} />
-                              </Badge>
-                            }
-                            description={<small>{formatDateTime(item.at)}</small>}
-                            title={item.title}
-                          />
-                        </List.Item>
-                      );
-                    }}
-                  />
-                  <Button type="link" block onClick={() => navigate('/messages/mine')}>
-                    {t('shell.notificationViewAll')}
-                  </Button>
-                </div>
+          <TippedPopover
+            alignOffset={inboxOffsetX}
+            key={key}
+            onOpenChange={(next) => {
+              if (next) openInbox();
+              else setInboxOpen(false);
+              if (next) {
+                const avatar = document.querySelector('.user-avatar-trigger');
+                const bell = document.querySelector('.widget-notification-trigger');
+                if (avatar && bell) {
+                  setInboxOffsetX(
+                    Math.round(
+                      avatar.getBoundingClientRect().right -
+                        bell.getBoundingClientRect().right,
+                    ),
+                  );
+                }
               }
-              placement="bottomRight"
-              title={t('shell.notificationPopup')}
-              trigger="click"
-            >
-              <span className="widget-notification-trigger">
-                <Badge count={unreadTotal} size="small" overflowCount={99}>
-                  <Button className="widget-notification" icon={<Bell />} type="text" />
-                </Badge>
-              </span>
-            </Popover>
-          </Tooltip>
+            }}
+            open={inboxOpen}
+            popup={renderInboxPanel()}
+            rootClassName="notification-dropdown-overlay"
+            title={t('shell.notificationCenter')}
+          >
+            <span className="widget-notification-trigger">
+              <Badge count={unread.total} size="small" overflowCount={99}>
+                <Button
+                  aria-label={t('shell.notificationCenter')}
+                  className="widget-notification"
+                  icon={<Bell />}
+                  type="text"
+                />
+              </Badge>
+            </span>
+          </TippedPopover>
         );
       case 'lockScreenBtn':
         return (
@@ -419,13 +616,31 @@ export function HeaderWidgets({
     }
     if (key === 'fullscreen') dropdownItems.push({ key, icon: <Maximize2 size={15} />, label: t('common.fullscreen'), onClick: toggleFullscreen });
     if (key === 'refresh') dropdownItems.push({ key, icon: <RefreshCw size={15} />, label: t('refresh'), onClick: refreshActive });
-    if (key === 'notification') dropdownItems.push({ key, icon: <Bell size={15} />, label: t('shell.notificationCenter') });
+    if (key === 'notification') dropdownItems.push({ key, icon: <Bell size={15} />, label: t('shell.notificationCenter'), onClick: openInbox });
     if (key === 'lockScreenBtn') dropdownItems.push({ key, icon: <LockKeyhole size={15} />, label: t('lock'), onClick: lock });
     if (key === 'logoutBtn') {
       dropdownItems.push({ type: 'divider' });
       dropdownItems.push({ key, icon: <LogOut size={15} />, label: t('logout'), onClick: doLogout });
     }
   });
+
+  const detailIsNotification = selectedInboxItem ? isNotificationItem(selectedInboxItem) : false;
+  const selectedInboxDetail = useMemo<ResourceRecord | null>(() => {
+    if (!selectedInboxItem) return null;
+    return {
+      ...(inboxDetail ?? selectedInboxItem.raw),
+      id: selectedInboxItem.id,
+      title: inboxDetail?.title ?? selectedInboxItem.title,
+      content: inboxDetail?.content ?? selectedInboxItem.content,
+      noticeType: detailIsNotification
+        ? 'notification'
+        : inboxDetail?.noticeType ?? selectedInboxItem.noticeType,
+      priority: inboxDetail?.priority ?? selectedInboxItem.priority,
+      status: inboxDetail?.status ?? selectedInboxItem.raw?.status ?? 'published',
+      createdAt:
+        inboxDetail?.createdAt ?? selectedInboxItem.raw?.createdAt ?? selectedInboxItem.at,
+    };
+  }, [detailIsNotification, inboxDetail, selectedInboxItem]);
 
   return (
     <Space align="center" className="header-widgets-inner" size={2}>
@@ -469,6 +684,25 @@ export function HeaderWidgets({
           <UserAvatar key={user?.avatar || 'header'} size={32} src={user?.avatar} />
         </button>
       </Dropdown>
+      <Modal
+        destroyOnHidden
+        footer={null}
+        onCancel={() => setInboxOpen(false)}
+        open={inboxOpen && !notificationInHeader}
+        title={null}
+        width={420}
+      >
+        {renderInboxPanel(true)}
+      </Modal>
+      <NoticeDetailDrawer
+        detail={selectedInboxDetail}
+        onClose={() => {
+          detailRequestId.current += 1;
+          setSelectedInboxItem(null);
+          setInboxDetail(null);
+        }}
+        open={!!selectedInboxDetail}
+      />
     </Space>
   );
 }

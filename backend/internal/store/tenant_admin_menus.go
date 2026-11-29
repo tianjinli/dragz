@@ -22,11 +22,8 @@ func tenantAdminPageCodes() []string {
 		"system_role",
 		"system_config",
 		"system_notice",
-		"my_messages",
 		"system_file",
-		"system_file_recycle",
 		"system_online",
-		"system_token",
 		"system_login_log",
 		"system_operation_log",
 	}

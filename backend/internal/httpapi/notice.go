@@ -31,7 +31,29 @@ func listNoticesHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
 		page, pageSize := queryInt(query.Get("page"), 1), queryInt(query.Get("pageSize"), 20)
-		items, total, err := ctx.Auth.ListNotices(r.Context(), query.Get("keyword"), query.Get("status"), page, pageSize)
+		var createdFrom, createdTo *time.Time
+		if value := strings.TrimSpace(query.Get("createdFrom")); value != "" {
+			parsed, err := time.Parse(time.RFC3339, value)
+			if err != nil {
+				fail(w, r, http.StatusBadRequest, 40001, "errors.bad_request")
+				return
+			}
+			createdFrom = &parsed
+		}
+		if value := strings.TrimSpace(query.Get("createdTo")); value != "" {
+			parsed, err := time.Parse(time.RFC3339, value)
+			if err != nil {
+				fail(w, r, http.StatusBadRequest, 40001, "errors.bad_request")
+				return
+			}
+			createdTo = &parsed
+		}
+		items, total, err := ctx.Auth.ListNotices(r.Context(), store.ListNoticesInput{
+			Keyword: query.Get("keyword"), Status: query.Get("status"),
+			NoticeType: query.Get("noticeType"), Priority: query.Get("priority"),
+			CreatedFrom: createdFrom, CreatedTo: createdTo,
+			Page: page, PageSize: pageSize,
+		})
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_list_failed")
 			return
@@ -127,28 +149,38 @@ func revokeNoticeHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.notice.failed")
 			return
 		}
-		if window > 0 {
-			publisherID, _ := currentUserID(r.Context())
-			detail, err := ctx.Auth.NoticeDetail(r.Context(), id, publisherID)
-			if err != nil {
-				writeNoticeError(w, r, err)
-				return
-			}
-			if detail.PublishAt != nil && time.Since(*detail.PublishAt) > time.Duration(window)*time.Minute {
-				writeNoticeError(w, r, store.ErrNoticeRevokeExpired)
-				return
-			}
+		// Detail is fetched once while the notice is still published: it feeds
+		// both the revoke-window check and the broadcast decision below.
+		publisherID, _ := currentUserID(r.Context())
+		detail, err := ctx.Auth.NoticeDetail(r.Context(), id, publisherID)
+		if err != nil {
+			writeNoticeError(w, r, err)
+			return
 		}
-		// Resolve audience while the notice is still published, then revoke and sync-delete over WS.
-		audienceIDs, audienceErr := ctx.Auth.ListNoticeAudienceUserIDs(r.Context(), id)
+		if window > 0 && detail.PublishAt != nil && time.Since(*detail.PublishAt) > time.Duration(window)*time.Minute {
+			writeNoticeError(w, r, store.ErrNoticeRevokeExpired)
+			return
+		}
+		// Resolve audience before revoking (the audience query needs status
+		// 'published'). Broadcast notices skip audience expansion entirely:
+		// the revoke event is tenant-scoped.
+		isBroadcast := detail.TargetType == "all"
+		var audienceIDs []uint64
+		var audienceErr error
+		if !isBroadcast {
+			audienceIDs, audienceErr = ctx.Auth.ListNoticeAudienceUserIDs(r.Context(), id)
+		}
 		if err := ctx.Auth.RevokeNotice(r.Context(), id); err != nil {
 			writeNoticeError(w, r, err)
 			return
 		}
-		if audienceErr != nil {
+		switch {
+		case isBroadcast:
+			notifyNoticeRevoked(ctx, r, id, true, nil)
+		case audienceErr != nil:
 			logx.Errorf("notice %d audience before revoke: %v", id, audienceErr)
-		} else {
-			notifyNoticeRevoked(ctx, r, id, audienceIDs)
+		default:
+			notifyNoticeRevoked(ctx, r, id, false, audienceIDs)
 		}
 		ok(w, r, map[string]bool{"success": true})
 	}
@@ -178,6 +210,11 @@ func listMyNoticesHandler(ctx *app.Context) http.HandlerFunc {
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_inbox_failed")
 			return
+		}
+		for i := range items {
+			if items[i].PublisherAvatarFileID != 0 {
+				items[i].PublisherAvatar = systemPublicFileURL(r, items[i].PublisherAvatarFileID)
+			}
 		}
 		ok(w, r, map[string]any{"items": items, "total": total, "page": page, "pageSize": pageSize})
 	}

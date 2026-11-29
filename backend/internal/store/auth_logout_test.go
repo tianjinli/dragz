@@ -25,9 +25,10 @@ func expectTenantSession(mock sqlmock.Sqlmock) {
 		WillReturnResult(sqlmock.NewResult(0, 0))
 }
 
-// Logout must retire the exact session row so ListSessionsFiltered stops
-// returning it, and must bump the user's token version in the same transaction
-// so the access token issued by that login stops working immediately.
+// Logout must retire the exact session row so ListOnlineUsersFiltered /
+// ListSessionsByUser stop returning it, and must bump the user's token version
+// in the same transaction so the access token issued by that login stops
+// working immediately.
 func TestRevokeRefreshTokenRetiresSessionAndBumpsVersion(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {

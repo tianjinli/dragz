@@ -83,7 +83,14 @@ export function TabsBar() {
   const [atRight, setAtRight] = useState(true);
   const actions = { closeAll, closeLeft, closeOthers, closeRight };
 
-  const activate = (key: string) => navigate(key);
+  const navigateToKey = (key: string) => {
+    const tab = useTabsStore.getState().tabs.find((item) => item.key === key || item.path === key);
+    navigate(tab?.path || key);
+  };
+  const activate = (key: string) => {
+    const tab = tabs.find((item) => item.key === key);
+    navigate(tab?.path || key);
+  };
   const current = tabs.find((tab) => tab.key === active) || tabs[0] || { key: '', path: '', title: '' };
 
   const updateScrollState = useCallback(() => {
@@ -141,24 +148,15 @@ export function TabsBar() {
           onClick={() => scrollByDir('left')}
         />
       ) : null}
-      <div
-        className="tabs-scroll"
-        ref={scrollRef}
-        onWheel={(event) => {
-          if (!prefs.tabbar.wheelable) return;
-          const index = tabs.findIndex((tab) => tab.key === active);
-          const next = tabs[Math.max(0, Math.min(tabs.length - 1, index + (event.deltaY > 0 ? 1 : -1)))];
-          if (next) activate(next.key);
-        }}
-      >
+      <div className="tabs-scroll" ref={scrollRef}>
         {tabs.map((tab, index) => (
-          <Dropdown key={tab.key} menu={{ items: moreItems(tab, tabs, actions, navigate, prefs.app.defaultHomePath) }} trigger={['contextMenu']}>
+          <Dropdown key={tab.key} menu={{ items: moreItems(tab, tabs, actions, navigateToKey, prefs.app.defaultHomePath) }} trigger={['contextMenu']}>
             <div
               className={`tab-item ${tab.key === active ? 'active' : ''}`}
               draggable={prefs.tabbar.draggable}
               onAuxClick={(event) => {
                 if (event.button === 1 && prefs.tabbar.middleClickToClose && tabs.length > 1) {
-                  navigate(close(tab.key));
+                  navigateToKey(close(tab.key));
                 }
               }}
               onClick={() => activate(tab.key)}
@@ -190,7 +188,7 @@ export function TabsBar() {
                     size={13}
                     onClick={(event) => {
                       event.stopPropagation();
-                      navigate(close(tab.key));
+                      navigateToKey(close(tab.key));
                     }}
                   />
                 ) : null}
@@ -226,7 +224,7 @@ export function TabsBar() {
           </Tooltip>
         ) : null}
         {prefs.tabbar.showMore ? (
-          <Dropdown menu={{ items: moreItems(current, tabs, actions, navigate, prefs.app.defaultHomePath) }} trigger={['click']}>
+          <Dropdown menu={{ items: moreItems(current, tabs, actions, navigateToKey, prefs.app.defaultHomePath) }} trigger={['click']}>
             <Button icon={<MoreHorizontal size={16} />} type="text" />
           </Dropdown>
         ) : null}

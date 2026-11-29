@@ -111,7 +111,7 @@ type BootstrapConf struct {
 }
 
 // SecurityConf holds the master key that encrypts secrets stored in the
-// database (OAuth client secrets, storage access keys, webhook signing keys).
+// database (OAuth client secrets, storage access keys).
 // Rotating it makes every previously encrypted value unreadable.
 type SecurityConf struct {
 	ConfigMasterKey string

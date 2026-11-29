@@ -1,6 +1,9 @@
 import type { Locale } from 'antd/es/locale';
 import enUS from 'antd/locale/en_US';
 import zhCN from 'antd/locale/zh_CN';
+import dayjs from 'dayjs';
+import 'dayjs/locale/en';
+import 'dayjs/locale/zh-cn';
 import type { LocaleCode } from '@/types';
 
 /**
@@ -19,7 +22,22 @@ const ANTD_LOCALES: Record<LocaleCode, Locale> = {
   'en-US': enUS,
 };
 
+/** dayjs locale id paired with each UI language (calendar weekdays/months). */
+const DAYJS_LOCALES: Record<LocaleCode, string> = {
+  'zh-CN': 'zh-cn',
+  'en-US': 'en',
+};
+
 /** Ant Design's own locale bundle for the given code (component strings). */
 export function antdLocale(code: LocaleCode): Locale {
   return ANTD_LOCALES[code] ?? enUS;
+}
+
+/**
+ * Keep dayjs in sync with the UI language. Ant Design DatePicker / RangePicker
+ * render weekday and month labels through dayjs; ConfigProvider alone is not
+ * enough when the dayjs global locale stays English.
+ */
+export function applyDayjsLocale(code: LocaleCode) {
+  dayjs.locale(DAYJS_LOCALES[code] ?? 'en');
 }

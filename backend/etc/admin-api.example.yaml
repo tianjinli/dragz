@@ -25,7 +25,7 @@ Database:
   #                       falls back to DataSource, which is correct only for
   #                       local development against a database without RLS.
   #
-  # deploy/postgres-init/002_roles.sql creates all three.
+  # deploy/postgres-init.sql creates all three.
   DataSource: postgres://dragz_app:PASSWORD@postgres:5432/dragz_admin?sslmode=require
   MigrateDataSource: postgres://dragz_migrate:PASSWORD@postgres:5432/dragz_admin?sslmode=require
   PlatformDataSource: postgres://dragz_platform:PASSWORD@postgres:5432/dragz_admin?sslmode=require

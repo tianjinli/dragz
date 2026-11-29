@@ -3,6 +3,26 @@
   box-sizing: border-box;
   width: 100%;
 }
+/* Header action bar: close + maximize to the left of the title, save in the
+   trailing slot. The title text takes the remaining width and truncates. */
+.form-drawer-title {
+  align-items: center;
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+.form-drawer-title-actions {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+}
+.form-drawer-title-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .form-drawer .ant-drawer-footer {
   border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent);
   padding: 12px 16px;
@@ -29,28 +49,80 @@
   min-width: 0;
 }
 
-/* 字段说明图标：贴在 label 文字右侧，随 label 一起右对齐 */
+/* ValidatedFormItem: no bottom error line; empty errors use placeholder. */
+.form-item-validated .ant-form-item-explain {
+  display: none;
+  min-height: 0;
+}
+.ant-form-item-has-error .ant-input::placeholder,
+.ant-form-item-has-error textarea::placeholder {
+  color: var(--ant-color-error);
+}
+.ant-form-item-has-error .rich-text-editor-input:empty::before {
+  color: var(--ant-color-error);
+}
+
+/* Field hint on form labels (FormItemLabel.formFieldTooltip / ResourceCrudPage).
+   The bubble is portaled to <body> and positioned in viewport coordinates, so
+   neither overflow:hidden on form labels nor a drawer/modal stacking context
+   can clip or cover it. */
 .form-label-with-hint {
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
-.form-label-hint {
+.form-field-hint-tooltip {
+  position: fixed;
+  /* Above antd Modal/Drawer (1000) and antd Tooltip (1100). */
+  z-index: 1200;
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 24px));
+  max-width: min(360px, calc(100vw - 24px));
+  /* Very long hints stay readable instead of overflowing the viewport. */
+  max-height: min(60vh, 480px);
+  overflow-y: auto;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.85);
+  box-shadow: 0 6px 16px rgb(0 0 0 / 20%);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-align: start;
+}
+.ant-form-item .form-label-hint,
+.form-label-with-hint .form-label-hint {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 0;
   padding: 0;
   border: none;
-  background: none;
+  background: transparent;
   color: color-mix(in srgb, currentColor 55%, transparent);
   cursor: pointer;
   line-height: 1;
 }
-.form-label-hint:hover,
-.form-label-hint:focus-visible {
+.ant-form-item .form-label-hint:hover,
+.ant-form-item .form-label-hint:focus-visible,
+.form-label-with-hint .form-label-hint:hover,
+.form-label-with-hint .form-label-hint:focus-visible {
   color: var(--ant-color-primary, #1677ff);
 }
-
+.ant-form-item .ant-form-item-tooltip {
+  background: transparent;
+}
+.ant-form-item .form-label-hint-icon {
+  display: block;
+  color: inherit;
+  cursor: inherit;
+}
 .storage-image-upload {
   position: relative;
   display: inline-block;
@@ -93,7 +165,7 @@
 .import-preview-meta-hint {
   margin-left: 8px;
   color: var(--text-secondary, #8c8c8c);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .import-preview-errors {
   margin-bottom: 12px;
@@ -196,26 +268,6 @@
 }
 .split-master .ant-table-row { cursor: pointer; }
 .config-toolbar { margin-bottom: 16px; }
-.notice-detail-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--muted) 8%, transparent);
-}
-.notice-detail-meta.is-important {
-  border-color: color-mix(in srgb, #fa8c16 45%, var(--border));
-  background: color-mix(in srgb, #fa8c16 8%, transparent);
-}
-.notice-detail-meta.is-urgent {
-  border-color: color-mix(in srgb, #ff4d4f 45%, var(--border));
-  background: color-mix(in srgb, #ff4d4f 8%, transparent);
-}
-.notice-content { white-space: pre-wrap; line-height: 1.8; }
-
 @media (max-width: 900px) {
   /* 窄屏：隐藏部门树与展开/折叠按钮，列表占满宽度 */
   .department-tree-card,
@@ -293,6 +345,7 @@
   min-width: 0;
   max-width: 100%;
   align-items: center;
+  justify-content: center;
   gap: 4px;
 }
 .list-tag-measure {

@@ -15,6 +15,7 @@ import {
   normalizeNoticePriority,
   normalizeNoticeType,
 } from "@/utils/notice";
+import { richTextToPlainText } from "@/utils/rich-text";
 
 export type InboxKind = "notice" | "notification";
 
@@ -27,6 +28,8 @@ export interface InboxItem {
   channel?: string;
   noticeType?: string;
   priority?: string;
+  publisherName?: string;
+  publisherAvatar?: string;
   read: boolean;
   at: string;
   raw?: ResourceRecord;
@@ -49,6 +52,8 @@ interface MessagesState {
   dismissMarquee: (id: number) => void;
   removeNotice: (id: number) => void;
   applyUnread: (counts: Partial<UnreadCounts>) => void;
+  /** Local +1 for broadcast notices; authoritative resync happens on refresh. */
+  bumpUnreadNotice: () => void;
   prepend: (item: InboxItem, opts?: { desktopNotify?: boolean }) => void;
   startRealtime: () => void;
   stopRealtime: () => void;
@@ -60,6 +65,7 @@ let socket: WebSocket | null = null;
 let reconnectTimer: number | null = null;
 let pollTimer: number | null = null;
 let reconnectAttempt = 0;
+let socketGeneration = 0;
 let started = false;
 const desktopNotified = new Set<string>();
 
@@ -75,6 +81,8 @@ function mapNotice(row: ResourceRecord): InboxItem {
     content: row.content != null ? String(row.content) : undefined,
     noticeType: normalizeNoticeType(row.noticeType),
     priority: normalizeNoticePriority(row.priority),
+    publisherName: row.publisherName ? String(row.publisherName) : undefined,
+    publisherAvatar: row.publisherAvatar ? String(row.publisherAvatar) : undefined,
     read: asBool(row.read),
     at: String(row.publishAt || row.createdAt || ""),
     raw: row,
@@ -86,7 +94,7 @@ function mapNotification(row: ResourceRecord): InboxItem {
     id: Number(row.id),
     kind: "notification",
     title: String(row.title || ""),
-    summary: String(row.content || ""),
+    summary: richTextToPlainText(row.content),
     content: row.content != null ? String(row.content) : undefined,
     channel: String(row.channel || ""),
     read: asBool(row.read),
@@ -119,7 +127,7 @@ function notifyDesktopIfNeeded(item: InboxItem) {
   desktopNotified.add(key);
   showDesktopNotify({
     title: item.title,
-    body: item.content || item.summary || "",
+    body: item.summary || richTextToPlainText(item.content) || "",
     tag: key,
   });
 }
@@ -157,6 +165,14 @@ export const useMessagesStore = create<MessagesState>((set, get) => ({
         next.notices + next.notifications;
       return { unread: next };
     }),
+  bumpUnreadNotice: () =>
+    set((state) => ({
+      unread: {
+        notices: state.unread.notices + 1,
+        notifications: state.unread.notifications,
+        total: state.unread.total + 1,
+      },
+    })),
   prepend: (item, opts) => {
     if (opts?.desktopNotify) notifyDesktopIfNeeded(item);
     set((state) => {
@@ -229,19 +245,31 @@ export const useMessagesStore = create<MessagesState>((set, get) => ({
     const connect = () => {
       const token = useAccessStore.getState().accessToken;
       if (!token) return;
-      clearTimers();
+      if (reconnectTimer != null) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
       try {
         socket?.close();
       } catch {
         /* ignore */
       }
-      socket = new WebSocket(wsUrl(token));
-      socket.onopen = () => {
+      const generation = ++socketGeneration;
+      const currentSocket = new WebSocket(wsUrl(token));
+      socket = currentSocket;
+      currentSocket.onopen = () => {
+        if (socket !== currentSocket || generation !== socketGeneration) return;
         reconnectAttempt = 0;
+        if (pollTimer != null) {
+          window.clearInterval(pollTimer);
+          pollTimer = null;
+        }
         set({ connected: true });
         void get().refresh();
       };
-      socket.onclose = () => {
+      currentSocket.onclose = () => {
+        if (socket !== currentSocket || generation !== socketGeneration) return;
+        socket = null;
         set({ connected: false });
         if (!started) return;
         const delay = Math.min(30_000, 1000 * 2 ** reconnectAttempt);
@@ -253,10 +281,13 @@ export const useMessagesStore = create<MessagesState>((set, get) => ({
           }, 15_000);
         }
       };
-      socket.onerror = () => {
-        socket?.close();
+      currentSocket.onerror = () => {
+        if (socket === currentSocket && generation === socketGeneration) {
+          currentSocket.close();
+        }
       };
-      socket.onmessage = (event) => {
+      currentSocket.onmessage = (event) => {
+        if (socket !== currentSocket || generation !== socketGeneration) return;
         try {
           const message = JSON.parse(String(event.data)) as {
             type?: string;
@@ -283,12 +314,17 @@ export const useMessagesStore = create<MessagesState>((set, get) => ({
                 content: String(message.data.content || ""),
                 noticeType: String(message.data.noticeType || ""),
                 priority: String(message.data.priority || "normal"),
+                publisherName: message.data.publisherName,
+                publisherAvatar: message.data.publisherAvatar,
                 publishAt: String(message.data.publishAt || new Date().toISOString()),
                 read: false,
               }),
               { desktopNotify: true },
             );
-            void get().refresh();
+            // The backend no longer pushes per-user unread counts for
+            // notices; bump the badge locally and let connect/focus
+            // refresh reconcile exact numbers.
+            get().bumpUnreadNotice();
             return;
           }
           if (message.type === "notification" && message.data) {
@@ -305,14 +341,23 @@ export const useMessagesStore = create<MessagesState>((set, get) => ({
   },
   stopRealtime: () => {
     started = false;
+    socketGeneration += 1;
     clearTimers();
+    reconnectAttempt = 0;
     desktopNotified.clear();
-    try {
-      socket?.close();
-    } catch {
-      /* ignore */
-    }
+    const previousSocket = socket;
     socket = null;
+    if (previousSocket) {
+      previousSocket.onopen = null;
+      previousSocket.onclose = null;
+      previousSocket.onerror = null;
+      previousSocket.onmessage = null;
+      try {
+        previousSocket.close();
+      } catch {
+        /* ignore */
+      }
+    }
     set({
       connected: false,
       items: [],

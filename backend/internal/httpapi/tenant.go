@@ -307,16 +307,21 @@ func switchTenantHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusUnauthorized, 40105, "errors.account_unavailable")
 			return
 		}
-		pair, err := ctx.Tokens.Issue(user.ID, user.Username, user.TokenVersion, req.TenantID)
+		pair, err := ctx.Tokens.Issue(user.ID, user.Username, user.TokenVersion, req.TenantID, 0)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.token_issue_failed")
 			return
 		}
 		// Record the tenant the switch moved to: the next refresh must stay
 		// here instead of resolving the user's first membership again.
-		if err := ctx.Auth.SaveRefreshToken(r.Context(), user.ID, req.TenantID, pair.RefreshHash, pair.RefreshFamilyID,
-			"", "", clientIP(r), r.UserAgent(), pair.RefreshExpiresAt); err != nil {
+		sessionID, err := ctx.Auth.SaveRefreshToken(r.Context(), user.ID, req.TenantID, pair.RefreshHash, pair.RefreshFamilyID,
+			"", "", clientIP(r), r.UserAgent(), pair.RefreshExpiresAt)
+		if err != nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.session_create_failed")
+			return
+		}
+		if err := bindAccessSession(ctx, &pair, user.ID, user.Username, user.TokenVersion, req.TenantID, sessionID); err != nil {
+			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.token_issue_failed")
 			return
 		}
 		writeRefreshCookie(w, ctx, pair.RefreshToken)

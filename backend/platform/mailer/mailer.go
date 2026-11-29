@@ -11,8 +11,6 @@
 //   - internal/app wires a ConfigMailer that reads the deployment's mail.*
 //     sys_config keys and delegates here (available even with every plugin
 //     disabled).
-//   - plugins/notify uses it as the wire adapter for its "smtp" channel so
-//     there is exactly one SMTP implementation in the process.
 package mailer
 
 import (

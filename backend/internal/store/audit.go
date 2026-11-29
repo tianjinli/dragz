@@ -6,51 +6,37 @@ import (
 	"encoding/json"
 	"time"
 
-	"dragz-admin/backend/internal/pkg/ctxkey"
+	"dragz-admin/backend/internal/pkg/ipgeo"
 	sqlcstore "dragz-admin/backend/internal/store/sqlc"
 )
 
-// Session is one live refresh-token session as the 在线会话 list shows it.
+// Session is one live refresh-token session as the 在线用户 / 令牌列表 shows it.
+// Online-user rows are one Session per account (latest token); the token drawer
+// lists every live Session for that account.
 type Session struct {
-	ID          uint64     `json:"id"`
-	UserID      uint64     `json:"userId"`
-	Username    string     `json:"username"`
-	DisplayName string     `json:"displayName"`
-	DeviceID    string     `json:"deviceId"`
-	DeviceName  string     `json:"deviceName"`
-	LoginMethod string     `json:"loginMethod"`
-	IP          string     `json:"ip"`
-	UserAgent   string     `json:"userAgent"`
-	ExpiresAt   time.Time  `json:"expiresAt"`
-	LastUsedAt  *time.Time `json:"lastUsedAt"`
-	CreatedAt   time.Time  `json:"createdAt"`
-}
-
-// APIToken is one personal access token. Only the prefix is stored in clear; the token itself is shown once at creation.
-type APIToken struct {
-	ID          uint64          `json:"id"`
-	UserID      uint64          `json:"userId"`
-	Username    string          `json:"username"`
-	Name        string          `json:"name"`
-	TokenPrefix string          `json:"tokenPrefix"`
-	Scopes      json.RawMessage `json:"scopes"`
-	IPAllowlist json.RawMessage `json:"ipAllowlist"`
-	Status      int8            `json:"status"`
-	ExpiresAt   *time.Time      `json:"expiresAt"`
-	LastUsedAt  *time.Time      `json:"lastUsedAt"`
-	LastUsedIP  string          `json:"lastUsedIp"`
-	CreatedAt   time.Time       `json:"createdAt"`
-	RevokedAt   *time.Time      `json:"revokedAt"`
-}
-
-// APITokenPrincipal is the identity an API token resolves to during authentication.
-type APITokenPrincipal struct {
-	TokenID   uint64
-	UserID    uint64
-	TenantID  uint64
-	Username  string
-	Scopes    []string
-	Allowlist []string
+	ID          uint64 `json:"id"`
+	UserID      uint64 `json:"userId"`
+	Username    string `json:"username"`
+	DisplayName string `json:"displayName"`
+	DeviceID    string `json:"deviceId"`
+	DeviceName  string `json:"deviceName"`
+	LoginMethod string `json:"loginMethod"`
+	IP          string `json:"ip"`
+	// Location is an ipgeo message id (or empty for public IPs awaiting GeoIP).
+	Location   string     `json:"location"`
+	UserAgent  string     `json:"userAgent"`
+	ExpiresAt  time.Time  `json:"expiresAt"`
+	LastUsedAt *time.Time `json:"lastUsedAt"`
+	// LastLoginAt is COALESCE(last_used_at, created_at) — the time the 在线用户
+	// list labels “最后登录时间”.
+	LastLoginAt time.Time `json:"lastLoginAt"`
+	CreatedAt   time.Time `json:"createdAt"`
+	// TokenCount is set on grouped online-user rows; zero on per-token rows.
+	TokenCount uint64 `json:"tokenCount,omitempty"`
+	// IsCurrent is true when this row is the caller's live refresh session
+	// (matched from the refresh cookie or access JWT sid). Grouped online-user
+	// rows leave it false unless the caller is that account's current session.
+	IsCurrent bool `json:"isCurrent"`
 }
 
 // LoginLog is one login attempt, successful or not.
@@ -58,6 +44,7 @@ type LoginLog struct {
 	ID            uint64    `json:"id"`
 	UserID        *uint64   `json:"userId"`
 	Username      string    `json:"username"`
+	DisplayName   string    `json:"displayName"`
 	LoginMethod   string    `json:"loginMethod"`
 	Success       bool      `json:"success"`
 	FailureReason string    `json:"failureReason"`
@@ -68,20 +55,38 @@ type LoginLog struct {
 	CreatedAt     time.Time `json:"createdAt"`
 }
 
+type LoginLogFilter struct {
+	Keyword     string
+	Username    string
+	IP          string
+	Success     *bool
+	CreatedFrom *time.Time
+	CreatedTo   *time.Time
+	Page        int
+	PageSize    int
+}
+
 // OperationLog is one audited write request. Permission holds the button code the guard enforced, which is why it survives on this table even though sys_menu.permission was deleted.
 type OperationLog struct {
-	ID           uint64          `json:"id"`
-	UserID       *uint64         `json:"userId"`
-	Username     string          `json:"username"`
-	Module       string          `json:"module"`
-	Action       string          `json:"action"`
-	Permission   string          `json:"permission"`
-	Method       string          `json:"method"`
-	Path         string          `json:"path"`
-	TargetType   string          `json:"targetType"`
-	TargetID     string          `json:"targetId"`
-	RequestID    string          `json:"requestId"`
-	IP           string          `json:"ip"`
+	ID         uint64  `json:"id"`
+	UserID     *uint64 `json:"userId"`
+	Username   string  `json:"username"`
+	Module     string  `json:"module"`
+	Action     string  `json:"action"`
+	Permission string  `json:"permission"`
+	Method     string  `json:"method"`
+	Path       string  `json:"path"`
+	// OperationContent is the localized label resolved from Permission via
+	// perm.<code> (button source name as Chinese fallback). Method and Path
+	// stay on the row so callers can still show the raw endpoint.
+	OperationContent string `json:"operationContent"`
+	TargetType       string `json:"targetType"`
+	TargetID         string `json:"targetId"`
+	RequestID        string `json:"requestId"`
+	IP               string `json:"ip"`
+	// Location is the ipgeo message id for IP (empty for public IPs awaiting
+	// GeoIP), localized by the handler like the 在线用户 rows.
+	Location     string          `json:"location,omitempty"`
 	Success      bool            `json:"success"`
 	StatusCode   int             `json:"statusCode"`
 	DurationMS   int64           `json:"durationMs"`
@@ -90,23 +95,6 @@ type OperationLog struct {
 	ErrorCode    string          `json:"errorCode"`
 	ErrorMessage string          `json:"errorMessage"`
 	CreatedAt    time.Time       `json:"createdAt"`
-}
-
-// ErrorLog is one server-side failure captured by the panic/500 handler.
-type ErrorLog struct {
-	ID         uint64     `json:"id"`
-	RequestID  string     `json:"requestId"`
-	UserID     *uint64    `json:"userId"`
-	Module     string     `json:"module"`
-	Method     string     `json:"method"`
-	Path       string     `json:"path"`
-	ErrorCode  string     `json:"errorCode"`
-	Message    string     `json:"message"`
-	IP         string     `json:"ip"`
-	Resolved   bool       `json:"resolved"`
-	ResolvedBy *uint64    `json:"resolvedBy"`
-	ResolvedAt *time.Time `json:"resolvedAt"`
-	CreatedAt  time.Time  `json:"createdAt"`
 }
 
 // OperationLogInput is what the audit middleware hands to the repository.
@@ -130,42 +118,159 @@ type OperationLogInput struct {
 	ErrorMessage string
 }
 
-// ErrorLogInput is what the recovery middleware hands to the repository.
-type ErrorLogInput struct {
-	RequestID string
-	UserID    uint64
-	Module    string
-	Method    string
-	Path      string
-	ErrorCode string
-	Message   string
-	IP        string
+// OnlineUserFilter is the search form for the grouped 在线用户 list.
+type OnlineUserFilter struct {
+	Username    string
+	DisplayName string
+	IP          string
+	// LocationKinds comes from ipgeo.MatchKinds; nil = no location filter,
+	// empty non-nil = filter text matched nothing (force zero rows).
+	LocationKinds []ipgeo.Kind
+	LoginFrom     *time.Time
+	LoginTo       *time.Time
+	Page          int
+	PageSize      int
 }
 
-// ListSessions returns one page of live sessions plus the total count.
-func (r *AuthRepository) ListSessions(ctx context.Context, keyword string, page, pageSize int) ([]Session, int64, error) {
-	page, pageSize = normalizePage(page, pageSize)
-	pattern := optionalPattern(keyword)
-	total, err := r.queries.CountSessionsFiltered(ctx, pattern)
+func onlineUserFilterParams(filter OnlineUserFilter, limit, offset int32) (
+	sqlcstore.CountOnlineUsersFilteredParams,
+	sqlcstore.ListOnlineUsersFilteredParams,
+) {
+	count := sqlcstore.CountOnlineUsersFilteredParams{
+		UsernamePattern:    optionalPattern(filter.Username),
+		DisplayNamePattern: optionalPattern(filter.DisplayName),
+		IpPattern:          optionalPattern(filter.IP),
+		LoginFrom:          nullTimeFromPtr(filter.LoginFrom),
+		LoginTo:            nullTimeFromPtr(filter.LoginTo),
+	}
+	if filter.LocationKinds != nil {
+		if len(filter.LocationKinds) == 0 {
+			count.LocationNone = sql.NullBool{Bool: true, Valid: true}
+		} else {
+			count.LocationAny = sql.NullBool{Bool: true, Valid: true}
+			for _, kind := range filter.LocationKinds {
+				switch kind {
+				case ipgeo.KindPrivate:
+					count.LocationPrivate = sql.NullBool{Bool: true, Valid: true}
+				case ipgeo.KindLoopback:
+					count.LocationLoopback = sql.NullBool{Bool: true, Valid: true}
+				case ipgeo.KindLinkLocal:
+					count.LocationLinkLocal = sql.NullBool{Bool: true, Valid: true}
+				case ipgeo.KindUnspecified:
+					count.LocationUnspecified = sql.NullBool{Bool: true, Valid: true}
+				case ipgeo.KindPublic:
+					count.LocationPublic = sql.NullBool{Bool: true, Valid: true}
+				}
+			}
+		}
+	}
+	list := sqlcstore.ListOnlineUsersFilteredParams{
+		Limit:               limit,
+		Offset:              offset,
+		UsernamePattern:     count.UsernamePattern,
+		DisplayNamePattern:  count.DisplayNamePattern,
+		IpPattern:           count.IpPattern,
+		LocationNone:        count.LocationNone,
+		LocationAny:         count.LocationAny,
+		LocationPrivate:     count.LocationPrivate,
+		LocationLoopback:    count.LocationLoopback,
+		LocationLinkLocal:   count.LocationLinkLocal,
+		LocationUnspecified: count.LocationUnspecified,
+		LocationPublic:      count.LocationPublic,
+		LoginFrom:           count.LoginFrom,
+		LoginTo:             count.LoginTo,
+	}
+	return count, list
+}
+
+// ListSessions returns one page of online users (one row per account, latest
+// live refresh token) plus the total account count.
+func (r *AuthRepository) ListSessions(ctx context.Context, filter OnlineUserFilter) ([]Session, int64, error) {
+	page, pageSize := normalizePage(filter.Page, filter.PageSize)
+	countArg, listArg := onlineUserFilterParams(filter, int32(pageSize), int32((page-1)*pageSize))
+	total, err := r.queries.CountOnlineUsersFiltered(ctx, countArg)
 	if err != nil {
 		return nil, 0, err
 	}
-	rows, err := r.queries.ListSessionsFiltered(ctx, sqlcstore.ListSessionsFilteredParams{
-		Limit: int32(pageSize), Offset: int32((page - 1) * pageSize), KeywordPattern: pattern,
+	rows, err := r.queries.ListOnlineUsersFiltered(ctx, listArg)
+	if err != nil {
+		return nil, 0, err
+	}
+	items := make([]Session, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, sessionFromOnlineUser(row))
+	}
+	return items, total, nil
+}
+
+// ListUserSessions returns every live refresh token for one account.
+func (r *AuthRepository) ListUserSessions(ctx context.Context, userID uint64, keyword string, page, pageSize int) ([]Session, int64, error) {
+	page, pageSize = normalizePage(page, pageSize)
+	pattern := optionalPattern(keyword)
+	total, err := r.queries.CountSessionsByUser(ctx, sqlcstore.CountSessionsByUserParams{
+		UserID: userID, KeywordPattern: pattern,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.queries.ListSessionsByUser(ctx, sqlcstore.ListSessionsByUserParams{
+		UserID: userID, Limit: int32(pageSize), Offset: int32((page - 1) * pageSize), KeywordPattern: pattern,
 	})
 	if err != nil {
 		return nil, 0, err
 	}
 	items := make([]Session, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, Session{
-			ID: uint64(row.ID), UserID: row.UserID, Username: row.Username, DisplayName: row.DisplayName,
-			DeviceID: row.DeviceID, DeviceName: row.DeviceName, LoginMethod: row.LoginMethod,
-			IP: row.Ip, UserAgent: row.UserAgent, ExpiresAt: row.ExpiresAt,
-			LastUsedAt: nullTimePtr(row.LastUsedAt), CreatedAt: row.CreatedAt,
-		})
+		items = append(items, sessionFromUserToken(row))
 	}
 	return items, total, nil
+}
+
+// SessionByID loads one refresh-token session by primary key (for ensuring the
+// caller's current sid appears in the token drawer even if filters/paging omit it).
+func (r *AuthRepository) SessionByID(ctx context.Context, sessionID uint64) (Session, error) {
+	row, err := r.queries.GetSessionByID(ctx, int64(sessionID))
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return Session{}, ErrNotFound
+		}
+		return Session{}, err
+	}
+	lastUsed := nullTimePtr(row.LastUsedAt)
+	return Session{
+		ID: uint64(row.ID), UserID: row.UserID, Username: row.Username, DisplayName: row.DisplayName,
+		DeviceID: row.DeviceID, DeviceName: row.DeviceName, LoginMethod: row.LoginMethod,
+		IP: row.Ip, Location: ipgeo.Lookup(row.Ip), UserAgent: row.UserAgent, ExpiresAt: row.ExpiresAt,
+		LastUsedAt: lastUsed, LastLoginAt: lastLoginAt(lastUsed, row.CreatedAt), CreatedAt: row.CreatedAt,
+	}, nil
+}
+
+func sessionFromOnlineUser(row sqlcstore.ListOnlineUsersFilteredRow) Session {
+	lastUsed := nullTimePtr(row.LastUsedAt)
+	return Session{
+		ID: uint64(row.ID), UserID: row.UserID, Username: row.Username, DisplayName: row.DisplayName,
+		DeviceID: row.DeviceID, DeviceName: row.DeviceName, LoginMethod: row.LoginMethod,
+		IP: row.Ip, Location: ipgeo.Lookup(row.Ip), UserAgent: row.UserAgent, ExpiresAt: row.ExpiresAt,
+		LastUsedAt: lastUsed, LastLoginAt: lastLoginAt(lastUsed, row.CreatedAt), CreatedAt: row.CreatedAt,
+		TokenCount: row.TokenCount,
+	}
+}
+
+func sessionFromUserToken(row sqlcstore.ListSessionsByUserRow) Session {
+	lastUsed := nullTimePtr(row.LastUsedAt)
+	return Session{
+		ID: uint64(row.ID), UserID: row.UserID, Username: row.Username, DisplayName: row.DisplayName,
+		DeviceID: row.DeviceID, DeviceName: row.DeviceName, LoginMethod: row.LoginMethod,
+		IP: row.Ip, Location: ipgeo.Lookup(row.Ip), UserAgent: row.UserAgent, ExpiresAt: row.ExpiresAt,
+		LastUsedAt: lastUsed, LastLoginAt: lastLoginAt(lastUsed, row.CreatedAt), CreatedAt: row.CreatedAt,
+	}
+}
+
+func lastLoginAt(lastUsed *time.Time, createdAt time.Time) time.Time {
+	if lastUsed != nil {
+		return *lastUsed
+	}
+	return createdAt
 }
 
 // RevokeSession revokes one session. The refresh token stops working, and the
@@ -193,113 +298,50 @@ func (r *AuthRepository) RevokeSession(ctx context.Context, sessionID uint64, re
 	return tx.Commit()
 }
 
-// ListAPITokens returns one page of API tokens plus the total count.
-func (r *AuthRepository) ListAPITokens(ctx context.Context, keyword string, userID *uint64, status *int8, page, pageSize int) ([]APIToken, int64, error) {
-	page, pageSize = normalizePage(page, pageSize)
-	params := sqlcstore.CountAPITokensFilteredParams{
-		KeywordPattern: optionalPattern(keyword),
-		UserID:         ptrUint64Null(userID),
-		Status:         optionalInt16(status),
+// RevokeSessions revokes many sessions in one transaction and bumps token_version
+// once per affected user so their current access tokens die immediately.
+func (r *AuthRepository) RevokeSessions(ctx context.Context, sessionIDs []uint64, reason string) (int, error) {
+	if len(sessionIDs) == 0 {
+		return 0, nil
 	}
-	total, err := r.queries.CountAPITokensFiltered(ctx, params)
+	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, 0, err
+		return 0, err
 	}
-	rows, err := r.queries.ListAPITokensFiltered(ctx, sqlcstore.ListAPITokensFilteredParams{
-		Limit: int32(pageSize), Offset: int32((page - 1) * pageSize),
-		KeywordPattern: params.KeywordPattern, UserID: params.UserID, Status: params.Status,
+	defer func() { _ = tx.Rollback() }()
+	q := r.qtx(tx)
+	rows, err := q.RevokeSessionsByIDs(ctx, sqlcstore.RevokeSessionsByIDsParams{
+		RevokeReason: reason, Ids: sessionIDs,
 	})
 	if err != nil {
-		return nil, 0, err
+		return 0, err
 	}
-	items := make([]APIToken, 0, len(rows))
+	seen := make(map[uint64]struct{}, len(rows))
 	for _, row := range rows {
-		items = append(items, APIToken{
-			ID: uint64(row.ID), UserID: row.UserID, Username: row.Username, Name: row.Name,
-			TokenPrefix: row.TokenPrefix, Scopes: row.Scopes, IPAllowlist: nullRawArray(row.IpAllowlist),
-			Status: int8(row.Status), ExpiresAt: nullTimePtr(row.ExpiresAt), LastUsedAt: nullTimePtr(row.LastUsedAt),
-			LastUsedIP: row.LastUsedIp, CreatedAt: row.CreatedAt, RevokedAt: nullTimePtr(row.RevokedAt),
-		})
+		if _, ok := seen[row.UserID]; ok {
+			continue
+		}
+		seen[row.UserID] = struct{}{}
+		if err := q.BumpUserTokenVersion(ctx, int64(row.UserID)); err != nil {
+			return 0, err
+		}
 	}
-	return items, total, nil
-}
-
-// CreateAPIToken stores the hash of a freshly minted token together with its scopes and IP allowlist.
-// tenant_id comes from the request context. Zero, including a missing value, is stored as 1.
-func (r *AuthRepository) CreateAPIToken(ctx context.Context, userID uint64, name, prefix, hash string, scopes, allowlist []string, expiresAt *time.Time) (uint64, error) {
-	scopesJSON, _ := json.Marshal(scopes)
-	allowlistJSON, _ := json.Marshal(allowlist)
-	tenantID, _ := ctxkey.TenantIDFrom(ctx)
-	if tenantID == 0 {
-		tenantID = 1
+	if err := tx.Commit(); err != nil {
+		return 0, err
 	}
-	id, err := r.queries.CreateAPIToken(ctx, sqlcstore.CreateAPITokenParams{
-		TenantID: tenantID, UserID: userID, Name: name, TokenPrefix: prefix, TokenHash: hash,
-		Scopes: scopesJSON, IpAllowlist: jsonNullRaw(allowlistJSON), ExpiresAt: nullTimeFromPtr(expiresAt),
-	})
-	return uint64(id), err
-}
-
-// RevokeAPIToken revokes a token. A non-nil ownerID restricts the update to that user, which is how a self-service caller is stopped from revoking somebody else's token.
-func (r *AuthRepository) RevokeAPIToken(ctx context.Context, tokenID uint64, ownerID *uint64) error {
-	var affected int64
-	var err error
-	if ownerID != nil {
-		affected, err = r.queries.RevokeAPITokenOwned(ctx, sqlcstore.RevokeAPITokenOwnedParams{
-			ID: int64(tokenID), UserID: *ownerID,
-		})
-	} else {
-		affected, err = r.queries.RevokeAPIToken(ctx, int64(tokenID))
-	}
-	if err != nil {
-		return err
-	}
-	if affected != 1 {
-		return ErrNotFound
-	}
-	return nil
-}
-
-// AuthenticateAPIToken resolves a presented token to a principal and enforces its expiry and IP allowlist. A successful call also stamps last_used_at.
-func (r *AuthRepository) AuthenticateAPIToken(ctx context.Context, tokenHash, ip string) (APITokenPrincipal, error) {
-	// The token is what teaches the request which tenant to use, so this lookup
-	// cannot depend on a tenant session. sys_api_token is under FORCE RLS.
-	ctx = ctxkey.WithRLSBypass(ctx, true)
-	row, err := r.queries.AuthenticateAPIToken(ctx, tokenHash)
-	if err != nil {
-		return APITokenPrincipal{}, err
-	}
-	if row.ExpiresAt.Valid && !row.ExpiresAt.Time.After(time.Now()) {
-		return APITokenPrincipal{}, ErrTokenExpired
-	}
-	var principal APITokenPrincipal
-	principal.TokenID = uint64(row.ID)
-	principal.UserID = row.UserID
-	principal.TenantID = row.TenantID
-	principal.Username = row.Username
-	if err := json.Unmarshal(row.Scopes, &principal.Scopes); err != nil {
-		return APITokenPrincipal{}, err
-	}
-	allowlist := []byte(`[]`)
-	if row.IpAllowlist.Valid {
-		allowlist = row.IpAllowlist.RawMessage
-	}
-	if err := json.Unmarshal(allowlist, &principal.Allowlist); err != nil {
-		return APITokenPrincipal{}, err
-	}
-	if len(principal.Allowlist) > 0 && !containsString(principal.Allowlist, ip) {
-		return APITokenPrincipal{}, ErrIPNotAllowed
-	}
-	_ = r.queries.TouchAPITokenUsage(ctx, sqlcstore.TouchAPITokenUsageParams{LastUsedIp: ip, ID: int64(principal.TokenID)})
-	return principal, nil
+	return len(rows), nil
 }
 
 // ListLoginLogs returns one page of login attempts plus the total count.
-func (r *AuthRepository) ListLoginLogs(ctx context.Context, keyword string, success *bool, page, pageSize int) ([]LoginLog, int64, error) {
-	page, pageSize = normalizePage(page, pageSize)
+func (r *AuthRepository) ListLoginLogs(ctx context.Context, filter LoginLogFilter) ([]LoginLog, int64, error) {
+	page, pageSize := normalizePage(filter.Page, filter.PageSize)
 	params := sqlcstore.CountLoginLogsFilteredParams{
-		KeywordPattern: optionalPattern(keyword),
-		Success:        optionalBoolAsSmallInt(success),
+		KeywordPattern:  optionalPattern(filter.Keyword),
+		UsernamePattern: optionalPattern(filter.Username),
+		IpPattern:       optionalPattern(filter.IP),
+		Success:         optionalBoolAsSmallInt(filter.Success),
+		CreatedFrom:     nullTimeFromPtr(filter.CreatedFrom),
+		CreatedTo:       nullTimeFromPtr(filter.CreatedTo),
 	}
 	total, err := r.queries.CountLoginLogsFiltered(ctx, params)
 	if err != nil {
@@ -307,30 +349,84 @@ func (r *AuthRepository) ListLoginLogs(ctx context.Context, keyword string, succ
 	}
 	rows, err := r.queries.ListLoginLogsFiltered(ctx, sqlcstore.ListLoginLogsFilteredParams{
 		Limit: int32(pageSize), Offset: int32((page - 1) * pageSize),
-		KeywordPattern: params.KeywordPattern, Success: params.Success,
+		KeywordPattern: params.KeywordPattern, UsernamePattern: params.UsernamePattern,
+		IpPattern: params.IpPattern, Success: params.Success,
+		CreatedFrom: params.CreatedFrom, CreatedTo: params.CreatedTo,
 	})
 	if err != nil {
 		return nil, 0, err
 	}
 	items := make([]LoginLog, 0, len(rows))
 	for _, row := range rows {
+		location := row.Location
+		if location == "" {
+			location = ipgeo.Lookup(row.Ip)
+		}
 		items = append(items, LoginLog{
 			ID: uint64(row.ID), UserID: nullInt64Ptr(row.UserID), Username: row.Username,
-			LoginMethod: row.LoginMethod, Success: smallIntBool(row.Success), FailureReason: row.FailureReason,
-			IP: row.Ip, Location: row.Location, UserAgent: row.UserAgent,
+			DisplayName: row.DisplayName, LoginMethod: row.LoginMethod, Success: smallIntBool(row.Success),
+			FailureReason: row.FailureReason, IP: row.Ip, Location: location, UserAgent: row.UserAgent,
 			IsSuspicious: row.IsSuspicious, CreatedAt: row.CreatedAt,
 		})
 	}
 	return items, total, nil
 }
 
+// RouteLabel is one button permission code plus its source-language label.
+// Method/Path remain on the row for catalog completeness but operation-log
+// labeling keys only on Code.
+type RouteLabel struct {
+	Code   string
+	Name   string
+	Method string
+	Path   string
+}
+
+// RouteLabels returns button codes and source-language names used as the
+// Chinese fallback when labeling operation logs via perm.<code>.
+func (r *AuthRepository) RouteLabels(ctx context.Context) ([]RouteLabel, error) {
+	rows, err := r.queries.ListButtonRouteLabels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]RouteLabel, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, RouteLabel{
+			Code: row.Code, Name: row.Name, Method: row.Method, Path: row.Path,
+		})
+	}
+	return items, nil
+}
+
+// OperationLogFilter is the search form for the 操作日志 list.
+type OperationLogFilter struct {
+	Keyword  string
+	Module   string
+	Username string
+	IP       string
+	Success  *bool
+	// Permissions are the permission codes whose display label matched the
+	// 操作内容 search text. nil = no filter; empty non-nil = nothing matched
+	// (forced zero rows via permission = ANY('{}')).
+	Permissions []string
+	CreatedFrom *time.Time
+	CreatedTo   *time.Time
+	Page        int
+	PageSize    int
+}
+
 // ListOperationLogs returns one page of audited requests plus the total count.
-func (r *AuthRepository) ListOperationLogs(ctx context.Context, keyword, module string, success *bool, page, pageSize int) ([]OperationLog, int64, error) {
-	page, pageSize = normalizePage(page, pageSize)
+func (r *AuthRepository) ListOperationLogs(ctx context.Context, filter OperationLogFilter) ([]OperationLog, int64, error) {
+	page, pageSize := normalizePage(filter.Page, filter.PageSize)
 	params := sqlcstore.CountOperationLogsFilteredParams{
-		KeywordPattern: optionalPattern(keyword),
-		Module:         optionalString(module),
-		Success:        optionalBoolAsSmallInt(success),
+		KeywordPattern:  optionalPattern(filter.Keyword),
+		Module:          optionalString(filter.Module),
+		Success:         optionalBoolAsSmallInt(filter.Success),
+		UsernamePattern: optionalPattern(filter.Username),
+		IpPattern:       optionalPattern(filter.IP),
+		Permissions:     filter.Permissions,
+		CreatedFrom:     nullTimeFromPtr(filter.CreatedFrom),
+		CreatedTo:       nullTimeFromPtr(filter.CreatedTo),
 	}
 	total, err := r.queries.CountOperationLogsFiltered(ctx, params)
 	if err != nil {
@@ -339,6 +435,8 @@ func (r *AuthRepository) ListOperationLogs(ctx context.Context, keyword, module 
 	rows, err := r.queries.ListOperationLogsFiltered(ctx, sqlcstore.ListOperationLogsFilteredParams{
 		Limit: int32(pageSize), Offset: int32((page - 1) * pageSize),
 		KeywordPattern: params.KeywordPattern, Module: params.Module, Success: params.Success,
+		UsernamePattern: params.UsernamePattern, IpPattern: params.IpPattern,
+		Permissions: params.Permissions, CreatedFrom: params.CreatedFrom, CreatedTo: params.CreatedTo,
 	})
 	if err != nil {
 		return nil, 0, err
@@ -349,39 +447,9 @@ func (r *AuthRepository) ListOperationLogs(ctx context.Context, keyword, module 
 			ID: uint64(row.ID), UserID: nullInt64Ptr(row.UserID), Username: row.Username,
 			Module: row.Module, Action: row.Action, Permission: row.Permission, Method: row.Method,
 			Path: row.Path, TargetType: row.TargetType, TargetID: row.TargetID, RequestID: row.RequestID,
-			IP: row.Ip, Success: smallIntBool(row.Success), StatusCode: int(row.StatusCode),
+			IP: row.Ip, Location: ipgeo.Lookup(row.Ip), Success: smallIntBool(row.Success), StatusCode: int(row.StatusCode),
 			DurationMS: int64(row.DurationMs), BeforeJSON: rawFromNull(row.BeforeJson), AfterJSON: rawFromNull(row.AfterJson),
 			ErrorCode: row.ErrorCode, ErrorMessage: row.ErrorMessage, CreatedAt: row.CreatedAt,
-		})
-	}
-	return items, total, nil
-}
-
-// ListErrorLogs returns one page of captured failures plus the total count.
-func (r *AuthRepository) ListErrorLogs(ctx context.Context, keyword string, resolved *bool, page, pageSize int) ([]ErrorLog, int64, error) {
-	page, pageSize = normalizePage(page, pageSize)
-	params := sqlcstore.CountErrorLogsFilteredParams{
-		KeywordPattern: optionalPattern(keyword),
-		Resolved:       optionalBoolAsSmallInt(resolved),
-	}
-	total, err := r.queries.CountErrorLogsFiltered(ctx, params)
-	if err != nil {
-		return nil, 0, err
-	}
-	rows, err := r.queries.ListErrorLogsFiltered(ctx, sqlcstore.ListErrorLogsFilteredParams{
-		Limit: int32(pageSize), Offset: int32((page - 1) * pageSize),
-		KeywordPattern: params.KeywordPattern, Resolved: params.Resolved,
-	})
-	if err != nil {
-		return nil, 0, err
-	}
-	items := make([]ErrorLog, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, ErrorLog{
-			ID: uint64(row.ID), RequestID: row.RequestID, UserID: nullInt64Ptr(row.UserID),
-			Module: row.Module, Method: row.Method, Path: row.Path, ErrorCode: row.ErrorCode,
-			Message: row.Message, IP: row.Ip, Resolved: smallIntBool(row.Resolved),
-			ResolvedBy: nullInt64Ptr(row.ResolvedBy), ResolvedAt: nullTimePtr(row.ResolvedAt), CreatedAt: row.CreatedAt,
 		})
 	}
 	return items, total, nil
@@ -396,35 +464,4 @@ func (r *AuthRepository) InsertOperationLog(ctx context.Context, input Operation
 		Success: boolSmallInt16(input.Success), StatusCode: int32(input.StatusCode),
 		DurationMs: uint64(input.DurationMS), ErrorCode: input.ErrorCode, ErrorMessage: input.ErrorMessage,
 	})
-}
-
-// InsertErrorLog appends one captured failure.
-func (r *AuthRepository) InsertErrorLog(ctx context.Context, input ErrorLogInput) error {
-	return r.queries.InsertErrorLog(ctx, sqlcstore.InsertErrorLogParams{
-		RequestID: input.RequestID, UserID: input.UserID, Module: input.Module, Method: input.Method,
-		Path: input.Path, ErrorCode: input.ErrorCode, Message: input.Message, Ip: input.IP,
-	})
-}
-
-// ResolveErrorLog marks a captured failure as handled. Resolving twice is refused, because the WHERE clause only matches unresolved rows.
-func (r *AuthRepository) ResolveErrorLog(ctx context.Context, logID, resolverID uint64) error {
-	affected, err := r.queries.ResolveErrorLog(ctx, sqlcstore.ResolveErrorLogParams{
-		ResolvedBy: sql.NullInt64{Int64: int64(resolverID), Valid: true}, ID: int64(logID),
-	})
-	if err != nil {
-		return err
-	}
-	if affected != 1 {
-		return ErrNotFound
-	}
-	return nil
-}
-
-func containsString(values []string, target string) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
 }

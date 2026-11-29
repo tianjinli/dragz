@@ -17,7 +17,7 @@ import (
 
 // ConfigMailer is the system-level mail sender. It reads the deployment's
 // mail.* sys_config keys on every send, so an operator edits the SMTP account
-// in 系统设置 and the next message uses it — no restart, no cache to
+// in 系统管理 and the next message uses it — no restart, no cache to
 // invalidate. Unlike the notify plugin it exists independently of the plugin
 // runtime: core features such as tenant invitations depend on it.
 type ConfigMailer struct {

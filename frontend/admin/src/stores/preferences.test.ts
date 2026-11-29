@@ -72,7 +72,7 @@ describe('preferences store', () => {
 
   it('defaults sidebar edge drag on and keeps width bounds fields', () => {
     expect(defaultPreferences.sidebar.draggable).toBe(true);
-    expect(defaultPreferences.sidebar.width).toBe(224);
+    expect(defaultPreferences.sidebar.width).toBe(220);
     expect(defaultPreferences.sidebar.collapseWidth).toBe(60);
   });
 

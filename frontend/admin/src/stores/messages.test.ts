@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/api/system', () => ({
   listMyNoticesApi: vi.fn(async () => ({
@@ -19,7 +19,7 @@ vi.mock('@/api/system', () => ({
         id: 2,
         title: '系统提醒',
         channel: 'system',
-        content: 'hello',
+        content: '<p>系统<strong>提醒</strong></p>',
         read: false,
         createdAt: '2026-11-19T11:00:00Z',
       },
@@ -39,6 +39,12 @@ vi.mock('@/stores/access', () => ({
 describe('useMessagesStore', () => {
   beforeEach(() => {
     vi.resetModules();
+    vi.unstubAllGlobals();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it('merges notices and notifications and computes unread totals', async () => {
@@ -55,6 +61,12 @@ describe('useMessagesStore', () => {
     expect(state.unread.notices).toBe(1);
     expect(state.unread.notifications).toBe(1);
     expect(state.unread.total).toBe(2);
+    expect(state.items.find((item) => item.kind === 'notification')).toEqual(
+      expect.objectContaining({
+        content: '<p>系统<strong>提醒</strong></p>',
+        summary: '系统提醒',
+      }),
+    );
   });
 
   it('applies unread payloads from the socket', async () => {
@@ -68,6 +80,65 @@ describe('useMessagesStore', () => {
       notices: 3,
       notifications: 4,
       total: 7,
+    });
+  });
+
+  it('ignores close events from a socket replaced by a StrictMode restart', async () => {
+    vi.useFakeTimers();
+    class FakeWebSocket {
+      static instances: FakeWebSocket[] = [];
+      onopen: (() => void) | null = null;
+      onclose: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onmessage: ((event: { data: string }) => void) | null = null;
+      close = vi.fn();
+      constructor(_url: string) { FakeWebSocket.instances.push(this); }
+    }
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    const { useMessagesStore } = await import('./messages');
+    useMessagesStore.getState().startRealtime();
+    const staleClose = FakeWebSocket.instances[0].onclose;
+    useMessagesStore.getState().stopRealtime();
+    useMessagesStore.getState().startRealtime();
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    staleClose?.();
+    expect(vi.getTimerCount()).toBe(0);
+    useMessagesStore.getState().stopRealtime();
+  });
+
+  it('keeps polling active while retrying a failed socket', async () => {
+    vi.useFakeTimers();
+    class FakeWebSocket {
+      static instances: FakeWebSocket[] = [];
+      onopen: (() => void) | null = null;
+      onclose: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onmessage: ((event: { data: string }) => void) | null = null;
+      close = vi.fn();
+      constructor(_url: string) { FakeWebSocket.instances.push(this); }
+    }
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    const { useMessagesStore } = await import('./messages');
+    useMessagesStore.getState().startRealtime();
+    FakeWebSocket.instances[0].onclose?.();
+    expect(vi.getTimerCount()).toBe(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    expect(vi.getTimerCount()).toBe(1);
+    useMessagesStore.getState().stopRealtime();
+    vi.useRealTimers();
+  });
+
+  it('bumps the notice badge locally for broadcast notices', async () => {
+    const { useMessagesStore } = await import('./messages');
+    useMessagesStore.setState({
+      unread: { notices: 1, notifications: 2, total: 3 },
+    });
+    useMessagesStore.getState().bumpUnreadNotice();
+    expect(useMessagesStore.getState().unread).toEqual({
+      notices: 2,
+      notifications: 2,
+      total: 4,
     });
   });
 });

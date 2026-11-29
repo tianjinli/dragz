@@ -205,27 +205,25 @@ CREATE TABLE IF NOT EXISTS sys_tenant_impersonation (
 -- storage config, plugins and translations stay global.
 ALTER TABLE sys_refresh_token DROP COLUMN IF EXISTS tenant_id;
 
-ALTER TABLE sys_department ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_position ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_role ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_user_role ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_user_position ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_role_department ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_role_menu ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_dict_type ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_dict_item ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_file ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_file_reference ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_notice ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_notice_read ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_notification ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_user_notify_pref ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_api_token ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_operation_log ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_error_log ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_webhook ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_scheduled_job ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
-ALTER TABLE sys_job_log ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL;
+ALTER TABLE sys_department ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sys_position ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sys_role ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sys_user_role ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sys_user_position ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sys_role_department ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sys_role_menu ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sys_dict_type ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sys_dict_item ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sys_file ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sys_file_reference ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sys_notice ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sys_notice_read ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sys_notification ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sys_user_notify_pref ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sys_operation_log ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sys_error_log ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sys_scheduled_job ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1;
+ALTER TABLE sys_job_log ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 1;
 ALTER TABLE sys_config ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 0;
 
 -- 0 is not a tenant on these tables. sys_config is omitted on purpose.
@@ -237,8 +235,8 @@ BEGIN
     'sys_department', 'sys_position', 'sys_role', 'sys_user_role', 'sys_user_position',
     'sys_role_department', 'sys_role_menu', 'sys_dict_type', 'sys_dict_item',
     'sys_file', 'sys_file_reference', 'sys_notice', 'sys_notice_read',
-    'sys_notification', 'sys_user_notify_pref', 'sys_api_token',
-    'sys_operation_log', 'sys_error_log', 'sys_webhook', 'sys_scheduled_job', 'sys_job_log'
+    'sys_notification', 'sys_user_notify_pref',
+    'sys_operation_log', 'sys_error_log', 'sys_scheduled_job', 'sys_job_log'
   ]
   LOOP
     EXECUTE format('UPDATE %I SET tenant_id = 1 WHERE tenant_id = 0', target);
@@ -295,7 +293,6 @@ INSERT INTO sys_plan_entitlement (plan_id, entitlement_key, entitlement_value)
 SELECT p.id, v.key, 'true'
 FROM sys_plan p
 CROSS JOIN (VALUES
-  ('feature.apiToken.enabled'),
   ('feature.notice.enabled'),
   ('feature.fileUpload.enabled'),
   ('feature.scheduler.enabled')
@@ -353,8 +350,8 @@ BEGIN
     'sys_department', 'sys_position', 'sys_role', 'sys_user_role', 'sys_user_position',
     'sys_role_department', 'sys_role_menu', 'sys_dict_type', 'sys_dict_item',
     'sys_file', 'sys_file_reference', 'sys_notice', 'sys_notice_read',
-    'sys_notification', 'sys_user_notify_pref', 'sys_api_token',
-    'sys_operation_log', 'sys_error_log', 'sys_webhook', 'sys_scheduled_job', 'sys_job_log',
+    'sys_notification', 'sys_user_notify_pref',
+    'sys_operation_log', 'sys_error_log', 'sys_scheduled_job', 'sys_job_log',
     'sys_tenant_member', 'sys_tenant_subscription', 'sys_usage_counter',
     'sys_tenant_entitlement', 'sys_tenant_quota', 'sys_outbox', 'sys_tenant_impersonation'
   ]

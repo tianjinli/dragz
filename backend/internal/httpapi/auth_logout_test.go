@@ -61,8 +61,13 @@ func TestLogoutHandlerRevokesCookieSessionWithoutAccessToken(t *testing.T) {
 		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
 	}
 	cookies := rec.Result().Cookies()
-	if len(cookies) != 1 || cookies[0].Name != "ua_refresh_token" || cookies[0].MaxAge >= 0 {
-		t.Fatalf("refresh cookie must be cleared, got %+v", cookies)
+	if len(cookies) != 2 {
+		t.Fatalf("refresh cookie must be cleared on /api and legacy /api/auth, got %+v", cookies)
+	}
+	for _, cookie := range cookies {
+		if cookie.Name != "ua_refresh_token" || cookie.MaxAge >= 0 {
+			t.Fatalf("refresh cookie must be cleared, got %+v", cookies)
+		}
 	}
 	if err := db.Close(); err != nil {
 		t.Fatalf("close db: %v", err)

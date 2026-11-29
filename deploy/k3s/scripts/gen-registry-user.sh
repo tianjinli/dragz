@@ -20,7 +20,10 @@
 #     -e REGISTRY_AUTH_HTPASSWD_REALM="Registry Realm" \
 #     -e REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd \
 #     registry:2
-set -euo pipefail
+set -Eeuo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091
+source "$SCRIPT_DIR/../../scripts/common.sh"
 
 HTPASSWD_FILE="/opt/registry-auth/htpasswd"
 USER_NAME=""

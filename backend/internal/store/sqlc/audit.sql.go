@@ -8,108 +8,121 @@ package sqlcstore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/sqlc-dev/pqtype"
 )
 
-const authenticateAPIToken = `-- name: AuthenticateAPIToken :one
-SELECT t.id, t.user_id, t.tenant_id, u.username, t.scopes,
-  COALESCE(t.ip_allowlist, '[]'::jsonb) AS ip_allowlist, t.expires_at
-FROM sys_api_token t
-INNER JOIN sys_user u ON u.id = t.user_id
-WHERE t.token_hash = $1 AND t.status = 1 AND t.revoked_at IS NULL
-  AND u.status = 1 AND u.deleted_at IS NULL
-`
-
-type AuthenticateAPITokenRow struct {
-	ID          int64                 `json:"id"`
-	UserID      uint64                `json:"user_id"`
-	TenantID    uint64                `json:"tenant_id"`
-	Username    string                `json:"username"`
-	Scopes      json.RawMessage       `json:"scopes"`
-	IpAllowlist pqtype.NullRawMessage `json:"ip_allowlist"`
-	ExpiresAt   sql.NullTime          `json:"expires_at"`
-}
-
-func (q *Queries) AuthenticateAPIToken(ctx context.Context, tokenHash string) (AuthenticateAPITokenRow, error) {
-	row := q.db.QueryRowContext(ctx, authenticateAPIToken, tokenHash)
-	var i AuthenticateAPITokenRow
-	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.TenantID,
-		&i.Username,
-		&i.Scopes,
-		&i.IpAllowlist,
-		&i.ExpiresAt,
-	)
-	return i, err
-}
-
-const countAPITokensFiltered = `-- name: CountAPITokensFiltered :one
-SELECT COUNT(*)
-FROM sys_api_token t
-INNER JOIN sys_user u ON u.id = t.user_id
-WHERE ($1::text IS NULL OR (
-    t.name LIKE $1
-    OR t.token_prefix LIKE $1
-    OR u.username LIKE $1))
-  AND ($2::bigint IS NULL OR t.user_id = $2)
-  AND ($3::smallint IS NULL OR t.status = $3)
-`
-
-type CountAPITokensFilteredParams struct {
-	KeywordPattern sql.NullString `json:"keyword_pattern"`
-	UserID         sql.NullInt64  `json:"user_id"`
-	Status         sql.NullInt16  `json:"status"`
-}
-
-func (q *Queries) CountAPITokensFiltered(ctx context.Context, arg CountAPITokensFilteredParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countAPITokensFiltered, arg.KeywordPattern, arg.UserID, arg.Status)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const countErrorLogsFiltered = `-- name: CountErrorLogsFiltered :one
-SELECT COUNT(*) FROM sys_error_log
-WHERE ($1::text IS NULL OR (
-    message LIKE $1
-    OR path LIKE $1
-    OR request_id LIKE $1))
-  AND ($2::smallint IS NULL OR resolved = $2)
-`
-
-type CountErrorLogsFilteredParams struct {
-	KeywordPattern sql.NullString `json:"keyword_pattern"`
-	Resolved       sql.NullInt16  `json:"resolved"`
-}
-
-func (q *Queries) CountErrorLogsFiltered(ctx context.Context, arg CountErrorLogsFilteredParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countErrorLogsFiltered, arg.KeywordPattern, arg.Resolved)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const countLoginLogsFiltered = `-- name: CountLoginLogsFiltered :one
-SELECT COUNT(*) FROM sys_login_log
+SELECT COUNT(*) FROM sys_login_log l
 WHERE ($1::text IS NULL OR (
-    username LIKE $1
-    OR ip LIKE $1
-    OR failure_reason LIKE $1))
-  AND ($2::smallint IS NULL OR success = $2)
+    l.username LIKE $1
+    OR l.ip LIKE $1
+    OR l.failure_reason LIKE $1))
+  AND ($2::smallint IS NULL OR l.success = $2)
+  AND ($3::text IS NULL OR l.username LIKE $3)
+  AND ($4::text IS NULL OR l.ip LIKE $4)
+  AND ($5::timestamptz IS NULL OR l.created_at >= $5)
+  AND ($6::timestamptz IS NULL OR l.created_at <= $6)
 `
 
 type CountLoginLogsFilteredParams struct {
-	KeywordPattern sql.NullString `json:"keyword_pattern"`
-	Success        sql.NullInt16  `json:"success"`
+	KeywordPattern  sql.NullString `json:"keyword_pattern"`
+	Success         sql.NullInt16  `json:"success"`
+	UsernamePattern sql.NullString `json:"username_pattern"`
+	IpPattern       sql.NullString `json:"ip_pattern"`
+	CreatedFrom     sql.NullTime   `json:"created_from"`
+	CreatedTo       sql.NullTime   `json:"created_to"`
 }
 
 func (q *Queries) CountLoginLogsFiltered(ctx context.Context, arg CountLoginLogsFilteredParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countLoginLogsFiltered, arg.KeywordPattern, arg.Success)
+	row := q.db.QueryRowContext(ctx, countLoginLogsFiltered,
+		arg.KeywordPattern,
+		arg.Success,
+		arg.UsernamePattern,
+		arg.IpPattern,
+		arg.CreatedFrom,
+		arg.CreatedTo,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countOnlineUsersFiltered = `-- name: CountOnlineUsersFiltered :one
+SELECT COUNT(*) FROM (
+  SELECT DISTINCT ON (rt.user_id)
+    COALESCE(rt.last_used_at, rt.created_at) AS last_login_at
+  FROM sys_refresh_token rt
+  INNER JOIN sys_user u ON u.id = rt.user_id
+  WHERE rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
+    AND ($1::text IS NULL OR u.username LIKE $1)
+    AND ($2::text IS NULL OR u.display_name LIKE $2)
+    AND ($3::text IS NULL OR rt.ip LIKE $3)
+    AND ($4::boolean IS NOT TRUE)
+    AND (
+      $5::boolean IS NOT TRUE
+      OR (
+        ($6::boolean IS TRUE AND (
+          rt.ip LIKE '10.%'
+          OR rt.ip LIKE '192.168.%'
+          OR rt.ip ~ '^172\.(1[6-9]|2[0-9]|3[0-1])\.'))
+        OR ($7::boolean IS TRUE AND (
+          rt.ip LIKE '127.%' OR rt.ip = '::1'))
+        OR ($8::boolean IS TRUE AND (
+          rt.ip LIKE '169.254.%' OR lower(rt.ip) LIKE 'fe80:%'))
+        OR ($9::boolean IS TRUE AND (
+          rt.ip IN ('0.0.0.0', '::')))
+        OR ($10::boolean IS TRUE AND NOT (
+          rt.ip LIKE '10.%'
+          OR rt.ip LIKE '192.168.%'
+          OR rt.ip ~ '^172\.(1[6-9]|2[0-9]|3[0-1])\.'
+          OR rt.ip LIKE '127.%'
+          OR rt.ip = '::1'
+          OR rt.ip LIKE '169.254.%'
+          OR lower(rt.ip) LIKE 'fe80:%'
+          OR rt.ip IN ('0.0.0.0', '::')))
+      )
+    )
+  ORDER BY rt.user_id, COALESCE(rt.last_used_at, rt.created_at) DESC
+) online
+WHERE ($11::timestamptz IS NULL OR last_login_at >= $11)
+  AND ($12::timestamptz IS NULL OR last_login_at <= $12)
+`
+
+type CountOnlineUsersFilteredParams struct {
+	UsernamePattern     sql.NullString `json:"username_pattern"`
+	DisplayNamePattern  sql.NullString `json:"display_name_pattern"`
+	IpPattern           sql.NullString `json:"ip_pattern"`
+	LocationNone        sql.NullBool   `json:"location_none"`
+	LocationAny         sql.NullBool   `json:"location_any"`
+	LocationPrivate     sql.NullBool   `json:"location_private"`
+	LocationLoopback    sql.NullBool   `json:"location_loopback"`
+	LocationLinkLocal   sql.NullBool   `json:"location_link_local"`
+	LocationUnspecified sql.NullBool   `json:"location_unspecified"`
+	LocationPublic      sql.NullBool   `json:"location_public"`
+	LoginFrom           sql.NullTime   `json:"login_from"`
+	LoginTo             sql.NullTime   `json:"login_to"`
+}
+
+// One row per account that still has at least one live refresh token.
+// Location filters map ipgeo kinds onto IP-class predicates (location is not stored).
+func (q *Queries) CountOnlineUsersFiltered(ctx context.Context, arg CountOnlineUsersFilteredParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countOnlineUsersFiltered,
+		arg.UsernamePattern,
+		arg.DisplayNamePattern,
+		arg.IpPattern,
+		arg.LocationNone,
+		arg.LocationAny,
+		arg.LocationPrivate,
+		arg.LocationLoopback,
+		arg.LocationLinkLocal,
+		arg.LocationUnspecified,
+		arg.LocationPublic,
+		arg.LoginFrom,
+		arg.LoginTo,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -124,76 +137,62 @@ WHERE ($1::text IS NULL OR (
     OR request_id LIKE $1))
   AND ($2::text IS NULL OR module = $2)
   AND ($3::smallint IS NULL OR success = $3)
+  AND ($4::text IS NULL OR username LIKE $4)
+  AND ($5::text IS NULL OR ip LIKE $5)
+  AND ($6::text[] IS NULL OR permission = ANY($6::text[]))
+  AND ($7::timestamptz IS NULL OR created_at >= $7)
+  AND ($8::timestamptz IS NULL OR created_at <= $8)
 `
 
 type CountOperationLogsFilteredParams struct {
-	KeywordPattern sql.NullString `json:"keyword_pattern"`
-	Module         sql.NullString `json:"module"`
-	Success        sql.NullInt16  `json:"success"`
+	KeywordPattern  sql.NullString `json:"keyword_pattern"`
+	Module          sql.NullString `json:"module"`
+	Success         sql.NullInt16  `json:"success"`
+	UsernamePattern sql.NullString `json:"username_pattern"`
+	IpPattern       sql.NullString `json:"ip_pattern"`
+	Permissions     []string       `json:"permissions"`
+	CreatedFrom     sql.NullTime   `json:"created_from"`
+	CreatedTo       sql.NullTime   `json:"created_to"`
 }
 
 func (q *Queries) CountOperationLogsFiltered(ctx context.Context, arg CountOperationLogsFilteredParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countOperationLogsFiltered, arg.KeywordPattern, arg.Module, arg.Success)
+	row := q.db.QueryRowContext(ctx, countOperationLogsFiltered,
+		arg.KeywordPattern,
+		arg.Module,
+		arg.Success,
+		arg.UsernamePattern,
+		arg.IpPattern,
+		pq.Array(arg.Permissions),
+		arg.CreatedFrom,
+		arg.CreatedTo,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
 }
 
-const countSessionsFiltered = `-- name: CountSessionsFiltered :one
+const countSessionsByUser = `-- name: CountSessionsByUser :one
 SELECT COUNT(*)
 FROM sys_refresh_token rt
 INNER JOIN sys_user u ON u.id = rt.user_id
-WHERE rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
-  AND ($1::text IS NULL OR (
-    u.username LIKE $1
-    OR u.display_name LIKE $1
-    OR rt.ip LIKE $1
-    OR rt.device_name LIKE $1))
+WHERE rt.user_id = $1
+  AND rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
+  AND ($2::text IS NULL OR (
+    rt.ip LIKE $2
+    OR rt.device_name LIKE $2
+    OR rt.user_agent LIKE $2))
 `
 
-func (q *Queries) CountSessionsFiltered(ctx context.Context, keywordPattern sql.NullString) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countSessionsFiltered, keywordPattern)
+type CountSessionsByUserParams struct {
+	UserID         uint64         `json:"user_id"`
+	KeywordPattern sql.NullString `json:"keyword_pattern"`
+}
+
+func (q *Queries) CountSessionsByUser(ctx context.Context, arg CountSessionsByUserParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countSessionsByUser, arg.UserID, arg.KeywordPattern)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
-}
-
-const createAPIToken = `-- name: CreateAPIToken :one
-INSERT INTO sys_api_token
-  (tenant_id, user_id, name, token_prefix, token_hash, scopes, ip_allowlist, expires_at, created_by)
-VALUES (
-  $1, $2, $3, $4,
-  $5, $6, $7, $8,
-  $2
-)
-RETURNING id
-`
-
-type CreateAPITokenParams struct {
-	TenantID    uint64                `json:"tenant_id"`
-	UserID      uint64                `json:"user_id"`
-	Name        string                `json:"name"`
-	TokenPrefix string                `json:"token_prefix"`
-	TokenHash   string                `json:"token_hash"`
-	Scopes      json.RawMessage       `json:"scopes"`
-	IpAllowlist pqtype.NullRawMessage `json:"ip_allowlist"`
-	ExpiresAt   sql.NullTime          `json:"expires_at"`
-}
-
-func (q *Queries) CreateAPIToken(ctx context.Context, arg CreateAPITokenParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, createAPIToken,
-		arg.TenantID,
-		arg.UserID,
-		arg.Name,
-		arg.TokenPrefix,
-		arg.TokenHash,
-		arg.Scopes,
-		arg.IpAllowlist,
-		arg.ExpiresAt,
-	)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
 }
 
 const getDashboardSummary = `-- name: GetDashboardSummary :one
@@ -210,8 +209,7 @@ SELECT
     AND NOT EXISTS (SELECT 1 FROM sys_notice_read nr WHERE nr.notice_id = n.id AND nr.user_id = $1)) AS unread_notices,
   (SELECT COUNT(*) FROM sys_notification nt WHERE nt.user_id = $1 AND nt.read_at IS NULL) AS unread_notifications,
   (SELECT COUNT(*) FROM sys_login_log WHERE success = 1 AND created_at >= CURRENT_DATE) AS today_logins,
-  (SELECT COUNT(*) FROM sys_login_log WHERE success = 0 AND created_at >= CURRENT_DATE) AS today_failures,
-  (SELECT COUNT(*) FROM sys_error_log WHERE resolved = 0) AS unresolved_errors
+  (SELECT COUNT(*) FROM sys_login_log WHERE success = 0 AND created_at >= CURRENT_DATE) AS today_failures
 `
 
 type GetDashboardSummaryRow struct {
@@ -226,7 +224,6 @@ type GetDashboardSummaryRow struct {
 	UnreadNotifications int64  `json:"unread_notifications"`
 	TodayLogins         int64  `json:"today_logins"`
 	TodayFailures       int64  `json:"today_failures"`
-	UnresolvedErrors    int64  `json:"unresolved_errors"`
 }
 
 func (q *Queries) GetDashboardSummary(ctx context.Context, userID uint64) (GetDashboardSummaryRow, error) {
@@ -244,42 +241,53 @@ func (q *Queries) GetDashboardSummary(ctx context.Context, userID uint64) (GetDa
 		&i.UnreadNotifications,
 		&i.TodayLogins,
 		&i.TodayFailures,
-		&i.UnresolvedErrors,
 	)
 	return i, err
 }
 
-const insertErrorLog = `-- name: InsertErrorLog :exec
-INSERT INTO sys_error_log
-  (request_id, user_id, module, method, path, error_code, message, ip, created_by)
-VALUES ($1, NULLIF($2::bigint, 0), $3, $4,
-  $5, $6, $7, $8,
-  COALESCE($2::bigint, 0))
+const getSessionByID = `-- name: GetSessionByID :one
+SELECT rt.id, rt.user_id, u.username, u.display_name,
+  rt.device_id, rt.device_name, rt.login_method, rt.ip, rt.user_agent, rt.expires_at,
+  rt.last_used_at, rt.created_at
+FROM sys_refresh_token rt
+INNER JOIN sys_user u ON u.id = rt.user_id
+WHERE rt.id = $1 AND u.deleted_at IS NULL
+LIMIT 1
 `
 
-type InsertErrorLogParams struct {
-	RequestID string `json:"request_id"`
-	UserID    uint64 `json:"user_id"`
-	Module    string `json:"module"`
-	Method    string `json:"method"`
-	Path      string `json:"path"`
-	ErrorCode string `json:"error_code"`
-	Message   string `json:"message"`
-	Ip        string `json:"ip"`
+type GetSessionByIDRow struct {
+	ID          int64        `json:"id"`
+	UserID      uint64       `json:"user_id"`
+	Username    string       `json:"username"`
+	DisplayName string       `json:"display_name"`
+	DeviceID    string       `json:"device_id"`
+	DeviceName  string       `json:"device_name"`
+	LoginMethod string       `json:"login_method"`
+	Ip          string       `json:"ip"`
+	UserAgent   string       `json:"user_agent"`
+	ExpiresAt   time.Time    `json:"expires_at"`
+	LastUsedAt  sql.NullTime `json:"last_used_at"`
+	CreatedAt   time.Time    `json:"created_at"`
 }
 
-func (q *Queries) InsertErrorLog(ctx context.Context, arg InsertErrorLogParams) error {
-	_, err := q.db.ExecContext(ctx, insertErrorLog,
-		arg.RequestID,
-		arg.UserID,
-		arg.Module,
-		arg.Method,
-		arg.Path,
-		arg.ErrorCode,
-		arg.Message,
-		arg.Ip,
+func (q *Queries) GetSessionByID(ctx context.Context, id int64) (GetSessionByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getSessionByID, id)
+	var i GetSessionByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Username,
+		&i.DisplayName,
+		&i.DeviceID,
+		&i.DeviceName,
+		&i.LoginMethod,
+		&i.Ip,
+		&i.UserAgent,
+		&i.ExpiresAt,
+		&i.LastUsedAt,
+		&i.CreatedAt,
 	)
-	return err
+	return i, err
 }
 
 const insertOperationLog = `-- name: InsertOperationLog :exec
@@ -337,185 +345,35 @@ func (q *Queries) InsertOperationLog(ctx context.Context, arg InsertOperationLog
 	return err
 }
 
-const listAPITokensFiltered = `-- name: ListAPITokensFiltered :many
-SELECT t.id, t.user_id, u.username, t.name, t.token_prefix, t.scopes,
-  COALESCE(t.ip_allowlist, '[]'::jsonb) AS ip_allowlist, t.status, t.expires_at, t.last_used_at,
-  t.last_used_ip, t.created_at, t.revoked_at
-FROM sys_api_token t
-INNER JOIN sys_user u ON u.id = t.user_id
-WHERE ($3::text IS NULL OR (
-    t.name LIKE $3
-    OR t.token_prefix LIKE $3
-    OR u.username LIKE $3))
-  AND ($4::bigint IS NULL OR t.user_id = $4)
-  AND ($5::smallint IS NULL OR t.status = $5)
-ORDER BY t.created_at DESC
-LIMIT $1 OFFSET $2
-`
-
-type ListAPITokensFilteredParams struct {
-	Limit          int32          `json:"limit"`
-	Offset         int32          `json:"offset"`
-	KeywordPattern sql.NullString `json:"keyword_pattern"`
-	UserID         sql.NullInt64  `json:"user_id"`
-	Status         sql.NullInt16  `json:"status"`
-}
-
-type ListAPITokensFilteredRow struct {
-	ID          int64                 `json:"id"`
-	UserID      uint64                `json:"user_id"`
-	Username    string                `json:"username"`
-	Name        string                `json:"name"`
-	TokenPrefix string                `json:"token_prefix"`
-	Scopes      json.RawMessage       `json:"scopes"`
-	IpAllowlist pqtype.NullRawMessage `json:"ip_allowlist"`
-	Status      int16                 `json:"status"`
-	ExpiresAt   sql.NullTime          `json:"expires_at"`
-	LastUsedAt  sql.NullTime          `json:"last_used_at"`
-	LastUsedIp  string                `json:"last_used_ip"`
-	CreatedAt   time.Time             `json:"created_at"`
-	RevokedAt   sql.NullTime          `json:"revoked_at"`
-}
-
-func (q *Queries) ListAPITokensFiltered(ctx context.Context, arg ListAPITokensFilteredParams) ([]ListAPITokensFilteredRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAPITokensFiltered,
-		arg.Limit,
-		arg.Offset,
-		arg.KeywordPattern,
-		arg.UserID,
-		arg.Status,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListAPITokensFilteredRow{}
-	for rows.Next() {
-		var i ListAPITokensFilteredRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.Username,
-			&i.Name,
-			&i.TokenPrefix,
-			&i.Scopes,
-			&i.IpAllowlist,
-			&i.Status,
-			&i.ExpiresAt,
-			&i.LastUsedAt,
-			&i.LastUsedIp,
-			&i.CreatedAt,
-			&i.RevokedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listErrorLogsFiltered = `-- name: ListErrorLogsFiltered :many
-SELECT id, request_id, user_id, module, method, path,
-  error_code, message, ip, resolved, resolved_by, resolved_at, created_at
-FROM sys_error_log
-WHERE ($3::text IS NULL OR (
-    message LIKE $3
-    OR path LIKE $3
-    OR request_id LIKE $3))
-  AND ($4::smallint IS NULL OR resolved = $4)
-ORDER BY id DESC
-LIMIT $1 OFFSET $2
-`
-
-type ListErrorLogsFilteredParams struct {
-	Limit          int32          `json:"limit"`
-	Offset         int32          `json:"offset"`
-	KeywordPattern sql.NullString `json:"keyword_pattern"`
-	Resolved       sql.NullInt16  `json:"resolved"`
-}
-
-type ListErrorLogsFilteredRow struct {
-	ID         int64         `json:"id"`
-	RequestID  string        `json:"request_id"`
-	UserID     sql.NullInt64 `json:"user_id"`
-	Module     string        `json:"module"`
-	Method     string        `json:"method"`
-	Path       string        `json:"path"`
-	ErrorCode  string        `json:"error_code"`
-	Message    string        `json:"message"`
-	Ip         string        `json:"ip"`
-	Resolved   int16         `json:"resolved"`
-	ResolvedBy sql.NullInt64 `json:"resolved_by"`
-	ResolvedAt sql.NullTime  `json:"resolved_at"`
-	CreatedAt  time.Time     `json:"created_at"`
-}
-
-func (q *Queries) ListErrorLogsFiltered(ctx context.Context, arg ListErrorLogsFilteredParams) ([]ListErrorLogsFilteredRow, error) {
-	rows, err := q.db.QueryContext(ctx, listErrorLogsFiltered,
-		arg.Limit,
-		arg.Offset,
-		arg.KeywordPattern,
-		arg.Resolved,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListErrorLogsFilteredRow{}
-	for rows.Next() {
-		var i ListErrorLogsFilteredRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.RequestID,
-			&i.UserID,
-			&i.Module,
-			&i.Method,
-			&i.Path,
-			&i.ErrorCode,
-			&i.Message,
-			&i.Ip,
-			&i.Resolved,
-			&i.ResolvedBy,
-			&i.ResolvedAt,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listLoginLogsFiltered = `-- name: ListLoginLogsFiltered :many
-SELECT id, user_id, username, login_method, success,
-  failure_reason, ip, location, user_agent, is_suspicious, created_at
-FROM sys_login_log
+SELECT l.id, l.user_id, l.username, l.login_method, l.success,
+  l.failure_reason, l.ip, l.location, l.user_agent, l.is_suspicious, l.created_at,
+  COALESCE(u.display_name, '') AS display_name
+FROM sys_login_log l
+LEFT JOIN sys_user u ON u.deleted_at IS NULL
+  AND (u.id = l.user_id OR (l.user_id IS NULL AND u.username = l.username))
 WHERE ($3::text IS NULL OR (
-    username LIKE $3
-    OR ip LIKE $3
-    OR failure_reason LIKE $3))
-  AND ($4::smallint IS NULL OR success = $4)
-ORDER BY id DESC
+    l.username LIKE $3
+    OR l.ip LIKE $3
+    OR l.failure_reason LIKE $3))
+  AND ($4::smallint IS NULL OR l.success = $4)
+  AND ($5::text IS NULL OR l.username LIKE $5)
+  AND ($6::text IS NULL OR l.ip LIKE $6)
+  AND ($7::timestamptz IS NULL OR l.created_at >= $7)
+  AND ($8::timestamptz IS NULL OR l.created_at <= $8)
+ORDER BY l.created_at DESC, l.id DESC
 LIMIT $1 OFFSET $2
 `
 
 type ListLoginLogsFilteredParams struct {
-	Limit          int32          `json:"limit"`
-	Offset         int32          `json:"offset"`
-	KeywordPattern sql.NullString `json:"keyword_pattern"`
-	Success        sql.NullInt16  `json:"success"`
+	Limit           int32          `json:"limit"`
+	Offset          int32          `json:"offset"`
+	KeywordPattern  sql.NullString `json:"keyword_pattern"`
+	Success         sql.NullInt16  `json:"success"`
+	UsernamePattern sql.NullString `json:"username_pattern"`
+	IpPattern       sql.NullString `json:"ip_pattern"`
+	CreatedFrom     sql.NullTime   `json:"created_from"`
+	CreatedTo       sql.NullTime   `json:"created_to"`
 }
 
 type ListLoginLogsFilteredRow struct {
@@ -530,6 +388,7 @@ type ListLoginLogsFilteredRow struct {
 	UserAgent     string        `json:"user_agent"`
 	IsSuspicious  bool          `json:"is_suspicious"`
 	CreatedAt     time.Time     `json:"created_at"`
+	DisplayName   string        `json:"display_name"`
 }
 
 func (q *Queries) ListLoginLogsFiltered(ctx context.Context, arg ListLoginLogsFilteredParams) ([]ListLoginLogsFilteredRow, error) {
@@ -538,6 +397,10 @@ func (q *Queries) ListLoginLogsFiltered(ctx context.Context, arg ListLoginLogsFi
 		arg.Offset,
 		arg.KeywordPattern,
 		arg.Success,
+		arg.UsernamePattern,
+		arg.IpPattern,
+		arg.CreatedFrom,
+		arg.CreatedTo,
 	)
 	if err != nil {
 		return nil, err
@@ -558,6 +421,7 @@ func (q *Queries) ListLoginLogsFiltered(ctx context.Context, arg ListLoginLogsFi
 			&i.UserAgent,
 			&i.IsSuspicious,
 			&i.CreatedAt,
+			&i.DisplayName,
 		); err != nil {
 			return nil, err
 		}
@@ -609,6 +473,139 @@ func (q *Queries) ListLoginTrendLast7Days(ctx context.Context) ([]ListLoginTrend
 	return items, nil
 }
 
+const listOnlineUsersFiltered = `-- name: ListOnlineUsersFiltered :many
+SELECT id, user_id, username, display_name, device_id, device_name, login_method, ip, user_agent, expires_at, last_used_at, created_at, token_count FROM (
+  SELECT DISTINCT ON (rt.user_id)
+    rt.id, rt.user_id, u.username, u.display_name,
+    rt.device_id, rt.device_name, rt.login_method, rt.ip, rt.user_agent, rt.expires_at,
+    rt.last_used_at, rt.created_at,
+    (SELECT COUNT(*)::bigint FROM sys_refresh_token t
+      WHERE t.user_id = rt.user_id AND t.revoked_at IS NULL AND t.expires_at > NOW()) AS token_count
+  FROM sys_refresh_token rt
+  INNER JOIN sys_user u ON u.id = rt.user_id
+  WHERE rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
+    AND ($3::text IS NULL OR u.username LIKE $3)
+    AND ($4::text IS NULL OR u.display_name LIKE $4)
+    AND ($5::text IS NULL OR rt.ip LIKE $5)
+    AND ($6::boolean IS NOT TRUE)
+    AND (
+      $7::boolean IS NOT TRUE
+      OR (
+        ($8::boolean IS TRUE AND (
+          rt.ip LIKE '10.%'
+          OR rt.ip LIKE '192.168.%'
+          OR rt.ip ~ '^172\.(1[6-9]|2[0-9]|3[0-1])\.'))
+        OR ($9::boolean IS TRUE AND (
+          rt.ip LIKE '127.%' OR rt.ip = '::1'))
+        OR ($10::boolean IS TRUE AND (
+          rt.ip LIKE '169.254.%' OR lower(rt.ip) LIKE 'fe80:%'))
+        OR ($11::boolean IS TRUE AND (
+          rt.ip IN ('0.0.0.0', '::')))
+        OR ($12::boolean IS TRUE AND NOT (
+          rt.ip LIKE '10.%'
+          OR rt.ip LIKE '192.168.%'
+          OR rt.ip ~ '^172\.(1[6-9]|2[0-9]|3[0-1])\.'
+          OR rt.ip LIKE '127.%'
+          OR rt.ip = '::1'
+          OR rt.ip LIKE '169.254.%'
+          OR lower(rt.ip) LIKE 'fe80:%'
+          OR rt.ip IN ('0.0.0.0', '::')))
+      )
+    )
+  ORDER BY rt.user_id, COALESCE(rt.last_used_at, rt.created_at) DESC
+) online
+WHERE ($13::timestamptz IS NULL OR COALESCE(last_used_at, created_at) >= $13)
+  AND ($14::timestamptz IS NULL OR COALESCE(last_used_at, created_at) <= $14)
+ORDER BY COALESCE(last_used_at, created_at) DESC
+LIMIT $1 OFFSET $2
+`
+
+type ListOnlineUsersFilteredParams struct {
+	Limit               int32          `json:"limit"`
+	Offset              int32          `json:"offset"`
+	UsernamePattern     sql.NullString `json:"username_pattern"`
+	DisplayNamePattern  sql.NullString `json:"display_name_pattern"`
+	IpPattern           sql.NullString `json:"ip_pattern"`
+	LocationNone        sql.NullBool   `json:"location_none"`
+	LocationAny         sql.NullBool   `json:"location_any"`
+	LocationPrivate     sql.NullBool   `json:"location_private"`
+	LocationLoopback    sql.NullBool   `json:"location_loopback"`
+	LocationLinkLocal   sql.NullBool   `json:"location_link_local"`
+	LocationUnspecified sql.NullBool   `json:"location_unspecified"`
+	LocationPublic      sql.NullBool   `json:"location_public"`
+	LoginFrom           sql.NullTime   `json:"login_from"`
+	LoginTo             sql.NullTime   `json:"login_to"`
+}
+
+type ListOnlineUsersFilteredRow struct {
+	ID          int64        `json:"id"`
+	UserID      uint64       `json:"user_id"`
+	Username    string       `json:"username"`
+	DisplayName string       `json:"display_name"`
+	DeviceID    string       `json:"device_id"`
+	DeviceName  string       `json:"device_name"`
+	LoginMethod string       `json:"login_method"`
+	Ip          string       `json:"ip"`
+	UserAgent   string       `json:"user_agent"`
+	ExpiresAt   time.Time    `json:"expires_at"`
+	LastUsedAt  sql.NullTime `json:"last_used_at"`
+	CreatedAt   time.Time    `json:"created_at"`
+	TokenCount  uint64       `json:"token_count"`
+}
+
+// Latest live session per account, plus how many tokens that account still holds.
+func (q *Queries) ListOnlineUsersFiltered(ctx context.Context, arg ListOnlineUsersFilteredParams) ([]ListOnlineUsersFilteredRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOnlineUsersFiltered,
+		arg.Limit,
+		arg.Offset,
+		arg.UsernamePattern,
+		arg.DisplayNamePattern,
+		arg.IpPattern,
+		arg.LocationNone,
+		arg.LocationAny,
+		arg.LocationPrivate,
+		arg.LocationLoopback,
+		arg.LocationLinkLocal,
+		arg.LocationUnspecified,
+		arg.LocationPublic,
+		arg.LoginFrom,
+		arg.LoginTo,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOnlineUsersFilteredRow{}
+	for rows.Next() {
+		var i ListOnlineUsersFilteredRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Username,
+			&i.DisplayName,
+			&i.DeviceID,
+			&i.DeviceName,
+			&i.LoginMethod,
+			&i.Ip,
+			&i.UserAgent,
+			&i.ExpiresAt,
+			&i.LastUsedAt,
+			&i.CreatedAt,
+			&i.TokenCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOperationLogsFiltered = `-- name: ListOperationLogsFiltered :many
 SELECT id, user_id, username, module, action, permission,
   method, path, target_type, target_id, request_id, ip, success, status_code, duration_ms,
@@ -623,16 +620,26 @@ WHERE ($3::text IS NULL OR (
     OR request_id LIKE $3))
   AND ($4::text IS NULL OR module = $4)
   AND ($5::smallint IS NULL OR success = $5)
+  AND ($6::text IS NULL OR username LIKE $6)
+  AND ($7::text IS NULL OR ip LIKE $7)
+  AND ($8::text[] IS NULL OR permission = ANY($8::text[]))
+  AND ($9::timestamptz IS NULL OR created_at >= $9)
+  AND ($10::timestamptz IS NULL OR created_at <= $10)
 ORDER BY id DESC
 LIMIT $1 OFFSET $2
 `
 
 type ListOperationLogsFilteredParams struct {
-	Limit          int32          `json:"limit"`
-	Offset         int32          `json:"offset"`
-	KeywordPattern sql.NullString `json:"keyword_pattern"`
-	Module         sql.NullString `json:"module"`
-	Success        sql.NullInt16  `json:"success"`
+	Limit           int32          `json:"limit"`
+	Offset          int32          `json:"offset"`
+	KeywordPattern  sql.NullString `json:"keyword_pattern"`
+	Module          sql.NullString `json:"module"`
+	Success         sql.NullInt16  `json:"success"`
+	UsernamePattern sql.NullString `json:"username_pattern"`
+	IpPattern       sql.NullString `json:"ip_pattern"`
+	Permissions     []string       `json:"permissions"`
+	CreatedFrom     sql.NullTime   `json:"created_from"`
+	CreatedTo       sql.NullTime   `json:"created_to"`
 }
 
 type ListOperationLogsFilteredRow struct {
@@ -665,6 +672,11 @@ func (q *Queries) ListOperationLogsFiltered(ctx context.Context, arg ListOperati
 		arg.KeywordPattern,
 		arg.Module,
 		arg.Success,
+		arg.UsernamePattern,
+		arg.IpPattern,
+		pq.Array(arg.Permissions),
+		arg.CreatedFrom,
+		arg.CreatedTo,
 	)
 	if err != nil {
 		return nil, err
@@ -708,29 +720,30 @@ func (q *Queries) ListOperationLogsFiltered(ctx context.Context, arg ListOperati
 	return items, nil
 }
 
-const listSessionsFiltered = `-- name: ListSessionsFiltered :many
+const listSessionsByUser = `-- name: ListSessionsByUser :many
 SELECT rt.id, rt.user_id, u.username, u.display_name,
   rt.device_id, rt.device_name, rt.login_method, rt.ip, rt.user_agent, rt.expires_at,
   rt.last_used_at, rt.created_at
 FROM sys_refresh_token rt
 INNER JOIN sys_user u ON u.id = rt.user_id
-WHERE rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
-  AND ($3::text IS NULL OR (
-    u.username LIKE $3
-    OR u.display_name LIKE $3
-    OR rt.ip LIKE $3
-    OR rt.device_name LIKE $3))
+WHERE rt.user_id = $1
+  AND rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
+  AND ($4::text IS NULL OR (
+    rt.ip LIKE $4
+    OR rt.device_name LIKE $4
+    OR rt.user_agent LIKE $4))
 ORDER BY COALESCE(rt.last_used_at, rt.created_at) DESC
-LIMIT $1 OFFSET $2
+LIMIT $2 OFFSET $3
 `
 
-type ListSessionsFilteredParams struct {
+type ListSessionsByUserParams struct {
+	UserID         uint64         `json:"user_id"`
 	Limit          int32          `json:"limit"`
 	Offset         int32          `json:"offset"`
 	KeywordPattern sql.NullString `json:"keyword_pattern"`
 }
 
-type ListSessionsFilteredRow struct {
+type ListSessionsByUserRow struct {
 	ID          int64        `json:"id"`
 	UserID      uint64       `json:"user_id"`
 	Username    string       `json:"username"`
@@ -745,15 +758,20 @@ type ListSessionsFilteredRow struct {
 	CreatedAt   time.Time    `json:"created_at"`
 }
 
-func (q *Queries) ListSessionsFiltered(ctx context.Context, arg ListSessionsFilteredParams) ([]ListSessionsFilteredRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSessionsFiltered, arg.Limit, arg.Offset, arg.KeywordPattern)
+func (q *Queries) ListSessionsByUser(ctx context.Context, arg ListSessionsByUserParams) ([]ListSessionsByUserRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionsByUser,
+		arg.UserID,
+		arg.Limit,
+		arg.Offset,
+		arg.KeywordPattern,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListSessionsFilteredRow{}
+	items := []ListSessionsByUserRow{}
 	for rows.Next() {
-		var i ListSessionsFilteredRow
+		var i ListSessionsByUserRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,
@@ -779,67 +797,4 @@ func (q *Queries) ListSessionsFiltered(ctx context.Context, arg ListSessionsFilt
 		return nil, err
 	}
 	return items, nil
-}
-
-const resolveErrorLog = `-- name: ResolveErrorLog :execrows
-UPDATE sys_error_log SET resolved = 1, resolved_by = $1, resolved_at = NOW()
-WHERE id = $2 AND resolved = 0
-`
-
-type ResolveErrorLogParams struct {
-	ResolvedBy sql.NullInt64 `json:"resolved_by"`
-	ID         int64         `json:"id"`
-}
-
-func (q *Queries) ResolveErrorLog(ctx context.Context, arg ResolveErrorLogParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, resolveErrorLog, arg.ResolvedBy, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const revokeAPIToken = `-- name: RevokeAPIToken :execrows
-UPDATE sys_api_token SET status = 0, revoked_at = COALESCE(revoked_at, NOW())
-WHERE id = $1
-`
-
-func (q *Queries) RevokeAPIToken(ctx context.Context, id int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, revokeAPIToken, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const revokeAPITokenOwned = `-- name: RevokeAPITokenOwned :execrows
-UPDATE sys_api_token SET status = 0, revoked_at = COALESCE(revoked_at, NOW())
-WHERE id = $1 AND user_id = $2
-`
-
-type RevokeAPITokenOwnedParams struct {
-	ID     int64  `json:"id"`
-	UserID uint64 `json:"user_id"`
-}
-
-func (q *Queries) RevokeAPITokenOwned(ctx context.Context, arg RevokeAPITokenOwnedParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, revokeAPITokenOwned, arg.ID, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const touchAPITokenUsage = `-- name: TouchAPITokenUsage :exec
-UPDATE sys_api_token SET last_used_at = NOW(), last_used_ip = $1 WHERE id = $2
-`
-
-type TouchAPITokenUsageParams struct {
-	LastUsedIp string `json:"last_used_ip"`
-	ID         int64  `json:"id"`
-}
-
-func (q *Queries) TouchAPITokenUsage(ctx context.Context, arg TouchAPITokenUsageParams) error {
-	_, err := q.db.ExecContext(ctx, touchAPITokenUsage, arg.LastUsedIp, arg.ID)
-	return err
 }

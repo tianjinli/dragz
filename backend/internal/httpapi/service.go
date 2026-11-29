@@ -51,7 +51,3 @@ func withUserContext(r *http.Request, userID uint64, username string) *http.Requ
 	requestContext = context.WithValue(requestContext, ctxkey.Username, username)
 	return r.WithContext(requestContext)
 }
-
-func withTokenScopes(r *http.Request, scopes []string) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), ctxkey.TokenScopes, scopes))
-}

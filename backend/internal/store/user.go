@@ -408,7 +408,8 @@ func (r *AuthRepository) DeleteUser(ctx context.Context, userID uint64) error {
 }
 
 // ResetUserPassword sets a new hash and revokes every refresh token of the user.
-func (r *AuthRepository) ResetUserPassword(ctx context.Context, userID uint64, passwordHash string) error {
+// mustChangePassword decides whether the user must change it on next login.
+func (r *AuthRepository) ResetUserPassword(ctx context.Context, userID uint64, passwordHash string, mustChangePassword bool) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -419,7 +420,7 @@ func (r *AuthRepository) ResetUserPassword(ctx context.Context, userID uint64, p
 		return err
 	}
 	affected, err := q.ResetUserPassword(ctx, sqlcstore.ResetUserPasswordParams{
-		PasswordHash: passwordHash, ID: int64(userID),
+		PasswordHash: passwordHash, MustChangePassword: boolSmallInt16(mustChangePassword), ID: int64(userID),
 	})
 	if err != nil {
 		return err

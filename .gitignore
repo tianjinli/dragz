@@ -35,5 +35,8 @@ backend/etc/*.local.yaml
 .env.*.local
 deploy/.env
 deploy/.env.prod
-# Machine-specific port remap (see deploy/ports.override.example.yml).
+# Machine-specific port remap (see deploy/compose/ports.override.example.yml).
 deploy/ports.override.yml
+deploy/compose/ports.override.yml
+# Stray file from a mistaken shell redirect to `nul` on Windows.
+/nul

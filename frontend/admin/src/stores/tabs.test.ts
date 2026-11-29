@@ -23,6 +23,15 @@ describe('tabs store', () => {
     expect(useTabsStore.getState().visitHistory.at(-1)).toBe('/a');
   });
 
+  it('keeps one tab per pathname while updating its query string', () => {
+    const s = useTabsStore.getState();
+    s.add({ ...tab('/messages/mine'), path: '/messages/mine?tab=notification' });
+    s.add({ ...tab('/messages/mine'), path: '/messages/mine?tab=notice' });
+    expect(useTabsStore.getState().tabs).toEqual([
+      { ...tab('/messages/mine'), path: '/messages/mine?tab=notice' },
+    ]);
+  });
+
   it('closes every tab but keeps the last tab', () => {
     const s = useTabsStore.getState();
     s.add(tab('/home'));

@@ -2,6 +2,7 @@ import { useState, type ReactElement, type ReactNode } from "react";
 import { Button, Tooltip } from "antd";
 import { Maximize2, Minimize2, RotateCw, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { NoticeRealtimeAlerts } from "@/components/NoticeRealtimeAlerts";
 
 export interface ListPagePanelProps {
   title?: ReactNode;
@@ -23,6 +24,8 @@ export function ListPagePanel({
     <div
       className={`list-table-render-wrapper ${fullscreen ? "is-fullscreen" : ""}`}
     >
+      {/* Urgent marquee sits directly above the search-conditions panel. */}
+      {toolbar?.search ? <NoticeRealtimeAlerts /> : null}
       {toolbar?.search && searchVisible ? (
         <div role="search" className="list-table-toolbar-search">
           {toolbar.search}

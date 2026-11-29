@@ -16,6 +16,8 @@ Log:
 Database:
   Driver: postgres
   DataSource: ${ADMIN_DB_DSN}
+  MigrateDataSource: ${ADMIN_MIGRATE_DSN}
+  PlatformDataSource: ${ADMIN_PLATFORM_DSN}
 
 Redis:
   Host: ${REDIS_ADDR}

@@ -171,7 +171,7 @@ export function ResizableTablePreviewPage() {
           />
         </Card>
         <Card size="small" title={t('preview.sizingCardTitle')}>
-          <pre style={{ margin: 0, fontSize: 12 }} data-testid="sizing-json">
+          <pre style={{ margin: 0, fontSize: '0.75rem' }} data-testid="sizing-json">
             {JSON.stringify(sizing, null, 2)}
           </pre>
         </Card>

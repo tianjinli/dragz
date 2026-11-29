@@ -339,7 +339,9 @@ CREATE TABLE sys_notice (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_by BIGINT NOT NULL DEFAULT 0,
   deleted_at TIMESTAMPTZ NULL,
-  PRIMARY KEY (id)
+  PRIMARY KEY (id),
+  CONSTRAINT ck_sys_notice_target
+    CHECK (notice_type <> 'notification' OR target_type <> 'all')
 );
 
 CREATE TABLE sys_notice_read (
@@ -366,16 +368,6 @@ CREATE TABLE sys_notification (
 );
 CREATE INDEX idx_notification_user_created ON sys_notification (user_id, created_at DESC);
 
-CREATE TABLE sys_user_notify_pref (
-  tenant_id BIGINT NOT NULL,
-  user_id BIGINT NOT NULL,
-  channel VARCHAR(32) NOT NULL,
-  enabled SMALLINT NOT NULL DEFAULT 1,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_by BIGINT NOT NULL DEFAULT 0,
-  PRIMARY KEY (user_id, channel)
-);
-
 CREATE TABLE sys_refresh_token (
   id BIGSERIAL,
   user_id BIGINT NOT NULL,
@@ -398,26 +390,6 @@ CREATE TABLE sys_refresh_token (
   created_by BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
   CONSTRAINT uk_refresh_token_hash UNIQUE (token_hash)
-);
-
-CREATE TABLE sys_api_token (
-  id BIGSERIAL,
-  tenant_id BIGINT NOT NULL,
-  user_id BIGINT NOT NULL,
-  name VARCHAR(128) NOT NULL,
-  token_prefix VARCHAR(32) NOT NULL,
-  token_hash CHAR(64) NOT NULL,
-  scopes JSONB NOT NULL,
-  ip_allowlist JSONB NULL,
-  status SMALLINT NOT NULL DEFAULT 1,
-  expires_at TIMESTAMPTZ NULL,
-  last_used_at TIMESTAMPTZ NULL,
-  last_used_ip VARCHAR(64) NOT NULL DEFAULT '',
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  created_by BIGINT NOT NULL DEFAULT 0,
-  revoked_at TIMESTAMPTZ NULL,
-  PRIMARY KEY (id),
-  CONSTRAINT uk_api_token_hash UNIQUE (token_hash)
 );
 
 CREATE TABLE sys_login_log (
@@ -468,27 +440,6 @@ CREATE TABLE sys_operation_log (
   PRIMARY KEY (id)
 );
 
-CREATE TABLE sys_error_log (
-  id BIGSERIAL,
-  tenant_id BIGINT NOT NULL,
-  request_id VARCHAR(64) NOT NULL DEFAULT '',
-  user_id BIGINT NULL,
-  module VARCHAR(64) NOT NULL DEFAULT '',
-  method VARCHAR(16) NOT NULL DEFAULT '',
-  path VARCHAR(500) NOT NULL DEFAULT '',
-  error_code VARCHAR(64) NOT NULL DEFAULT '',
-  message VARCHAR(1000) NOT NULL,
-  stack_trace TEXT NULL,
-  ip VARCHAR(64) NOT NULL DEFAULT '',
-  user_agent VARCHAR(1000) NOT NULL DEFAULT '',
-  resolved SMALLINT NOT NULL DEFAULT 0,
-  resolved_by BIGINT NULL,
-  resolved_at TIMESTAMPTZ NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  created_by BIGINT NOT NULL DEFAULT 0,
-  PRIMARY KEY (id)
-);
-
 CREATE TABLE sys_config_log (
   id BIGSERIAL,
   config_type VARCHAR(32) NOT NULL,
@@ -498,28 +449,6 @@ CREATE TABLE sys_config_log (
   after_json JSONB NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_by BIGINT NOT NULL DEFAULT 0,
-  PRIMARY KEY (id)
-);
-
-CREATE TABLE sys_webhook (
-  id BIGSERIAL,
-  tenant_id BIGINT NOT NULL,
-  name VARCHAR(128) NOT NULL,
-  url VARCHAR(1000) NOT NULL,
-  secret_encrypted TEXT NOT NULL,
-  events JSONB NOT NULL,
-	  headers_encrypted TEXT NULL,
-	  allow_private_network SMALLINT NOT NULL DEFAULT 0,
-  timeout_seconds INT NOT NULL DEFAULT 10,
-  max_retries INT NOT NULL DEFAULT 3,
-  status SMALLINT NOT NULL DEFAULT 1,
-  last_success_at TIMESTAMPTZ NULL,
-  last_failure_at TIMESTAMPTZ NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  created_by BIGINT NOT NULL DEFAULT 0,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_by BIGINT NOT NULL DEFAULT 0,
-  deleted_at TIMESTAMPTZ NULL,
   PRIMARY KEY (id)
 );
 
@@ -643,10 +572,6 @@ CREATE INDEX idx_refresh_token_user ON sys_refresh_token (user_id, revoked_at, e
 
 CREATE INDEX idx_refresh_token_family ON sys_refresh_token (family_id);
 
-CREATE INDEX idx_api_token_user ON sys_api_token (user_id, status);
-
-CREATE INDEX idx_api_token_tenant_user ON sys_api_token (tenant_id, user_id, status);
-
 CREATE INDEX idx_login_log_user ON sys_login_log (user_id, created_at);
 
 CREATE INDEX idx_login_log_username ON sys_login_log (username, created_at);
@@ -662,14 +587,6 @@ CREATE INDEX idx_operation_log_target ON sys_operation_log (target_type, target_
 CREATE INDEX idx_operation_log_request ON sys_operation_log (request_id);
 
 CREATE INDEX idx_operation_log_tenant_created ON sys_operation_log (tenant_id, created_at DESC);
-
-CREATE INDEX idx_error_log_created ON sys_error_log (created_at);
-
-CREATE INDEX idx_error_log_resolved ON sys_error_log (resolved, created_at);
-
-CREATE INDEX idx_error_log_request ON sys_error_log (request_id);
-
-CREATE INDEX idx_error_log_tenant_created ON sys_error_log (tenant_id, created_at DESC);
 
 CREATE INDEX idx_config_log_key ON sys_config_log (config_type, config_key, created_at);
 
@@ -737,16 +654,13 @@ $$;
 
 -- Admin-maintainable translations for preset (seeded) data. The default
 -- language (Chinese) lives in the owning table's text column; this table only
--- stores other languages, keyed by a stable entity key that survives renames:
+-- stores other languages, keyed by a stable entity key that survives renames.
+-- Translation management currently offers:
 --   menu.<menu code>          page/directory rows of sys_menu
 --   perm.<permission code>    button rows of sys_menu (written by the sync)
---   role.<role code>[.remark] sys_role
---   dept.<department code>    sys_department
---   post.<position code>      sys_position
---   job.<job code>            sys_scheduled_job
---   storage.<storage type>    sys_storage_config
---   dicttype.<dict code>      sys_dict_type
---   dict.<dict code>.<value>  sys_dict_item
+--   dict.<dict code>.<value>  built-in sys_dict_item labels
+-- Other keys (role/dept/post/job/storage/dicttype) may still exist for runtime
+-- lookups but are not listed on the translation page.
 --
 -- tenant_id 0 is the platform default. Entity keys are built from business
 -- codes, and those codes repeat per tenant (role.admin exists in every
@@ -778,35 +692,18 @@ CREATE INDEX idx_translation_lang ON sys_translation (tenant_id, lang);
 CREATE VIEW v_preset_entity AS
   -- Only the first branch carries the column names: a CREATE VIEW column list
   -- is legal SQL but sqlc cannot read it, so the aliases live on the SELECT.
+  -- Translation management is intentionally narrow: menu permissions plus
+  -- built-in dictionary items. Other namespaces keep their sys_translation
+  -- rows for runtime lookups but are not offered on the translation page.
   SELECT 'menu.' || code AS entity_key, name AS source, updated_at FROM sys_menu
     WHERE deleted_at IS NULL AND type IN ('page', 'directory')
   UNION ALL
   SELECT 'perm.' || code, name, updated_at FROM sys_menu
     WHERE deleted_at IS NULL AND type = 'button'
   UNION ALL
-  SELECT 'role.' || code, name, updated_at FROM sys_role WHERE deleted_at IS NULL
-  UNION ALL
-  SELECT 'role.' || code || '.remark', remark, updated_at FROM sys_role
-    WHERE deleted_at IS NULL AND remark <> ''
-  UNION ALL
-  SELECT 'dept.' || code, name, updated_at FROM sys_department WHERE deleted_at IS NULL
-  UNION ALL
-  SELECT 'post.' || code, name, updated_at FROM sys_position WHERE deleted_at IS NULL
-  UNION ALL
-  SELECT 'post.' || code || '.remark', remark, updated_at FROM sys_position
-    WHERE deleted_at IS NULL AND remark <> ''
-  UNION ALL
-  SELECT 'job.' || code, name, updated_at FROM sys_scheduled_job WHERE deleted_at IS NULL
-  UNION ALL
-  SELECT 'storage.' || storage_type, name, updated_at FROM sys_storage_config
-    WHERE deleted_at IS NULL
-  UNION ALL
-  SELECT 'dicttype.' || code, name, updated_at FROM sys_dict_type
-    WHERE deleted_at IS NULL
-  UNION ALL
   SELECT 'dict.' || dt.code || '.' || di.value, di.label, di.updated_at
     FROM sys_dict_item di JOIN sys_dict_type dt ON dt.id = di.dict_type_id
-    WHERE di.deleted_at IS NULL AND dt.deleted_at IS NULL;
+    WHERE di.deleted_at IS NULL AND dt.deleted_at IS NULL AND dt.is_system = TRUE;
 
 -- The same catalog addressed by row id instead of entity key, for the write
 -- side: a save made in another language has to keep the source columns intact

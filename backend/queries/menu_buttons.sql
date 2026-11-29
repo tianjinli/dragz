@@ -15,6 +15,14 @@ WHERE deleted_at IS NULL AND type <> 'button';
 SELECT code FROM sys_menu
 WHERE type = 'button' AND deleted_at IS NULL AND managed = 1;
 
+-- name: ListButtonRouteLabels :many
+-- Route labels for audit rows. A button row carries the guarded method/path
+-- pattern; the caller resolves perm.<code> in sys_translation for the request
+-- language and falls back to the stored Chinese name.
+SELECT code, name, method, path FROM sys_menu
+WHERE type = 'button' AND deleted_at IS NULL AND method <> '' AND path <> ''
+ORDER BY id;
+
 -- name: RevivePermissionButton :one
 -- Brings an existing button row back in line with the route table, whether it
 -- is live or was retired by SoftDeleteStaleButton. Reviving in place is what

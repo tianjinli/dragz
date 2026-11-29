@@ -12,24 +12,6 @@ import (
 	"github.com/sqlc-dev/pqtype"
 )
 
-type SysApiToken struct {
-	ID          int64                 `json:"id"`
-	TenantID    uint64                `json:"tenant_id"`
-	UserID      uint64                `json:"user_id"`
-	Name        string                `json:"name"`
-	TokenPrefix string                `json:"token_prefix"`
-	TokenHash   string                `json:"token_hash"`
-	Scopes      json.RawMessage       `json:"scopes"`
-	IpAllowlist pqtype.NullRawMessage `json:"ip_allowlist"`
-	Status      int16                 `json:"status"`
-	ExpiresAt   sql.NullTime          `json:"expires_at"`
-	LastUsedAt  sql.NullTime          `json:"last_used_at"`
-	LastUsedIp  string                `json:"last_used_ip"`
-	CreatedAt   time.Time             `json:"created_at"`
-	CreatedBy   uint64                `json:"created_by"`
-	RevokedAt   sql.NullTime          `json:"revoked_at"`
-}
-
 type SysAuthProvider struct {
 	ID                    int64         `json:"id"`
 	ProviderType          string        `json:"provider_type"`
@@ -136,26 +118,6 @@ type SysDictType struct {
 	UpdatedAt   time.Time    `json:"updated_at"`
 	UpdatedBy   uint64       `json:"updated_by"`
 	DeletedAt   sql.NullTime `json:"deleted_at"`
-}
-
-type SysErrorLog struct {
-	ID         int64          `json:"id"`
-	TenantID   uint64         `json:"tenant_id"`
-	RequestID  string         `json:"request_id"`
-	UserID     sql.NullInt64  `json:"user_id"`
-	Module     string         `json:"module"`
-	Method     string         `json:"method"`
-	Path       string         `json:"path"`
-	ErrorCode  string         `json:"error_code"`
-	Message    string         `json:"message"`
-	StackTrace sql.NullString `json:"stack_trace"`
-	Ip         string         `json:"ip"`
-	UserAgent  string         `json:"user_agent"`
-	Resolved   int16          `json:"resolved"`
-	ResolvedBy sql.NullInt64  `json:"resolved_by"`
-	ResolvedAt sql.NullTime   `json:"resolved_at"`
-	CreatedAt  time.Time      `json:"created_at"`
-	CreatedBy  uint64         `json:"created_by"`
 }
 
 type SysFile struct {
@@ -274,10 +236,10 @@ type SysNotice struct {
 }
 
 type SysNoticeRead struct {
-	TenantID uint64    `json:"tenant_id"`
-	NoticeID uint64    `json:"notice_id"`
-	UserID   uint64    `json:"user_id"`
-	ReadAt   time.Time `json:"read_at"`
+	TenantID uint64       `json:"tenant_id"`
+	NoticeID uint64       `json:"notice_id"`
+	UserID   uint64       `json:"user_id"`
+	ReadAt   sql.NullTime `json:"read_at"`
 }
 
 type SysNotification struct {
@@ -670,15 +632,6 @@ type SysUserIdentity struct {
 	LastLoginAt      sql.NullTime          `json:"last_login_at"`
 }
 
-type SysUserNotifyPref struct {
-	TenantID  uint64    `json:"tenant_id"`
-	UserID    uint64    `json:"user_id"`
-	Channel   string    `json:"channel"`
-	Enabled   int16     `json:"enabled"`
-	UpdatedAt time.Time `json:"updated_at"`
-	UpdatedBy uint64    `json:"updated_by"`
-}
-
 type SysUserPosition struct {
 	TenantID   uint64    `json:"tenant_id"`
 	UserID     uint64    `json:"user_id"`
@@ -693,27 +646,6 @@ type SysUserRole struct {
 	RoleID    uint64    `json:"role_id"`
 	CreatedAt time.Time `json:"created_at"`
 	CreatedBy uint64    `json:"created_by"`
-}
-
-type SysWebhook struct {
-	ID                  int64           `json:"id"`
-	TenantID            uint64          `json:"tenant_id"`
-	Name                string          `json:"name"`
-	Url                 string          `json:"url"`
-	SecretEncrypted     string          `json:"secret_encrypted"`
-	Events              json.RawMessage `json:"events"`
-	HeadersEncrypted    sql.NullString  `json:"headers_encrypted"`
-	AllowPrivateNetwork int16           `json:"allow_private_network"`
-	TimeoutSeconds      int32           `json:"timeout_seconds"`
-	MaxRetries          int32           `json:"max_retries"`
-	Status              int16           `json:"status"`
-	LastSuccessAt       sql.NullTime    `json:"last_success_at"`
-	LastFailureAt       sql.NullTime    `json:"last_failure_at"`
-	CreatedAt           time.Time       `json:"created_at"`
-	CreatedBy           uint64          `json:"created_by"`
-	UpdatedAt           time.Time       `json:"updated_at"`
-	UpdatedBy           uint64          `json:"updated_by"`
-	DeletedAt           sql.NullTime    `json:"deleted_at"`
 }
 
 type VPresetEntity struct {

@@ -23,8 +23,6 @@ WHERE deleted_at IS NULL
   AND publish_at <= NOW() - INTERVAL '2 minutes'
 `
 
-// Mark already-visible published notices as notified without pushing, so an
-// upgrade does not re-deliver every historical announcement.
 func (q *Queries) BackfillLegacyNoticeNotified(ctx context.Context) (int64, error) {
 	result, err := q.db.ExecContext(ctx, backfillLegacyNoticeNotified)
 	if err != nil {
@@ -61,17 +59,36 @@ func (q *Queries) CountMyNotices(ctx context.Context, arg CountMyNoticesParams) 
 const countNoticesFiltered = `-- name: CountNoticesFiltered :one
 SELECT COUNT(*) FROM sys_notice n
 WHERE n.deleted_at IS NULL
-  AND ($1::text IS NULL OR n.title LIKE $1)
+  AND ($1::text IS NULL
+       OR n.title LIKE $1
+       OR n.content LIKE $1)
   AND ($2::text IS NULL OR n.status = $2)
+  AND ($3::text IS NULL
+       OR n.notice_type = $3
+       OR ($3 = 'announcement' AND n.notice_type = 'notice'))
+  AND ($4::text IS NULL OR n.priority = $4)
+  AND ($5::timestamptz IS NULL OR n.created_at >= $5)
+  AND ($6::timestamptz IS NULL OR n.created_at <= $6)
 `
 
 type CountNoticesFilteredParams struct {
 	KeywordPattern sql.NullString `json:"keyword_pattern"`
 	Status         sql.NullString `json:"status"`
+	NoticeType     sql.NullString `json:"notice_type"`
+	Priority       sql.NullString `json:"priority"`
+	CreatedFrom    sql.NullTime   `json:"created_from"`
+	CreatedTo      sql.NullTime   `json:"created_to"`
 }
 
 func (q *Queries) CountNoticesFiltered(ctx context.Context, arg CountNoticesFilteredParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countNoticesFiltered, arg.KeywordPattern, arg.Status)
+	row := q.db.QueryRowContext(ctx, countNoticesFiltered,
+		arg.KeywordPattern,
+		arg.Status,
+		arg.NoticeType,
+		arg.Priority,
+		arg.CreatedFrom,
+		arg.CreatedTo,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -97,8 +114,6 @@ type CreateNoticeParams struct {
 	CreatedBy  uint64                `json:"created_by"`
 }
 
-// created_by and updated_by start as the same person: the author is also the
-// first editor.
 func (q *Queries) CreateNotice(ctx context.Context, arg CreateNoticeParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, createNotice,
 		arg.Title,
@@ -119,12 +134,19 @@ func (q *Queries) CreateNotice(ctx context.Context, arg CreateNoticeParams) (int
 const getNoticeDetail = `-- name: GetNoticeDetail :one
 SELECT n.id, n.title, n.notice_type, n.priority, n.content,
   n.target_type, COALESCE(n.target_ids, '[]'::jsonb) AS target_ids, n.status, n.is_pinned,
-  n.publish_at, n.published_by, n.created_by, COALESCE(u.display_name, '') AS creator_name,
+  n.publish_at, n.published_by, n.notified_at, n.revoked_at, n.revoked_by,
+  n.created_by, COALESCE(u.display_name, '') AS creator_name,
+  COALESCE(p.display_name, '') AS publisher_name,
+  COALESCE(r.display_name, '') AS revoker_name,
+  n.updated_by, COALESCE(ub.display_name, '') AS updater_name,
   EXISTS(SELECT 1 FROM sys_notice_read nr WHERE nr.notice_id = n.id AND nr.user_id = $1) AS is_read,
   (SELECT COUNT(*) FROM sys_notice_read nr WHERE nr.notice_id = n.id) AS read_count,
   n.created_at, n.updated_at
 FROM sys_notice n
 LEFT JOIN sys_user u ON u.id = n.created_by
+LEFT JOIN sys_user p ON p.id = n.published_by
+LEFT JOIN sys_user r ON r.id = n.revoked_by
+LEFT JOIN sys_user ub ON ub.id = n.updated_by
 WHERE n.id = $2 AND n.deleted_at IS NULL
 `
 
@@ -134,23 +156,30 @@ type GetNoticeDetailParams struct {
 }
 
 type GetNoticeDetailRow struct {
-	ID          int64                 `json:"id"`
-	Title       string                `json:"title"`
-	NoticeType  string                `json:"notice_type"`
-	Priority    string                `json:"priority"`
-	Content     string                `json:"content"`
-	TargetType  string                `json:"target_type"`
-	TargetIds   pqtype.NullRawMessage `json:"target_ids"`
-	Status      string                `json:"status"`
-	IsPinned    bool                  `json:"is_pinned"`
-	PublishAt   sql.NullTime          `json:"publish_at"`
-	PublishedBy sql.NullInt64         `json:"published_by"`
-	CreatedBy   uint64                `json:"created_by"`
-	CreatorName string                `json:"creator_name"`
-	IsRead      bool                  `json:"is_read"`
-	ReadCount   int64                 `json:"read_count"`
-	CreatedAt   time.Time             `json:"created_at"`
-	UpdatedAt   time.Time             `json:"updated_at"`
+	ID            int64                 `json:"id"`
+	Title         string                `json:"title"`
+	NoticeType    string                `json:"notice_type"`
+	Priority      string                `json:"priority"`
+	Content       string                `json:"content"`
+	TargetType    string                `json:"target_type"`
+	TargetIds     pqtype.NullRawMessage `json:"target_ids"`
+	Status        string                `json:"status"`
+	IsPinned      bool                  `json:"is_pinned"`
+	PublishAt     sql.NullTime          `json:"publish_at"`
+	PublishedBy   sql.NullInt64         `json:"published_by"`
+	NotifiedAt    sql.NullTime          `json:"notified_at"`
+	RevokedAt     sql.NullTime          `json:"revoked_at"`
+	RevokedBy     uint64                `json:"revoked_by"`
+	CreatedBy     uint64                `json:"created_by"`
+	CreatorName   string                `json:"creator_name"`
+	PublisherName string                `json:"publisher_name"`
+	RevokerName   string                `json:"revoker_name"`
+	UpdatedBy     uint64                `json:"updated_by"`
+	UpdaterName   string                `json:"updater_name"`
+	IsRead        bool                  `json:"is_read"`
+	ReadCount     int64                 `json:"read_count"`
+	CreatedAt     time.Time             `json:"created_at"`
+	UpdatedAt     time.Time             `json:"updated_at"`
 }
 
 func (q *Queries) GetNoticeDetail(ctx context.Context, arg GetNoticeDetailParams) (GetNoticeDetailRow, error) {
@@ -168,8 +197,15 @@ func (q *Queries) GetNoticeDetail(ctx context.Context, arg GetNoticeDetailParams
 		&i.IsPinned,
 		&i.PublishAt,
 		&i.PublishedBy,
+		&i.NotifiedAt,
+		&i.RevokedAt,
+		&i.RevokedBy,
 		&i.CreatedBy,
 		&i.CreatorName,
+		&i.PublisherName,
+		&i.RevokerName,
+		&i.UpdatedBy,
+		&i.UpdaterName,
 		&i.IsRead,
 		&i.ReadCount,
 		&i.CreatedAt,
@@ -179,9 +215,12 @@ func (q *Queries) GetNoticeDetail(ctx context.Context, arg GetNoticeDetailParams
 }
 
 const listDueNoticesForNotify = `-- name: ListDueNoticesForNotify :many
-SELECT id, tenant_id, title, notice_type, priority, content, publish_at, published_by
-FROM sys_notice
-WHERE deleted_at IS NULL
+SELECT n.id, n.tenant_id, n.title, n.notice_type, n.priority, n.content, n.target_type, n.publish_at, n.published_by,
+  COALESCE(p.display_name, '') AS publisher_name,
+  COALESCE(p.avatar_file_id, 0) AS publisher_avatar_file_id
+FROM sys_notice n
+LEFT JOIN sys_user p ON p.id = n.published_by
+WHERE n.deleted_at IS NULL
   AND status = 'published'
   AND publish_at IS NOT NULL
   AND publish_at <= NOW()
@@ -191,18 +230,19 @@ LIMIT $1
 `
 
 type ListDueNoticesForNotifyRow struct {
-	ID          int64         `json:"id"`
-	TenantID    uint64        `json:"tenant_id"`
-	Title       string        `json:"title"`
-	NoticeType  string        `json:"notice_type"`
-	Priority    string        `json:"priority"`
-	Content     string        `json:"content"`
-	PublishAt   sql.NullTime  `json:"publish_at"`
-	PublishedBy sql.NullInt64 `json:"published_by"`
+	ID                    int64         `json:"id"`
+	TenantID              uint64        `json:"tenant_id"`
+	Title                 string        `json:"title"`
+	NoticeType            string        `json:"notice_type"`
+	Priority              string        `json:"priority"`
+	Content               string        `json:"content"`
+	TargetType            string        `json:"target_type"`
+	PublishAt             sql.NullTime  `json:"publish_at"`
+	PublishedBy           sql.NullInt64 `json:"published_by"`
+	PublisherName         string        `json:"publisher_name"`
+	PublisherAvatarFileID uint64        `json:"publisher_avatar_file_id"`
 }
 
-// tenant_id travels with the row because the realtime push is tenant-scoped:
-// a socket only receives events for the tenant it authenticated into.
 func (q *Queries) ListDueNoticesForNotify(ctx context.Context, limit int32) ([]ListDueNoticesForNotifyRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDueNoticesForNotify, limit)
 	if err != nil {
@@ -219,8 +259,11 @@ func (q *Queries) ListDueNoticesForNotify(ctx context.Context, limit int32) ([]L
 			&i.NoticeType,
 			&i.Priority,
 			&i.Content,
+			&i.TargetType,
 			&i.PublishAt,
 			&i.PublishedBy,
+			&i.PublisherName,
+			&i.PublisherAvatarFileID,
 		); err != nil {
 			return nil, err
 		}
@@ -239,10 +282,14 @@ const listMyNotices = `-- name: ListMyNotices :many
 SELECT n.id, n.title, n.notice_type, n.priority, n.content,
   n.target_type, COALESCE(n.target_ids, '[]'::jsonb) AS target_ids, n.status, n.is_pinned,
   n.publish_at, n.published_by, n.created_by, COALESCE(u.display_name, '') AS creator_name,
+  COALESCE(p.display_name, '') AS publisher_name,
+  COALESCE(p.avatar_file_id, 0) AS publisher_avatar_file_id,
   EXISTS(SELECT 1 FROM sys_notice_read nr WHERE nr.notice_id = n.id AND nr.user_id = $3) AS is_read,
+  (SELECT nr.read_at FROM sys_notice_read nr WHERE nr.notice_id = n.id AND nr.user_id = $3 LIMIT 1) AS read_at,
   n.created_at, n.updated_at
 FROM sys_notice n
 LEFT JOIN sys_user u ON u.id = n.created_by
+LEFT JOIN sys_user p ON p.id = n.published_by
 WHERE n.deleted_at IS NULL AND n.status = 'published' AND n.publish_at <= NOW()
   AND (n.target_type = 'all'
     OR (n.target_type = 'user' AND COALESCE(n.target_ids, '[]'::jsonb) @> jsonb_build_array($3::bigint))
@@ -264,22 +311,25 @@ type ListMyNoticesParams struct {
 }
 
 type ListMyNoticesRow struct {
-	ID          int64                 `json:"id"`
-	Title       string                `json:"title"`
-	NoticeType  string                `json:"notice_type"`
-	Priority    string                `json:"priority"`
-	Content     string                `json:"content"`
-	TargetType  string                `json:"target_type"`
-	TargetIds   pqtype.NullRawMessage `json:"target_ids"`
-	Status      string                `json:"status"`
-	IsPinned    bool                  `json:"is_pinned"`
-	PublishAt   sql.NullTime          `json:"publish_at"`
-	PublishedBy sql.NullInt64         `json:"published_by"`
-	CreatedBy   uint64                `json:"created_by"`
-	CreatorName string                `json:"creator_name"`
-	IsRead      bool                  `json:"is_read"`
-	CreatedAt   time.Time             `json:"created_at"`
-	UpdatedAt   time.Time             `json:"updated_at"`
+	ID                    int64                 `json:"id"`
+	Title                 string                `json:"title"`
+	NoticeType            string                `json:"notice_type"`
+	Priority              string                `json:"priority"`
+	Content               string                `json:"content"`
+	TargetType            string                `json:"target_type"`
+	TargetIds             pqtype.NullRawMessage `json:"target_ids"`
+	Status                string                `json:"status"`
+	IsPinned              bool                  `json:"is_pinned"`
+	PublishAt             sql.NullTime          `json:"publish_at"`
+	PublishedBy           sql.NullInt64         `json:"published_by"`
+	CreatedBy             uint64                `json:"created_by"`
+	CreatorName           string                `json:"creator_name"`
+	PublisherName         string                `json:"publisher_name"`
+	PublisherAvatarFileID uint64                `json:"publisher_avatar_file_id"`
+	IsRead                bool                  `json:"is_read"`
+	ReadAt                sql.NullTime          `json:"read_at"`
+	CreatedAt             time.Time             `json:"created_at"`
+	UpdatedAt             time.Time             `json:"updated_at"`
 }
 
 func (q *Queries) ListMyNotices(ctx context.Context, arg ListMyNoticesParams) ([]ListMyNoticesRow, error) {
@@ -310,7 +360,10 @@ func (q *Queries) ListMyNotices(ctx context.Context, arg ListMyNoticesParams) ([
 			&i.PublishedBy,
 			&i.CreatedBy,
 			&i.CreatorName,
+			&i.PublisherName,
+			&i.PublisherAvatarFileID,
 			&i.IsRead,
+			&i.ReadAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -331,14 +384,24 @@ const listNoticesFiltered = `-- name: ListNoticesFiltered :many
 SELECT n.id, n.title, n.notice_type, n.priority,
   n.target_type, COALESCE(n.target_ids, '[]'::jsonb) AS target_ids, n.status, n.is_pinned,
   n.publish_at, n.published_by, n.created_by, COALESCE(u.display_name, '') AS creator_name,
+  COALESCE(p.display_name, '') AS publisher_name,
   (SELECT COUNT(*) FROM sys_notice_read nr WHERE nr.notice_id = n.id) AS read_count,
   n.created_at, n.updated_at
 FROM sys_notice n
 LEFT JOIN sys_user u ON u.id = n.created_by
+LEFT JOIN sys_user p ON p.id = n.published_by
 WHERE n.deleted_at IS NULL
-  AND ($3::text IS NULL OR n.title LIKE $3)
+  AND ($3::text IS NULL
+       OR n.title LIKE $3
+       OR n.content LIKE $3)
   AND ($4::text IS NULL OR n.status = $4)
-ORDER BY n.is_pinned DESC, n.created_at DESC
+  AND ($5::text IS NULL
+       OR n.notice_type = $5
+       OR ($5 = 'announcement' AND n.notice_type = 'notice'))
+  AND ($6::text IS NULL OR n.priority = $6)
+  AND ($7::timestamptz IS NULL OR n.created_at >= $7)
+  AND ($8::timestamptz IS NULL OR n.created_at <= $8)
+ORDER BY n.created_at DESC
 LIMIT $1 OFFSET $2
 `
 
@@ -347,32 +410,42 @@ type ListNoticesFilteredParams struct {
 	Offset         int32          `json:"offset"`
 	KeywordPattern sql.NullString `json:"keyword_pattern"`
 	Status         sql.NullString `json:"status"`
+	NoticeType     sql.NullString `json:"notice_type"`
+	Priority       sql.NullString `json:"priority"`
+	CreatedFrom    sql.NullTime   `json:"created_from"`
+	CreatedTo      sql.NullTime   `json:"created_to"`
 }
 
 type ListNoticesFilteredRow struct {
-	ID          int64                 `json:"id"`
-	Title       string                `json:"title"`
-	NoticeType  string                `json:"notice_type"`
-	Priority    string                `json:"priority"`
-	TargetType  string                `json:"target_type"`
-	TargetIds   pqtype.NullRawMessage `json:"target_ids"`
-	Status      string                `json:"status"`
-	IsPinned    bool                  `json:"is_pinned"`
-	PublishAt   sql.NullTime          `json:"publish_at"`
-	PublishedBy sql.NullInt64         `json:"published_by"`
-	CreatedBy   uint64                `json:"created_by"`
-	CreatorName string                `json:"creator_name"`
-	ReadCount   int64                 `json:"read_count"`
-	CreatedAt   time.Time             `json:"created_at"`
-	UpdatedAt   time.Time             `json:"updated_at"`
+	ID            int64                 `json:"id"`
+	Title         string                `json:"title"`
+	NoticeType    string                `json:"notice_type"`
+	Priority      string                `json:"priority"`
+	TargetType    string                `json:"target_type"`
+	TargetIds     pqtype.NullRawMessage `json:"target_ids"`
+	Status        string                `json:"status"`
+	IsPinned      bool                  `json:"is_pinned"`
+	PublishAt     sql.NullTime          `json:"publish_at"`
+	PublishedBy   sql.NullInt64         `json:"published_by"`
+	CreatedBy     uint64                `json:"created_by"`
+	CreatorName   string                `json:"creator_name"`
+	PublisherName string                `json:"publisher_name"`
+	ReadCount     int64                 `json:"read_count"`
+	CreatedAt     time.Time             `json:"created_at"`
+	UpdatedAt     time.Time             `json:"updated_at"`
 }
 
+// 管理端列表默认按创建时间倒序；置顶只影响用户侧 ListMyNotices 的排序。
 func (q *Queries) ListNoticesFiltered(ctx context.Context, arg ListNoticesFilteredParams) ([]ListNoticesFilteredRow, error) {
 	rows, err := q.db.QueryContext(ctx, listNoticesFiltered,
 		arg.Limit,
 		arg.Offset,
 		arg.KeywordPattern,
 		arg.Status,
+		arg.NoticeType,
+		arg.Priority,
+		arg.CreatedFrom,
+		arg.CreatedTo,
 	)
 	if err != nil {
 		return nil, err
@@ -394,6 +467,7 @@ func (q *Queries) ListNoticesFiltered(ctx context.Context, arg ListNoticesFilter
 			&i.PublishedBy,
 			&i.CreatedBy,
 			&i.CreatorName,
+			&i.PublisherName,
 			&i.ReadCount,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -467,7 +541,7 @@ func (q *Queries) NoticeAllowedForUser(ctx context.Context, arg NoticeAllowedFor
 
 const publishNotice = `-- name: PublishNotice :execrows
 UPDATE sys_notice SET status = 'published',
-  publish_at = COALESCE(publish_at, NOW()), published_by = $1, revoked_at = NULL,
+  publish_at = NOW(), published_by = $1, revoked_at = NULL,
   notified_at = NULL, updated_by = $1
 WHERE id = $2 AND deleted_at IS NULL AND status = 'draft'
 `
@@ -495,9 +569,6 @@ type RevokeNoticeParams struct {
 	RevokedBy uint64 `json:"revoked_by"`
 }
 
-// revoked_by names the revoker; updated_by is the same person here, but the two
-// stay separate columns because an edit after publication would only move
-// updated_by.
 func (q *Queries) RevokeNotice(ctx context.Context, arg RevokeNoticeParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, revokeNotice, arg.ID, arg.RevokedBy)
 	if err != nil {

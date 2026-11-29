@@ -35,7 +35,8 @@ type saveUserRequest struct {
 }
 
 type resetPasswordRequest struct {
-	Password string `json:"password"`
+	Password           string `json:"password"`
+	MustChangePassword bool   `json:"mustChangePassword"`
 }
 
 // localizeUserRows renders the department, role and position names of user rows
@@ -303,6 +304,7 @@ func resetUserPasswordHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.user_id_invalid")
 			return
 		}
+		annotateAudit(r, "reset_password", "password", strconv.FormatUint(userID, 10))
 		if !requestCanAccessUser(ctx, w, r, userID) {
 			return
 		}
@@ -329,7 +331,7 @@ func resetUserPasswordHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.password_process_failed")
 			return
 		}
-		if err := logic.NewUserLogic(logicContext(ctx)).ResetUserPassword(r.Context(), userID, string(hash)); err != nil {
+		if err := logic.NewUserLogic(logicContext(ctx)).ResetUserPassword(r.Context(), userID, string(hash), req.MustChangePassword); err != nil {
 			fail(w, r, http.StatusNotFound, 40401, "errors.user_not_found")
 			return
 		}
@@ -345,6 +347,10 @@ func forceLogoutUserHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		if !requestCanAccessUser(ctx, w, r, userID) {
+			return
+		}
+		if operatorID, ok := currentUserID(r.Context()); ok && operatorID == userID {
+			fail(w, r, http.StatusConflict, 40901, "errors.session_force_logout_self")
 			return
 		}
 		if err := ctx.Auth.ForceLogoutUser(r.Context(), userID); err != nil {

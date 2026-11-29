@@ -1,28 +1,23 @@
 #!/usr/bin/env bash
-# Ship the already-pushed images to k3s: upload deploy files + migrations, run deploy-app.sh.
-# Images must be built and pushed first (deploy/k3s/build-and-push.ps1).
-#
-#   bash deploy/k3s/deploy-manual.sh [path/to/key.pem]
-set -euo pipefail
+# Ship already-pushed images to k3s. Run with Bash on Linux or inside WSL2.
+set -Eeuo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091
+source "$SCRIPT_DIR/../scripts/common.sh"
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SERVER="${SERVER:-ubuntu@111.230.232.233}"
-KEY="${1:-$TEMP/dragz-deploy.pem}"
+SSH_KEY="${SSH_KEY:-${DRAGZ_KEY_PATH:-${TEMP:-/tmp}/dragz-deploy.pem}}"
+[ -f "$SSH_KEY" ] || die "Missing key: $SSH_KEY"
+chmod 600 "$SSH_KEY"
+TAG="$(sed -n 's/^APP_TAG=//p' "$DEPLOY_DIR/.env.prod")"
+[ -n "$TAG" ] || die "APP_TAG missing in deploy/.env.prod"
+OPTS=(-i "$SSH_KEY" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o ConnectTimeout=20 -o LogLevel=ERROR)
 
-[[ -f "$KEY" ]] || { echo "Missing key: $KEY" >&2; exit 1; }
-chmod 600 "$KEY"
-
-# APP_TAG is read from the env file that gets uploaded with the deploy dir.
-TAG="$(sed -n 's/^APP_TAG=//p' "$ROOT/deploy/.env.prod")"
-echo "==> Deploying tag ${TAG:-<empty>} to $SERVER"
-[[ -n "$TAG" ]] || { echo "APP_TAG missing in deploy/.env.prod" >&2; exit 1; }
-
-OPTS=(-i "$KEY" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o ConnectTimeout=20 -o LogLevel=ERROR)
-
-ssh "${OPTS[@]}" "$SERVER" 'sudo mkdir -p /opt/dragz && sudo chown -R ubuntu:ubuntu /opt/dragz && mkdir -p /opt/dragz/backend/migrations'
-scp "${OPTS[@]}" -r "$ROOT/deploy" "$SERVER:/opt/dragz/"
-scp "${OPTS[@]}" "$ROOT"/backend/migrations/*.sql "$SERVER:/opt/dragz/backend/migrations/"
+log "Deploying tag $TAG to $SERVER"
+ssh "${OPTS[@]}" "$SERVER" 'sudo mkdir -p /opt/dragz && sudo chown -R "$(id -un)":"$(id -gn)" /opt/dragz && mkdir -p /opt/dragz/backend/migrations'
+scp "${OPTS[@]}" -r "$DEPLOY_DIR" "$SERVER:/opt/dragz/"
+scp "${OPTS[@]}" "$BACKEND_DIR"/migrations/*.sql "$SERVER:/opt/dragz/backend/migrations/"
 ssh "${OPTS[@]}" "$SERVER" 'sudo bash /opt/dragz/deploy/k3s/scripts/deploy-app.sh'
 
-echo "==> Rollout images"
+log "Current rollout state"
 ssh "${OPTS[@]}" "$SERVER" 'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml; sudo kubectl -n dragz-prod get deploy -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[0].image'

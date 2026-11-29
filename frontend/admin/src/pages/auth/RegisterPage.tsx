@@ -4,6 +4,7 @@ import type { AxiosError } from 'axios';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { getSignupStatus, registerTenant, type SignupInput, type SignupResult } from '@/api/lifecycle';
+import { formFieldTooltip, ValidatedFormItem } from '@/components/FormItemLabel';
 import { AuthLayout, AuthTitle } from '@/layout/AuthLayout';
 import type { ApiEnvelope } from '@/types';
 import {
@@ -117,7 +118,7 @@ export function RegisterPage() {
         <>
           {error ? <Alert showIcon style={{ marginBottom: 16 }} title={error} type="error" /> : null}
           <Form form={form} layout="vertical" requiredMark={false} onFinish={(values) => void submit(values)}>
-            <Form.Item
+            <ValidatedFormItem
               label={t('signup.tenantName')}
               name="tenantName"
               rules={[
@@ -125,12 +126,13 @@ export function RegisterPage() {
                 { max: 128, message: t('signup.tenantNameRequired') },
               ]}
             >
-              <Input maxLength={128} placeholder={t('signup.tenantNamePlaceholder')} size="large" />
-            </Form.Item>
-            <Form.Item
-              extra={t('signup.tenantCodeHint')}
+              <Input maxLength={128} size="large" />
+            </ValidatedFormItem>
+            <ValidatedFormItem
+              defaultPlaceholder={t('signup.tenantCodePlaceholder')}
               label={t('signup.tenantCode')}
               name="tenantCode"
+              tooltip={formFieldTooltip(t('signup.tenantCodeHint'))}
               rules={[
                 {
                   validator: async (_rule, value?: string) => {
@@ -142,31 +144,34 @@ export function RegisterPage() {
               ]}
             >
               <Input maxLength={64} placeholder={t('signup.tenantCodePlaceholder')} size="large" />
-            </Form.Item>
-            <Form.Item
+            </ValidatedFormItem>
+            <ValidatedFormItem
               getValueFromEvent={asciiCredentialFromInput}
               label={t('auth.username')}
               name="username"
+              tooltip={formFieldTooltip(t('validation.username'))}
               rules={[{ required: true, message: t('auth.usernameRequired') }, { validator: formValidator(usernameError) }]}
             >
-              <Input autoComplete="username" maxLength={64} placeholder={t('auth.usernamePlaceholder')} size="large" />
-            </Form.Item>
-            <Form.Item label={t('signup.displayName')} name="displayName">
-              <Input maxLength={64} placeholder={t('signup.displayNamePlaceholder')} size="large" />
-            </Form.Item>
-            <Form.Item
-              extra={t('signup.passwordHint', { min: minLength })}
+              <Input autoComplete="username" maxLength={64} size="large" />
+            </ValidatedFormItem>
+            <ValidatedFormItem label={t('signup.displayName')} name="displayName">
+              <Input maxLength={64} size="large" />
+            </ValidatedFormItem>
+            <ValidatedFormItem
               getValueFromEvent={asciiCredentialFromInput}
               label={t('auth.password')}
               name="password"
+              tooltip={formFieldTooltip(
+                t('pages.profile.passwordHint', { min: minLength }),
+              )}
               rules={[
                 { required: true, message: t('auth.passwordRequired') },
                 { validator: formValidator((value) => passwordError(value ?? '', minLength)) },
               ]}
             >
-              <Input.Password autoComplete="new-password" maxLength={64} placeholder={t('auth.passwordPlaceholder')} size="large" />
-            </Form.Item>
-            <Form.Item
+              <Input.Password autoComplete="new-password" maxLength={64} size="large" />
+            </ValidatedFormItem>
+            <ValidatedFormItem
               dependencies={['password']}
               getValueFromEvent={asciiCredentialFromInput}
               label={t('signup.confirmPassword')}
@@ -182,13 +187,13 @@ export function RegisterPage() {
               ]}
             >
               <Input.Password autoComplete="new-password" maxLength={64} size="large" />
-            </Form.Item>
-            <Form.Item label={t('signup.email')} name="email" rules={[{ validator: formValidator(emailError) }]}>
+            </ValidatedFormItem>
+            <ValidatedFormItem label={t('signup.email')} name="email" rules={[{ validator: formValidator(emailError) }]}>
               <Input autoComplete="email" maxLength={255} size="large" />
-            </Form.Item>
-            <Form.Item label={t('signup.mobile')} name="mobile" rules={[{ validator: formValidator(mobileError) }]}>
+            </ValidatedFormItem>
+            <ValidatedFormItem label={t('signup.mobile')} name="mobile" rules={[{ validator: formValidator(mobileError) }]}>
               <Input autoComplete="tel" maxLength={32} size="large" />
-            </Form.Item>
+            </ValidatedFormItem>
             <Button block className="auth-login-submit" htmlType="submit" loading={submitting} size="large" type="primary">
               {t('signup.submit')}
             </Button>

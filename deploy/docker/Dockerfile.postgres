@@ -1,0 +1,27 @@
+# PostgreSQL with the bootstrap migrations baked in.
+#
+# Why an image instead of bind-mounting backend/migrations/*.sql:
+# bind mounts require Docker Desktop "File Sharing" to include the repo path,
+# which is not the case on every developer machine (and never on a locked-down
+# CI runner). Baking the scripts in makes `docker compose up` work everywhere
+# with no host-path configuration.
+#
+# The scripts only run when the data directory is empty (first boot), exactly
+# like /docker-entrypoint-initdb.d bind mounts did.
+#
+# Build context: repository root (see docker-compose*.yml).
+FROM postgres:16-alpine
+
+# Every numbered migration, run in lexical order by initdb as the bootstrap
+# superuser. 001 creates the baseline schema; 003.. evolve it. The application
+# has no core-migration runner, so a fresh database MUST get the full set —
+# the app's bootstrap DDL only patches plugin/seed state on top of it.
+COPY backend/migrations/*.sql /docker-entrypoint-initdb.d/
+
+# Three runtime identities (dragz_app / dragz_migrate / dragz_platform), then
+# ownership reassignment and schema-wide grants. Copied under a 999_ name so
+# initdb runs it LAST: the loop reassigns and grants cover every table the
+# migrations above created. As 002_ it would sort before them and the tables
+# from 003+ would stay owned by the bootstrap superuser, ungranted to
+# dragz_app, and out of reach for the app's schema-owner bootstrap.
+COPY deploy/postgres-init.sql /docker-entrypoint-initdb.d/999_roles.sql

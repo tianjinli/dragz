@@ -32,6 +32,7 @@ import {
 } from '@/api/lifecycle';
 import { listRolesApi, type ResourceRecord } from '@/api/system';
 import { FormDrawer } from '@/components/FormDrawer';
+import { formFieldTooltip, ValidatedFormItem } from '@/components/FormItemLabel';
 import { ListPagePanel } from '@/components/ListPagePanel';
 import { Page } from '@/components/Page';
 import { TableActionGroup, actionColumnWidth } from '@/components/TableActionGroup';
@@ -111,12 +112,23 @@ export function MemberPage() {
     [roles],
   );
 
+  const memberInitialValues = useMemo<Record<string, unknown>>(() => {
+    if (!memberTarget) return { isTenantAdmin: false, roleIds: [] };
+    return {
+      isTenantAdmin: memberTarget.isTenantAdmin,
+      roleIds: memberTarget.roleCodes
+        .map((code) => roleIdByCode.get(code))
+        .filter((id): id is number => typeof id === 'number'),
+    };
+  }, [memberTarget, roleIdByCode]);
+
+  const inviteInitialValues = useMemo<Record<string, unknown>>(
+    () => ({ ttlHours: DEFAULT_INVITE_TTL_HOURS, isTenantAdmin: false }),
+    [],
+  );
+
   const openMember = (row: Member) => {
     setMemberTarget(row);
-    memberForm.setFieldsValue({
-      isTenantAdmin: row.isTenantAdmin,
-      roleIds: row.roleCodes.map((code) => roleIdByCode.get(code)).filter((id): id is number => typeof id === 'number'),
-    });
   };
 
   const toggleStatus = async (row: Member, enabled: boolean) => {
@@ -420,22 +432,33 @@ export function MemberPage() {
       <FormDrawer
         confirmLoading={saving}
         form={memberForm}
+        initialValues={memberInitialValues}
         open={!!memberTarget}
         title={t('system.members.editTitle', { name: memberTarget?.displayName || memberTarget?.username || '' })}
         onClose={() => setMemberTarget(undefined)}
         onOk={() => void submitMember()}
       >
-        <Form form={memberForm} layout="vertical" preserve={false}>
+        <Form
+          key={memberTarget ? `member-${memberTarget.userId}` : 'member-closed'}
+          form={memberForm}
+          initialValues={memberInitialValues}
+          layout="vertical"
+          preserve={false}
+        >
           <Form.Item
             label={t('system.members.tenantAdmin')}
             name="isTenantAdmin"
+            tooltip={formFieldTooltip(t('system.members.tenantAdminHint'))}
             valuePropName="checked"
-            extra={t('system.members.tenantAdminHint')}
           >
             <Switch />
           </Form.Item>
           <Form.Item label={t('system.members.roles')} name="roleIds">
-            <Select mode="multiple" options={roleOptions} placeholder={t('common.pleaseSelect')} />
+            <Select
+              mode="multiple"
+              options={roleOptions}
+              placeholder={t('common.selectPlaceholder', { label: t('system.members.roles') })}
+            />
           </Form.Item>
         </Form>
       </FormDrawer>
@@ -443,18 +466,20 @@ export function MemberPage() {
       <FormDrawer
         confirmLoading={saving}
         form={inviteForm}
+        initialValues={inviteInitialValues}
         open={inviteOpen}
         title={t('system.members.invite')}
         onClose={() => setInviteOpen(false)}
         onOk={() => void submitInvite()}
       >
         <Form
+          key={inviteOpen ? 'invite-open' : 'invite-closed'}
           form={inviteForm}
-          initialValues={{ ttlHours: DEFAULT_INVITE_TTL_HOURS, isTenantAdmin: false }}
+          initialValues={inviteInitialValues}
           layout="vertical"
           preserve={false}
         >
-          <Form.Item
+          <ValidatedFormItem
             label={t('system.members.email')}
             name="email"
             rules={[
@@ -462,20 +487,20 @@ export function MemberPage() {
               { type: 'email', message: t('validation.email') },
             ]}
           >
-            <Input maxLength={255} placeholder={t('system.members.emailPlaceholder')} prefix={<Mail size={14} />} />
-          </Form.Item>
-          <Form.Item
-            extra={t('system.members.ttlHint')}
+            <Input maxLength={255} prefix={<Mail size={14} />} />
+          </ValidatedFormItem>
+          <ValidatedFormItem
             label={t('system.members.ttlHours')}
             name="ttlHours"
+            tooltip={formFieldTooltip(t('system.members.ttlHint'))}
             rules={[{ type: 'number', min: 1, max: 24 * 30, message: t('system.members.ttlRange') }]}
           >
             <InputNumber className="full-width" max={24 * 30} min={1} precision={0} />
-          </Form.Item>
+          </ValidatedFormItem>
           <Form.Item
-            extra={t('system.members.tenantAdminHint')}
             label={t('system.members.tenantAdmin')}
             name="isTenantAdmin"
+            tooltip={formFieldTooltip(t('system.members.tenantAdminHint'))}
             valuePropName="checked"
           >
             <Switch />

@@ -1,6 +1,17 @@
 import { ListPagePanel } from "@/components/ListPagePanel";
+import { resolveSearchDateRangeValue } from "@/components/searchDateRange";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Button, Card, Input, Space, Tooltip, type TableColumnsType } from "antd";
+import {
+  Button,
+  Card,
+  DatePicker,
+  Input,
+  Select,
+  Space,
+  Tooltip,
+  type TableColumnsType,
+} from "antd";
+import type { Dayjs } from "dayjs";
 import { RotateCcw, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ResourceRecord } from "@/api/system";
@@ -21,6 +32,26 @@ export interface RowAction {
     reload: () => Promise<void>,
   ) => void | Promise<void>;
 }
+
+/** Search controls for DataTablePage (mirrors ResourceCrudPage filter shapes). */
+export interface DataTableSearchFilter {
+  key: string;
+  label: string;
+  placeholder?: string;
+  width?: number;
+  type?: "text" | "dateRange" | "select";
+  /** Query-param keys written for the lower / upper bounds of a date range. */
+  rangeKeys?: [string, string];
+  options?: Array<{ label: string; value: string | number | boolean }>;
+}
+
+export type DataTableQuery = {
+  keyword: string;
+  page: number;
+  pageSize: number;
+  filters: Record<string, unknown>;
+};
+
 export function DataTablePage({
   actions = [],
   columns,
@@ -28,39 +59,92 @@ export function DataTablePage({
   paged = true,
   title,
   extra,
+  searchFilters = [],
+  hideKeyword = false,
 }: {
   actions?: RowAction[];
   columns: TableColumnsType<ResourceRecord>;
   extra?: React.ReactNode;
-  loadData: (query: {
-    keyword: string;
-    page: number;
-    pageSize: number;
-  }) => Promise<ResourceRecord[] | { items: ResourceRecord[]; total?: number }>;
+  loadData: (
+    query: DataTableQuery,
+  ) => Promise<ResourceRecord[] | { items: ResourceRecord[]; total?: number }>;
   paged?: boolean;
   title: string;
+  searchFilters?: DataTableSearchFilter[];
+  /** Hide the generic keyword box when the page uses named search fields. */
+  hideKeyword?: boolean;
 }) {
   const { t } = useTranslation();
+  const staged = searchFilters.length > 0;
   const [keyword, setKeyword] = useState("");
+  const [searchKeyword, setSearchKeyword] = useState("");
+  const [filterValues, setFilterValues] = useState<Record<string, unknown>>({});
+  const [searchFilterValues, setSearchFilterValues] = useState<
+    Record<string, unknown>
+  >({});
+  const [searchFilterEpoch, setSearchFilterEpoch] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [items, setItems] = useState<ResourceRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await loadData({ keyword, page, pageSize });
+      const data = await loadData({
+        keyword,
+        page,
+        pageSize,
+        filters: filterValues,
+      });
       const rows = Array.isArray(data) ? data : data.items;
       setItems(rows);
       setTotal(Array.isArray(data) ? data.length : (data.total ?? rows.length));
     } finally {
       setLoading(false);
     }
-  }, [keyword, loadData, page, pageSize]);
+  }, [filterValues, keyword, loadData, page, pageSize]);
+
   useEffect(() => {
     void load();
   }, [load]);
+
+  const applyStagedSearch = useCallback(() => {
+    setKeyword(searchKeyword);
+    setFilterValues(() => {
+      const next: Record<string, unknown> = {};
+      searchFilters.forEach((filter) => {
+        const value = searchFilterValues[filter.key];
+        if (filter.type === "dateRange") {
+          const [fromKey, toKey] = filter.rangeKeys || [
+            `${filter.key}From`,
+            `${filter.key}To`,
+          ];
+          const range = value as [Dayjs | null, Dayjs | null] | null;
+          if (range?.[0] && range?.[1]) {
+            next[fromKey] = range[0].startOf("day").toISOString();
+            next[toKey] = range[1].endOf("day").toISOString();
+          }
+          return;
+        }
+        if (value === undefined || value === null || value === "") return;
+        next[filter.key] = value;
+      });
+      return next;
+    });
+    setPage(1);
+  }, [searchFilterValues, searchFilters, searchKeyword]);
+
+  const resetSearch = useCallback(() => {
+    setKeyword("");
+    setSearchKeyword("");
+    setFilterValues({});
+    setSearchFilterValues({});
+    setSearchFilterEpoch((epoch) => epoch + 1);
+    setPage(1);
+  }, []);
+
   const allColumns = normalizeListColumns<ResourceRecord>(
     actions.length
       ? [
@@ -83,6 +167,84 @@ export function DataTablePage({
         ]
       : columns,
   );
+
+  const filterNodes = searchFilters.map((filter) => {
+    if (filter.type === "dateRange") {
+      const [fromKey, toKey] = filter.rangeKeys || [
+        `${filter.key}From`,
+        `${filter.key}To`,
+      ];
+      const rangeValue = resolveSearchDateRangeValue({
+        isStagedSearch: true,
+        filterKey: filter.key,
+        fromKey,
+        toKey,
+        filterValues,
+        searchFilterValues,
+      });
+      return (
+        <DatePicker.RangePicker
+          allowClear
+          inputReadOnly
+          key={`${filter.key}-${searchFilterEpoch}`}
+          placeholder={
+            filter.placeholder
+              ? [filter.placeholder, filter.placeholder]
+              : [t("common.startDate"), t("common.endDate")]
+          }
+          separator={t("common.rangeSeparator")}
+          style={{ width: filter.width || 260 }}
+          value={rangeValue}
+          onChange={(dates) => {
+            setSearchFilterValues((previous) => ({
+              ...previous,
+              [filter.key]: dates,
+            }));
+          }}
+        />
+      );
+    }
+    if (filter.type === "select") {
+      return (
+        <Select
+          allowClear
+          aria-label={filter.label}
+          key={`${filter.key}-${searchFilterEpoch}`}
+          options={filter.options}
+          placeholder={filter.placeholder || filter.label}
+          style={{ width: filter.width || 160 }}
+          value={searchFilterValues[filter.key] as
+            | string
+            | number
+            | boolean
+            | undefined}
+          onChange={(value) => {
+            setSearchFilterValues((previous) => ({
+              ...previous,
+              [filter.key]: value,
+            }));
+          }}
+        />
+      );
+    }
+    return (
+      <Input
+        allowClear
+        key={`${filter.key}-${searchFilterEpoch}`}
+        placeholder={filter.placeholder || filter.label}
+        style={{ width: filter.width || 160 }}
+        value={String(searchFilterValues[filter.key] ?? "")}
+        onChange={(event) => {
+          setSearchFilterValues((previous) => ({
+            ...previous,
+            [filter.key]: event.target.value,
+          }));
+        }}
+        onPressEnter={() => applyStagedSearch()}
+      />
+    );
+  });
+
   return (
     <Page title={title}>
       <Card className="table-card fit-list">
@@ -91,30 +253,39 @@ export function DataTablePage({
           toolbar={{
             search: (
               <Space wrap>
-                <Input
-                  allowClear
-                  prefix={<Search size={16} />}
-                  placeholder={t("common.keyword")}
-                  value={keyword}
-                  onChange={(event) => setKeyword(event.target.value)}
-                  onPressEnter={() => void load()}
-                />
+                {hideKeyword ? null : (
+                  <Input
+                    allowClear
+                    prefix={<Search size={16} />}
+                    placeholder={t("common.keyword")}
+                    value={staged ? searchKeyword : keyword}
+                    onChange={(event) => {
+                      if (staged) setSearchKeyword(event.target.value);
+                      else setKeyword(event.target.value);
+                    }}
+                    onPressEnter={() => {
+                      if (staged) applyStagedSearch();
+                      else void load();
+                    }}
+                  />
+                )}
+                {filterNodes}
                 <Tooltip title={t("common.search")}>
                   <Button
                     aria-label={t("common.search")}
                     type="primary"
                     icon={<Search size={16} />}
-                    onClick={() => void load()}
+                    onClick={() => {
+                      if (staged) applyStagedSearch();
+                      else void load();
+                    }}
                   />
                 </Tooltip>
                 <Tooltip title={t("common.reset")}>
                   <Button
                     aria-label={t("common.reset")}
                     icon={<RotateCcw size={16} />}
-                    onClick={() => {
-                      setKeyword("");
-                      setPage(1);
-                    }}
+                    onClick={resetSearch}
                   />
                 </Tooltip>
               </Space>

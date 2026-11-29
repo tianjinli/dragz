@@ -13,12 +13,13 @@ import (
 )
 
 type saveRoleRequest struct {
-	Code      string `json:"code"`
-	Name      string `json:"name"`
-	DataScope *int16 `json:"dataScope"`
-	Sort      int    `json:"sort"`
-	Status    int8   `json:"status"`
-	Remark    string `json:"remark"`
+	Code          string   `json:"code"`
+	Name          string   `json:"name"`
+	DataScope     *int16   `json:"dataScope"`
+	Sort          int      `json:"sort"`
+	Status        int8     `json:"status"`
+	Remark        string   `json:"remark"`
+	DepartmentIDs []uint64 `json:"departmentIds"`
 }
 
 type saveRoleGrantsRequest struct {
@@ -363,6 +364,10 @@ func validateRole(w http.ResponseWriter, r *http.Request, req saveRoleRequest) b
 		fail(w, r, http.StatusBadRequest, 40001, "errors.role_fields_invalid")
 		return false
 	}
+	if *req.DataScope == store.DataScopeCustom && len(req.DepartmentIDs) == 0 {
+		fail(w, r, http.StatusBadRequest, 40001, "errors.role_fields_invalid")
+		return false
+	}
 	if req.Status != 0 && req.Status != 1 {
 		fail(w, r, http.StatusBadRequest, 40001, "errors.role_status_enum")
 		return false
@@ -378,6 +383,7 @@ func roleInput(req saveRoleRequest) store.SaveRoleInput {
 	return store.SaveRoleInput{
 		Code: strings.TrimSpace(req.Code), Name: strings.TrimSpace(req.Name), DataScope: *req.DataScope,
 		Sort: req.Sort, Status: req.Status, Remark: strings.TrimSpace(req.Remark),
+		DepartmentIDs: req.DepartmentIDs,
 	}
 }
 

@@ -14,10 +14,8 @@ import (
 	"dragz-admin/backend/internal/kernel"
 	"dragz-admin/backend/internal/pkg/ctxkey"
 	"dragz-admin/backend/internal/store"
-	"dragz-admin/backend/platform/notifier"
 	"dragz-admin/backend/platform/plugincenter"
 	"dragz-admin/backend/plugins/all"
-	"dragz-admin/backend/plugins/notify"
 )
 
 // RegisterRoutes assembles every compiled-in plugin onto the server.
@@ -48,12 +46,6 @@ func RegisterRoutes(server *rest.Server, ctx *app.Context) {
 	logx.Must(plugins.RunStartup(startupCtx))
 	ctx.Plugins = plugins
 
-	// Install the notification provider at boot, not on the first HTTP call:
-	// a plugin publishing notify.send during startup must not lose it. The
-	// provider checks the live plugin switch on every Send, so subscribing
-	// even while notify is disabled is safe and survives runtime toggles.
-	wireNotifier(ctx)
-
 	// Every replica keeps its own snapshot, so a toggle served by one replica
 	// has to become visible on the others without a restart. The watcher is
 	// stopped by app.Context.Close.
@@ -66,18 +58,6 @@ func RegisterRoutes(server *rest.Server, ctx *app.Context) {
 	logx.Must(ctx.ReloadAuthorization(startupCtx))
 
 	kernel.Register(server, ctx, registry, httpapi.Hooks(ctx))
-}
-
-// wireNotifier publishes notify's delivery capability through the shared
-// context and registers its eventbus entry point once at startup. This is the
-// only place the composition root names the provider plugin; consumers only
-// know platform/notifier.
-func wireNotifier(ctx *app.Context) {
-	provider := notify.NewNotifier(ctx)
-	ctx.Notifier = provider
-	if ctx.Bus != nil {
-		ctx.Bus.Subscribe(notifier.EventName, provider.HandleEvent)
-	}
 }
 
 // NotFoundHandler renders the same 404 envelope as a route belonging to a

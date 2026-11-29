@@ -6,16 +6,16 @@
 # Installs Docker (Ubuntu packages; the preinstalled snap cannot bind-mount
 # /data), containerd registry mirrors, k3s (Traefik + servicelb, stable channel
 # from the China mirror), Helm and cert-manager.
-set -euo pipefail
-
-log() { echo -e "\n==> $*"; }
+set -Eeuo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091
+source "$SCRIPT_DIR/../../scripts/common.sh"
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "Please run as root: sudo bash bootstrap-server.sh" >&2
   exit 1
 fi
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 
 log "Installing base packages"
@@ -46,7 +46,7 @@ install -m 0644 "$SCRIPT_DIR/../registries.yaml" /etc/rancher/k3s/registries.yam
 log "Installing k3s (stable, China mirror)"
 if ! command -v k3s >/dev/null 2>&1; then
   curl -sfL https://rancher-mirror.rancher.cn/k3s/k3s-install.sh \
-    | INSTALL_K3S_MIRROR=cn INSTALL_K3S_EXEC="--write-kubeconfig-mode 644" sh -
+    | INSTALL_K3S_MIRROR=cn INSTALL_K3S_EXEC="--write-kubeconfig-mode 600" sh -
 else
   systemctl restart k3s
 fi

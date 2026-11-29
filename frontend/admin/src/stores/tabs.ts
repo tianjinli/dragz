@@ -74,13 +74,17 @@ export const useTabsStore = create<TabsStore>()(
       visitHistory: [],
       add: (tab, maxCount = 0) =>
         set((state) => {
-          const existing = state.tabs.find((item) => item.key === tab.key);
+          const pathname = tab.path.split('?')[0]!;
+          const existing = state.tabs.find((item) => item.key === tab.key) ||
+            state.tabs.find((item) => item.path.split('?')[0] === pathname);
+          const hasDuplicatePath = state.tabs.filter((item) => item.path.split('?')[0] === pathname).length > 1;
           if (
             existing &&
             state.activeKey === tab.key &&
             existing.title === tab.title &&
             existing.path === tab.path &&
             existing.icon === tab.icon &&
+            !hasDuplicatePath &&
             !(maxCount > 0 && state.tabs.length > maxCount)
           ) {
             // Avoid churning tabs/visitHistory on every AdminLayout effect re-run
@@ -88,7 +92,9 @@ export const useTabsStore = create<TabsStore>()(
             return state;
           }
           let tabs = existing
-            ? state.tabs.map((item) => (item.key === tab.key ? { ...item, ...tab } : item))
+            ? state.tabs
+              .map((item) => (item === existing ? { ...item, ...tab } : item))
+              .filter((item) => item.path.split('?')[0] !== pathname || item.key === tab.key)
             : [...state.tabs, tab];
           let removedKeys: string[] = [];
           if (maxCount > 0 && tabs.length > maxCount) {

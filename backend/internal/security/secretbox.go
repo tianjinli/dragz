@@ -12,7 +12,7 @@ import (
 
 const encryptedPrefix = "enc:v1:"
 
-// SecretBox encrypts the values that must not sit in the database in clear: client secrets, storage keys and webhook secrets.
+// SecretBox encrypts the values that must not sit in the database in clear: client secrets and storage keys.
 type SecretBox struct {
 	aead cipher.AEAD
 }

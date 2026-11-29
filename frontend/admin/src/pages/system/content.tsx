@@ -1,5 +1,13 @@
 import { useCallback, useMemo, useState } from "react";
-import { Button, Drawer, Segmented, Tag, Upload, message } from "antd";
+import { useSearchParams } from "react-router-dom";
+import {
+  Button,
+  Drawer,
+  Segmented,
+  Tag,
+  Upload,
+  message,
+} from "antd";
 import {
   Download,
   Eye,
@@ -15,6 +23,7 @@ import {
   downloadFileApi,
   getFileDetailApi,
   getMyNoticeApi,
+  getNoticeApi,
   listDepartmentsApi,
   listFilesApi,
   listMyNoticesApi,
@@ -31,7 +40,14 @@ import {
   uploadFileApi,
   type ResourceRecord,
 } from "@/api/system";
-import { DataTablePage } from "@/components/DataTablePage";
+import {
+  DataTablePage,
+  type DataTableQuery,
+} from "@/components/DataTablePage";
+import {
+  NoticeDetailDrawer,
+  NoticeDetailTable,
+} from "@/components/NoticeDetailDrawer";
 import { NoticePriorityTag } from "@/components/NoticePriorityTag";
 import {
   ResourceCrudPage,
@@ -43,20 +59,70 @@ import { useSystemConfigStore } from "@/stores/system-config";
 import { formatDateTime } from "@/utils/format-time";
 import {
   isAnnouncementNoticeType,
-  normalizeNoticePriority,
   normalizeNoticeType,
 } from "@/utils/notice";
+import { minDateTimeFromNow } from "@/utils/datetime-constraints";
 
 export function NoticePage() {
   const { t } = useTranslation();
   const revokeWindowMinutes = useSystemConfigStore((s) =>
     Number(s.get("notice.revokeWindowMinutes", "0")),
   );
+  const [detail, setDetail] = useState<ResourceRecord | null>(null);
+  const [targetNames, setTargetNames] = useState<string[]>([]);
+  const resolveTargetNames = async (row: ResourceRecord) => {
+    const type = String(row.targetType || "");
+    const ids = Array.isArray(row.targetIds) ? (row.targetIds as unknown[]) : [];
+    if (type === "all" || ids.length === 0) return [];
+    const want = new Set(ids.map((v) => Number(v)));
+    if (type === "user") {
+      const page = await listUsersApi({ page: 1, pageSize: 200 });
+      return (page.items || [])
+        .filter((r) => want.has(Number(r.id)))
+        .map((r) => String(r.displayName || r.username || r.id));
+    }
+    if (type === "department") {
+      const rows = await listDepartmentsApi();
+      return rows
+        .filter((r) => want.has(Number(r.id)))
+        .map((r) => String(r.name || r.id));
+    }
+    if (type === "role") {
+      const rows = await listRolesApi();
+      return rows
+        .filter((r) => want.has(Number(r.id)))
+        .map((r) => String(r.name || r.code || r.id));
+    }
+    return ids.map((v) => String(v));
+  };
+  const statusLabels: Record<string, string> = {
+    draft: t("system.content.draft"),
+    published: t("system.content.publishedStatus"),
+    revoked: t("system.content.revokedStatus"),
+  };
+  const statusColors: Record<string, string> = {
+    draft: "default",
+    published: "green",
+    revoked: "red",
+  };
+  const effectiveStatus = (row: ResourceRecord) => String(row.status ?? "");
+  const readonlyStatus = (row: ResourceRecord) =>
+    ["published", "revoked"].includes(effectiveStatus(row));
   const actions: RowAction[] = [
+    {
+      icon: <Eye size={16} />,
+      label: t("system.content.view"),
+      reload: false,
+      onClick: async (row) => {
+        const d = await getNoticeApi(Number(row.id));
+        setDetail(d);
+        setTargetNames(await resolveTargetNames(d));
+      },
+    },
     {
       icon: <Send size={16} />,
       label: t("system.content.publish"),
-      hidden: (row) => String(row.status) !== "draft",
+      disabled: (row) => effectiveStatus(row) !== "draft",
       onClick: async (row) => {
         await publishNoticeApi(row.id);
         void message.success(t("system.content.published"));
@@ -65,8 +131,8 @@ export function NoticePage() {
     {
       icon: <Undo2 size={16} />,
       label: t("system.content.revoke"),
-      hidden: (row) => String(row.status) !== "published",
       disabled: (row) => {
+        if (effectiveStatus(row) !== "published") return true;
         if (!(revokeWindowMinutes > 0) || !row.publishAt) return false;
         const publishedAt = Date.parse(String(row.publishAt));
         return (
@@ -122,13 +188,20 @@ export function NoticePage() {
       key: "publishAt",
       label: t("system.content.publishAt"),
       type: "datetime",
-      placeholder: t("system.content.publishAtPlaceholder"),
+      minFromNowMinutes: 5,
+      showToday: false,
+      onChange: (value, { setFieldValue }) => {
+        // 清空后立即恢复默认发布时间，避免出现无默认值的空状态
+        if (value == null || value === "") {
+          setFieldValue("publishAt", minDateTimeFromNow(5));
+        }
+      },
     },
     { key: "title", label: t("system.content.title"), required: true },
     {
       key: "content",
       label: t("system.content.content"),
-      type: "textarea",
+      type: "rich-text",
       required: true,
     },
     {
@@ -182,51 +255,108 @@ export function NoticePage() {
       },
     },
   ];
-  return (
-    <ResourceCrudPage
-      title={t("system.content.noticeTitle")}
-      endpoint="/system/notices"
-      paged
-      loadDetailOnEdit
-      createCode="system:notice:manage"
-      updateCode="system:notice:manage"
-      deleteCode="system:notice:manage"
-      defaultValues={{
-        noticeType: "announcement",
-        priority: "normal",
-        targetType: "all",
-        targetIds: [],
-        isPinned: false,
-      }}
-      mapRecordValues={(values) => ({
+  const noticeDefaults = useMemo(
+    () => ({
+      noticeType: "announcement",
+      priority: "normal",
+      targetType: "all",
+      targetIds: [] as number[],
+      isPinned: false,
+    }),
+    [],
+  );
+  const mapNoticeRecordValues = useCallback(
+    (values: Record<string, unknown>) => {
+      const noticeType = normalizeNoticeType(values.noticeType);
+      return {
         ...values,
-        noticeType: normalizeNoticeType(values.noticeType),
-        targetType: isAnnouncementNoticeType(values.noticeType)
+        noticeType,
+        targetType: isAnnouncementNoticeType(noticeType)
           ? "all"
           : values.targetType === "all" || !values.targetType
             ? "user"
             : values.targetType,
-      })}
-      mapSubmitValues={(values) => {
-        const noticeType = normalizeNoticeType(values.noticeType);
-        if (noticeType === "announcement") {
-          return {
-            ...values,
-            noticeType,
-            targetType: "all",
-            targetIds: [],
-          };
-        }
+      };
+    },
+    [],
+  );
+  const mapNoticeSubmitValues = useCallback(
+    (values: Record<string, unknown>) => {
+      const noticeType = normalizeNoticeType(values.noticeType);
+      if (noticeType === "announcement") {
         return {
           ...values,
           noticeType,
-          targetType: values.targetType || "user",
-          targetIds: Array.isArray(values.targetIds) ? values.targetIds : [],
+          targetType: "all",
+          targetIds: [],
         };
-      }}
+      }
+      return {
+        ...values,
+        noticeType,
+        targetType: values.targetType || "user",
+        targetIds: Array.isArray(values.targetIds) ? values.targetIds : [],
+      };
+    },
+    [],
+  );
+  return (
+    <>
+      <ResourceCrudPage
+        title={t("system.content.noticeTitle")}
+        endpoint="/system/notices"
+        paged
+        loadDetailOnEdit
+        createCode="system:notice:manage"
+        updateCode="system:notice:manage"
+        deleteCode="system:notice:manage"
+        updateDisabled={readonlyStatus}
+        deleteDisabled={readonlyStatus}
+        hideStatusFilter
+        searchPlaceholder={t("system.content.searchPlaceholder")}
+        extraSearchFilters={[
+          {
+            key: "noticeType",
+            label: t("common.type"),
+            placeholder: t("system.content.allTypes"),
+            options: [
+              { label: t("system.content.announcement"), value: "announcement" },
+              { label: t("system.content.notification"), value: "notification" },
+            ],
+          },
+          {
+            key: "priority",
+            label: t("system.content.priority"),
+            placeholder: t("system.content.allPriorities"),
+            options: [
+              { label: t("system.content.priorityNormal"), value: "normal" },
+              { label: t("system.content.priorityImportant"), value: "important" },
+              { label: t("system.content.priorityUrgent"), value: "urgent" },
+            ],
+          },
+          {
+            key: "status",
+            label: t("common.status"),
+            placeholder: t("system.content.allStatuses"),
+            options: Object.entries(statusLabels).map(([value, label]) => ({
+              label,
+              value,
+            })),
+          },
+          {
+            key: "createdAt",
+            label: t("common.createdAt"),
+            type: "dateRange",
+            rangeKeys: ["createdFrom", "createdTo"],
+            options: [],
+          },
+        ]}
+      defaultValues={noticeDefaults}
+      mapRecordValues={mapNoticeRecordValues}
+      mapSubmitValues={mapNoticeSubmitValues}
       rowActions={actions}
       columns={[
-        { title: t("system.content.title"), dataIndex: "title", width: 240 },
+        { title: t("system.content.title"), dataIndex: "title" },
         {
           title: t("common.type"),
           dataIndex: "noticeType",
@@ -243,29 +373,113 @@ export function NoticePage() {
           width: 120,
           render: (value) => <NoticePriorityTag priority={value} />,
         },
-        { title: t("common.status"), dataIndex: "status" },
+        {
+          title: t("system.content.targetType"),
+          dataIndex: "targetType",
+          width: 110,
+          labelMap: {
+            all: t("system.content.targetAll"),
+            user: t("system.content.targetUser"),
+            department: t("system.content.targetDepartment"),
+            role: t("system.content.targetRole"),
+          },
+        },
+        {
+          title: t("common.status"),
+          dataIndex: "status",
+          width: 110,
+          render: (_value, record) => {
+            const s = effectiveStatus(record);
+            return (
+              <Tag color={statusColors[s] ?? "default"}>
+                {statusLabels[s] ?? s}
+              </Tag>
+            );
+          },
+        },
         {
           title: t("system.content.publishedAt"),
           dataIndex: "publishAt",
           width: 180,
+          render: (value) =>
+            value ? formatDateTime(value as string | number | Date) : "",
+        },
+        {
+          title: t("system.content.publishedBy"),
+          dataIndex: "publisherName",
+          width: 140,
+        },
+        {
+          title: t("common.createdAt"),
+          dataIndex: "createdAt",
+          width: 180,
+          render: (value) =>
+            value ? formatDateTime(value as string | number | Date) : "",
         },
       ]}
-      fields={fields}
-    />
+        fields={fields}
+      />
+      <Drawer
+        open={!!detail}
+        onClose={() => setDetail(null)}
+        width={720}
+        destroyOnClose
+        title={
+          detail
+            ? `${
+                normalizeNoticeType(detail.noticeType) === "notification"
+                  ? t("system.content.notification")
+                  : t("system.content.announcement")
+              }${t("system.content.detailSuffix")}`
+            : ""
+        }
+        styles={{
+          body: {
+            display: "flex",
+            flexDirection: "column",
+            overflow: "hidden",
+          },
+        }}
+      >
+        {detail ? (
+          <NoticeDetailTable
+            detail={detail}
+            targetNames={targetNames}
+            statusLabel={
+              statusLabels[effectiveStatus(detail)] ??
+              String(detail.status ?? "")
+            }
+            statusColor={statusColors[effectiveStatus(detail)] ?? "default"}
+          />
+        ) : null}
+      </Drawer>
+    </>
   );
 }
 
 type InboxTab = "all" | "notice" | "notification";
 
+function parseInboxTab(value: string | null): InboxTab {
+  return value === "notice" || value === "notification" ? value : "all";
+}
+
 export function MyMessagesPage() {
   const { t } = useTranslation();
   const refreshBell = useMessagesStore((state) => state.refresh);
-  const [tab, setTab] = useState<InboxTab>("all");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = parseInboxTab(searchParams.get("tab"));
   const [current, setCurrent] = useState<ResourceRecord | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const setTab = (next: InboxTab) => {
+    const params = new URLSearchParams(searchParams);
+    if (next === "all") params.delete("tab");
+    else params.set("tab", next);
+    setSearchParams(params, { replace: true });
+    setReloadKey((key) => key + 1);
+  };
 
   const load = useCallback(
-    async (q: { keyword: string; page: number; pageSize: number }) => {
+    async (q: DataTableQuery) => {
       const mapNoticeRow = (row: ResourceRecord) => {
         const noticeType = normalizeNoticeType(row.noticeType);
         return {
@@ -352,13 +566,6 @@ export function MyMessagesPage() {
     () => [
       { title: t("system.content.title"), dataIndex: "title", width: 180 },
       {
-        title: t("system.content.content"),
-        dataIndex: "content",
-        ellipsis: true,
-        render: (value: unknown, row: ResourceRecord) =>
-          String(value || row.summary || row.content || "—"),
-      },
-      {
         title: t("common.type"),
         dataIndex: "_kind",
         width: 100,
@@ -385,17 +592,41 @@ export function MyMessagesPage() {
         ),
       },
       {
-        title: t("system.content.time"),
-        dataIndex: "createdAt",
+        title: t("system.content.publishedAt"),
+        dataIndex: "publishAt",
         width: 170,
-        render: (_: unknown, row: ResourceRecord) =>
-          formatDateTime(
-            (row.publishAt || row.createdAt || "") as string | number | Date,
-          ),
+        render: (_: unknown, row: ResourceRecord) => {
+          const value = (row.publishAt || row.createdAt || "") as
+            | string
+            | number
+            | Date
+            | "";
+          return value ? formatDateTime(value) : "";
+        },
+      },
+      {
+        title: t("system.content.publishedBy"),
+        dataIndex: "publisherName",
+        width: 120,
+        render: (value: unknown, row: ResourceRecord) => {
+          if (value) return String(value);
+          // Inbox notifications are system-generated and carry no publisher.
+          return row._source === "inbox"
+            ? t("system.content.channel.system")
+            : "";
+        },
+      },
+      {
+        title: t("system.content.readTime"),
+        dataIndex: "readAt",
+        width: 170,
+        render: (value: unknown) =>
+          value ? formatDateTime(value as string | number | Date) : "",
       },
     ],
     [t],
   );
+
 
   return (
     <>
@@ -406,17 +637,14 @@ export function MyMessagesPage() {
         extra={
           <Segmented
             value={tab}
-            onChange={(value) => {
-              setTab(value as InboxTab);
-              setReloadKey((key) => key + 1);
-            }}
+            onChange={(value) => setTab(value as InboxTab)}
             options={[
               { label: t("system.content.inboxAll"), value: "all" },
-              { label: t("system.content.inboxNotices"), value: "notice" },
               {
                 label: t("system.content.inboxNotifications"),
                 value: "notification",
               },
+              { label: t("system.content.inboxNotices"), value: "notice" },
             ]}
           />
         }
@@ -426,7 +654,13 @@ export function MyMessagesPage() {
             label: t("system.content.view"),
             onClick: async (row, reload) => {
               if (row._source === "inbox") {
-                setCurrent({ ...row, _kind: "notification", _source: "inbox" });
+                setCurrent({
+                  ...row,
+                  noticeType: "notification",
+                  status: "published",
+                  _kind: "notification",
+                  _source: "inbox",
+                });
                 if (!row.read) {
                   await markNotificationReadApi(row.id);
                   await reload();
@@ -451,32 +685,11 @@ export function MyMessagesPage() {
           },
         ]}
       />
-      <Drawer
-        open={!!current}
-        title={String(current?.title || t("system.content.messageDetail"))}
-        size={640}
+      <NoticeDetailDrawer
+        detail={current}
         onClose={() => setCurrent(null)}
-      >
-        {current?._source === "notice" ? (
-          <div
-            className={`notice-detail-meta is-${normalizeNoticePriority(current.priority)}`}
-          >
-            <NoticePriorityTag priority={current.priority} />
-            <Tag>
-              {normalizeNoticeType(current.noticeType) === "notification"
-                ? t("system.content.inboxNotifications")
-                : t("system.content.inboxNotices")}
-            </Tag>
-          </div>
-        ) : (
-          <div className="notice-detail-meta is-normal">
-            <Tag>{t("system.content.inboxNotifications")}</Tag>
-          </div>
-        )}
-        <div className="notice-content">
-          {String(current?.content || "")}
-        </div>
-      </Drawer>
+        open={!!current}
+      />
     </>
   );
 }
@@ -484,9 +697,16 @@ export function MyMessagesPage() {
 export function FilePage({ recycle = false }: { recycle?: boolean }) {
   const { t } = useTranslation();
   const [reloadKey, setReloadKey] = useState(0);
+  const [recycleOpen, setRecycleOpen] = useState(false);
   const load = useCallback(
-    (q: { keyword: string; page: number; pageSize: number }) =>
-      listFilesApi({ ...q, recycled: recycle, reloadKey }),
+    (q: DataTableQuery) =>
+      listFilesApi({
+        keyword: q.keyword,
+        page: q.page,
+        pageSize: q.pageSize,
+        recycled: recycle,
+        reloadKey,
+      }),
     [recycle, reloadKey],
   );
   const upload = (
@@ -511,6 +731,17 @@ export function FilePage({ recycle = false }: { recycle?: boolean }) {
         icon={<UploadIcon size={16} />}
       />
     </Upload>
+  );
+  const toolbar = recycle ? undefined : (
+    <>
+      {upload}
+      <Button
+        aria-label={t("system.content.recycleTitle")}
+        title={t("system.content.recycleTitle")}
+        icon={<Trash2 size={16} />}
+        onClick={() => setRecycleOpen(true)}
+      />
+    </>
   );
   const common = [
     { title: t("system.content.fileName"), dataIndex: "originalName" },
@@ -572,17 +803,33 @@ export function FilePage({ recycle = false }: { recycle?: boolean }) {
         },
       ];
   return (
-    <DataTablePage
-      title={
-        recycle
-          ? t("system.content.recycleTitle")
-          : t("system.content.fileTitle")
-      }
-      loadData={load}
-      columns={common}
-      actions={actions}
-      extra={recycle ? undefined : upload}
-    />
+    <>
+      <DataTablePage
+        title={
+          recycle
+            ? t("system.content.recycleTitle")
+            : t("system.content.fileTitle")
+        }
+        loadData={load}
+        columns={common}
+        actions={actions}
+        extra={toolbar}
+      />
+      {recycle ? null : (
+        <Drawer
+          destroyOnHidden
+          open={recycleOpen}
+          title={t("system.content.recycleTitle")}
+          width={960}
+          onClose={() => {
+            setRecycleOpen(false);
+            setReloadKey((k) => k + 1);
+          }}
+        >
+          <FilePage recycle />
+        </Drawer>
+      )}
+    </>
   );
 }
 export const FileRecyclePage = () => <FilePage recycle />;
@@ -593,8 +840,13 @@ export function FileReferencesPage() {
     references: ResourceRecord[];
   } | null>(null);
   const load = useCallback(
-    (q: { keyword: string; page: number; pageSize: number }) =>
-      listFilesApi({ ...q, status: "ready" }),
+    (q: DataTableQuery) =>
+      listFilesApi({
+        keyword: q.keyword,
+        page: q.page,
+        pageSize: q.pageSize,
+        status: "ready",
+      }),
     [],
   );
   const columns = [

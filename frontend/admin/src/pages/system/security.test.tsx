@@ -1,60 +1,214 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { StrictMode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { StrictMode, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useAccessStore } from '@/stores/access';
 
 const apiMocks = vi.hoisted(() => ({
+  listOperationLogsApi: vi.fn(),
   listSessionsApi: vi.fn(),
   reload: vi.fn(),
-  revokeSessionApi: vi.fn(),
+  revokeSessionsBatchApi: vi.fn(),
+  revokeUserSessionsApi: vi.fn(),
 }));
 
+const formatDateTimeMock = vi.hoisted(() =>
+  vi.fn((value: string | number | Date) => `fmt:${String(value)}`),
+);
+
 vi.mock('@/api/system', () => ({
-  createTokenApi: vi.fn(),
-  listErrorLogsApi: vi.fn(),
   listLoginLogsApi: vi.fn(),
-  listOperationLogsApi: vi.fn(),
+  listOperationLogsApi: apiMocks.listOperationLogsApi,
   listSessionsApi: apiMocks.listSessionsApi,
-  listTokensApi: vi.fn(),
-  resolveErrorLogApi: vi.fn(),
-  revokeSessionApi: apiMocks.revokeSessionApi,
-  revokeTokenApi: vi.fn(),
+  revokeSessionsBatchApi: apiMocks.revokeSessionsBatchApi,
+  revokeUserSessionsApi: apiMocks.revokeUserSessionsApi,
 }));
+
+vi.mock('@/utils/format-time', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/utils/format-time')>();
+  return {
+    ...actual,
+    formatDateTime: formatDateTimeMock,
+  };
+});
 
 vi.mock('@/components/DataTablePage', () => ({
   DataTablePage: ({
     title,
     loadData,
     actions = [],
+    columns = [],
+    extra,
+    searchFilters = [],
+    hideKeyword,
   }: {
     title: string;
-    loadData: (query: { keyword: string; page: number; pageSize: number }) => unknown;
-    actions?: Array<{ label: string; onClick: (row: { id: number }, reload: () => Promise<void>) => unknown }>;
+    loadData: (query: {
+      keyword: string;
+      page: number;
+      pageSize: number;
+      filters: Record<string, unknown>;
+    }) => unknown;
+    actions?: Array<{
+      label: string;
+      hidden?: (row: { id: number; userId: number; username: string }) => boolean;
+      onClick: (row: { id: number; userId: number; username: string }, reload: () => Promise<void>) => unknown;
+    }>;
+    columns?: Array<{ title?: string }>;
+    extra?: ReactNode;
+    searchFilters?: Array<{ key: string; label: string; type?: string }>;
+    hideKeyword?: boolean;
   }) => {
-    void loadData({ keyword: '', page: 1, pageSize: 20 });
+    void loadData({ keyword: '', page: 1, pageSize: 20, filters: {} });
+    const row = { id: 9, userId: 7, username: 'admin' };
     return (
       <div>
         <h1>{title}</h1>
-        {actions.map((action) => (
-          <button key={action.label} type="button" onClick={() => void action.onClick({ id: 9 }, apiMocks.reload)}>
-            {action.label}
-          </button>
+        {hideKeyword ? <span>hide-keyword</span> : null}
+        {searchFilters.map((filter) => (
+          <span key={filter.key}>
+            filter-{filter.key}
+            {filter.type ? `-${filter.type}` : ''}
+          </span>
+        ))}
+        <div data-testid="column-titles">
+          {columns.map((column, index) => (
+            <span key={index}>{column.title}</span>
+          ))}
+        </div>
+        {extra}
+        {actions
+          .filter((action) => !action.hidden?.(row))
+          .map((action) => (
+            <button
+              key={action.label}
+              type="button"
+              onClick={() => void action.onClick(row, apiMocks.reload)}
+            >
+              {action.label}
+            </button>
+          ))}
+      </div>
+    );
+  },
+}));
+
+vi.mock('@/components/TablePanel', () => ({
+  TablePanel: ({
+    dataSource = [],
+    rowSelection,
+    columns = [],
+    tableLayout,
+    scroll,
+  }: {
+    dataSource?: Array<Record<string, unknown>>;
+    rowSelection?: {
+      onChange?: (keys: number[]) => void;
+      getCheckboxProps?: (row: Record<string, unknown>) => { disabled?: boolean };
+    };
+    tableLayout?: string;
+    scroll?: { x?: unknown };
+    columns?: Array<{
+      dataIndex?: string;
+      key?: string;
+      ellipsis?: unknown;
+      render?: (value: unknown, row: Record<string, unknown>) => unknown;
+      onCell?: () => { style?: { whiteSpace?: string } };
+      onHeaderCell?: () => { style?: { whiteSpace?: string } };
+    }>;
+  }) => {
+    const expiryColumn = columns.find((column) => column.dataIndex === 'expiresAt');
+    const allNowrap = columns.every(
+      (column) =>
+        column.ellipsis === false &&
+        column.onCell?.().style?.whiteSpace === 'nowrap' &&
+        column.onHeaderCell?.().style?.whiteSpace === 'nowrap',
+    );
+    return (
+      <div
+        data-table-layout={tableLayout ?? ''}
+        data-scroll-x={String(scroll?.x ?? '')}
+        data-all-nowrap={allNowrap ? '1' : '0'}
+      >
+        <button
+          type="button"
+          onClick={() =>
+            rowSelection?.onChange?.(
+              dataSource
+                .filter((row) => !rowSelection.getCheckboxProps?.(row)?.disabled)
+                .map((row) => Number(row.id)),
+            )
+          }
+        >
+          select-all
+        </button>
+        {dataSource.map((row) => (
+          <div key={String(row.id)}>
+            <span>token-{String(row.id)}</span>
+            {rowSelection?.getCheckboxProps?.(row)?.disabled ? (
+              <span>locked-{String(row.id)}</span>
+            ) : null}
+            {expiryColumn?.render ? (
+              <span data-nowrap={expiryColumn.onCell?.().style?.whiteSpace === 'nowrap' ? '1' : '0'}>
+                {String(expiryColumn.render(row.expiresAt, row) ?? '')}
+              </span>
+            ) : null}
+          </div>
         ))}
       </div>
     );
   },
 }));
 
-import { OnlineUserPage } from './security';
+import {
+  isCurrentSession,
+  OnlineUserPage,
+  OperationLogPage,
+  selectableTokenKeys,
+} from './security';
+
+describe('token selection guards', () => {
+  const rows = [
+    { id: 11, isCurrent: true },
+    { id: 12, isCurrent: false },
+  ] as never;
+
+  it('treats currentSessionId and isCurrent as locked', () => {
+    expect(isCurrentSession({ id: 11 } as never, 11)).toBe(true);
+    expect(isCurrentSession({ id: 11, isCurrent: true } as never, 0)).toBe(true);
+    expect(isCurrentSession({ id: 12 } as never, 11)).toBe(false);
+  });
+
+  it('strips the current session from select-all keys', () => {
+    expect(selectableTokenKeys([11, 12], rows, 11)).toEqual([12]);
+    expect(selectableTokenKeys(['11', '12'], rows, 0)).toEqual([12]);
+  });
+});
 
 describe('OnlineUserPage', () => {
+  beforeEach(() => {
+    useAccessStore.setState({
+      userInfo: {
+        userId: '1',
+        username: 'me',
+        displayName: 'Me',
+        homePath: '/',
+        isSuperAdmin: false,
+        mustChangePassword: false,
+        passwordMinLength: 8,
+        roles: [],
+        permissions: [],
+      } as never,
+    });
+  });
+
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
   });
 
-  it('reloads the session list after forcing a user offline', async () => {
+  it('force-logouts another account and reloads the grouped list', async () => {
     apiMocks.listSessionsApi.mockResolvedValue({ items: [], total: 0 });
-    apiMocks.revokeSessionApi.mockResolvedValue(undefined);
+    apiMocks.revokeUserSessionsApi.mockResolvedValue(undefined);
     apiMocks.reload.mockResolvedValue(undefined);
 
     render(
@@ -63,9 +217,185 @@ describe('OnlineUserPage', () => {
       </StrictMode>,
     );
 
+    expect(screen.getByText('hide-keyword')).toBeTruthy();
+    expect(screen.getByText('filter-username')).toBeTruthy();
+    expect(screen.getByText('filter-ip')).toBeTruthy();
+    expect(screen.getByText('filter-loginAt-dateRange')).toBeTruthy();
+    await waitFor(() =>
+      expect(apiMocks.listSessionsApi).toHaveBeenCalledWith(
+        expect.objectContaining({
+          page: 1,
+          pageSize: 20,
+          username: '',
+          ip: '',
+        }),
+      ),
+    );
+
     fireEvent.click(screen.getByRole('button', { name: '强制下线' }));
 
-    await waitFor(() => expect(apiMocks.revokeSessionApi).toHaveBeenCalledWith(9));
+    await waitFor(() => expect(apiMocks.revokeUserSessionsApi).toHaveBeenCalledWith(7));
     await waitFor(() => expect(apiMocks.reload).toHaveBeenCalledTimes(1));
+  });
+
+  it('hides force logout for the current account', () => {
+    useAccessStore.setState({
+      userInfo: {
+        userId: '7',
+        username: 'admin',
+        displayName: 'Admin',
+        homePath: '/',
+        isSuperAdmin: true,
+        mustChangePassword: false,
+        passwordMinLength: 8,
+        roles: [],
+        permissions: [],
+      } as never,
+    });
+    apiMocks.listSessionsApi.mockResolvedValue({ items: [], total: 0 });
+
+    render(
+      <StrictMode>
+        <OnlineUserPage />
+      </StrictMode>,
+    );
+
+    expect(screen.queryByRole('button', { name: '强制下线' })).toBeNull();
+    expect(screen.getByRole('button', { name: '令牌列表' })).toBeTruthy();
+  });
+
+  it('opens the token drawer, formats expiry, skips the current session, and batch-deletes the rest', async () => {
+    apiMocks.listSessionsApi.mockImplementation(async (params?: { userId?: number }) => {
+      if (params?.userId === 7) {
+        return {
+          items: [
+            {
+              id: 11,
+              userId: 7,
+              ip: '10.0.0.1',
+              userAgent: 'Chrome/157.0.0.0',
+              expiresAt: '2026-12-06T10:00:00Z',
+              isCurrent: true,
+            },
+            {
+              id: 12,
+              userId: 7,
+              ip: '10.0.0.2',
+              userAgent: 'Edg/157.0.0.0',
+              expiresAt: '2026-12-07T10:00:00Z',
+              isCurrent: false,
+            },
+          ],
+          total: 2,
+          currentSessionId: 11,
+        };
+      }
+      return { items: [], total: 0 };
+    });
+    apiMocks.revokeSessionsBatchApi.mockResolvedValue({ success: true, revoked: 1 });
+
+    render(
+      <StrictMode>
+        <OnlineUserPage />
+      </StrictMode>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '令牌列表' }));
+
+    await waitFor(() =>
+      expect(apiMocks.listSessionsApi).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: 7 }),
+      ),
+    );
+    await waitFor(() => expect(screen.getByText('token-11')).toBeTruthy());
+    expect(screen.getByText('locked-11')).toBeTruthy();
+    expect(screen.queryByText('locked-12')).toBeNull();
+    expect(screen.getByText('fmt:2026-12-06T10:00:00Z')).toBeTruthy();
+    expect(screen.getByText('fmt:2026-12-07T10:00:00Z')).toBeTruthy();
+    expect(formatDateTimeMock).toHaveBeenCalled();
+    const table = screen.getByText('token-11').closest('[data-all-nowrap]');
+    expect(table?.getAttribute('data-all-nowrap')).toBe('1');
+    expect(table?.getAttribute('data-table-layout')).toBe('auto');
+    expect(table?.getAttribute('data-scroll-x')).toBe('true');
+    expect(screen.getAllByText((_, node) => node?.getAttribute('data-nowrap') === '1').length).toBeGreaterThan(0);
+    const drawerPanel = document.querySelector('.ant-drawer-content-wrapper') as HTMLElement | null;
+    expect(drawerPanel?.style.width === '800px' || drawerPanel?.style.maxWidth === '800px' || drawerPanel?.getAttribute('style')?.includes('800')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'select-all' }));
+    fireEvent.click(screen.getByRole('button', { name: '批量强退' }));
+
+    await waitFor(() =>
+      expect(apiMocks.revokeSessionsBatchApi).toHaveBeenCalledWith([12]),
+    );
+    expect(apiMocks.revokeSessionsBatchApi.mock.calls[0][0]).not.toContain(11);
+  });
+
+  it('locks the current session when only currentSessionId is returned', async () => {
+    apiMocks.listSessionsApi.mockImplementation(async (params?: { userId?: number }) => {
+      if (params?.userId === 7) {
+        return {
+          items: [
+            { id: 21, userId: 7, ip: '10.0.0.1', expiresAt: '2026-12-06T10:00:00Z' },
+            { id: 22, userId: 7, ip: '10.0.0.2', expiresAt: '2026-12-07T10:00:00Z' },
+          ],
+          total: 2,
+          currentSessionId: 21,
+        };
+      }
+      return { items: [], total: 0 };
+    });
+    apiMocks.revokeSessionsBatchApi.mockResolvedValue({ success: true, revoked: 1 });
+
+    render(
+      <StrictMode>
+        <OnlineUserPage />
+      </StrictMode>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '令牌列表' }));
+    await waitFor(() => expect(screen.getByText('token-21')).toBeTruthy());
+    expect(screen.getByText('locked-21')).toBeTruthy();
+    expect(screen.queryByText('locked-22')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'select-all' }));
+    fireEvent.click(screen.getByRole('button', { name: '批量强退' }));
+
+    await waitFor(() =>
+      expect(apiMocks.revokeSessionsBatchApi).toHaveBeenCalledWith([22]),
+    );
+  });
+});
+
+describe('OperationLogPage', () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it('shows the operation columns with method and path retained', async () => {
+    apiMocks.listOperationLogsApi.mockResolvedValue({ items: [], total: 0 });
+
+    render(
+      <StrictMode>
+        <OperationLogPage />
+      </StrictMode>,
+    );
+
+    await waitFor(() => {
+      const titles = screen.getByTestId('column-titles').textContent ?? '';
+      for (const title of [
+        '账号',
+        'IP 地址',
+        'IP 归属地',
+        '操作内容',
+        '方法',
+        '路径',
+        '状态码',
+        '耗时(ms)',
+        '操作时间',
+      ]) {
+        expect(titles).toContain(title);
+      }
+    });
   });
 });

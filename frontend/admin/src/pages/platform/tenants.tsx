@@ -38,6 +38,7 @@ import {
   type TenantDomain,
 } from "@/api/platform";
 import { FormDrawer } from "@/components/FormDrawer";
+import { formFieldTooltip, ValidatedFormItem } from "@/components/FormItemLabel";
 import { ListPagePanel } from "@/components/ListPagePanel";
 import { Page } from "@/components/Page";
 import { TableActionGroup, actionColumnWidth } from "@/components/TableActionGroup";
@@ -442,6 +443,7 @@ function TenantConsole() {
       <FormDrawer
         confirmLoading={saving}
         form={createForm}
+        initialValues={{}}
         open={createOpen}
         title={t("platform.createTenant")}
         onClose={() => setCreateOpen(false)}
@@ -450,10 +452,11 @@ function TenantConsole() {
         <Form
           key={createOpen ? "create-open" : "create-closed"}
           form={createForm}
+          initialValues={{}}
           layout="vertical"
           preserve={false}
         >
-          <Form.Item
+          <ValidatedFormItem
             name="code"
             label={t("platform.code")}
             rules={[
@@ -463,8 +466,8 @@ function TenantConsole() {
             ]}
           >
             <Input maxLength={64} />
-          </Form.Item>
-          <Form.Item
+          </ValidatedFormItem>
+          <ValidatedFormItem
             name="name"
             label={t("common.name")}
             rules={[
@@ -473,13 +476,14 @@ function TenantConsole() {
             ]}
           >
             <Input maxLength={128} />
-          </Form.Item>
+          </ValidatedFormItem>
         </Form>
       </FormDrawer>
 
       <FormDrawer
         confirmLoading={saving}
         form={subscriptionForm}
+        initialValues={{ status: "active", planId: plans[0]?.id }}
         open={!!subscriptionTarget}
         title={t("platform.subscriptionFor", { name: subscriptionTarget?.name ?? "" })}
         onClose={() => setSubscriptionTarget(undefined)}
@@ -492,9 +496,10 @@ function TenantConsole() {
           preserve={false}
           initialValues={{ status: "active", planId: plans[0]?.id }}
         >
-          <Form.Item
+          <ValidatedFormItem
             name="planId"
             label={t("platform.plan")}
+            placeholderKind="select"
             rules={[{ required: true, message: t("platform.planRequired") }]}
           >
             <Select
@@ -502,13 +507,13 @@ function TenantConsole() {
                 label: `${plan.name} (${plan.code})`,
                 value: plan.id,
               }))}
-              placeholder={t("common.pleaseSelect")}
             />
-          </Form.Item>
-          <Form.Item
+          </ValidatedFormItem>
+          <ValidatedFormItem
             name="status"
             label={t("platform.subscriptionStatus")}
-            extra={t("platform.subscriptionHint")}
+            placeholderKind="select"
+            tooltip={formFieldTooltip(t("platform.subscriptionHint"))}
             rules={[{ required: true, message: t("platform.subscriptionStatus") }]}
           >
             <Select
@@ -519,13 +524,14 @@ function TenantConsole() {
                 { label: t("platform.statusCancelled"), value: "cancelled" },
               ]}
             />
-          </Form.Item>
+          </ValidatedFormItem>
         </Form>
       </FormDrawer>
 
       <FormDrawer
         confirmLoading={saving}
         form={impersonateForm}
+        initialValues={{ hours: 1 }}
         open={!!impersonateTarget}
         title={t("platform.impersonateFor", { name: impersonateTarget?.name ?? "" })}
         onClose={() => setImpersonateTarget(undefined)}
@@ -538,7 +544,7 @@ function TenantConsole() {
           preserve={false}
           initialValues={{ hours: 1 }}
         >
-          <Form.Item
+          <ValidatedFormItem
             name="reason"
             label={t("platform.reason")}
             rules={[
@@ -547,8 +553,8 @@ function TenantConsole() {
             ]}
           >
             <Input.TextArea maxLength={500} rows={3} />
-          </Form.Item>
-          <Form.Item
+          </ValidatedFormItem>
+          <ValidatedFormItem
             name="hours"
             label={t("platform.hours")}
             rules={[
@@ -557,13 +563,14 @@ function TenantConsole() {
             ]}
           >
             <InputNumber className="full-width" min={1} max={24} precision={0} />
-          </Form.Item>
+          </ValidatedFormItem>
         </Form>
       </FormDrawer>
 
       <FormDrawer
         confirmLoading={saving}
         form={purgeForm}
+        initialValues={{ days: 7 }}
         open={!!purgeTarget}
         title={t("platform.schedulePurgeFor", { name: purgeTarget?.name ?? "" })}
         onClose={() => setPurgeTarget(undefined)}
@@ -576,7 +583,7 @@ function TenantConsole() {
           preserve={false}
           initialValues={{ days: 7 }}
         >
-          <Form.Item
+          <ValidatedFormItem
             name="days"
             label={t("platform.purgeDays")}
             rules={[
@@ -585,13 +592,14 @@ function TenantConsole() {
             ]}
           >
             <InputNumber className="full-width" min={1} max={3650} precision={0} />
-          </Form.Item>
+          </ValidatedFormItem>
         </Form>
       </FormDrawer>
 
       <FormDrawer
         confirmLoading={saving}
         form={slugForm}
+        initialValues={{ slug: domainTarget?.slug ?? "" }}
         open={!!domainTarget}
         title={t("platform.domainsFor", { name: domainTarget?.name ?? "" })}
         onClose={() => setDomainTarget(undefined)}
@@ -604,7 +612,7 @@ function TenantConsole() {
           layout="vertical"
           preserve={false}
         >
-          <Form.Item
+          <ValidatedFormItem
             name="slug"
             label={t("platform.slug")}
             rules={[
@@ -620,7 +628,7 @@ function TenantConsole() {
             ]}
           >
             <Input maxLength={63} />
-          </Form.Item>
+          </ValidatedFormItem>
         </Form>
         <Space.Compact className="full-width" style={{ marginBottom: 16 }}>
           <Input

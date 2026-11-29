@@ -29,3 +29,10 @@ sql:
             go_type: "string"
           - db_type: "pg_catalog.numeric"
             go_type: "string"
+          # ListMyNotices projects sys_notice_read.read_at through a scalar
+          # subquery that can be NULL; sqlc infers NOT NULL from the column
+          # definition, so force NullTime for this column.
+          - column: "sys_notice_read.read_at"
+            go_type:
+              import: "database/sql"
+              type: "NullTime"

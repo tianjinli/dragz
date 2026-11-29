@@ -33,13 +33,6 @@ type SaveNotificationInput struct {
 	BizID   string
 }
 
-// NotifyPref is one channel switch. A channel with no row is treated as enabled.
-type NotifyPref struct {
-	Channel   string    `json:"channel"`
-	Enabled   bool      `json:"enabled"`
-	UpdatedAt time.Time `json:"updatedAt"`
-}
-
 // UnreadMessageCounts is the badge split between announcements and the inbox.
 type UnreadMessageCounts struct {
 	Notices       int64 `json:"notices"`
@@ -123,28 +116,6 @@ func (r *AuthRepository) MarkAllNotificationsRead(ctx context.Context, userID ui
 		UserID: userID, Channel: optionalString(channel),
 	})
 	return err
-}
-
-// UpsertNotifyPref stores whether a channel may deliver to the user.
-func (r *AuthRepository) UpsertNotifyPref(ctx context.Context, userID uint64, channel string, enabled bool) error {
-	return r.queries.UpsertNotifyPref(ctx, sqlcstore.UpsertNotifyPrefParams{
-		UserID: userID, Channel: channel, Enabled: boolSmallInt16(enabled),
-	})
-}
-
-// ListNotifyPrefsForUser returns the stored switches. Missing channels stay enabled.
-func (r *AuthRepository) ListNotifyPrefsForUser(ctx context.Context, userID uint64) ([]NotifyPref, error) {
-	rows, err := r.queries.ListNotifyPrefsForUser(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	items := make([]NotifyPref, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, NotifyPref{
-			Channel: row.Channel, Enabled: smallIntBool(row.Enabled), UpdatedAt: row.UpdatedAt,
-		})
-	}
-	return items, nil
 }
 
 // UnreadMessageCounts adds the user's unread announcements to the unread inbox.

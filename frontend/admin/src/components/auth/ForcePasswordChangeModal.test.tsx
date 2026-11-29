@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   logout: vi.fn(),
   loadAccess: vi.fn(),
   navigate: vi.fn(),
+  setUserInfo: vi.fn(),
   accessState: { userInfo: null as null | Record<string, unknown> },
 }));
 
@@ -18,8 +19,10 @@ vi.mock('@/stores/auth', () => ({
   },
 }));
 vi.mock('@/stores/access', () => ({
-  useAccessStore: (selector: (state: { userInfo: unknown }) => unknown) =>
-    selector(mocks.accessState),
+  useAccessStore: Object.assign(
+    (selector: (state: { userInfo: unknown }) => unknown) => selector(mocks.accessState),
+    { getState: () => ({ userInfo: mocks.accessState.userInfo, setUserInfo: mocks.setUserInfo }) },
+  ),
 }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate }));
 
@@ -41,6 +44,7 @@ describe('ForcePasswordChangeModal', () => {
     mocks.changePasswordApi.mockReset().mockResolvedValue({ reloginRequired: true, success: true });
     mocks.logout.mockReset().mockResolvedValue(undefined);
     mocks.loadAccess.mockReset().mockResolvedValue(undefined);
+    mocks.setUserInfo.mockReset();
     mocks.navigate.mockReset();
   });
 
@@ -77,5 +81,25 @@ describe('ForcePasswordChangeModal', () => {
     await waitFor(() => expect(mocks.logout).toHaveBeenCalledTimes(1));
     expect(mocks.navigate).toHaveBeenCalledWith('/auth/login', { replace: true });
     expect(mocks.loadAccess).not.toHaveBeenCalled();
+    // Clear the local flag before logout so a late 40302 cannot restore it.
+    expect(mocks.setUserInfo).toHaveBeenCalledWith({
+      mustChangePassword: false,
+      passwordMinLength: 8,
+      username: 'admin',
+    });
+  });
+
+  it('keeps the modal open and shows the server error when the change fails', async () => {
+    mocks.changePasswordApi.mockRejectedValue(new Error('当前密码不正确'));
+    renderModal();
+    fireEvent.change(document.querySelector<HTMLInputElement>('#oldPassword')!, { target: { value: 'WrongPass1!' } });
+    fireEvent.change(document.querySelector<HTMLInputElement>('#newPassword')!, { target: { value: 'NewPass9!x' } });
+    fireEvent.change(document.querySelector<HTMLInputElement>('#confirm')!, { target: { value: 'NewPass9!x' } });
+    fireEvent.click(screen.getByRole('button', { name: '确认修改' }));
+
+    await waitFor(() => expect(screen.getByText('当前密码不正确')).toBeInTheDocument());
+    expect(screen.getByText('首次登录需要修改密码')).toBeInTheDocument();
+    expect(mocks.logout).not.toHaveBeenCalled();
+    expect(mocks.navigate).not.toHaveBeenCalled();
   });
 });

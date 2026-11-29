@@ -2,7 +2,7 @@
 
 [English](COMPONENTS.md) | **中文**
 
-数据来源：`backend/go.mod`、`deploy/docker-compose.yml`、`backend/docs/CONVENTIONS.md`。
+数据来源：`backend/go.mod`、`deploy/compose/docker-compose.yml`、`backend/docs/CONVENTIONS.md`。
 
 ## 运行进程
 
@@ -16,7 +16,7 @@
 - **PostgreSQL 16** — 主库（`postgres:16-alpine`）
 - **Redis 7.4** — 缓存、权限缓存、Asynq 队列（`redis:7.4-alpine`）
 - 本地上传卷 `upload-data`（对象存储未强制；MinIO 客户端已接入，可按配置切换）
-- **Migrations**：`deploy/docker-compose.yml` 首次建库时挂载 `001_system_init.sql`（系统底座）到 `/docker-entrypoint-initdb.d/`，仅在数据卷为空时执行。`001_system_init` 定义 `sys_user.token_version`；早于该字段的存量库需一次性执行 `ALTER TABLE sys_user ADD COLUMN IF NOT EXISTS token_version BIGINT NOT NULL DEFAULT 0;`（或重建数据卷）。`migrations/` 下只保留参与建库的脚本（001 / 009）；已下线业务的脚本已移出仓库，存量库里残留的数据由 `store.PluginRepository.Seed` 的 `retiredModuleStatements` 在启动时幂等清理。
+- **Migrations**：`deploy/docker/Dockerfile.postgres` 把 `backend/migrations/*.sql` 全部烤进 postgres 镜像；仅当数据卷为空时由 initdb 执行（外加 `deploy/postgres-init.sql` 以 `999_roles.sql` 排序收尾）。应用没有核心迁移 runner，新库必须完整建表。已下线业务在存量库里残留的数据由 `store.PluginRepository.Seed` 的 `retiredModuleStatements` 在启动时幂等清理。
 
 ```mermaid
 flowchart LR
@@ -75,10 +75,9 @@ flowchart LR
 - `internal/jobs` + `jobs/runner` — 任务入队、执行、调度
 - `internal/filestore` — 本地/MinIO 文件存储抽象
 - `internal/security` — JWT、SecretBox 配置加密
-- `internal/webhook` — 网络钩子投递
 - `internal/pkg` — errors、i18n、casbinx、ctxkey
 - `internal/config` — 配置结构
 
 ## 业务能力面（HTTP 侧）
 
-从 `internal/httpapi` 可见：认证/验证码、用户与 RBAC、组织、字典、通知、审计、设置、OAuth、文件、任务、Webhook、Dashboard、Feature flag、登录锁定、缓存。
+从 `internal/httpapi` 可见：认证/验证码、用户与 RBAC、组织、字典、通知、审计、设置、OAuth、文件、任务、Dashboard、Feature flag、登录锁定、缓存。

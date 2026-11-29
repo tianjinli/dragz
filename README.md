@@ -56,14 +56,14 @@ frontend/admin/       admin frontend
 
 ## Quick start
 
-Requires Docker Desktop (or any compose runtime) + Git Bash.
+Requires Docker Engine + Compose and Bash on Linux. On Windows, run all scripts inside WSL2; Git Bash, native Windows executables, and macOS are not supported. Host-side backend restarts require a Linux Go toolchain, and admin-ui requires a Linux Node.js binary.
 
 ```bash
-bash deploy/up.sh            # full stack: build the frontend, start postgres/redis/api/web
-bash deploy/ps.sh            # status + health probes
-bash deploy/logs.sh          # follow logs
-bash deploy/down.sh          # stop, keep data volumes
-bash deploy/reset.sh         # wipe and recreate the database
+bash deploy/scripts/up.sh            # full stack: build the frontend, start postgres/redis/api/web
+bash deploy/scripts/ps.sh            # status + health probes
+bash deploy/scripts/logs.sh          # follow logs
+bash deploy/scripts/down.sh          # stop, keep data volumes
+bash deploy/scripts/reset.sh         # wipe and recreate the database
 ```
 
 After startup:
@@ -73,12 +73,12 @@ After startup:
 - Metrics (Prometheus text): <http://127.0.0.1:5280/api/metrics>, after turning on `Metrics.Enabled`
 - Default account `admin` / `Dragz123` (password change is forced on first login)
 
-If a port is taken, remap it in `deploy/ports.override.yml` instead of editing the compose files in the repo. Details: [deploy/README.md](deploy/README.md).
+If a port is taken, remap it in `deploy/compose/ports.override.yml` instead of editing the compose files in the repo. Details: [deploy/README.md](deploy/README.md).
 
 ## Local development (backend outside containers)
 
 ```bash
-bash deploy/dev-infra.sh                 # start postgres + redis only
+bash deploy/dev/install-infra.sh                 # start postgres + redis only
 
 cd backend
 go run ./cmd/admin-api -f etc/admin-api.yaml

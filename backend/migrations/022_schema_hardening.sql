@@ -115,6 +115,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_user_mobile
 -- Every column here is a 0/1 flag (sys_user.gender is 0/1/2). Existing rows are
 -- validated, so a database holding an out-of-range flag fails loudly instead of
 -- silently accepting it for ever.
+
+-- sys_menu.managed is normally added by the application bootstrap DDL; on a
+-- migrations-only database (docker initdb, verify-rls.sh) it does not exist
+-- yet. Both statements are ADD COLUMN IF NOT EXISTS, so running in either
+-- order is safe. Same shape as the bootstrap statement in store/plugin.go.
+ALTER TABLE sys_menu
+  ADD COLUMN IF NOT EXISTS managed SMALLINT NOT NULL DEFAULT 0;
+
 DO $$
 DECLARE
   r record;
@@ -138,12 +146,9 @@ BEGIN
     ('sys_storage_config','private_access'),
     ('sys_storage_config','status'),
     ('sys_user_notify_pref','enabled'),
-    ('sys_api_token','status'),
     ('sys_login_log','success'),
     ('sys_operation_log','success'),
     ('sys_error_log','resolved'),
-    ('sys_webhook','allow_private_network'),
-    ('sys_webhook','status'),
     ('sys_scheduled_job','status'),
     ('sys_tenant','status'),
     ('sys_tenant_member','status'),
@@ -198,7 +203,6 @@ DROP INDEX IF EXISTS idx_auth_provider_deleted;
 DROP INDEX IF EXISTS idx_storage_deleted;
 DROP INDEX IF EXISTS idx_file_deleted;
 DROP INDEX IF EXISTS idx_notice_deleted;
-DROP INDEX IF EXISTS idx_webhook_deleted;
 DROP INDEX IF EXISTS idx_scheduled_job_deleted;
 
 -- ---- 5. tenant-leading indexes -------------------------------------------
@@ -216,8 +220,6 @@ CREATE INDEX IF NOT EXISTS idx_job_log_tenant_job
   ON sys_job_log (tenant_id, job_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_file_reference_tenant_business
   ON sys_file_reference (tenant_id, business_type, business_id);
-CREATE INDEX IF NOT EXISTS idx_api_token_tenant_user
-  ON sys_api_token (tenant_id, user_id, status);
 
 -- Superseded by the tenant-leading versions above.
 DROP INDEX IF EXISTS idx_notification_user_created;

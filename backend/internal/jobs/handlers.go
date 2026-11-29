@@ -85,8 +85,6 @@ func RunHandler(ctx context.Context, env HandlerEnv, job store.ScheduledJob) (st
         SELECT id FROM sys_login_log WHERE created_at < ` + cutoff + ` LIMIT 10000)`,
 			`DELETE FROM sys_operation_log WHERE id IN (
         SELECT id FROM sys_operation_log WHERE created_at < ` + cutoff + ` LIMIT 10000)`,
-			`DELETE FROM sys_error_log WHERE id IN (
-        SELECT id FROM sys_error_log WHERE resolved = 1 AND created_at < ` + cutoff + ` LIMIT 10000)`,
 		} {
 			deleted, deleteErr := tx.ExecContext(ctx, query)
 			if deleteErr != nil {

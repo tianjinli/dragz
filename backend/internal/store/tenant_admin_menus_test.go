@@ -12,9 +12,9 @@ func TestTenantAdminPageCodesAllowlist(t *testing.T) {
 	want := map[string]bool{
 		"dashboard": true, "system_member": true, "system_department": true,
 		"system_position": true, "system_role": true,
-		"system_config": true, "system_notice": true, "my_messages": true,
-		"system_file": true, "system_file_recycle": true, "system_online": true,
-		"system_token": true, "system_login_log": true, "system_operation_log": true,
+		"system_config": true, "system_notice": true,
+		"system_file": true, "system_online": true,
+		"system_login_log": true, "system_operation_log": true,
 	}
 	if len(codes) != len(want) {
 		t.Fatalf("allowlist length %d, want %d: %v", len(codes), len(want), codes)
@@ -26,8 +26,9 @@ func TestTenantAdminPageCodesAllowlist(t *testing.T) {
 	}
 	for _, blocked := range []string{
 		"system_user", "system_menu", "system_dict", "system_storage",
-		"system_translation", "system_plugin", "system_error_log", "tools",
-		"platform", "organization", "settings",
+		"system_translation", "system_plugin", "tools",
+		"my_messages", "system_file_recycle", "system_token", "system_webhook",
+		"platform", "organization", "settings", "operations", "platform_tenants",
 	} {
 		for _, code := range codes {
 			if code == blocked {
@@ -88,15 +89,15 @@ func TestSyncTenantAdminRoleMenusAllowlistAgainstPostgres(t *testing.T) {
 		   (10, 0, 'directory', '组织权限', 'organization'),
 		   (11, 10, 'page', '用户管理', 'system_user'),
 		   (14, 10, 'page', '角色管理', 'system_role'),
-		   (16, 10, 'page', '成员管理', 'system_member'),
 		   (15, 10, 'page', '菜单管理', 'system_menu'),
 		   (70, 0, 'directory', '平台', 'platform'),
-		   (71, 70, 'page', '租户', 'platform_tenants')`,
+		   (71, 70, 'page', '租户', 'platform_tenants'),
+		   (73, 70, 'page', '成员管理', 'system_member')`,
 		`INSERT INTO sys_menu (id, parent_id, type, name, code) VALUES
-		   (160, 16, 'button', '查询成员', 'system:member:query')`,
+		   (160, 73, 'button', '查询成员', 'system:member:query')`,
 		`INSERT INTO sys_role (id, tenant_id, code) VALUES (9, 2, 'tenant_admin')`,
 		`INSERT INTO sys_role_menu (tenant_id, role_id, menu_id) VALUES
-		   (2, 9, 11), (2, 9, 14), (2, 9, 15), (2, 9, 16), (2, 9, 71)`,
+		   (2, 9, 11), (2, 9, 14), (2, 9, 15), (2, 9, 73), (2, 9, 71)`,
 	} {
 		if _, err := tx.ExecContext(ctx, statement); err != nil {
 			t.Fatalf("prepare (%s): %v", statement, err)
@@ -125,11 +126,11 @@ WHERE rm.role_id = 9 AND m.code = $1`, code).Scan(&n); err != nil {
 	assertGranted("system_member", true)
 	assertGranted("system:member:query", true)
 	assertGranted("system_role", true)
-	assertGranted("organization", true) // ancestor directory
+	assertGranted("organization", true) // ancestor of role/dept pages
+	assertGranted("platform", true)     // ancestor of system_member
 	assertGranted("system_user", false)
 	assertGranted("system_menu", false)
 	assertGranted("platform_tenants", false)
-	assertGranted("platform", false)
 
 	if err := grantTenantAdminRoleMenus(ctx, tx, 3, 9); err != nil {
 		t.Fatalf("grant one role: %v", err)

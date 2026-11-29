@@ -3,7 +3,17 @@ import { configure } from '@testing-library/react';
 // Components translate through a shared i18next singleton; initialise it for
 // every test file so t() returns real copy instead of raw keys.
 import '@/i18n';
-import { afterEach } from 'vitest';
+import { afterEach, vi } from 'vitest';
+
+// jsdom has no ResizeObserver. Provide a no-op stub so antd Input/Drawer can
+// mount. Do not auto-fire callbacks: eager observe→setState storms remount
+// form controls (e.g. IconPicker) and drop ephemeral open state under load.
+class ResizeObserverStub {
+  disconnect() {}
+  observe() {}
+  unobserve() {}
+}
+vi.stubGlobal('ResizeObserver', ResizeObserverStub);
 
 // antd's Form debounce (useDebounce -> @rc-component/util useDelayState)
 // schedules state updates on setTimeout(<=10ms) and never cancels the pending

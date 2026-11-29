@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { findMenu, firstLeafPath, flattenMenus, isExternalPath, menuAncestors, menuItems, openExternalPath } from './menu-utils';
+import { fallbackRouteTitle, findMenu, firstLeafPath, flattenMenus, isExternalPath, menuAncestors, menuItems, openExternalPath } from './menu-utils';
 import type { MenuRoute } from '@/types';
 
 const menus: MenuRoute[] = [
@@ -42,6 +42,18 @@ describe('dynamic menus', () => {
       ],
     };
     expect(firstLeafPath(tree)).toBe('/root/child/leaf');
+  });
+
+  it('titles fixed routes that are not present in the menu tree', () => {
+    const titles: Record<string, string> = {
+      profile: '个人中心',
+      'system.content.myMessages': '我的消息',
+      'shell.page': '页面',
+    };
+    const t = (key: string) => titles[key] || key;
+    expect(fallbackRouteTitle('/profile', t)).toBe('个人中心');
+    expect(fallbackRouteTitle('/messages/mine', t)).toBe('我的消息');
+    expect(fallbackRouteTitle('/unknown', t)).toBe('页面');
   });
 });
 

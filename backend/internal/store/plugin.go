@@ -189,8 +189,8 @@ BEGIN
     'sys_department', 'sys_position', 'sys_user_position', 'sys_role',
     'sys_user_role', 'sys_role_department', 'sys_role_menu', 'sys_dict_type',
     'sys_dict_item', 'sys_file', 'sys_file_reference', 'sys_notice',
-    'sys_notice_read', 'sys_notification', 'sys_user_notify_pref', 'sys_api_token',
-    'sys_operation_log', 'sys_error_log', 'sys_webhook', 'sys_scheduled_job',
+    'sys_notice_read', 'sys_notification',
+    'sys_operation_log', 'sys_scheduled_job',
     'sys_job_log', 'sys_outbox'
   ]
   LOOP
@@ -248,6 +248,40 @@ END $$`,
 	// Dead since permission codes moved to sys_menu.code: the column was never
 	// populated by the seed and never read by any query.
 	`ALTER TABLE sys_menu DROP COLUMN IF EXISTS permission`,
+	// Dropped from the schema (see migrations/033): the external notification
+	// channel plugin was retired. These run on every startup because migrations
+	// only touch an empty PGDATA.
+	`DROP TABLE IF EXISTS sys_user_notify_pref`,
+	`DROP TABLE IF EXISTS notify_log`,
+	`DROP TABLE IF EXISTS notify_template`,
+	`DROP TABLE IF EXISTS notify_channel`,
+	// Webhooks and API tokens were retired (see migrations/037). Migrations
+	// only touch an empty PGDATA, so existing databases need the drop here.
+	`DROP TABLE IF EXISTS sys_webhook`,
+	`DROP TABLE IF EXISTS sys_api_token`,
+	`DELETE FROM sys_config WHERE config_key = 'feature.apiToken.enabled'`,
+	`DELETE FROM sys_plan_entitlement WHERE entitlement_key = 'feature.apiToken.enabled'`,
+	// Error logs were retired (see migrations/038). Existing databases need
+	// the table dropped here because migrations only touch an empty PGDATA.
+	`DROP TABLE IF EXISTS sys_error_log`,
+	// The bootstrap administrator is global rather than department-scoped
+	// (see migrations/039). The internal marker makes this a one-time repair,
+	// so a department chosen later through the UI survives subsequent restarts.
+	`DO $$
+	BEGIN
+	  IF NOT EXISTS (
+	    SELECT 1 FROM sys_config
+	    WHERE tenant_id = 0 AND config_key = 'migration.039.admin_without_department'
+	  ) THEN
+	    UPDATE sys_user SET department_id = NULL, updated_at = NOW()
+	    WHERE username = 'admin' AND department_id IS NOT NULL;
+	    UPDATE sys_tenant_member SET department_id = NULL, updated_at = NOW()
+	    WHERE department_id IS NOT NULL
+	      AND user_id IN (SELECT id FROM sys_user WHERE username = 'admin');
+	    INSERT INTO sys_config (tenant_id, config_group, config_key, name, config_value, is_readonly)
+	    VALUES (0, 'internal', 'migration.039.admin_without_department', 'Admin department migration', 'done', TRUE);
+	  END IF;
+	END $$`,
 	// Business keys are unique among LIVE rows only (see schema/tables.sql).
 	// A database created before this change still carries a table constraint
 	// that keeps a deleted row's code occupied, which made "delete a record,
@@ -323,6 +357,26 @@ WHERE NOT EXISTS (
 	`CREATE INDEX IF NOT EXISTS idx_notice_due_notify
   ON sys_notice (publish_at)
   WHERE deleted_at IS NULL AND status = 'published' AND notified_at IS NULL`,
+	// Undo the short-lived scheduled_at split (mirrors
+	// migrations/034_drop_notice_scheduled_at.sql). Idempotent when the column
+	// was never added.
+	`DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'sys_notice' AND column_name = 'scheduled_at'
+  ) THEN
+    UPDATE sys_notice
+    SET status = 'published',
+        publish_at = COALESCE(publish_at, scheduled_at, NOW())
+    WHERE status = 'scheduled';
+    UPDATE sys_notice
+    SET publish_at = scheduled_at
+    WHERE status = 'draft' AND publish_at IS NULL AND scheduled_at IS NOT NULL;
+    DROP INDEX IF EXISTS idx_notice_due_publish;
+    ALTER TABLE sys_notice DROP COLUMN scheduled_at;
+  END IF;
+END $$`,
 	`INSERT INTO sys_scheduled_job
   (tenant_id, name, code, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at)
 SELECT
@@ -372,6 +426,9 @@ WHERE NOT EXISTS (
 	//
 	// Keep these definitions identical to schema/tables.sql: sqlc type-checks the
 	// queries against that file, so a drift here only shows up at runtime.
+	// Translation management only offers menu permissions and built-in
+	// dictionary items (not dict types, roles, jobs, …). Runtime lookups of
+	// other namespaces still read sys_translation by key.
 	`CREATE OR REPLACE VIEW v_preset_entity AS
   SELECT 'menu.' || code AS entity_key, name AS source, updated_at FROM sys_menu
     WHERE deleted_at IS NULL AND type IN ('page', 'directory')
@@ -379,29 +436,9 @@ WHERE NOT EXISTS (
   SELECT 'perm.' || code, name, updated_at FROM sys_menu
     WHERE deleted_at IS NULL AND type = 'button'
   UNION ALL
-  SELECT 'role.' || code, name, updated_at FROM sys_role WHERE deleted_at IS NULL
-  UNION ALL
-  SELECT 'role.' || code || '.remark', remark, updated_at FROM sys_role
-    WHERE deleted_at IS NULL AND remark <> ''
-  UNION ALL
-  SELECT 'dept.' || code, name, updated_at FROM sys_department WHERE deleted_at IS NULL
-  UNION ALL
-  SELECT 'post.' || code, name, updated_at FROM sys_position WHERE deleted_at IS NULL
-  UNION ALL
-  SELECT 'post.' || code || '.remark', remark, updated_at FROM sys_position
-    WHERE deleted_at IS NULL AND remark <> ''
-  UNION ALL
-  SELECT 'job.' || code, name, updated_at FROM sys_scheduled_job WHERE deleted_at IS NULL
-  UNION ALL
-  SELECT 'storage.' || storage_type, name, updated_at FROM sys_storage_config
-    WHERE deleted_at IS NULL
-  UNION ALL
-  SELECT 'dicttype.' || code, name, updated_at FROM sys_dict_type
-    WHERE deleted_at IS NULL
-  UNION ALL
   SELECT 'dict.' || dt.code || '.' || di.value, di.label, di.updated_at
     FROM sys_dict_item di JOIN sys_dict_type dt ON dt.id = di.dict_type_id
-    WHERE di.deleted_at IS NULL AND dt.deleted_at IS NULL`,
+    WHERE di.deleted_at IS NULL AND dt.deleted_at IS NULL AND dt.is_system = TRUE`,
 	`CREATE OR REPLACE VIEW v_preset_source_row AS
   SELECT 'menu'::text AS namespace, id, code AS code, name AS source,
          ''::text AS remark
@@ -444,6 +481,36 @@ BEGIN
         USING ERRCODE = '23502';
     END IF;
     NEW.tenant_id := current_tenant;
+  END IF;
+  RETURN NEW;
+END;
+$$`,
+	// trg_department_parent_tenant sorts before trg_fill_tenant_id, so the
+	// parent check must resolve the tenant from the session instead of reading
+	// NEW.tenant_id (which is still NULL at that point). Otherwise a child
+	// department is rejected as "outside tenant <NULL>" on every insert.
+	`CREATE OR REPLACE FUNCTION app_check_department_parent_tenant()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  current_tenant BIGINT;
+BEGIN
+  IF NEW.parent_id IS NULL OR NEW.parent_id = 0 THEN
+    RETURN NEW;
+  END IF;
+  current_tenant := NEW.tenant_id;
+  IF current_tenant IS NULL OR current_tenant = 0 THEN
+    current_tenant := app_current_tenant_id();
+  END IF;
+  IF current_tenant IS NULL OR current_tenant = 0 THEN
+    RETURN NEW;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM sys_department parent
+    WHERE parent.id = NEW.parent_id AND parent.tenant_id = current_tenant
+  ) THEN
+    RAISE EXCEPTION 'department % references parent % outside tenant %',
+      NEW.id, NEW.parent_id, current_tenant
+      USING ERRCODE = '23503';
   END IF;
   RETURN NEW;
 END;
@@ -599,11 +666,7 @@ $$`,
 	`ALTER TABLE sys_notice ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
 	`ALTER TABLE sys_notice_read ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
 	`ALTER TABLE sys_notification ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
-	`ALTER TABLE sys_user_notify_pref ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
-	`ALTER TABLE sys_api_token ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
 	`ALTER TABLE sys_operation_log ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
-	`ALTER TABLE sys_error_log ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
-	`ALTER TABLE sys_webhook ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
 	`ALTER TABLE sys_job_log ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
 	`ALTER TABLE sys_config ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 0`,
 	`DO $$
@@ -614,8 +677,8 @@ BEGIN
     'sys_department', 'sys_position', 'sys_role', 'sys_user_role', 'sys_user_position',
     'sys_role_department', 'sys_role_menu', 'sys_dict_type', 'sys_dict_item',
     'sys_file', 'sys_file_reference', 'sys_notice', 'sys_notice_read',
-    'sys_notification', 'sys_user_notify_pref', 'sys_api_token',
-    'sys_operation_log', 'sys_error_log', 'sys_webhook', 'sys_scheduled_job', 'sys_job_log'
+    'sys_notification',
+    'sys_operation_log', 'sys_scheduled_job', 'sys_job_log'
   ]
   LOOP
     EXECUTE format('UPDATE %I SET tenant_id = 1 WHERE tenant_id = 0', target);
@@ -641,7 +704,6 @@ WHERE NOT EXISTS (SELECT 1 FROM sys_plan WHERE id = 1 OR code = 'free')`,
 SELECT p.id, v.key, 'true'
 FROM sys_plan p
 CROSS JOIN (VALUES
-  ('feature.apiToken.enabled'),
   ('feature.notice.enabled'),
   ('feature.fileUpload.enabled'),
   ('feature.scheduler.enabled')
@@ -881,8 +943,8 @@ BEGIN
     'sys_department', 'sys_position', 'sys_role', 'sys_user_role', 'sys_user_position',
     'sys_role_department', 'sys_role_menu', 'sys_dict_type', 'sys_dict_item',
     'sys_file', 'sys_file_reference', 'sys_notice', 'sys_notice_read',
-    'sys_notification', 'sys_user_notify_pref', 'sys_api_token',
-    'sys_operation_log', 'sys_error_log', 'sys_webhook', 'sys_scheduled_job', 'sys_job_log',
+    'sys_notification',
+    'sys_operation_log', 'sys_scheduled_job', 'sys_job_log',
     'sys_tenant_member', 'sys_tenant_subscription', 'sys_usage_counter',
     'sys_tenant_quota', 'sys_outbox', 'sys_tenant_impersonation',
     'sys_tenant_invite'
@@ -939,15 +1001,17 @@ WHERE p.code = 'platform' AND p.deleted_at IS NULL
   AND NOT EXISTS (
     SELECT 1 FROM sys_menu WHERE code = 'platform_plans' AND deleted_at IS NULL
   )`,
-	// Membership management is its own page under 组织权限. It must exist as a
-	// page before the permission sync runs, because system:member:* buttons
+	// Membership management lives under 平台管理. It must exist as a page
+	// before the permission sync runs, because system:member:* buttons
 	// declare MenuCode=system_member: an unresolvable parent would abort the
-	// boot with ErrMenuCodeTaken-style noise for a core route.
+	// boot with ErrMenuCodeTaken-style noise for a core route. Still granted
+	// via role_menu / tenant_admin allowlist so tenant admins can manage seats
+	// without needing ListAllVisibleMenus.
 	`INSERT INTO sys_menu
   (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, plugin_id)
-SELECT p.id, 'page', '成员管理', 'system_member', 'SystemMember', '/organization/members', '/system/member/index', '', 'lucide:users-round', 16, 1, ''
+SELECT p.id, 'page', '成员管理', 'system_member', 'SystemMember', '/platform/members', '/system/member/index', '', 'lucide:users-round', 73, 1, ''
 FROM sys_menu p
-WHERE p.code = 'organization' AND p.deleted_at IS NULL
+WHERE p.code = 'platform' AND p.deleted_at IS NULL
   AND NOT EXISTS (
     SELECT 1 FROM sys_menu WHERE code = 'system_member' AND deleted_at IS NULL
   )`,
@@ -955,13 +1019,12 @@ WHERE p.code = 'organization' AND p.deleted_at IS NULL
 SELECT 1, 1, id FROM sys_menu
 WHERE code = 'system_member' AND deleted_at IS NULL
 ON CONFLICT DO NOTHING`,
-	// Workspace entry point is members, not users: tenant admins land on the
-	// membership list. Idempotent for databases still redirecting to users.
+	// Organization no longer owns members; land on users instead.
 	`UPDATE sys_menu
-SET redirect = '/organization/members', updated_at = NOW()
+SET redirect = '/organization/users', updated_at = NOW()
 WHERE code = 'organization'
   AND deleted_at IS NULL
-  AND redirect = '/organization/users'`,
+  AND redirect = '/organization/members'`,
 	// Platform staff directory. Not granted in sys_role_menu: the platform
 	// console is gated by the platform operator flag, not by a role grant.
 	`INSERT INTO sys_menu
@@ -1070,10 +1133,8 @@ BEGIN
     ('sys_auth_provider','auto_register'), ('sys_auth_provider','status'),
     ('sys_storage_config','use_https'), ('sys_storage_config','private_access'),
     ('sys_storage_config','status'),
-    ('sys_user_notify_pref','enabled'),
-    ('sys_api_token','status'), ('sys_login_log','success'),
-    ('sys_operation_log','success'), ('sys_error_log','resolved'),
-    ('sys_webhook','allow_private_network'), ('sys_webhook','status'),
+    ('sys_login_log','success'),
+    ('sys_operation_log','success'),
     ('sys_scheduled_job','status'), ('sys_tenant','status'),
     ('sys_tenant_member','status'),
     ('sys_plan','status')
@@ -1118,18 +1179,15 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
 	`DROP INDEX IF EXISTS idx_storage_deleted`,
 	`DROP INDEX IF EXISTS idx_file_deleted`,
 	`DROP INDEX IF EXISTS idx_notice_deleted`,
-	`DROP INDEX IF EXISTS idx_webhook_deleted`,
 	`DROP INDEX IF EXISTS idx_scheduled_job_deleted`,
 	// RLS appends `tenant_id = app_current_tenant_id()` to every statement, so
 	// the hot paths need tenant_id first.
 	`CREATE INDEX IF NOT EXISTS idx_notification_tenant_user ON sys_notification (tenant_id, user_id, created_at DESC)`,
 	`CREATE INDEX IF NOT EXISTS idx_operation_log_tenant_created ON sys_operation_log (tenant_id, created_at DESC)`,
-	`CREATE INDEX IF NOT EXISTS idx_error_log_tenant_created ON sys_error_log (tenant_id, created_at DESC)`,
 	`CREATE INDEX IF NOT EXISTS idx_notice_tenant_status ON sys_notice (tenant_id, status, publish_at)`,
 	`CREATE INDEX IF NOT EXISTS idx_file_tenant_created ON sys_file (tenant_id, created_at DESC)`,
 	`CREATE INDEX IF NOT EXISTS idx_job_log_tenant_job ON sys_job_log (tenant_id, job_id, started_at DESC)`,
 	`CREATE INDEX IF NOT EXISTS idx_file_reference_tenant_business ON sys_file_reference (tenant_id, business_type, business_id)`,
-	`CREATE INDEX IF NOT EXISTS idx_api_token_tenant_user ON sys_api_token (tenant_id, user_id, status)`,
 	`DROP INDEX IF EXISTS idx_notification_user_created`,
 	`DROP INDEX IF EXISTS idx_file_reference_business`,
 	// updated_at used to be maintained by hand in every statement. The trigger
@@ -1219,8 +1277,6 @@ END $$`,
 	`ALTER TABLE sys_auth_provider ADD COLUMN IF NOT EXISTS updated_by BIGINT NOT NULL DEFAULT 0`,
 	`ALTER TABLE sys_storage_config ADD COLUMN IF NOT EXISTS created_by BIGINT NOT NULL DEFAULT 0`,
 	`ALTER TABLE sys_storage_config ADD COLUMN IF NOT EXISTS updated_by BIGINT NOT NULL DEFAULT 0`,
-	`ALTER TABLE sys_webhook ADD COLUMN IF NOT EXISTS created_by BIGINT NOT NULL DEFAULT 0`,
-	`ALTER TABLE sys_webhook ADD COLUMN IF NOT EXISTS updated_by BIGINT NOT NULL DEFAULT 0`,
 	`ALTER TABLE sys_scheduled_job ADD COLUMN IF NOT EXISTS created_by BIGINT NOT NULL DEFAULT 0`,
 	`ALTER TABLE sys_scheduled_job ADD COLUMN IF NOT EXISTS updated_by BIGINT NOT NULL DEFAULT 0`,
 	`ALTER TABLE sys_translation ADD COLUMN IF NOT EXISTS created_by BIGINT NOT NULL DEFAULT 0`,
@@ -1338,11 +1394,166 @@ var retiredModuleStatements = []string{
 )`,
 	`DELETE FROM sys_menu WHERE code = 'system_billing'`,
 	`DELETE FROM sys_translation WHERE entity_key = 'menu.system_billing'`,
+	// 外部通知通道 (removed 2026-11-27). The plugin, its page and its generated
+	// permission buttons are gone; the three notify_* tables are dropped above.
+	`DELETE FROM sys_role_menu WHERE menu_id IN (
+  SELECT id FROM sys_menu
+  WHERE code = 'notify_page' OR code LIKE 'notify:%'
+)`,
+	`DELETE FROM sys_menu WHERE code = 'notify_page' OR code LIKE 'notify:%'`,
+	`DELETE FROM sys_plugin_migration WHERE plugin_id = 'notify'`,
+	`DELETE FROM sys_plugin WHERE plugin_id = 'notify'`,
 }
 
 // seedStatements are idempotent DML. They run after bootstrap, under the same
 // advisory lock as everything else.
 var seedStatements = []string{
+	// Menu IA restructure (2026-11-28): 系统设置→系统管理, new 运维审计, fold
+	// 消息中心 / 文件中心 / 安全审计 / 运维工具 children into those two roots.
+	// Runs before the retired-page deletes below so children move first.
+	`UPDATE sys_menu
+SET name = '系统管理', updated_at = NOW()
+WHERE code = 'settings' AND deleted_at IS NULL AND name <> '系统管理'`,
+	`UPDATE sys_menu
+SET name = '配置管理', updated_at = NOW()
+WHERE code = 'system_config' AND deleted_at IS NULL AND name <> '配置管理'`,
+	`UPDATE sys_menu
+SET name = '插件管理', sort = 26, updated_at = NOW()
+WHERE code = 'system_plugin' AND deleted_at IS NULL
+  AND (name <> '插件管理' OR sort <> 26)`,
+	// Ensure 运维审计 exists with the full "operations" code and routes
+	// (fresh installs seed it as id 50 / code operations; upgrades rename the
+	// former 安全审计 directory or the "ops" abbreviation in place).
+	`UPDATE sys_menu
+SET code = 'operations', name = '运维审计', route_name = 'Operations', route_path = '/operations',
+    redirect = '/operations/online-users', icon = 'lucide:shield', sort = 50, updated_at = NOW()
+WHERE code = 'security' AND deleted_at IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM sys_menu WHERE code = 'operations' AND deleted_at IS NULL
+  )`,
+	`UPDATE sys_menu
+SET code = 'operations', name = '运维审计', route_name = 'Operations', route_path = '/operations',
+    redirect = '/operations/online-users', icon = 'lucide:shield', sort = 50, updated_at = NOW()
+WHERE code = 'ops' AND deleted_at IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM sys_menu WHERE code = 'operations' AND deleted_at IS NULL
+  )`,
+	`INSERT INTO sys_menu
+  (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, plugin_id)
+SELECT 0, 'directory', '运维审计', 'operations', 'Operations', '/operations', '', '/operations/online-users', 'lucide:shield', 50, 1, ''
+WHERE NOT EXISTS (
+  SELECT 1 FROM sys_menu WHERE code = 'operations' AND deleted_at IS NULL
+)`,
+	`UPDATE sys_menu
+SET name = '运维审计', route_name = 'Operations', route_path = '/operations',
+    redirect = '/operations/online-users', icon = 'lucide:shield', sort = 50, updated_at = NOW()
+WHERE code = 'operations' AND deleted_at IS NULL
+  AND (name <> '运维审计' OR route_name <> 'Operations' OR route_path <> '/operations'
+       OR redirect <> '/operations/online-users' OR icon <> 'lucide:shield' OR sort <> 50)`,
+	`UPDATE sys_translation SET entity_key = 'menu.operations', updated_at = NOW()
+WHERE entity_key IN ('menu.security', 'menu.ops')
+  AND NOT EXISTS (
+    SELECT 1 FROM sys_translation t WHERE t.entity_key = 'menu.operations' AND t.lang = sys_translation.lang AND t.tenant_id = sys_translation.tenant_id
+  )`,
+	`UPDATE sys_translation SET value = 'Operations & Audit', updated_at = NOW()
+WHERE entity_key = 'menu.operations' AND lang = 'en' AND value <> 'Operations & Audit'`,
+	`UPDATE sys_translation SET value = 'System Management', updated_at = NOW()
+WHERE entity_key = 'menu.settings' AND lang = 'en' AND value IN ('Settings', 'System Settings')`,
+	`UPDATE sys_translation SET value = 'Configuration', updated_at = NOW()
+WHERE entity_key = 'menu.system_config' AND lang = 'en' AND value IN ('Config Parameters', 'Parameters')`,
+	`UPDATE sys_translation SET value = 'Plugins', updated_at = NOW()
+WHERE entity_key = 'menu.system_plugin' AND lang = 'en' AND value IN ('Plugin Center', 'Plugins Center')`,
+	`INSERT INTO sys_translation (entity_key, lang, value)
+SELECT 'menu.operations', 'en', 'Operations & Audit'
+WHERE NOT EXISTS (
+  SELECT 1 FROM sys_translation t WHERE t.entity_key = 'menu.operations' AND t.lang = 'en'
+)`,
+	// Re-parent and re-path pages under 系统管理 / 运维审计.
+	`UPDATE sys_menu m
+SET parent_id = p.id, route_path = '/settings/files', sort = 23, updated_at = NOW()
+FROM sys_menu p
+WHERE m.code = 'system_file' AND m.deleted_at IS NULL
+  AND p.code = 'settings' AND p.deleted_at IS NULL
+  AND (m.parent_id <> p.id OR m.route_path <> '/settings/files' OR m.sort <> 23)`,
+	`UPDATE sys_menu m
+SET parent_id = p.id, route_path = '/settings/notices', sort = 25, updated_at = NOW()
+FROM sys_menu p
+WHERE m.code = 'system_notice' AND m.deleted_at IS NULL
+  AND p.code = 'settings' AND p.deleted_at IS NULL
+  AND (m.parent_id <> p.id OR m.route_path <> '/settings/notices' OR m.sort <> 25)`,
+	`UPDATE sys_menu
+SET sort = 22, updated_at = NOW()
+WHERE code = 'system_translation' AND deleted_at IS NULL AND sort <> 22`,
+	`UPDATE sys_menu
+SET sort = 24, updated_at = NOW()
+WHERE code = 'system_config' AND deleted_at IS NULL AND sort <> 24`,
+	`UPDATE sys_menu m
+SET parent_id = p.id, route_path = '/operations/online-users', sort = 51, updated_at = NOW()
+FROM sys_menu p
+WHERE m.code = 'system_online' AND m.deleted_at IS NULL
+  AND p.code = 'operations' AND p.deleted_at IS NULL
+  AND (m.parent_id <> p.id OR m.route_path <> '/operations/online-users' OR m.sort <> 51)`,
+	`UPDATE sys_menu m
+SET parent_id = p.id, route_path = '/operations/login-logs', sort = 52, updated_at = NOW()
+FROM sys_menu p
+WHERE m.code = 'system_login_log' AND m.deleted_at IS NULL
+  AND p.code = 'operations' AND p.deleted_at IS NULL
+  AND (m.parent_id <> p.id OR m.route_path <> '/operations/login-logs' OR m.sort <> 52)`,
+	`UPDATE sys_menu m
+SET parent_id = p.id, route_path = '/operations/operation-logs', sort = 53, updated_at = NOW()
+FROM sys_menu p
+WHERE m.code = 'system_operation_log' AND m.deleted_at IS NULL
+  AND p.code = 'operations' AND p.deleted_at IS NULL
+  AND (m.parent_id <> p.id OR m.route_path <> '/operations/operation-logs' OR m.sort <> 53)`,
+	`UPDATE sys_menu m
+SET parent_id = p.id, route_path = '/operations/jobs', sort = 54, updated_at = NOW()
+FROM sys_menu p
+WHERE m.code = 'system_job' AND m.deleted_at IS NULL
+  AND p.code = 'operations' AND p.deleted_at IS NULL
+  AND (m.parent_id <> p.id OR m.route_path <> '/operations/jobs' OR m.sort <> 54)`,
+	`UPDATE sys_menu m
+SET parent_id = p.id, route_path = '/operations/cache', sort = 55, updated_at = NOW()
+FROM sys_menu p
+WHERE m.code = 'system_cache' AND m.deleted_at IS NULL
+  AND p.code = 'operations' AND p.deleted_at IS NULL
+  AND (m.parent_id <> p.id OR m.route_path <> '/operations/cache' OR m.sort <> 55)`,
+	`INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
+SELECT 1, 1, id FROM sys_menu
+WHERE code = 'operations' AND deleted_at IS NULL
+ON CONFLICT DO NOTHING`,
+	// Drop retired top-level directories and pages after children have moved.
+	`DELETE FROM sys_role_menu WHERE menu_id IN (
+  SELECT id FROM sys_menu WHERE code IN (
+    'messages', 'files', 'tools', 'security', 'ops',
+    'my_messages', 'system_file_recycle', 'system_storage',
+    'system_token', 'system_error_log', 'system_webhook'
+  )
+)`,
+	`DELETE FROM sys_menu WHERE code IN (
+  'messages', 'files', 'tools', 'security', 'ops',
+  'my_messages', 'system_file_recycle', 'system_storage',
+  'system_token', 'system_error_log', 'system_webhook'
+)`,
+	`DELETE FROM sys_translation WHERE entity_key IN (
+  'menu.messages', 'menu.files', 'menu.tools', 'menu.security', 'menu.ops',
+  'menu.my_messages', 'menu.system_file_recycle', 'menu.system_storage',
+  'menu.system_token', 'menu.system_error_log', 'menu.system_webhook'
+)`,
+	// 成员管理 → 平台管理 (2026-11-28). Re-parent existing rows that still hang
+	// under 组织权限 from the earlier membership seed.
+	`UPDATE sys_menu m
+SET parent_id = p.id, route_path = '/platform/members', route_name = 'SystemMember',
+    sort = 73, updated_at = NOW()
+FROM sys_menu p
+WHERE m.code = 'system_member' AND m.deleted_at IS NULL
+  AND p.code = 'platform' AND p.deleted_at IS NULL
+  AND (m.parent_id <> p.id OR m.route_path <> '/platform/members' OR m.sort <> 73)`,
+	`UPDATE sys_menu
+SET redirect = '/organization/users', updated_at = NOW()
+WHERE code = 'organization'
+  AND deleted_at IS NULL
+  AND redirect = '/organization/members'`,
+
 	// Seeded system dictionaries (migrations/001_system_init.sql seeds the same
 	// rows with explicit ids on a fresh data directory; databases initialised
 	// before the seed existed get them here instead). Explicit ids are avoided

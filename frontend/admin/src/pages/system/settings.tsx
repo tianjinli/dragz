@@ -9,6 +9,7 @@ import {
   Segmented,
   Select,
   Switch,
+  Tabs,
   Tag,
   message,
 } from "antd";
@@ -32,6 +33,7 @@ import {
 import { NumberStepper } from "@/components/NumberStepper";
 import { Page } from "@/components/Page";
 import { FormDrawer } from "@/components/FormDrawer";
+import { formFieldTooltip, ValidatedFormItem } from "@/components/FormItemLabel";
 import { ResourceCrudPage } from "@/components/ResourceCrudPage";
 import { SCROLL_TO_FIRST_ERROR } from "@/constants/forms";
 import { normalizeListColumns } from "@/utils/table-columns";
@@ -41,6 +43,13 @@ import {
   type TableAction,
 } from "@/components/TableActionGroup";
 import { TablePanel } from "@/components/TablePanel";
+
+/** Config groups shown under each 配置管理 tab. */
+const CONFIG_TAB_GROUPS = {
+  website: ["basic", "feature"],
+  mail: ["mail"],
+  security: ["security"],
+} as const;
 
 function configValue(row: ResourceRecord) {
   return String(row.value ?? row.configValue ?? "");
@@ -409,6 +418,15 @@ export function DictionaryPage() {
       <FormDrawer
         confirmLoading={typeSaving}
         form={typeForm}
+        initialValues={
+          editingType
+            ? {
+                ...editingType,
+                displayType: editingType.displayType ?? "segmented",
+                status: Number(editingType.status ?? 1) === 1,
+              }
+            : { displayType: "segmented", status: true }
+        }
         onClose={() => setTypeOpen(false)}
         onOk={saveType}
         open={typeOpen}
@@ -442,21 +460,21 @@ export function DictionaryPage() {
               : { displayType: "segmented", status: true }
           }
         >
-          <Form.Item
+          <ValidatedFormItem
             name="name"
             label={t("system.settings.dict.typeName")}
             rules={[{ required: true, whitespace: true }]}
           >
             <Input />
-          </Form.Item>
-          <Form.Item
+          </ValidatedFormItem>
+          <ValidatedFormItem
             name="code"
             label={t("system.settings.dict.typeCode")}
             rules={[{ required: true, whitespace: true }]}
           >
             <Input />
-          </Form.Item>
-          <Form.Item
+          </ValidatedFormItem>
+          <ValidatedFormItem
             name="displayType"
             label={t("system.settings.dict.displayType")}
             rules={[{ required: true }]}
@@ -465,7 +483,7 @@ export function DictionaryPage() {
               className="dictionary-display-type-segmented"
               options={dictionaryDisplayTypeOptions()}
             />
-          </Form.Item>
+          </ValidatedFormItem>
           <Form.Item
             name="status"
             label={t("common.status")}
@@ -474,13 +492,25 @@ export function DictionaryPage() {
             <Switch />
           </Form.Item>
           <Form.Item name="remark" label={t("common.remark")}>
-            <Input.TextArea />
+            <Input.TextArea
+              placeholder={t("common.inputPlaceholder", {
+                label: t("common.remark"),
+              })}
+            />
           </Form.Item>
         </Form>
       </FormDrawer>
       <FormDrawer
         confirmLoading={itemSaving}
         form={itemForm}
+        initialValues={
+          editingItem
+            ? {
+                ...editingItem,
+                status: Number(editingItem.status ?? 1) === 1,
+              }
+            : { status: true, sort: 0, isDefault: false }
+        }
         onClose={() => setItemOpen(false)}
         onOk={saveItem}
         open={itemOpen}
@@ -513,28 +543,28 @@ export function DictionaryPage() {
               : { status: true, sort: 0, isDefault: false }
           }
         >
-          <Form.Item
+          <ValidatedFormItem
             name="label"
             label={t("system.settings.dict.tag")}
             rules={[{ required: true, whitespace: true }]}
           >
             <Input />
-          </Form.Item>
-          <Form.Item
+          </ValidatedFormItem>
+          <ValidatedFormItem
             name="value"
             label={t("system.settings.dict.value")}
             rules={[{ required: true, whitespace: true }]}
           >
             <Input />
-          </Form.Item>
+          </ValidatedFormItem>
           <Form.Item name="sort" label={t("common.sort")}>
             <InputNumber className="full-width" min={0} precision={0} />
           </Form.Item>
           <Form.Item
             name="isDefault"
             label={t("system.settings.dict.isDefault")}
+            tooltip={formFieldTooltip(t("system.settings.dict.isDefaultHint"))}
             valuePropName="checked"
-            extra={t("system.settings.dict.isDefaultHint")}
           >
             <Switch />
           </Form.Item>
@@ -546,7 +576,11 @@ export function DictionaryPage() {
             <Switch />
           </Form.Item>
           <Form.Item name="remark" label={t("common.remark")}>
-            <Input.TextArea />
+            <Input.TextArea
+              placeholder={t("common.inputPlaceholder", {
+                label: t("common.remark"),
+              })}
+            />
           </Form.Item>
         </Form>
       </FormDrawer>
@@ -554,21 +588,25 @@ export function DictionaryPage() {
   );
 }
 
-export function ConfigPage() {
+function ConfigGroupPanel({ groups }: { groups: readonly string[] }) {
   const { t } = useTranslation();
   const [items, setItems] = useState<ResourceRecord[]>([]);
   const [values, setValues] = useState<Record<string, string>>({});
-  const [group, setGroup] = useState<string>();
   const savedValuesRef = useRef<Record<string, string>>({});
+  const groupSet = useRef(new Set(groups));
+  groupSet.current = new Set(groups);
   const load = useCallback(async () => {
-    const data = await listConfigsApi(group);
+    // One round-trip for every group the tab owns; empty group would return
+    // every config including ones that belong to other tabs.
+    const batches = await Promise.all(groups.map((group) => listConfigsApi(group)));
+    const data = batches.flat().filter((item) => groupSet.current.has(String(item.group)));
     setItems(data);
     const next = Object.fromEntries(
       data.map((item) => [String(item.key), configValue(item)]),
     );
     setValues(next);
     savedValuesRef.current = next;
-  }, [group]);
+  }, [groups]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -644,48 +682,65 @@ export function ConfigPage() {
     return <div className="config-value-cell">{control}</div>;
   };
   return (
+    <Card className="table-card fit-list">
+      <ListPagePanel
+        title={t("system.settings.config.list")}
+        toolbar={{ onRefresh: () => void load() }}
+      >
+        <TablePanel
+          className="list-page-table"
+          bordered
+          sticky
+          scroll={{ x: "max-content" }}
+          rowKey="id"
+          pagination={false}
+          dataSource={items}
+          columns={normalizeListColumns<ResourceRecord>([
+            { title: t("system.settings.config.group"), dataIndex: "group" },
+            { title: t("common.name"), dataIndex: "name" },
+            { title: t("system.settings.config.key"), dataIndex: "key" },
+            {
+              title: t("system.settings.config.value"),
+              width: 220,
+              ellipsis: false,
+              render: (_, row) => renderValue(row),
+            },
+          ])}
+        />
+      </ListPagePanel>
+    </Card>
+  );
+}
+
+export function ConfigPage() {
+  const { t } = useTranslation();
+  return (
     <Page title={t("system.settings.config.title")}>
-      <Card className="table-card fit-list">
-        <ListPagePanel
-          title={t("system.settings.config.list")}
-          toolbar={{
-            actions: (
-              <Select
-                allowClear
-                placeholder={t("system.settings.config.allGroups")}
-                style={{ minWidth: 160 }}
-                value={group}
-                onChange={setGroup}
-                options={[...new Set(items.map((i) => String(i.group)))].map(
-                  (v) => ({ label: v, value: v }),
-                )}
-              />
-            ),
-            onRefresh: () => void load(),
-          }}
-        >
-          <TablePanel
-            className="list-page-table"
-            bordered
-            sticky
-            scroll={{ x: "max-content" }}
-            rowKey="id"
-            pagination={false}
-            dataSource={items}
-            columns={normalizeListColumns<ResourceRecord>([
-              { title: t("system.settings.config.group"), dataIndex: "group" },
-              { title: t("common.name"), dataIndex: "name" },
-              { title: t("system.settings.config.key"), dataIndex: "key" },
-              {
-                title: t("system.settings.config.value"),
-                width: 220,
-                ellipsis: false,
-                render: (_, row) => renderValue(row),
-              },
-            ])}
-          />
-        </ListPagePanel>
-      </Card>
+      <Tabs
+        destroyOnHidden
+        items={[
+          {
+            key: "website",
+            label: t("system.settings.config.tabs.website"),
+            children: <ConfigGroupPanel groups={CONFIG_TAB_GROUPS.website} />,
+          },
+          {
+            key: "storage",
+            label: t("system.settings.config.tabs.storage"),
+            children: <StorageConfigPage />,
+          },
+          {
+            key: "mail",
+            label: t("system.settings.config.tabs.mail"),
+            children: <ConfigGroupPanel groups={CONFIG_TAB_GROUPS.mail} />,
+          },
+          {
+            key: "security",
+            label: t("system.settings.config.tabs.security"),
+            children: <ConfigGroupPanel groups={CONFIG_TAB_GROUPS.security} />,
+          },
+        ]}
+      />
     </Page>
   );
 }

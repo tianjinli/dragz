@@ -1,36 +1,104 @@
 package httpapi
 
 import (
-	"database/sql"
-	"errors"
-	"net"
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"dragz-admin/backend/internal/app"
+	"dragz-admin/backend/internal/pkg/ctxkey"
+	pkgi18n "dragz-admin/backend/internal/pkg/i18n"
+	"dragz-admin/backend/internal/pkg/ipgeo"
 	"dragz-admin/backend/internal/security"
+	"dragz-admin/backend/internal/store"
 )
-
-type createAPITokenRequest struct {
-	UserID      uint64   `json:"userId"`
-	Name        string   `json:"name"`
-	Scopes      []string `json:"scopes"`
-	IPAllowlist []string `json:"ipAllowlist"`
-	ExpiresAt   string   `json:"expiresAt"`
-}
 
 func listSessionsHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
 		page, pageSize := queryInt(query.Get("page"), 1), queryInt(query.Get("pageSize"), 20)
-		items, total, err := ctx.Auth.ListSessions(r.Context(), query.Get("keyword"), page, pageSize)
+		keyword := query.Get("keyword")
+		userID := queryUint64(query.Get("userId"))
+		var (
+			items []store.Session
+			total int64
+			err   error
+		)
+		if userID > 0 {
+			items, total, err = ctx.Auth.ListUserSessions(r.Context(), userID, keyword, page, pageSize)
+		} else {
+			var loginFrom, loginTo *time.Time
+			if value := strings.TrimSpace(query.Get("loginFrom")); value != "" {
+				parsed, parseErr := time.Parse(time.RFC3339, value)
+				if parseErr != nil {
+					fail(w, r, http.StatusBadRequest, 40001, "errors.bad_request")
+					return
+				}
+				loginFrom = &parsed
+			}
+			if value := strings.TrimSpace(query.Get("loginTo")); value != "" {
+				parsed, parseErr := time.Parse(time.RFC3339, value)
+				if parseErr != nil {
+					fail(w, r, http.StatusBadRequest, 40001, "errors.bad_request")
+					return
+				}
+				loginTo = &parsed
+			}
+			location := strings.TrimSpace(query.Get("location"))
+			var kinds []ipgeo.Kind
+			if location != "" {
+				labels := map[string]string{
+					ipgeo.LabelPrivate:     localized(r, ipgeo.LabelPrivate),
+					ipgeo.LabelLoopback:    localized(r, ipgeo.LabelLoopback),
+					ipgeo.LabelLinkLocal:   localized(r, ipgeo.LabelLinkLocal),
+					ipgeo.LabelUnspecified: localized(r, ipgeo.LabelUnspecified),
+				}
+				kinds = ipgeo.MatchKinds(location, labels)
+			}
+			items, total, err = ctx.Auth.ListSessions(r.Context(), store.OnlineUserFilter{
+				Username:      query.Get("username"),
+				DisplayName:   query.Get("displayName"),
+				IP:            query.Get("ip"),
+				LocationKinds: kinds,
+				LoginFrom:     loginFrom,
+				LoginTo:       loginTo,
+				Page:          page,
+				PageSize:      pageSize,
+			})
+		}
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.session_list_failed")
 			return
 		}
-		ok(w, r, map[string]any{"items": items, "total": total, "page": page, "pageSize": pageSize})
+		currentID, hasCurrent := currentRefreshSessionID(ctx, r)
+		if hasCurrent && userID > 0 {
+			found := false
+			for i := range items {
+				if items[i].ID == currentID {
+					found = true
+					break
+				}
+			}
+			if !found {
+				if current, err := ctx.Auth.SessionByID(r.Context(), currentID); err == nil && current.UserID == userID {
+					items = append([]store.Session{current}, items...)
+					total++
+				}
+			}
+		}
+		for i := range items {
+			items[i].Location = localizedStored(r, items[i].Location)
+			if hasCurrent && items[i].ID == currentID {
+				items[i].IsCurrent = true
+			}
+		}
+		payload := map[string]any{"items": items, "total": total, "page": page, "pageSize": pageSize}
+		if hasCurrent {
+			payload["currentSessionId"] = currentID
+		}
+		ok(w, r, payload)
 	}
 }
 
@@ -41,6 +109,10 @@ func revokeSessionHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.session_id_invalid")
 			return
 		}
+		if currentID, ok := currentRefreshSessionID(ctx, r); ok && currentID == id {
+			fail(w, r, http.StatusConflict, 40901, "errors.session_revoke_self")
+			return
+		}
 		if err := ctx.Auth.RevokeSession(r.Context(), id, "administrator_revoked"); err != nil {
 			fail(w, r, http.StatusNotFound, 40401, "errors.session_not_found")
 			return
@@ -49,110 +121,82 @@ func revokeSessionHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
-func listAPITokensHandler(ctx *app.Context) http.HandlerFunc {
+// revokeUserSessionsHandler force-logouts one account from the online-users
+// page. It stays under system:session:manage so operations staff need not hold
+// system:user:force-logout.
+func revokeUserSessionsHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		query := r.URL.Query()
-		page, pageSize := queryInt(query.Get("page"), 1), queryInt(query.Get("pageSize"), 20)
-		var userID *uint64
-		if value := queryUint64(query.Get("userId")); value > 0 {
-			userID = &value
-		}
-		var status *int8
-		if value := strings.TrimSpace(query.Get("status")); value != "" {
-			parsed, parseErr := strconv.ParseInt(value, 10, 8)
-			if parseErr != nil || (parsed != 0 && parsed != 1) {
-				fail(w, r, http.StatusBadRequest, 40001, "errors.token_status_invalid")
-				return
-			}
-			converted := int8(parsed)
-			status = &converted
-		}
-		items, total, err := ctx.Auth.ListAPITokens(r.Context(), query.Get("keyword"), userID, status, page, pageSize)
-		if err != nil {
-			fail(w, r, http.StatusInternalServerError, 50000, "errors.api_token_list_failed")
-			return
-		}
-		ok(w, r, map[string]any{"items": items, "total": total, "page": page, "pageSize": pageSize})
-	}
-}
-
-// createAPITokenHandler issues a ua_* token.
-//
-// scopes is a free-form JSON array. The admin token form types them as text,
-// not a fixed permission picker. To call /api/open/v1/*, include one or more of
-// open.me, open.tenant, and open.ping. "open" grants all three. "*" grants
-// every scope and stays limited to super administrators. requireOpenScope
-// checks these literals; they are not permission buttons.
-func createAPITokenHandler(ctx *app.Context) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var req createAPITokenRequest
-		if !decode(w, r, &req) {
-			return
-		}
-		req.Name = strings.TrimSpace(req.Name)
-		if req.Name == "" || len(req.Name) > 128 || len(req.Scopes) == 0 {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.api_token_fields_invalid")
-			return
-		}
-		if req.UserID == 0 {
-			req.UserID, _ = currentUserID(r.Context())
-		}
-		user, err := ctx.Auth.FindUserByID(r.Context(), req.UserID)
-		if errors.Is(err, sql.ErrNoRows) || user.Status != 1 {
-			fail(w, r, http.StatusBadRequest, 40002, "errors.api_token_user_invalid")
-			return
-		}
-		if err != nil {
-			fail(w, r, http.StatusInternalServerError, 50000, "errors.permission_load_failed")
-			return
-		}
-		permissions, err := ctx.Auth.PermissionCodes(r.Context(), req.UserID, user.IsSuperAdmin)
-		if err != nil || !scopesAllowed(req.Scopes, permissions, user.IsSuperAdmin) {
-			fail(w, r, http.StatusBadRequest, 40003, "errors.api_token_scope_exceeded")
-			return
-		}
-		for _, ip := range req.IPAllowlist {
-			if net.ParseIP(strings.TrimSpace(ip)) == nil {
-				fail(w, r, http.StatusBadRequest, 40004, "errors.api_token_ip_invalid")
-				return
-			}
-		}
-		var expiresAt *time.Time
-		if strings.TrimSpace(req.ExpiresAt) != "" {
-			value, parseErr := time.Parse(time.RFC3339, req.ExpiresAt)
-			if parseErr != nil || !value.After(time.Now()) {
-				fail(w, r, http.StatusBadRequest, 40005, "errors.api_token_expires_invalid")
-				return
-			}
-			expiresAt = &value
-		}
-		plainToken, tokenHash, err := security.NewAPIToken()
-		if err != nil {
-			fail(w, r, http.StatusInternalServerError, 50000, "errors.api_token_generate_failed")
-			return
-		}
-		id, err := ctx.Auth.CreateAPIToken(r.Context(), req.UserID, req.Name, plainToken[:11], tokenHash, req.Scopes, req.IPAllowlist, expiresAt)
-		if err != nil {
-			fail(w, r, http.StatusInternalServerError, 50000, "errors.api_token_save_failed")
-			return
-		}
-		ok(w, r, map[string]any{"id": id, "token": plainToken, "shownOnce": true})
-	}
-}
-
-func revokeAPITokenHandler(ctx *app.Context) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		id, valid := pathID(r)
+		userID, valid := pathID(r)
 		if !valid {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.api_token_id_invalid")
+			fail(w, r, http.StatusBadRequest, 40001, "errors.user_id_invalid")
 			return
 		}
-		if err := ctx.Auth.RevokeAPIToken(r.Context(), id, nil); err != nil {
-			fail(w, r, http.StatusNotFound, 40401, "errors.api_token_not_found")
+		if operatorID, ok := currentUserID(r.Context()); ok && operatorID == userID {
+			fail(w, r, http.StatusConflict, 40901, "errors.session_force_logout_self")
+			return
+		}
+		if err := ctx.Auth.ForceLogoutUser(r.Context(), userID); err != nil {
+			fail(w, r, http.StatusNotFound, 40401, "errors.session_not_found")
 			return
 		}
 		ok(w, r, map[string]bool{"success": true})
 	}
+}
+
+type revokeSessionsRequest struct {
+	IDs []uint64 `json:"ids"`
+}
+
+func revokeSessionsBatchHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req revokeSessionsRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		if len(req.IDs) == 0 {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.session_ids_invalid")
+			return
+		}
+		if currentID, ok := currentRefreshSessionID(ctx, r); ok {
+			for _, id := range req.IDs {
+				if id == currentID {
+					fail(w, r, http.StatusConflict, 40901, "errors.session_revoke_self")
+					return
+				}
+			}
+		}
+		revoked, err := ctx.Auth.RevokeSessions(r.Context(), req.IDs, "administrator_revoked")
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.session_batch_revoke_failed")
+			return
+		}
+		ok(w, r, map[string]any{"success": true, "revoked": revoked})
+	}
+}
+
+// currentRefreshSessionID resolves the caller's live refresh-token row.
+// Prefer the refresh cookie when the browser sends it to /api/system/*; otherwise
+// fall back to the access JWT sid claim so 令牌列表 can still mark isCurrent.
+func currentRefreshSessionID(ctx *app.Context, r *http.Request) (uint64, bool) {
+	if cookie, err := r.Cookie(ctx.Config.RefreshCookieName); err == nil && strings.TrimSpace(cookie.Value) != "" {
+		session, err := ctx.Auth.FindRefreshSession(r.Context(), security.HashOpaqueToken(cookie.Value))
+		if err == nil && !session.RevokedAt.Valid {
+			return session.ID, true
+		}
+	}
+	header := strings.TrimSpace(r.Header.Get("Authorization"))
+	if len(header) < 8 || !strings.EqualFold(header[:7], "Bearer ") {
+		return 0, false
+	}
+	claims, err := ctx.Tokens.ValidateAccess(strings.TrimSpace(header[7:]))
+	if err != nil || claims.SessionID == 0 {
+		return 0, false
+	}
+	session, err := ctx.Auth.FindRefreshSessionByID(r.Context(), claims.SessionID)
+	if err != nil || session.RevokedAt.Valid {
+		return 0, false
+	}
+	return session.ID, true
 }
 
 func listLoginLogsHandler(ctx *app.Context) http.HandlerFunc {
@@ -164,7 +208,33 @@ func listLoginLogsHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.success_flag_invalid")
 			return
 		}
-		items, total, err := ctx.Auth.ListLoginLogs(r.Context(), query.Get("keyword"), success, page, pageSize)
+		var loginFrom, loginTo *time.Time
+		if value := strings.TrimSpace(query.Get("loginFrom")); value != "" {
+			parsed, parseErr := time.Parse(time.RFC3339, value)
+			if parseErr != nil {
+				fail(w, r, http.StatusBadRequest, 40001, "errors.bad_request")
+				return
+			}
+			loginFrom = &parsed
+		}
+		if value := strings.TrimSpace(query.Get("loginTo")); value != "" {
+			parsed, parseErr := time.Parse(time.RFC3339, value)
+			if parseErr != nil {
+				fail(w, r, http.StatusBadRequest, 40001, "errors.bad_request")
+				return
+			}
+			loginTo = &parsed
+		}
+		items, total, err := ctx.Auth.ListLoginLogs(r.Context(), store.LoginLogFilter{
+			Keyword:     query.Get("keyword"),
+			Username:    query.Get("username"),
+			IP:          query.Get("ip"),
+			Success:     success,
+			CreatedFrom: loginFrom,
+			CreatedTo:   loginTo,
+			Page:        page,
+			PageSize:    pageSize,
+		})
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.login_log_list_failed")
 			return
@@ -173,9 +243,132 @@ func listLoginLogsHandler(ctx *app.Context) http.HandlerFunc {
 		// plain text, which localizedStored() returns unchanged.
 		for i := range items {
 			items[i].FailureReason = localizedStored(r, items[i].FailureReason)
+			items[i].Location = localizedStored(r, items[i].Location)
 		}
 		ok(w, r, map[string]any{"items": items, "total": total, "page": page, "pageSize": pageSize})
 	}
+}
+
+// operationLabelLoader is the store surface needed to label audit rows.
+// AuthRepository implements it; the interface keeps the mapping testable.
+type operationLabelLoader interface {
+	translationLoader
+	RouteLabels(ctx context.Context) ([]store.RouteLabel, error)
+}
+
+// permLabel is one permission code plus its display name (source text, then
+// overwritten by perm.<code> translations when the request language differs).
+type permLabel struct {
+	Code string
+	Name string
+}
+
+// localizeOperationLogRows resolves a readable operation label for each audit
+// row from the recorded permission code only: perm.<permission> supplies the
+// request-language text and the button's stored Chinese name is the
+// source-language fallback. Rows without permission (or with an unknown code
+// and no translation) leave OperationContent empty — method/path stay on the
+// row but are not used as a display fallback.
+func localizeOperationLogRows(r *http.Request, loader operationLabelLoader, items []store.OperationLog) []store.OperationLog {
+	if len(items) == 0 {
+		return items
+	}
+	sourceByCode := map[string]string{}
+	if routes, err := loader.RouteLabels(r.Context()); err == nil {
+		for _, route := range routes {
+			if route.Code == "" {
+				continue
+			}
+			if _, ok := sourceByCode[route.Code]; !ok {
+				sourceByCode[route.Code] = route.Name
+			}
+		}
+	}
+	seen := map[string]struct{}{}
+	labels := make([]permLabel, 0)
+	for _, item := range items {
+		code := strings.TrimSpace(item.Permission)
+		if code == "" {
+			continue
+		}
+		if _, ok := seen[code]; ok {
+			continue
+		}
+		seen[code] = struct{}{}
+		labels = append(labels, permLabel{Code: code, Name: sourceByCode[code]})
+	}
+	labels = localizePreset(r, loader, labels,
+		func(label permLabel) []string { return []string{"perm." + label.Code} },
+		func(label *permLabel, values map[string]string) {
+			if value, ok := values["perm."+label.Code]; ok {
+				label.Name = value
+			}
+		})
+	labelByCode := make(map[string]string, len(labels))
+	for _, label := range labels {
+		labelByCode[label.Code] = label.Name
+	}
+	for i := range items {
+		code := strings.TrimSpace(items[i].Permission)
+		if code == "" {
+			items[i].OperationContent = ""
+			continue
+		}
+		items[i].OperationContent = labelByCode[code]
+	}
+	return items
+}
+
+// permissionCodesMatchingOperation maps the 操作日志 操作内容 search text onto
+// the permission codes a row could display for it: the request-language
+// perm.<code> label, the button's stored source name, or the raw code itself.
+// The candidate set is every perm.* locale key plus every RouteLabels code.
+func permissionCodesMatchingOperation(r *http.Request, loader operationLabelLoader, text string) []string {
+	translator, _ := r.Context().Value(ctxkey.Translator).(*pkgi18n.Translator)
+	needle := strings.ToLower(strings.TrimSpace(text))
+	if needle == "" {
+		return nil
+	}
+	sourceByCode := map[string]string{}
+	if routes, err := loader.RouteLabels(r.Context()); err == nil {
+		for _, route := range routes {
+			if route.Code == "" {
+				continue
+			}
+			if _, ok := sourceByCode[route.Code]; !ok {
+				sourceByCode[route.Code] = route.Name
+			}
+		}
+	}
+	codes := make(map[string]struct{}, len(sourceByCode))
+	for code := range sourceByCode {
+		codes[code] = struct{}{}
+	}
+	if translator != nil {
+		for _, id := range translator.IDs("perm.") {
+			code := strings.TrimPrefix(id, "perm.")
+			if code != "" {
+				codes[code] = struct{}{}
+			}
+		}
+	}
+	matches := make([]string, 0, len(codes))
+	for code := range codes {
+		if strings.Contains(strings.ToLower(code), needle) {
+			matches = append(matches, code)
+			continue
+		}
+		if source := sourceByCode[code]; source != "" && strings.Contains(strings.ToLower(source), needle) {
+			matches = append(matches, code)
+			continue
+		}
+		if translator != nil && translator.Has("perm."+code) {
+			if strings.Contains(strings.ToLower(translator.T(r, "perm."+code)), needle) {
+				matches = append(matches, code)
+			}
+		}
+	}
+	return matches
 }
 
 func listOperationLogsHandler(ctx *app.Context) http.HandlerFunc {
@@ -187,46 +380,54 @@ func listOperationLogsHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.success_flag_invalid")
 			return
 		}
-		items, total, err := ctx.Auth.ListOperationLogs(r.Context(), query.Get("keyword"), query.Get("module"), success, page, pageSize)
+		var createdFrom, createdTo *time.Time
+		if value := strings.TrimSpace(query.Get("createdFrom")); value != "" {
+			parsed, parseErr := time.Parse(time.RFC3339, value)
+			if parseErr != nil {
+				fail(w, r, http.StatusBadRequest, 40001, "errors.bad_request")
+				return
+			}
+			createdFrom = &parsed
+		}
+		if value := strings.TrimSpace(query.Get("createdTo")); value != "" {
+			parsed, parseErr := time.Parse(time.RFC3339, value)
+			if parseErr != nil {
+				fail(w, r, http.StatusBadRequest, 40001, "errors.bad_request")
+				return
+			}
+			createdTo = &parsed
+		}
+		var permissions []string
+		if operation := strings.TrimSpace(query.Get("operation")); operation != "" {
+			permissions = permissionCodesMatchingOperation(r, ctx.Auth, operation)
+			if len(permissions) == 0 {
+				// Nothing the label search could match: return an empty page
+				// instead of an unfiltered one.
+				ok(w, r, map[string]any{"items": []store.OperationLog{}, "total": int64(0), "page": page, "pageSize": pageSize})
+				return
+			}
+		}
+		items, total, err := ctx.Auth.ListOperationLogs(r.Context(), store.OperationLogFilter{
+			Keyword:     query.Get("keyword"),
+			Module:      query.Get("module"),
+			Username:    query.Get("username"),
+			IP:          query.Get("ip"),
+			Success:     success,
+			Permissions: permissions,
+			CreatedFrom: createdFrom,
+			CreatedTo:   createdTo,
+			Page:        page,
+			PageSize:    pageSize,
+		})
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.oper_log_list_failed")
 			return
 		}
-		ok(w, r, map[string]any{"items": items, "total": total, "page": page, "pageSize": pageSize})
-	}
-}
-
-func listErrorLogsHandler(ctx *app.Context) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		query := r.URL.Query()
-		page, pageSize := queryInt(query.Get("page"), 1), queryInt(query.Get("pageSize"), 20)
-		resolved, valid := optionalBool(query.Get("resolved"))
-		if !valid {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.handled_flag_invalid")
-			return
-		}
-		items, total, err := ctx.Auth.ListErrorLogs(r.Context(), query.Get("keyword"), resolved, page, pageSize)
-		if err != nil {
-			fail(w, r, http.StatusInternalServerError, 50000, "errors.error_log_list_failed")
-			return
+		items = localizeOperationLogRows(r, ctx.Auth, items)
+		for i := range items {
+			items[i].Location = localizedStored(r, items[i].Location)
 		}
 		ok(w, r, map[string]any{"items": items, "total": total, "page": page, "pageSize": pageSize})
-	}
-}
-
-func resolveErrorLogHandler(ctx *app.Context) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		id, valid := pathID(r)
-		if !valid {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.error_log_id_invalid")
-			return
-		}
-		userID, _ := currentUserID(r.Context())
-		if err := ctx.Auth.ResolveErrorLog(r.Context(), id, userID); err != nil {
-			fail(w, r, http.StatusConflict, 40901, "errors.error_log_handled")
-			return
-		}
-		ok(w, r, map[string]bool{"success": true})
 	}
 }
 
@@ -237,26 +438,4 @@ func optionalBool(value string) (*bool, bool) {
 	}
 	parsed, err := strconv.ParseBool(value)
 	return &parsed, err == nil
-}
-
-func scopesAllowed(scopes, permissions []string, superAdmin bool) bool {
-	available := make(map[string]struct{}, len(permissions))
-	for _, permission := range permissions {
-		available[permission] = struct{}{}
-	}
-	for _, scope := range scopes {
-		if strings.TrimSpace(scope) == "" {
-			return false
-		}
-		if scope == "*" && superAdmin {
-			continue
-		}
-		if isOpenScopeLiteral(scope) {
-			continue
-		}
-		if _, exists := available[scope]; !exists {
-			return false
-		}
-	}
-	return true
 }

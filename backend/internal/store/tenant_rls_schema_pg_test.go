@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -158,6 +159,58 @@ func seedTenantFixtures(t *testing.T, ctx context.Context, db *DB, tenantA, tena
 		t.Fatalf("commit seed: %v", err)
 	}
 	return userA, userB
+}
+
+// TestDepartmentChildUsesSessionTenant guards the trigger ordering bug that
+// made every "new child department" fail with 50000: trg_department_parent_tenant
+// sorts before trg_fill_tenant_id, so the parent check used to compare against
+// NEW.tenant_id = NULL instead of the tenant installed on the transaction.
+func TestDepartmentChildUsesSessionTenant(t *testing.T) {
+	appDSN := os.Getenv("DRAGZ_VERIFY_DSN")
+	platformDSN := os.Getenv("DRAGZ_VERIFY_PLATFORM_DSN")
+	if appDSN == "" || platformDSN == "" {
+		t.Skip("DRAGZ_VERIFY_DSN and DRAGZ_VERIFY_PLATFORM_DSN not set; skipping the real-table child-department test")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	appDB, err := OpenPostgres(appDSN)
+	if err != nil {
+		t.Fatalf("open application role: %v", err)
+	}
+	t.Cleanup(func() { _ = appDB.Close() })
+	platformDB, err := OpenPostgres(platformDSN)
+	if err != nil {
+		t.Fatalf("open platform role: %v", err)
+	}
+	t.Cleanup(func() { _ = platformDB.Close() })
+
+	const tenant = uint64(990903)
+	userA, userB := seedTenantFixtures(t, ctx, platformDB, tenant, tenant+1)
+	t.Cleanup(func() { cleanupTenantFixtures(ctx, platformDB, tenant, tenant+1, userA, userB) })
+
+	txCtx := ctxkey.WithTenantID(ctx, tenant)
+	tx, err := appDB.BeginTx(txCtx, nil)
+	if err != nil {
+		t.Fatalf("begin tenant tx: %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	stamp := time.Now().UnixNano()
+	parentCode := fmt.Sprintf("dept-parent-%d", stamp)
+	childCode := fmt.Sprintf("dept-child-%d", stamp)
+	var parentID uint64
+	if err := tx.QueryRowContext(txCtx, `
+INSERT INTO sys_department (parent_id, ancestors, code, name, status)
+VALUES (0, '0', $1, $1, 1) RETURNING id`, parentCode).Scan(&parentID); err != nil {
+		t.Fatalf("insert parent department: %v", err)
+	}
+	if _, err := tx.ExecContext(txCtx, `
+INSERT INTO sys_department (parent_id, ancestors, code, name, status)
+VALUES ($1::bigint, '0,' || $1::text, $2, $2, 1)`, parentID, childCode); err != nil {
+		t.Fatalf("insert child department: %v", err)
+	}
 }
 
 func cleanupTenantFixtures(ctx context.Context, db *DB, tenantA, tenantB, userA, userB uint64) {

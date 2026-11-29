@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	sqlcstore "dragz-admin/backend/internal/store/sqlc"
@@ -19,14 +18,6 @@ type TenantMembership struct {
 	Code             string
 	Name             string
 	PlatformOperator bool
-}
-
-// OpenTenant is the current-tenant view served by GET /api/open/v1/tenant.
-type OpenTenant struct {
-	ID     uint64
-	Code   string
-	Name   string
-	Status int16
 }
 
 // OutboxEvent is one unpublished row from sys_outbox.
@@ -50,9 +41,6 @@ type TenantRepository struct {
 	// subdomains. Set once at startup via SetBaseDomain.
 	baseDomain string
 
-	colMu      sync.Mutex
-	colChecked bool
-	colExists  bool
 }
 
 // NewTenantRepository binds the tenant queries to a database handle.
@@ -122,16 +110,6 @@ func (r *TenantRepository) FirstForUser(ctx context.Context, userID uint64) (Ten
 		return nil
 	})
 	return out, err
-}
-
-// GetOpenTenant reads one non-deleted tenant by id. The request transaction
-// is already limited by row-level security, so the caller only sees their tenant.
-func (r *TenantRepository) GetOpenTenant(ctx context.Context, tenantID uint64) (OpenTenant, error) {
-	row, err := r.q(ctx).GetOpenTenant(ctx, int64(tenantID))
-	if err != nil {
-		return OpenTenant{}, err
-	}
-	return OpenTenant{ID: uint64(row.ID), Code: row.Code, Name: row.Name, Status: row.Status}, nil
 }
 
 // EntitlementEnabled reports whether the tenant may use featureKey.
@@ -387,47 +365,6 @@ func clipRunes(s string, max int) string {
 		n++
 	}
 	return s
-}
-
-// APITokenTenantID reads sys_api_token.tenant_id when that column exists.
-// The bool is false when the column is absent; the caller should then use
-// the user's first membership. A present column whose value is 0 is returned
-// as 0 with the bool true, which has the same fallback.
-func (r *TenantRepository) APITokenTenantID(ctx context.Context, tokenID uint64) (uint64, bool, error) {
-	exists, err := r.apiTokenHasTenantID(ctx)
-	if err != nil || !exists {
-		return 0, false, err
-	}
-	var id uint64
-	err = r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		return tx.QueryRowContext(ctx, `SELECT tenant_id FROM sys_api_token WHERE id = $1`, tokenID).Scan(&id)
-	})
-	if err != nil {
-		return 0, true, err
-	}
-	return id, true, nil
-}
-
-func (r *TenantRepository) apiTokenHasTenantID(ctx context.Context) (bool, error) {
-	r.colMu.Lock()
-	defer r.colMu.Unlock()
-	if r.colChecked {
-		return r.colExists, nil
-	}
-	var exists bool
-	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		return tx.QueryRowContext(ctx, `
-SELECT EXISTS (
-  SELECT 1 FROM information_schema.columns
-  WHERE table_name = 'sys_api_token' AND column_name = 'tenant_id'
-)`).Scan(&exists)
-	})
-	if err != nil {
-		return false, err
-	}
-	r.colChecked = true
-	r.colExists = exists
-	return exists, nil
 }
 
 func membershipFrom(id int64, code, name string, operator bool) TenantMembership {

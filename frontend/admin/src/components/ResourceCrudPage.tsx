@@ -1,4 +1,5 @@
 import { ListPagePanel } from "@/components/ListPagePanel";
+import { resolveSearchDateRangeValue } from "@/components/searchDateRange";
 import {
   useCallback,
   useEffect,
@@ -34,8 +35,12 @@ import {
 } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import {
-  CircleHelp,
-  GripVertical,
+  disabledDateBefore,
+  disabledTimeBefore,
+  isBeforeMinFromNow,
+  minDateTimeFromNow,
+} from "@/utils/datetime-constraints";
+import {
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
@@ -58,11 +63,20 @@ import {
 import { hasAccessByCodes } from "@/stores/access";
 import { usePreferencesStore } from "@/stores/preferences";
 import { normalizeListColumns } from "@/utils/table-columns";
+import { hasRichTextContent, sanitizeRichText } from "@/utils/rich-text";
 import { iconNode } from "@/router/menu-utils";
+import {
+  formFieldPlaceholder,
+  formFieldTooltip,
+  formFieldValueEmpty,
+  type FormFieldPlaceholderKind,
+  ValidatedFormItem,
+} from "./FormItemLabel";
 import { FormDrawer } from "./FormDrawer";
 import { IconPicker } from "./IconPicker";
 import { NumberStepper } from "./NumberStepper";
 import { Page } from "./Page";
+import { RichTextEditor } from "./RichTextEditor";
 import { StorageImageUpload } from "./StorageImageUpload";
 import { TablePanel } from "./TablePanel";
 import {
@@ -72,6 +86,8 @@ import {
 } from "./TableActionGroup";
 
 const EMPTY_FILTERS: Record<string, unknown> = {};
+const EMPTY_ROW_ACTIONS: RowAction[] = [];
+const EMPTY_SEARCH_FILTERS: SearchFilterConfig[] = [];
 const DEFAULT_SIDE_PANEL_WIDTH = 242;
 const MIN_SIDE_PANEL_WIDTH = 180;
 const MAX_SIDE_PANEL_WIDTH = 560;
@@ -80,33 +96,6 @@ export const STATUS_OPTIONS = (): SelectOption[] => [
   { label: i18n.t("common.enabled"), value: 1 },
   { label: i18n.t("crud.disabled"), value: 0 },
 ];
-
-/**
- * A label that carries a click-to-open hint. The icon lives inside the label so
- * the rule belongs to the field name; a placeholder is too narrow to hold a
- * sentence and would crowd out the example value.
- */
-function fieldLabel(
-  label: string,
-  hint: string | undefined,
-  hintLabel: string,
-): ReactNode {
-  if (!hint) return label;
-  return (
-    <span className="form-label-with-hint">
-      <span>{label}</span>
-      <Tooltip placement="top" title={hint} trigger="click">
-        <button
-          aria-label={hintLabel}
-          className="form-label-hint"
-          type="button"
-        >
-          <CircleHelp aria-hidden size={14} />
-        </button>
-      </Tooltip>
-    </span>
-  );
-}
 
 export interface SelectOption {
   className?: string;
@@ -144,6 +133,7 @@ export type FieldType =
   | "input"
   | "number"
   | "password"
+  | "rich-text"
   | "select"
   | "switch"
   | "textarea"
@@ -156,6 +146,7 @@ function asDayjs(value: unknown): Dayjs | undefined {
   const parsed = dayjs(value as string | number | Date);
   return parsed.isValid() ? parsed : undefined;
 }
+
 export interface FieldConfig {
   allowClear?: boolean;
   dependencies?: string[];
@@ -190,6 +181,17 @@ export interface FieldConfig {
   placeholder?: string;
   remoteSearch?: boolean;
   required?: boolean;
+  /** Keep required fixed-option selects as a dropdown instead of a segmented control. */
+  selectAsDropdown?: boolean;
+  /** Select / TreeSelect: allow typing to filter options (default true). */
+  showSearch?: boolean;
+  /**
+   * Datetime fields only: earliest selectable time is now + N minutes
+   * (disabledDate / disabledTime + form validation).
+   */
+  minFromNowMinutes?: number;
+  /** Hide the picker's "Today / 此刻" shortcut when set to false. */
+  showToday?: boolean;
   rules?: FormRule[] | ((context: FieldRulesContext) => FormRule[]);
   /**
    * Renders a control inside the text field's trailing slot — e.g. the translate
@@ -199,6 +201,10 @@ export interface FieldConfig {
    */
   suffix?: (context: FieldSuffixContext) => ReactNode;
   treeTitleRender?: (node: SelectTreeNode) => ReactNode;
+  /** Show checkboxes in the tree dropdown; defaults to true when `mode` is multiple. */
+  treeCheckable?: boolean;
+  /** When checkable, parent and child selections do not cascade. */
+  treeCheckStrictly?: boolean;
   type?: FieldType;
   /**
    * Render as this control while creating, and as `type` while editing — e.g. a
@@ -208,6 +214,35 @@ export interface FieldConfig {
   /** Hide the field based on current form values (re-evaluated via dependencies). */
   visibleWhen?: (getFieldValue: (name: string) => unknown) => boolean;
 }
+
+/** Choose 请输入 vs 请选择 for CRUD fields that omit an explicit placeholder. */
+function fieldPlaceholderKind(
+  type: FieldType | undefined,
+): FormFieldPlaceholderKind | null {
+  if (
+    type === "switch" ||
+    type === "segmented" ||
+    type === "image" ||
+    type === "icon"
+  ) {
+    return null;
+  }
+  if (type === "select" || type === "tree-select" || type === "datetime") {
+    return "select";
+  }
+  return "input";
+}
+
+function resolveFieldPlaceholder(
+  field: FieldConfig,
+  type: FieldType | undefined,
+): string | undefined {
+  if (field.placeholder) return field.placeholder;
+  const kind = fieldPlaceholderKind(type);
+  if (!kind) return undefined;
+  return formFieldPlaceholder(field.label, kind);
+}
+
 export interface ColumnConfig {
   align?: "center" | "left" | "right";
   dataIndex: string;
@@ -228,14 +263,19 @@ export interface ColumnConfig {
 export interface SearchFilterConfig {
   key: string;
   label: string;
-  options: SelectOption[];
+  options?: SelectOption[];
   placeholder?: string;
   width?: number;
-  /** Render a date-range picker instead of a select. The staged value is an
-   *  ISO string `start|end`; `onApply` turns it into two RFC3339 filters. */
-  type?: "dateRange";
+  /** Render a date-range picker or a text input instead of a select. Text
+   * filters match substrings; date ranges stage an ISO `start|end` value. */
+  type?: "dateRange" | "text";
+  /** For text filters, row fields matched against the value. Defaults to [key]. */
+  matchKeys?: string[];
   /** Query-param keys written for the lower / upper bounds of a date range. */
   rangeKeys?: [string, string];
+  /** For date ranges, prevent typing dates directly — calendar selection only.
+   * Defaults to true for search filters (picker opens as one control). */
+  inputReadOnly?: boolean;
 }
 export interface RowAction {
   danger?: boolean;
@@ -277,6 +317,10 @@ interface Props {
   listClassName?: string;
   /** When true, edit loads GET `${endpoint}/:id` and fills the form from detail. */
   loadDetailOnEdit?: boolean;
+  /** Merge extra fields into the edit record before the drawer opens (e.g. grant-side data). */
+  enrichRecordOnEdit?: (
+    record: ResourceRecord,
+  ) => Promise<ResourceRecord>;
   /** Map API record values into form fields (e.g. bytes → MB). */
   mapRecordValues?: (
     values: Record<string, unknown>,
@@ -332,6 +376,12 @@ interface Props {
   title: string;
   tree?: boolean;
   updateCode: string;
+  /** Per-row guard that greys out the built-in edit button (e.g. published rows are read-only). */
+  updateDisabled?: (row: ResourceRecord) => boolean;
+  /** Skip the built-in enabled/disabled status filter (string-status lists filter via extraSearchFilters). */
+  hideStatusFilter?: boolean;
+  /** Render every row action as an icon instead of collapsing extras into 「更多」. Defaults on. */
+  actionsShowAll?: boolean;
 }
 
 function mapStatusInPlace(
@@ -451,6 +501,7 @@ function recordMatchesFilters(
   statusFilter: number | undefined,
   filters: Record<string, unknown>,
   keys: readonly string[] = DEFAULT_SEARCH_KEYS,
+  textFilters: readonly SearchFilterConfig[] = [],
 ): boolean {
   if (!recordMatchesKeyword(item, keyword, keys)) return false;
   if (
@@ -458,13 +509,18 @@ function recordMatchesFilters(
     Number(item.status) !== statusFilter
   )
     return false;
-  return Object.entries(filters).every(
-    ([key, value]) =>
-      value === undefined ||
-      value === null ||
-      value === "" ||
-      String(item[key] ?? "") === String(value),
-  );
+  return Object.entries(filters).every(([key, value]) => {
+    if (value === undefined || value === null || value === "") return true;
+    const textFilter = textFilters.find((filter) => filter.key === key);
+    if (!textFilter) return String(item[key] ?? "") === String(value);
+    const needle = String(value).trim().toLowerCase();
+    if (!needle) return true;
+    return (textFilter.matchKeys ?? [key]).some((field) =>
+      String(item[field] ?? "")
+        .toLowerCase()
+        .includes(needle),
+    );
+  });
 }
 
 function localFilterItems(
@@ -474,6 +530,7 @@ function localFilterItems(
   filters: Record<string, unknown>,
   parentKey: string,
   keys: readonly string[] = DEFAULT_SEARCH_KEYS,
+  textFilters: readonly SearchFilterConfig[] = [],
 ): ResourceRecord[] {
   const hasFilters =
     keyword.trim() ||
@@ -486,7 +543,16 @@ function localFilterItems(
   const byID = new Map(items.map((item) => [Number(item.id), item]));
   const included = new Set<number>();
   items.forEach((item) => {
-    if (!recordMatchesFilters(item, keyword, statusFilter, filters, keys))
+    if (
+      !recordMatchesFilters(
+        item,
+        keyword,
+        statusFilter,
+        filters,
+        keys,
+        textFilters,
+      )
+    )
       return;
     let current: ResourceRecord | undefined = item;
     while (current) {
@@ -508,6 +574,19 @@ export interface SelectTreeNode {
   title?: ReactNode;
   value: string | number;
 }
+/** Flat id list from TreeSelect values (plain ids or labelInValue with treeCheckStrictly). */
+export function normalizeTreeSelectIds(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (item != null && typeof item === "object" && "value" in item) {
+        return Number((item as { value: unknown }).value);
+      }
+      return Number(item);
+    })
+    .filter((id) => Number.isFinite(id) && id > 0);
+}
+
 function buildSelectTree(
   items: SelectOption[],
   parentId = 0,
@@ -547,19 +626,20 @@ export function ResourceCrudPage({
   deleteDisabled,
   description,
   endpoint,
-  extraSearchFilters = [],
+  extraSearchFilters = EMPTY_SEARCH_FILTERS,
   fields,
   hideCreate = false,
   hideDelete = false,
   listClassName,
   loadDetailOnEdit = false,
+  enrichRecordOnEdit,
   mapRecordValues,
   mapSubmitValues,
   onDelete,
   paged = false,
   parentKey = "parentId",
   protectedField = "isSystem",
-  rowActions = [],
+  rowActions = EMPTY_ROW_ACTIONS,
   rowLabel,
   searchMode = "auto",
   searchKeys = DEFAULT_SEARCH_KEYS,
@@ -570,6 +650,9 @@ export function ResourceCrudPage({
   title,
   tree = false,
   updateCode,
+  updateDisabled,
+  hideStatusFilter = false,
+  actionsShowAll = true,
 }: Props) {
   const { t } = useTranslation();
   const [sidePanelCollapsed, setSidePanelCollapsed] = useState(false);
@@ -601,6 +684,8 @@ export function ResourceCrudPage({
   const [searchFilterValues, setSearchFilterValues] = useState<
     Record<string, unknown>
   >({});
+  /** Bumped on reset so RangePicker remounts and cannot keep a stale display. */
+  const [searchFilterEpoch, setSearchFilterEpoch] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(
     usePreferencesStore.getState().preferences.custom.defaultTableSize,
@@ -649,10 +734,11 @@ export function ResourceCrudPage({
                 ),
               ),
               searchKeys,
+              extraSearchFilters,
             ),
           )
         : items,
-    [filterValues, isLocalSearch, items, keyword, searchKeys, sourceItems, statusFilter],
+    [extraSearchFilters, filterValues, isLocalSearch, items, keyword, searchKeys, sourceItems, statusFilter],
   );
   const activeFilters = filterValues;
   const remoteKeyword =
@@ -711,10 +797,12 @@ export function ResourceCrudPage({
       filterValues,
       parentKey,
       searchKeys,
+      extraSearchFilters,
     );
     setItems(tree ? buildTree(filtered, parentKey) : filtered);
     setTotal(filtered.length);
   }, [
+    extraSearchFilters,
     filterValues,
     isLocalSearch,
     keyword,
@@ -754,6 +842,7 @@ export function ResourceCrudPage({
         const field = fields.find((item) => item.key === key);
         if (
           !field?.required ||
+          field.selectAsDropdown ||
           field.type !== "select" ||
           field.remoteSearch ||
           field.mode ||
@@ -761,10 +850,46 @@ export function ResourceCrudPage({
           !available.length
         )
           return;
+        // Hidden fields (e.g. notice targetType on announcements) must keep
+        // their defaults — adopting the first option would dirty the drawer.
+        if (
+          field.visibleWhen &&
+          !field.visibleWhen((name) => form.getFieldValue(name))
+        )
+          return;
         const current = form.getFieldValue(key);
         const stillOffered = available.some((item) => item.value === current);
-        if (current == null || !stillOffered)
-          form.setFieldValue(key, available[0].value);
+        if (current != null && stillOffered) return;
+        const next = available[0].value;
+        form.setFieldValue(key, next);
+        // Keep FormDrawer's initialValues baseline in sync: antd 6 treats
+        // setFieldValue as touched, so the guard compares values, not touch.
+        // When the segmented type switches after a parent change, carry the
+        // current parent into createOverrides so the keyed form remount keeps
+        // the tree selection the operator just made.
+        const parentSnapshot =
+          key === "type" ? form.getFieldValue(parentKey) : undefined;
+        if (editing) {
+          setEditing((prev) =>
+            !prev || Object.is(prev[key], next) ? prev : { ...prev, [key]: next },
+          );
+        } else {
+          setCreateOverrides((prev) => {
+            const nextOverrides: Record<string, unknown> = { ...prev, [key]: next };
+            if (
+              key === "type" &&
+              parentSnapshot != null &&
+              parentSnapshot !== ""
+            ) {
+              nextOverrides[parentKey] = parentSnapshot;
+            }
+            return Object.is(prev[key], next) &&
+              (key !== "type" ||
+                Object.is(prev[parentKey], parentSnapshot))
+              ? prev
+              : nextOverrides;
+          });
+        }
       });
     });
   }, [
@@ -781,14 +906,23 @@ export function ResourceCrudPage({
     (record: ResourceRecord) => {
       const values: Record<string, unknown> = { ...defaults, ...record };
       fields.forEach((field) => {
-        if (field.type === "switch" && field.numeric)
-          values[field.key] = Number(values[field.key] ?? 0) === 1;
+        // Always coerce switches to boolean so 0/1 from the API cannot look
+        // like an edit against Switch's true/false store values.
+        if (field.type === "switch")
+          values[field.key] = field.numeric
+            ? Number(values[field.key] ?? 0) === 1
+            : Boolean(values[field.key]);
         if (field.type === "password") {
           const secret = values[field.key];
           if (secret === "********" || secret == null) values[field.key] = "";
         }
         if (field.type === "datetime") {
           values[field.key] = asDayjs(values[field.key])?.second(0).millisecond(0);
+        }
+        if (field.type === "rich-text") {
+          values[field.key] = hasRichTextContent(values[field.key])
+            ? sanitizeRichText(values[field.key])
+            : "";
         }
         if (
           (field.type === "select" || field.type === "tree-select") &&
@@ -805,7 +939,16 @@ export function ResourceCrudPage({
             values[field.key] = undefined;
         }
       });
-      return mapRecordValues ? mapRecordValues(values, record) : values;
+      const mapped = mapRecordValues ? mapRecordValues(values, record) : values;
+      // Only form fields belong in the drawer baseline — record meta (id,
+      // status, publisherName, …) would otherwise always look like an edit.
+      const keys = new Set([
+        ...fields.map((field) => field.key),
+        ...Object.keys(defaults),
+      ]);
+      return Object.fromEntries(
+        [...keys].map((key) => [key, mapped[key]]),
+      );
     },
     [defaults, fields, mapRecordValues, parentKey],
   );
@@ -813,12 +956,40 @@ export function ResourceCrudPage({
     if (!editing) return undefined;
     return normalizeFormValues(editing);
   }, [editing, normalizeFormValues]);
+  const fillMinFromNowDefaults = useCallback(
+    (values: Record<string, unknown>) => {
+      const next = { ...values };
+      fields.forEach((field) => {
+        if (
+          field.type !== "datetime" ||
+          field.minFromNowMinutes == null ||
+          (next[field.key] != null && next[field.key] !== "")
+        ) {
+          return;
+        }
+        next[field.key] = minDateTimeFromNow(field.minFromNowMinutes);
+      });
+      return next;
+    },
+    [fields],
+  );
+  const createValues = useMemo(
+    () => {
+      const merged = fillMinFromNowDefaults({ ...defaults, ...createOverrides });
+      const keys = new Set([
+        ...fields.map((field) => field.key),
+        ...Object.keys(defaults),
+      ]);
+      return Object.fromEntries([...keys].map((key) => [key, merged[key]]));
+    },
+    [createOverrides, defaults, fields, fillMinFromNowDefaults],
+  );
   const formValuesOf = useCallback(
     (record: ResourceRecord) => normalizeFormValues(record),
     [normalizeFormValues],
   );
   const openCreateWith = (overrides: Record<string, unknown>) => {
-    const values = { ...defaults, ...overrides };
+    const values = fillMinFromNowDefaults({ ...defaults, ...overrides });
     setCreateOverrides(overrides);
     setEditing(null);
     setOptionSearch({});
@@ -837,11 +1008,17 @@ export function ResourceCrudPage({
     form.resetFields();
     form.setFieldsValue(formValuesOf(record));
     setOpen(true);
-    if (!loadDetailOnEdit) return;
+    if (!loadDetailOnEdit && !enrichRecordOnEdit) return;
     try {
-      const detail = await getResourceApi<ResourceRecord>(
-        `${endpoint}/${record.id}`,
-      );
+      let detail: ResourceRecord = record;
+      if (enrichRecordOnEdit) {
+        detail = await enrichRecordOnEdit(detail);
+      }
+      if (loadDetailOnEdit) {
+        detail = await getResourceApi<ResourceRecord>(
+          `${endpoint}/${record.id}`,
+        );
+      }
       setEditing(detail);
       form.setFieldsValue(formValuesOf(detail));
     } catch {
@@ -849,13 +1026,21 @@ export function ResourceCrudPage({
     }
   };
   const save = async () => {
-    const values = await form.validateFields();
+    let values: Record<string, unknown>;
+    try {
+      values = await form.validateFields();
+    } catch {
+      return;
+    }
     fields.forEach((field) => {
       if (field.type === "switch" && field.numeric)
         values[field.key] = values[field.key] ? 1 : 0;
       if (field.type === "datetime") {
         const raw = asDayjs(values[field.key]);
         values[field.key] = raw ? raw.second(0).millisecond(0).toISOString() : null;
+      }
+      if (field.type === "rich-text") {
+        values[field.key] = sanitizeRichText(values[field.key]);
       }
     });
     const payload = mapSubmitValues ? mapSubmitValues(values, editing) : values;
@@ -1038,7 +1223,7 @@ export function ResourceCrudPage({
             ...rowActions.map((action) => ({ inMore: action.inMore })),
             ...(hasAccessByCodes([updateCode]) ? [{}] : []),
             ...(!hideDelete && hasAccessByCodes([deleteCode]) ? [{}] : []),
-          ]),
+          ], actionsShowAll),
           render: (_, record) => {
             const actions: TableAction[] = [
               ...rowActions
@@ -1062,7 +1247,7 @@ export function ResourceCrudPage({
                     {
                       icon: <Pencil size={16} />,
                       label: t("crud.modify"),
-                      disabled: !!record[protectedField],
+                      disabled: !!record[protectedField] || !!updateDisabled?.(record),
                       onClick: () => void openEdit(record),
                     },
                   ]
@@ -1080,7 +1265,7 @@ export function ResourceCrudPage({
                   ]
                 : []),
             ];
-            return <TableActionGroup actions={actions} />;
+            return <TableActionGroup actions={actions} showAll={actionsShowAll} />;
           },
         },
       ]),
@@ -1100,6 +1285,9 @@ export function ResourceCrudPage({
       statusUpdatingId,
       t,
       updateCode,
+      updateDisabled,
+      hideStatusFilter,
+      actionsShowAll,
     ],
   );
   const applyStagedSearch = useCallback(() => {
@@ -1147,26 +1335,59 @@ export function ResourceCrudPage({
     />
   );
   const extraFilterNodes = extraSearchFilters.map((filter) => {
+    if (filter.type === "text") {
+      const setter = isStagedSearch ? setSearchFilterValues : setFilterValues;
+      return (
+        <Input
+          allowClear
+          key={filter.key}
+          placeholder={filter.placeholder || filter.label}
+          style={{ width: filter.width || 180 }}
+          value={
+            (isStagedSearch ? searchFilterValues : filterValues)[
+              filter.key
+            ] as string | undefined
+          }
+          onChange={(event) =>
+            setter((previous) => ({
+              ...previous,
+              [filter.key]: event.target.value,
+            }))
+          }
+        />
+      );
+    }
     if (filter.type === "dateRange") {
       const [fromKey, toKey] = filter.rangeKeys || [
         `${filter.key}From`,
         `${filter.key}To`,
       ];
       const setter = isStagedSearch ? setSearchFilterValues : setFilterValues;
+      // Staged search keeps Dayjs on filter.key for the picker. Auto/submit
+      // immediate mode only stores ISO from/to keys for the API — derive the
+      // controlled picker value from those so reset (clearing filters) actually
+      // empties the control instead of leaving an uncontrolled leftover display.
+      const rangeValue = resolveSearchDateRangeValue({
+        isStagedSearch,
+        filterKey: filter.key,
+        fromKey,
+        toKey,
+        filterValues,
+        searchFilterValues,
+      });
       return (
         <DatePicker.RangePicker
           allowClear
-          key={filter.key}
-          placeholder={[
-            filter.placeholder || filter.label,
-            filter.placeholder || filter.label,
-          ]}
-          style={{ width: filter.width || 260 }}
-          value={
-            (isStagedSearch ? searchFilterValues : filterValues)[filter.key] as
-              | [Dayjs | null, Dayjs | null]
-              | null
+          inputReadOnly={filter.inputReadOnly !== false}
+          key={`${filter.key}-${searchFilterEpoch}`}
+          placeholder={
+            filter.placeholder
+              ? [filter.placeholder, filter.placeholder]
+              : [t("common.startDate"), t("common.endDate")]
           }
+          separator={t("common.rangeSeparator")}
+          style={{ width: filter.width || 260 }}
+          value={rangeValue}
           onChange={(dates) => {
             setter((previous) => {
               const next = { ...previous, [filter.key]: dates };
@@ -1223,8 +1444,8 @@ export function ResourceCrudPage({
             else void load();
           }}
         />
-        {statusFilterAfterExtra ? extraFilterNodes : statusFilterNode}
-        {statusFilterAfterExtra ? statusFilterNode : extraFilterNodes}
+        {statusFilterAfterExtra ? extraFilterNodes : hideStatusFilter ? null : statusFilterNode}
+        {statusFilterAfterExtra ? (hideStatusFilter ? null : statusFilterNode) : extraFilterNodes}
         {searchMode === "local" ? null : (
           <Tooltip title={t("crud.query")}>
             <Button
@@ -1250,6 +1471,7 @@ export function ResourceCrudPage({
                 setSearchStatusFilter(undefined);
                 setFilterValues({});
                 setSearchFilterValues({});
+                setSearchFilterEpoch((epoch) => epoch + 1);
                 setPage(1);
               }}
             />
@@ -1295,7 +1517,10 @@ export function ResourceCrudPage({
       <TablePanel<ResourceRecord>
         className="list-page-table"
         bordered
-        sticky
+        // `fit-list` tables scroll inside their own fixed-height body, so the
+        // page never scrolls the header. `sticky` would add a position:sticky
+        // header copy that floats to the viewport top with its own horizontal
+        // scrollbar — the "bar above the table" users see. Not needed here.
         scroll={{ x: "max-content" }}
         columns={tableColumns}
         dataSource={items}
@@ -1376,15 +1601,12 @@ export function ResourceCrudPage({
             onPointerUp={stopSidePanelResize}
           >
             {!sidePanelCollapsed && (
-              <>
-                <div
-                  aria-label={t("system.users.resizeDepartmentTree")}
-                  aria-orientation="vertical"
-                  className="department-side-panel-resize-track"
-                  role="separator"
-                />
-                <GripVertical aria-hidden className="department-side-panel-resize-grip" size={14} />
-              </>
+              <div
+                aria-label={t("system.users.resizeDepartmentTree")}
+                aria-orientation="vertical"
+                className="department-side-panel-resize-track"
+                role="separator"
+              />
             )}
             <Tooltip
               title={t(
@@ -1418,8 +1640,11 @@ export function ResourceCrudPage({
         tableCard
       )}
       <FormDrawer
+        afterClose={() => form.resetFields()}
         confirmLoading={saving}
+        destroyOnHidden={false}
         form={form}
+        initialValues={editing ? editValues : createValues}
         onClose={() => setOpen(false)}
         onOk={save}
         open={open}
@@ -1427,19 +1652,15 @@ export function ResourceCrudPage({
       >
         <Form
           key={
-            open
-              ? editing
-                ? `edit-${editing.id}`
-                : `create-${JSON.stringify(createOverrides)}`
-              : "closed"
+            editing
+              ? `edit-${editing.id}`
+              : `create-${JSON.stringify(createOverrides)}`
           }
           form={form}
           labelCol={{ span: 6 }}
           preserve={false}
           scrollToFirstError={SCROLL_TO_FIRST_ERROR}
-          initialValues={
-            editing ? editValues : { ...defaults, ...createOverrides }
-          }
+          initialValues={editing ? editValues : createValues}
         >
           {fields
             .filter(
@@ -1451,6 +1672,7 @@ export function ResourceCrudPage({
               // A field may use a different control while creating: a key
               // picked from a list on create is locked to its value on edit.
               const type = editing ? field.type : (field.typeOnCreate ?? field.type);
+              const placeholder = resolveFieldPlaceholder(field, type);
               const control =
                 type === "number" ? (
                   <NumberStepper
@@ -1474,6 +1696,10 @@ export function ResourceCrudPage({
                     }
                   />
                 ) : type === "tree-select" ? (
+                  (() => {
+                    const treeCheckable =
+                      field.treeCheckable ?? field.mode === "multiple";
+                    return (
                   <TreeSelect
                     allowClear={field.allowClear !== false}
                     className="full-width"
@@ -1482,13 +1708,18 @@ export function ResourceCrudPage({
                     }}
                     disabled={isFieldLocked(field)}
                     multiple={field.mode === "multiple"}
-                    treeCheckable={field.mode === "multiple"}
+                    treeCheckable={treeCheckable}
+                    treeCheckStrictly={
+                      treeCheckable && field.treeCheckStrictly
+                        ? true
+                        : undefined
+                    }
                     showCheckedStrategy={
-                      field.mode === "multiple"
+                      treeCheckable && field.mode === "multiple"
                         ? TreeSelect.SHOW_CHILD
                         : undefined
                     }
-                    showSearch
+                    showSearch={field.showSearch !== false}
                     treeData={buildSelectTree(
                       (options[field.key] || []).filter(
                         (item) =>
@@ -1507,8 +1738,10 @@ export function ResourceCrudPage({
                     treeDefaultExpandAll
                     treeNodeFilterProp="label"
                     treeNodeLabelProp="label"
-                    placeholder={field.placeholder}
+                    placeholder={placeholder}
                   />
+                    );
+                  })()
                 ) : type === "select" ? (
                   (() => {
                     const fieldOptions = (options[field.key] || []).filter(
@@ -1517,6 +1750,7 @@ export function ResourceCrudPage({
                     );
                     if (
                       field.required &&
+                      !field.selectAsDropdown &&
                       !field.remoteSearch &&
                       !field.mode &&
                       fieldOptions.length > 0
@@ -1547,38 +1781,78 @@ export function ResourceCrudPage({
                         }
                         options={fieldOptions}
                         optionFilterProp="label"
-                        placeholder={field.placeholder}
-                        showSearch
+                        placeholder={placeholder}
+                        showSearch={field.showSearch !== false}
                       />
                     );
                   })()
+                ) : type === "rich-text" ? (
+                  <RichTextEditor
+                    disabled={isFieldLocked(field)}
+                    label={field.label}
+                    placeholder={placeholder}
+                  />
                 ) : type === "textarea" ? (
                   <Input.TextArea
                     rows={4}
                     disabled={isFieldLocked(field)}
-                    placeholder={field.placeholder}
+                    placeholder={placeholder}
                   />
                 ) : type === "datetime" ? (
-                  <DatePicker
-                    allowClear={field.allowClear !== false}
-                    className="full-width"
-                    disabled={isFieldLocked(field)}
-                    format={getDateTimeFormat().replace(/:?ss/g, "")}
-                    placeholder={field.placeholder}
-                    showTime={{
-                      format: "HH:mm",
-                      defaultValue: dayjs().hour(0).minute(0).second(0).millisecond(0),
-                    }}
-                  />
+                  (() => {
+                    const minMinutes = field.minFromNowMinutes;
+                    const minAt =
+                      minMinutes != null
+                        ? minDateTimeFromNow(minMinutes)
+                        : null;
+                    return (
+                      <DatePicker
+                        allowClear={field.allowClear !== false}
+                        className="full-width"
+                        defaultPickerValue={minAt ?? undefined}
+                        disabled={isFieldLocked(field)}
+                        disabledDate={
+                          minMinutes != null
+                            ? (current) =>
+                                disabledDateBefore(
+                                  minDateTimeFromNow(minMinutes),
+                                )(current)
+                            : undefined
+                        }
+                        disabledTime={
+                          minMinutes != null
+                            ? (current) =>
+                                disabledTimeBefore(
+                                  minDateTimeFromNow(minMinutes),
+                                )(current)
+                            : undefined
+                        }
+                        format={getDateTimeFormat().replace(/:?ss/g, "")}
+                        placeholder={placeholder}
+                        showToday={field.showToday !== false}
+                        showTime={{
+                          format: "HH:mm",
+                          defaultValue: minAt
+                            ? minAt
+                            : dayjs()
+                                .hour(0)
+                                .minute(0)
+                                .second(0)
+                                .millisecond(0),
+                          hideDisabledOptions: minMinutes != null,
+                        }}
+                      />
+                    );
+                  })()
                 ) : type === "password" ? (
                   <Input.Password
                     disabled={isFieldLocked(field)}
-                    placeholder={field.placeholder}
+                    placeholder={placeholder}
                   />
                 ) : (
                   <Input
                     disabled={isFieldLocked(field)}
-                    placeholder={field.placeholder}
+                    placeholder={placeholder}
                     suffix={field.suffix?.({
                       editing,
                       getFieldValue: (name) => form.getFieldValue(name),
@@ -1615,33 +1889,107 @@ export function ResourceCrudPage({
                     )
                   : control;
 
-              const formItem = (
+              const fieldRules = [
+                ...(field.required
+                  ? [
+                      {
+                        required: true,
+                        message: t("crud.requiredField", {
+                          label: field.label,
+                        }),
+                        ...(type === "input" || !type
+                          ? { whitespace: true }
+                          : type === "rich-text"
+                            ? {
+                                validator: (_rule, value: unknown) =>
+                                  hasRichTextContent(value)
+                                    ? Promise.resolve()
+                                    : Promise.reject(
+                                        new Error(
+                                          t("crud.requiredField", {
+                                            label: field.label,
+                                          }),
+                                        ),
+                                      ),
+                              }
+                            : {}),
+                      } as FormRule,
+                    ]
+                  : []),
+                ...(typeof field.rules === "function"
+                  ? field.rules({
+                      editing,
+                      getFieldValue: (name) => form.getFieldValue(name),
+                    })
+                  : field.rules || []),
+                ...(type === "datetime" && field.minFromNowMinutes != null
+                  ? [
+                      {
+                        validator: (_rule, value: Dayjs | null) => {
+                          if (
+                            isBeforeMinFromNow(
+                              value,
+                              field.minFromNowMinutes!,
+                            )
+                          ) {
+                            return Promise.reject(
+                              new Error(
+                                t("validation.minFromNowMinutes", {
+                                  minutes: field.minFromNowMinutes,
+                                }),
+                              ),
+                            );
+                          }
+                          return Promise.resolve();
+                        },
+                      } as FormRule,
+                    ]
+                  : []),
+              ];
+              const sharedItemProps = {
+                dependencies: field.dependencies,
+                label: field.label,
+                tooltip: field.hint
+                  ? formFieldTooltip(field.hint)
+                  : undefined,
+                name: field.key,
+                rules: fieldRules,
+                valuePropName: type === "switch" ? "checked" : "value",
+                ...(field.treeCheckStrictly
+                  ? { getValueFromEvent: normalizeTreeSelectIds }
+                  : {}),
+              } as const;
+              const placeholderInField =
+                type === undefined ||
+                type === "input" ||
+                type === "password" ||
+                type === "textarea" ||
+                type === "rich-text" ||
+                type === "datetime" ||
+                type === "select" ||
+                type === "tree-select" ||
+                type === "number";
+
+              const formItem = placeholderInField ? (
+                <ValidatedFormItem
+                  {...sharedItemProps}
+                  defaultPlaceholder={placeholder}
+                  isEmptyValue={(value) =>
+                    formFieldValueEmpty(value, {
+                      richText: type === "rich-text",
+                    })
+                  }
+                  placeholderKind={
+                    fieldPlaceholderKind(type) ?? undefined
+                  }
+                >
+                  {linkedControl}
+                </ValidatedFormItem>
+              ) : (
                 <Form.Item
-                  dependencies={field.dependencies}
-                  label={fieldLabel(field.label, field.hint, t("crud.fieldHint"))}
-                  name={field.key}
-                  rules={[
-                    ...(field.required
-                      ? [
-                          {
-                            required: true,
-                            message: t("crud.requiredField", {
-                              label: field.label,
-                            }),
-                            ...(type === "input" || !type
-                              ? { whitespace: true }
-                              : {}),
-                          } as FormRule,
-                        ]
-                      : []),
-                    ...(typeof field.rules === "function"
-                      ? field.rules({
-                          editing,
-                          getFieldValue: (name) => form.getFieldValue(name),
-                        })
-                      : field.rules || []),
-                  ]}
-                  valuePropName={type === "switch" ? "checked" : "value"}
+                  {...sharedItemProps}
+                  className="form-item-validated"
+                  help=""
                 >
                   {linkedControl}
                 </Form.Item>

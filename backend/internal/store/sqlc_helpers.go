@@ -54,6 +54,14 @@ func nullTimePtr(v sql.NullTime) *time.Time {
 	return &t
 }
 
+// revokedByPtr maps the revoked_by sentinel 0 (nobody revoked) to nil.
+func revokedByPtr(v uint64) *uint64 {
+	if v == 0 {
+		return nil
+	}
+	return &v
+}
+
 func ptrUint64Null(v *uint64) sql.NullInt64 {
 	if v == nil {
 		return sql.NullInt64{}
@@ -140,8 +148,7 @@ func nullBoolSmallInt(v bool) sql.NullInt16 {
 }
 
 // nullRawArray decodes a nullable JSON column that holds an array, returning an
-// empty array when the column is NULL. It serves both the notice target list and
-// the API-token IP allowlist.
+// empty array when the column is NULL. It is used for the notice target list.
 func nullRawArray(v pqtype.NullRawMessage) json.RawMessage {
 	if !v.Valid {
 		return json.RawMessage(`[]`)

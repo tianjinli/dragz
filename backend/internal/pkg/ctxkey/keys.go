@@ -18,8 +18,6 @@ const (
 	UserID key = iota + 1
 	// Username holds the authenticated username, kept for audit logging.
 	Username
-	// TokenScopes holds the scopes of an API-token caller.
-	TokenScopes
 	// Translator holds the request-scoped localizer.
 	Translator
 	// TenantID holds the tenant the request is acting inside. Zero means the
@@ -37,7 +35,7 @@ const (
 	// bootstrap administrator set it; request handlers do not.
 	RLSBypass
 	// MustChangePassword is set from the session user on every authenticated
-	// request. It is absent for API tokens, which never have an initial password.
+	// request.
 	MustChangePassword
 )
 
@@ -152,7 +150,7 @@ func WithMustChangePassword(ctx context.Context, required bool) context.Context 
 }
 
 // MustChangePasswordFrom reports the flag stored by WithMustChangePassword.
-// ok is false for API tokens and unauthenticated requests.
+// ok is false for unauthenticated requests.
 func MustChangePasswordFrom(ctx context.Context) (required bool, ok bool) {
 	if ctx == nil {
 		return false, false

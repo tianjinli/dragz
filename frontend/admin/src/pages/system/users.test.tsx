@@ -36,7 +36,11 @@ class ResizeObserverMock {
     resizeObserverCallbacks.push(callback);
   }
   disconnect() {}
-  observe() {}
+  observe() {
+    // Tag-overflow tests drive resize via resizeObserverCallbacks; eager
+    // observe() callbacks here stack microtasks across the heavy UserPage suite
+    // and push wall time past the global timeout under jsdom.
+  }
   unobserve() {}
 }
 vi.stubGlobal('ResizeObserver', ResizeObserverMock);
@@ -66,6 +70,22 @@ vi.mock('@/api/system', () => ({
   updateResourceApi: apiMocks.updateResourceApi,
   updateResourceStatusApi: apiMocks.updateResourceStatusApi,
 }));
+
+// Grant drawer renders menu icons via iconNode; stub the Lucide catalog like menu.test.
+vi.mock('@/router/menu-utils', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/router/menu-utils')>();
+  const StubIcon = (props: { size?: number }) => (
+    <svg aria-hidden data-testid="stub-icon" height={props.size ?? 18} width={props.size ?? 18} />
+  );
+  return {
+    ...actual,
+    getLucideIconList: () => ([
+      { Component: StubIcon, search: 'shield-check ShieldCheck', value: 'lucide:shield-check' },
+      { Component: StubIcon, search: 'users Users', value: 'lucide:users' },
+      { Component: StubIcon, search: 'network Network', value: 'lucide:network' },
+    ]),
+  };
+});
 
 vi.mock('@/stores/access', () => ({
   hasAccessByCodes: () => true,
@@ -104,7 +124,15 @@ vi.mock('@/components/TablePanel', () => ({
     </div>
   ),
 }));
-vi.mock('@/components/FormDrawer', () => ({ FormDrawer: ({ children, onOk, open }: { children: React.ReactNode; onOk: () => void; open: boolean }) => open ? <><button type="button" onClick={onOk}>保存</button>{children}</> : null }));
+vi.mock('@/components/FormDrawer', () => ({
+  FormDrawer: ({ children, onOk, open }: { children: React.ReactNode; onOk?: () => void | Promise<void>; open: boolean }) =>
+    open ? (
+      <>
+        <button type="button" onClick={() => void onOk?.()}>保存</button>
+        {children}
+      </>
+    ) : null,
+}));
 vi.mock('@/components/Page', () => ({ Page: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 
 import { useSystemConfigStore } from '@/stores/system-config';
@@ -116,6 +144,19 @@ function mockUsersList(result: { items: Record<string, unknown>[]; total: number
     if (path === '/system/roles') return Promise.resolve([]);
     return Promise.resolve([]);
   });
+}
+
+async function waitForUserPageReady() {
+  await waitFor(() => expect(listResourceApi).toHaveBeenCalled());
+  await screen.findByRole('button', { name: /^新增$/ });
+}
+
+async function openCreateUserDrawer() {
+  fireEvent.click(screen.getByRole('button', { name: /^新增$/ }));
+  await waitFor(
+    () => expect(screen.getByLabelText('账号', { selector: 'input' })).toBeInTheDocument(),
+    { timeout: 15000 },
+  );
 }
 
 async function flushPendingUi() {
@@ -172,7 +213,7 @@ describe('UserPage query form', () => {
     expect(screen.queryByRole('button', { name: '钉住' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '取消钉住' })).not.toBeInTheDocument();
     const resizer = screen.getByRole('separator', { name: '拖动调整部门树宽度' });
-    expect(container.querySelector('.department-side-panel-resize-grip')).not.toBeNull();
+    expect(container.querySelector('.department-side-panel-resize-grip')).toBeNull();
     fireEvent.pointerDown(resizer, { button: 0, clientX: 300, pointerId: 1 });
     fireEvent.pointerMove(resizer, { clientX: 380, pointerId: 1 });
     fireEvent.pointerUp(resizer, { clientX: 380, pointerId: 1 });
@@ -263,12 +304,20 @@ describe('UserPage query form', () => {
     render(<UserPage />);
     await waitFor(() => expect(listResourceApi).toHaveBeenCalled());
 
-    fireEvent.change(screen.getByPlaceholderText('账号、姓名或手机号'), { target: { value: 'alice' } });
+    fireEvent.change(screen.getByPlaceholderText('账号或手机号'), { target: { value: 'alice' } });
     fireEvent.click(screen.getByRole('button', { name: /查\s*询/ }));
     await waitFor(() => expect(listResourceApi).toHaveBeenLastCalledWith('/system/users', expect.objectContaining({ keyword: 'alice', page: 1, pageSize: 20 })));
 
     fireEvent.click(screen.getByRole('button', { name: /重\s*置/ }));
     await waitFor(() => expect(listResourceApi).toHaveBeenLastCalledWith('/system/users', expect.objectContaining({ page: 1, pageSize: 20 })));
+  });
+
+  it('makes the created-at range picker select-only', async () => {
+    render(<UserPage />);
+    await waitFor(() => expect(listResourceApi).toHaveBeenCalled());
+
+    expect(screen.getByPlaceholderText('开始日期')).toHaveAttribute('readonly');
+    expect(screen.getByPlaceholderText('结束日期')).toHaveAttribute('readonly');
   });
 
   it('submits the selected department and disabled status', async () => {
@@ -296,16 +345,35 @@ describe('UserPage query form', () => {
     );
   });
 
+  it('shows resting placeholders on the create-user form fields', async () => {
+    render(<UserPage />);
+    await waitForUserPageReady();
+    await waitFor(() => expect(listDepartmentsApi).toHaveBeenCalled());
+
+    await openCreateUserDrawer();
+
+    expect(screen.getByPlaceholderText('请输入账号')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('请输入密码')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('请输入姓名')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('请输入手机号')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('请输入邮箱')).toBeInTheDocument();
+    await waitFor(() => expect(listRolesApi).toHaveBeenCalled());
+    await waitFor(() => expect(listPositionsApi).toHaveBeenCalled());
+    expect(screen.getByText('请选择角色')).toBeInTheDocument();
+    expect(screen.getByText('请选择岗位')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('请输入备注')).toBeInTheDocument();
+  });
+
   it('prefills the selected department when creating a user', async () => {
     render(<UserPage />);
+    await waitForUserPageReady();
     await waitFor(() => expect(listDepartmentsApi).toHaveBeenCalled());
 
     fireEvent.click(await screen.findByText('研发部'));
-    fireEvent.click(screen.getByRole('button', { name: /^新增$/ }));
-    await screen.findByLabelText('登录账号');
-    fireEvent.change(screen.getByLabelText('登录账号'), { target: { value: 'admin1' } });
-    fireEvent.change(screen.getByLabelText('初始密码'), { target: { value: 'StrongPwd1!' } });
-    fireEvent.change(screen.getByLabelText('用户姓名'), { target: { value: '管理员' } });
+    await openCreateUserDrawer();
+    fireEvent.change(screen.getByLabelText('账号', { selector: 'input' }), { target: { value: 'admin1' } });
+    fireEvent.change(screen.getByLabelText('密码', { selector: 'input' }), { target: { value: 'StrongPwd1!' } });
+    fireEvent.change(screen.getByLabelText('姓名', { selector: 'input' }), { target: { value: '管理员' } });
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
     await waitFor(() => expect(createResourceApi).toHaveBeenCalledWith('/system/users', expect.objectContaining({ departmentId: 3 })));
@@ -313,13 +381,13 @@ describe('UserPage query form', () => {
 
   it('keeps department empty when no department is selected before creating', async () => {
     render(<UserPage />);
+    await waitForUserPageReady();
     await waitFor(() => expect(listDepartmentsApi).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByRole('button', { name: /^新增$/ }));
-    await screen.findByLabelText('登录账号');
-    fireEvent.change(screen.getByLabelText('登录账号'), { target: { value: 'admin1' } });
-    fireEvent.change(screen.getByLabelText('初始密码'), { target: { value: 'StrongPwd1!' } });
-    fireEvent.change(screen.getByLabelText('用户姓名'), { target: { value: '管理员' } });
+    await openCreateUserDrawer();
+    fireEvent.change(screen.getByLabelText('账号', { selector: 'input' }), { target: { value: 'admin1' } });
+    fireEvent.change(screen.getByLabelText('密码', { selector: 'input' }), { target: { value: 'StrongPwd1!' } });
+    fireEvent.change(screen.getByLabelText('姓名', { selector: 'input' }), { target: { value: '管理员' } });
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
     await waitFor(() => expect(createResourceApi).toHaveBeenCalledWith('/system/users', expect.not.objectContaining({ departmentId: expect.anything() })));
@@ -331,10 +399,11 @@ describe('UserPage query form', () => {
     getResourceApi.mockImplementation(() => new Promise((resolve) => { resolveUserDetail = resolve; }));
 
     render(<UserPage />);
+    await waitForUserPageReady();
     fireEvent.click(await screen.findByRole('button', { name: '修改' }));
 
-    expect(screen.getByLabelText('登录账号')).toHaveValue('alice');
-    expect(screen.getByLabelText('用户姓名')).toHaveValue('Alice');
+    expect((await screen.findByLabelText('账号', { selector: 'input' }))).toHaveValue('alice');
+    expect(screen.getByLabelText('姓名')).toHaveValue('Alice');
     expect(getResourceApi).toHaveBeenCalledWith('/system/users/9');
     resolveUserDetail({ id: 9, username: 'alice', displayName: 'Alice', status: 1 });
   });
@@ -383,9 +452,9 @@ describe('UserPage query form', () => {
     render(<UserPage />);
     await waitFor(() => expect(listDepartmentsApi).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('button', { name: /^新增$/ }));
-    await screen.findByLabelText('所属部门');
+    await screen.findByLabelText('部门');
 
-    fireEvent.mouseDown(screen.getByLabelText('所属部门'));
+    fireEvent.mouseDown(screen.getByLabelText('部门'));
     await waitFor(() => expect(document.querySelector('.department-tree-select-dropdown .ant-select-tree-treenode')).toBeTruthy());
     const departmentNodes = Array.from(document.querySelectorAll('.department-tree-select-dropdown .ant-select-tree-treenode'));
     const disabledDepartment = departmentNodes.find((node) => node.textContent?.includes('已停用部门'));
@@ -424,7 +493,7 @@ describe('UserPage query form', () => {
     await waitFor(() => expect(listDepartmentsApi).toHaveBeenCalled());
     fireEvent.click(await screen.findByRole('button', { name: '修改' }));
     await waitFor(() => expect(getResourceApi).toHaveBeenCalledWith('/system/users/9'));
-    fireEvent.mouseDown(screen.getByLabelText('所属部门'));
+    fireEvent.mouseDown(screen.getByLabelText('部门'));
     await waitFor(() => expect(document.querySelector('.department-tree-select-dropdown .ant-select-tree-treenode')).toBeTruthy());
     const currentDepartment = Array.from(document.querySelectorAll('.department-tree-select-dropdown .ant-select-tree-treenode'))
       .find((node) => node.textContent?.includes('已停用部门'));
@@ -442,13 +511,13 @@ describe('UserPage query form', () => {
     ]);
 
     render(<UserPage />);
+    await waitForUserPageReady();
     await waitFor(() => expect(listDepartmentsApi).toHaveBeenCalled());
     fireEvent.click(await screen.findByText('已停用部门'));
-    fireEvent.click(screen.getByRole('button', { name: /^新增$/ }));
-    await screen.findByLabelText('登录账号');
-    fireEvent.change(screen.getByLabelText('登录账号'), { target: { value: 'admin1' } });
-    fireEvent.change(screen.getByLabelText('初始密码'), { target: { value: 'StrongPwd1!' } });
-    fireEvent.change(screen.getByLabelText('用户姓名'), { target: { value: '管理员' } });
+    await openCreateUserDrawer();
+    fireEvent.change(screen.getByLabelText('账号', { selector: 'input' }), { target: { value: 'admin1' } });
+    fireEvent.change(screen.getByLabelText('密码', { selector: 'input' }), { target: { value: 'StrongPwd1!' } });
+    fireEvent.change(screen.getByLabelText('姓名', { selector: 'input' }), { target: { value: '管理员' } });
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
     await waitFor(() => expect(createResourceApi).toHaveBeenCalledWith('/system/users', expect.not.objectContaining({ departmentId: expect.anything() })));
@@ -470,6 +539,49 @@ describe('UserPage query form', () => {
     expect(within(rowOf('Super Admin')!).getByRole('button', { name: '重置密码' })).toBeDisabled();
     expect(within(rowOf('Alice')!).getByRole('button', { name: '重置密码' })).toBeEnabled();
   });
+
+  it('hides the first-login password-change switch while editing a user', async () => {
+    mockUsersList({ items: [{ id: 9, username: 'alice', displayName: 'Alice', status: 1 }], total: 1 });
+    getResourceApi.mockResolvedValue({ id: 9, username: 'alice', displayName: 'Alice', status: 1, mustChangePassword: true });
+
+    render(<UserPage />);
+    await waitForUserPageReady();
+    fireEvent.click(await screen.findByRole('button', { name: '修改' }));
+    await waitFor(() => expect(screen.getByLabelText('姓名')).toHaveValue('Alice'));
+
+    expect(screen.queryByText('首次改密')).not.toBeInTheDocument();
+  });
+
+  it('does not validate the account when editing a legacy user', async () => {
+    // 'legacy user' violates usernamePattern (/^[A-Za-z][A-Za-z0-9_]{3,63}$/).
+    // Editing must not re-validate an immutable account, or saving is blocked.
+    mockUsersList({ items: [{ id: 9, username: 'legacy user', displayName: 'Alice', status: 1 }], total: 1 });
+    getResourceApi.mockResolvedValue({ id: 9, username: 'legacy user', displayName: 'Alice', status: 1, mustChangePassword: true });
+
+    render(<UserPage />);
+    await waitForUserPageReady();
+    fireEvent.click(await screen.findByRole('button', { name: '修改' }));
+    await waitFor(() => expect(screen.getByLabelText('姓名')).toHaveValue('Alice'));
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() => expect(updateResourceApi).toHaveBeenCalledWith('/system/users', 9, expect.objectContaining({ username: 'legacy user' })));
+  });
+
+  it('keeps mustChangePassword in the edit payload after hiding the switch', async () => {
+    mockUsersList({ items: [{ id: 9, username: 'alice', displayName: 'Alice', status: 1 }], total: 1 });
+    getResourceApi.mockResolvedValue({ id: 9, username: 'alice', displayName: 'Alice', status: 1, mustChangePassword: true });
+
+    render(<UserPage />);
+    await waitForUserPageReady();
+    fireEvent.click(await screen.findByRole('button', { name: '修改' }));
+    await waitFor(() => expect(screen.getByLabelText('姓名')).toHaveValue('Alice'));
+    // Wait for loadDetailOnEdit so mapSubmitValues sees editing.mustChangePassword.
+    await waitFor(() => expect(getResourceApi).toHaveBeenCalledWith('/system/users/9'));
+    await flushPendingUi();
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() => expect(updateResourceApi).toHaveBeenCalledWith('/system/users', 9, expect.objectContaining({ mustChangePassword: true })));
+  });
 });
 
 describe('RolePage system role operations', () => {
@@ -482,6 +594,8 @@ describe('RolePage system role operations', () => {
   const rowOf = (container: HTMLElement | null) => container?.closest('div[data-testid="user-table"] > div');
 
   beforeEach(() => {
+    createResourceApi.mockReset();
+    getResourceApi.mockReset();
     getRoleGrantsApi.mockReset();
     listDepartmentsApi.mockReset();
     listMenusApi.mockReset();
@@ -511,22 +625,163 @@ describe('RolePage system role operations', () => {
     });
   });
 
-  it('orders data scope options by their enum values', async () => {
+  it('renders data scope as a required dropdown', async () => {
     listResourceApi.mockResolvedValue([]);
 
     render(<StrictMode><RolePage /></StrictMode>);
     fireEvent.click(await screen.findByRole('button', { name: '新增' }));
 
-    await waitFor(() => expect(document.getElementById('dataScope')).toBeInTheDocument());
-    fireEvent.mouseDown(document.getElementById('dataScope')!.closest('.ant-select')!);
-
+    const dataScope = await screen.findByLabelText('数据权限');
+    expect(dataScope).toHaveAttribute('role', 'combobox');
+    expect(dataScope.closest('.ant-select')).not.toHaveClass('ant-select-show-search');
+    expect(document.querySelector('.ant-segmented')).toBeNull();
+    fireEvent.mouseDown(dataScope);
     await waitFor(() => {
-      const options = Array.from(document.querySelectorAll('.ant-select-item-option'));
-      expect(options.length).toBe(5);
-      expect(options.map((option) => option.textContent)).toEqual([
+      const labels = Array.from(document.querySelectorAll('.ant-select-item-option')).map((node) => node.textContent);
+      expect(labels).toEqual([
         '全部数据', '仅本人', '本部门', '本部门及下级', '自定义部门',
       ]);
     });
+    expect(screen.getAllByText('数据权限').some((node) =>
+      node.closest('.ant-form-item')?.querySelector('.ant-form-item-required') !== null,
+    )).toBe(true);
+  });
+
+  it('requires departments in the role drawer when data scope is custom', async () => {
+    listResourceApi.mockResolvedValue([]);
+    listDepartmentsApi.mockResolvedValue([{ id: 3, name: '研发部', parentId: 0, status: 1 }]);
+
+    render(<StrictMode><RolePage /></StrictMode>);
+    fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+
+    fireEvent.change(await screen.findByLabelText('角色名称'), { target: { value: '客户端' } });
+    fireEvent.change(await screen.findByLabelText('角色编码'), { target: { value: 'client' } });
+
+    const dataScope = await screen.findByLabelText('数据权限');
+    fireEvent.mouseDown(dataScope);
+    fireEvent.click(await screen.findByTitle('自定义部门'));
+
+    expect(await screen.findByLabelText('部门')).toBeInTheDocument();
+    await waitFor(() => expect(listDepartmentsApi).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(screen.getByText('请选择部门')).toBeInTheDocument());
+    expect(createResourceApi).not.toHaveBeenCalled();
+  });
+
+  it('saves custom departments from the role drawer on create', async () => {
+    listResourceApi.mockResolvedValue([]);
+    listDepartmentsApi.mockResolvedValue([{ id: 3, name: '研发部', parentId: 0, status: 1 }]);
+    createResourceApi.mockResolvedValue({ id: 9 });
+
+    render(<StrictMode><RolePage /></StrictMode>);
+    fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+
+    fireEvent.change(await screen.findByLabelText('角色名称'), { target: { value: '客户端' } });
+    fireEvent.change(await screen.findByLabelText('角色编码'), { target: { value: 'client' } });
+
+    const dataScope = await screen.findByLabelText('数据权限');
+    fireEvent.mouseDown(dataScope);
+    fireEvent.click(await screen.findByTitle('自定义部门'));
+
+    const departmentSelect = await screen.findByLabelText('部门');
+    fireEvent.mouseDown(departmentSelect);
+    const departmentNode = await waitFor(() => {
+      const node = Array.from(document.querySelectorAll('.department-tree-select-dropdown .ant-select-tree-treenode'))
+        .find((item) => item.textContent?.includes('研发部'));
+      expect(node).toBeTruthy();
+      return node as HTMLElement;
+    });
+    fireEvent.click(departmentNode.querySelector('.ant-select-tree-node-content-wrapper')!);
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() =>
+      expect(createResourceApi).toHaveBeenCalledWith('/system/roles', expect.objectContaining({
+        code: 'client',
+        dataScope: 4,
+        departmentIds: [3],
+      })),
+    );
+  });
+
+  it('does not cascade parent and child department checks in the role drawer', async () => {
+    listResourceApi.mockResolvedValue([]);
+    listDepartmentsApi.mockResolvedValue([
+      { id: 1, name: '总部', parentId: 0, status: 1 },
+      { id: 2, name: '研发部', parentId: 1, status: 1 },
+    ]);
+    createResourceApi.mockResolvedValue({ id: 9 });
+
+    render(<StrictMode><RolePage /></StrictMode>);
+    fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+
+    fireEvent.change(await screen.findByLabelText('角色名称'), { target: { value: '客户端' } });
+    fireEvent.change(await screen.findByLabelText('角色编码'), { target: { value: 'client' } });
+
+    const dataScope = await screen.findByLabelText('数据权限');
+    fireEvent.mouseDown(dataScope);
+    fireEvent.click(await screen.findByTitle('自定义部门'));
+
+    const departmentSelect = await screen.findByLabelText('部门');
+    fireEvent.mouseDown(departmentSelect);
+    await waitFor(() =>
+      expect(document.querySelectorAll('.department-tree-select-dropdown .ant-select-tree-treenode').length).toBeGreaterThanOrEqual(2),
+    );
+    const parentNode = Array.from(
+      document.querySelectorAll('.department-tree-select-dropdown .ant-select-tree-treenode'),
+    ).find((item) => item.textContent?.includes('总部')) as HTMLElement;
+    fireEvent.click(parentNode.querySelector('.ant-select-tree-node-content-wrapper')!);
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() =>
+      expect(createResourceApi).toHaveBeenCalledWith('/system/roles', expect.objectContaining({
+        dataScope: 4,
+        departmentIds: [1],
+      })),
+    );
+  });
+
+  it('prefills departments when editing a role with custom data scope', async () => {
+    listResourceApi.mockResolvedValue([
+      { id: 2, name: '客户端', code: 'client', dataScope: 4, userCount: 0, status: 1, isSystem: false },
+    ]);
+    getRoleGrantsApi.mockResolvedValue({ dataScope: 4, departmentIds: [3], menuIds: [], permissionIds: [] });
+    listDepartmentsApi.mockResolvedValue([{ id: 3, name: '研发部', parentId: 0, status: 1 }]);
+
+    render(<StrictMode><RolePage /></StrictMode>);
+    fireEvent.click(await screen.findByRole('button', { name: '修改' }));
+
+    await waitFor(() => expect(getRoleGrantsApi).toHaveBeenCalledWith(2));
+    expect(await screen.findByLabelText('部门')).toBeInTheDocument();
+    await waitFor(() => expect(listDepartmentsApi).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByText('研发部')).toBeInTheDocument());
+  });
+
+  it('shows and saves department selections after choosing custom data scope', async () => {
+    listResourceApi.mockResolvedValue([{ id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, status: 1, isSystem: false }]);
+    listDepartmentsApi.mockResolvedValue([{ id: 3, name: '研发部', parentId: 0, status: 1 }]);
+
+    render(<StrictMode><RolePage /></StrictMode>);
+    fireEvent.click(await screen.findByRole('button', { name: '授权' }));
+
+    const scopeSelect = await screen.findByLabelText('数据范围');
+    fireEvent.mouseDown(scopeSelect);
+    fireEvent.click(await screen.findByTitle('自定义部门'));
+
+    const departmentSelect = await screen.findByLabelText('授权部门');
+    fireEvent.mouseDown(departmentSelect);
+    const departmentNode = await waitFor(() => {
+      const node = Array.from(document.querySelectorAll('.ant-select-tree-treenode'))
+        .find((item) => item.textContent?.includes('研发部'));
+      expect(node).toBeTruthy();
+      return node as HTMLElement;
+    });
+    fireEvent.click(departmentNode.querySelector('.ant-select-tree-node-content-wrapper')!);
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() => expect(saveRoleGrantsApi).toHaveBeenCalledWith(2, expect.objectContaining({
+      dataScope: 4,
+      departmentIds: [3],
+    })));
   });
 
   it('shows the freshly loaded row when editing a different role after saving', async () => {

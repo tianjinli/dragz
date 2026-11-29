@@ -3,7 +3,7 @@
 // a permission) so the plugin center can be verified end to end.
 //
 // It ships DISABLED. Nothing below exists in the database until an
-// administrator enables it in 系统设置 → 插件中心, and disabling it again leaves
+// administrator enables it in 系统管理 → 插件管理, and disabling it again leaves
 // every table and row in place.
 package example
 
@@ -30,7 +30,7 @@ func (Plugin) Meta() plugin.Meta {
 		ID:          "example",
 		Name:        "示例插件",
 		Version:     "0.1.0",
-		Description: "参考实现：一条路由 + 一个迁移 + 一个菜单，用于验证插件开关链路",
+		Description: "插件开发参考范式，演示路由、迁移与菜单的标准接入",
 		DependsOn:   []string{"system"},
 		Order:       10,
 		Builtin:     false,

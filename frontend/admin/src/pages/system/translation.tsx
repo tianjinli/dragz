@@ -13,11 +13,11 @@ import {
  * Translation management: one row per preset entity, Chinese source and the
  * primary target language side by side, both editable in the same save.
  *
- * Scope is preset data only — the menu names, permission button labels, roles,
- * departments, positions, jobs and storage configs that migrations and plugin
- * seeds write. Interface copy is deliberately absent: buttons and labels ship
- * with the code as message packs, so changing them is a release, not an admin
- * action.
+ * Scope is preset data only — menu / permission names and built-in dictionary
+ * item labels. Dictionary types and other namespaces (roles, departments, …)
+ * are not offered here. Interface copy is deliberately absent: buttons and
+ * labels ship with the code as message packs, so changing them is a release,
+ * not an admin action.
  *
  * The page is deliberately independent of the interface language. It used to
  * list whichever language the operator was working in, which meant an English
@@ -197,17 +197,7 @@ export function TranslationPage() {
     );
   };
 
-  const namespaces = [
-    "menu",
-    "perm",
-    "role",
-    "dept",
-    "post",
-    "job",
-    "storage",
-    "dicttype",
-    "dict",
-  ] as const;
+  const namespaces = ["menu", "perm", "dict"] as const;
 
   return (
     <ResourceCrudPage
@@ -243,7 +233,7 @@ export function TranslationPage() {
             return (
               <>
                 <Tag>{prefix}</Tag>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                <Typography.Text type="secondary" style={{ fontSize: '0.75rem' }}>
                   {key}
                 </Typography.Text>
               </>

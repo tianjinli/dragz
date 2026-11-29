@@ -126,7 +126,7 @@ CREATE TRIGGER trg_fill_tenant_id BEFORE INSERT ON %s
 	} else {
 		fmt.Printf("new-plugin: warning: Meta.Menus Component %q needs a page-map entry (pass -with-frontend or add it manually)\n", component)
 	}
-	fmt.Println("new-plugin: next — go build ./... && enable the plugin in 插件中心")
+	fmt.Println("new-plugin: next — go build ./... && enable the plugin in 插件管理")
 	fmt.Println("new-plugin: deliver independently — go run ./cmd/pack-plugin -id " + id)
 	return nil
 }

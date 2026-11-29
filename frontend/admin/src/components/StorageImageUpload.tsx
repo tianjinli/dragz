@@ -81,7 +81,7 @@ export function StorageImageThumb({
   const { t } = useTranslation();
   const src = useStoragePreviewSrc(url);
   if (!url) return <span>—</span>;
-  if (!src) return <span style={{ fontSize: 12, color: "#999" }}>…</span>;
+  if (!src) return <span style={{ fontSize: '0.75rem', color: "#999" }}>…</span>;
   return (
     <Popover
       trigger="hover"
@@ -282,7 +282,7 @@ export function StorageFileImage({
   const { t } = useTranslation();
   const src = useStoragePreviewSrc(fileId);
   if (!fileId) return <>{empty}</>;
-  if (!src) return <span style={{ fontSize: 12, color: "#999" }}>{t("common.loading")}</span>;
+  if (!src) return <span style={{ fontSize: '0.75rem', color: "#999" }}>{t("common.loading")}</span>;
   return (
     <Image
       alt={alt ?? t("common.image")}

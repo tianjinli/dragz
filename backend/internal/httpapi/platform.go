@@ -224,7 +224,7 @@ func impersonatePlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
-		accessToken, accessExpires, err := ctx.Tokens.IssueAccess(user.ID, user.Username, user.TokenVersion, id, time.Duration(req.Hours)*time.Hour)
+		accessToken, accessExpires, err := ctx.Tokens.IssueAccess(user.ID, user.Username, user.TokenVersion, id, time.Duration(req.Hours)*time.Hour, 0)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.token_issue_failed")
 			return

@@ -69,6 +69,15 @@
 .ant-select-selection-item {
   border-radius: 0 !important;
 }
+
+/* RangePicker is one control: clicks open the panel as a whole; start/end
+   inputs are not separately focusable. Clear stays clickable. */
+.ant-picker-range .ant-picker-input {
+  pointer-events: none;
+}
+.ant-picker-range .ant-picker-clear {
+  pointer-events: auto;
+}
 .ant-input-group .ant-input:first-child,
 .ant-input-group .ant-input-affix-wrapper:first-child,
 .ant-space-compact > .ant-input:first-child,
@@ -86,37 +95,285 @@
 
 .mobile-menu { display: none !important; }
 .notification-list { width: 360px; max-height: 430px; overflow: auto; }
-.notification-list .ant-list-item { cursor: pointer; }
-.notification-list small { display: block; color: var(--muted); }
-.notification-list .ant-list-item-meta { align-items: center; }
-.notification-list .ant-list-item-meta-title { color: var(--text); }
-.notification-list .ant-list-item.is-priority-important .ant-list-item-meta-title { color: #fa8c16; }
-.notification-list .ant-list-item.is-priority-urgent .ant-list-item-meta-title { color: #ff4d4f; }
-.notification-list .ant-list-item:not(.is-unread) .ant-list-item-meta-title { color: var(--muted); }
-.notification-list .ant-list-item.is-priority-important {
-  border-left: 3px solid #fa8c16;
-  padding-left: 9px;
+.notification-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
-.notification-list .ant-list-item.is-priority-urgent {
-  border-left: 3px solid #ff4d4f;
-  padding-left: 9px;
-  background: color-mix(in srgb, #ff4d4f 6%, transparent);
+.notification-tab-badge .ant-badge-count { transform: translate(0, 0); }
+.notification-dropdown-overlay { padding: 0; }
+.notification-popover {
+  width: 380px;
+  max-width: calc(100vw - 24px);
+  /* Fixed panel size: half of the earlier 702px panel. */
+  height: 351px;
+  max-height: calc(100vh - 120px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 6px 16px rgb(0 0 0 / 8%);
+}
+.notification-popover .ant-tabs { flex: 1; min-height: 0; }
+/* antd v6 renamed .ant-tabs-content-holder to .ant-tabs-body-holder; keep both for compatibility. */
+.notification-popover .ant-tabs-body-holder,
+.notification-popover .ant-tabs-content-holder {
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.notification-popover .ant-tabs-body,
+.notification-popover .ant-tabs-content { min-height: 0; }
+/* Empty state: stretch the content area so the placeholder is vertically centered. */
+.notification-popover.is-empty:not(.is-modal) .ant-tabs-body,
+.notification-popover.is-empty:not(.is-modal) .ant-tabs-content { height: 100%; }
+.notification-popover.is-empty .notification-list {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.notification-popover.is-modal.is-empty .notification-list { min-height: 240px; }
+.notification-popover.is-modal {
+  width: 100%;
+  height: auto;
+  max-height: calc(100vh - 320px);
+  max-width: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.notification-popover .ant-tabs-nav { margin: 0; padding: 0 12px; }
+.notification-popover .ant-tabs-nav::before { border-bottom-color: var(--border); }
+.notification-popover .ant-tabs-tab { padding: 9px 0; font-size: 1rem; }
+.notification-popover .ant-tabs-tab + .ant-tabs-tab { margin-left: 18px; }
+.notification-popover .notification-list { width: 100%; max-height: none; overflow: visible; }
+/* Modal fallback has no fixed height, so the list scrolls there instead. */
+.notification-popover.is-modal .notification-list { max-height: 430px; overflow-y: auto; }
+.notification-popover .ant-list-item { padding-inline: 12px; }
+.notification-view-all {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary, #1677ff);
+  cursor: pointer;
+  font-size: 0.75rem;
+}
+.notification-view-all:hover { text-decoration: underline; }
+.notification-list .ant-list-item { cursor: pointer; }
+/* Bell-list item palette: theme-controlled accents with dark-mode variants. */
+.notification-popover {
+  --notice-avatar-notification: var(--primary);
+  --notice-avatar-announcement: color-mix(in srgb, var(--primary) 68%, #722ed1);
+}
+[data-theme='dark'] .notification-popover {
+  --notice-avatar-announcement: color-mix(in srgb, var(--primary) 62%, #9254de);
+}
+.notification-list .notification-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-block: 12px;
+  transition: background-color 0.16s ease;
+}
+.notification-list .notification-item:hover {
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface));
+}
+.notification-item-avatar {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  font-size: 0.875rem;
+  color: var(--muted-foreground) !important;
+  background: transparent !important;
+}
+.notification-item-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.notification-item-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.notification-item-publisher {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--text);
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+.notification-item:not(.is-unread) .notification-item-publisher { font-weight: 500; }
+.notification-item-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--primary);
+  line-height: 1.35;
+}
+.notification-item:not(.is-unread) .notification-item-title { font-weight: 400; }
+.notification-item-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.notification-item-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff4d4f;
+}
+.notification-item-read {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  color: var(--muted);
+}
+.notification-item-time {
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
 }
 .notice-priority-tag.is-important { font-weight: 600; }
 .notice-priority-tag.is-urgent { font-weight: 700; }
+/* 通知公告详情抽屉：标题/元信息/时间人固定，内容占满剩余高度并独立滚动。 */
+.inbox-detail-drawer .ant-drawer-body { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: hidden; }
+.inbox-detail-head { flex: none; display: flex; flex-direction: column; gap: 8px; }
+.inbox-detail-title { margin: 0; font-size: 1.05rem; font-weight: 600; color: var(--text); }
+.inbox-detail-meta { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 0.75rem; }
+.inbox-detail-meta .ant-tag { margin: 0; }
+.inbox-detail-rows { flex: none; display: flex; flex-direction: column; gap: 6px; }
+.inbox-detail-row { display: grid; grid-template-columns: 72px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; font-size: 0.8125rem; }
+.inbox-detail-row-label { color: var(--muted); }
+.inbox-detail-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
 
+.rich-text-editor {
+  overflow: hidden;
+  width: 100%;
+  border: 1px solid var(--ant-color-border, #d9d9d9);
+  border-radius: var(--ant-border-radius, 6px);
+  background: var(--ant-color-bg-container, #fff);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.rich-text-editor:focus-within {
+  border-color: var(--ant-color-primary, #1677ff);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ant-color-primary, #1677ff) 12%, transparent);
+}
+.rich-text-editor.is-disabled { background: var(--ant-color-bg-container-disabled, #f5f5f5); }
+.rich-text-editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+  background: var(--ant-color-bg-container-disabled, #fafafa);
+}
+.rich-text-editor-input {
+  min-height: 180px;
+  max-height: 420px;
+  overflow-y: auto;
+  padding: 12px;
+  color: var(--ant-color-text, #000);
+  line-height: 1.75;
+  outline: none;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.rich-text-editor-input:empty::before {
+  color: var(--ant-color-text-placeholder, #999);
+  content: attr(data-placeholder);
+  pointer-events: none;
+}
+.rich-text-editor-input > :first-child { margin-top: 0; }
+.rich-text-editor-input > :last-child { margin-bottom: 0; }
+.rich-text-editor-input h1,
+.rich-text-editor-input h2,
+.rich-text-editor-input h3,
+.rich-text-editor-input h4 { margin: 0.8em 0 0.4em; line-height: 1.4; }
+.rich-text-editor-input p,
+.rich-text-editor-input div { margin: 0.5em 0; }
+.rich-text-editor-input ul,
+.rich-text-editor-input ol { margin: 0.5em 0; padding-left: 1.8em; }
+.rich-text-editor-input blockquote {
+  margin: 0.7em 0;
+  padding: 0.1em 0.8em;
+  border-left: 3px solid var(--ant-color-primary, #1677ff);
+  background: var(--ant-color-bg-container-disabled, #fafafa);
+}
+.rich-text-editor-input a { color: var(--ant-color-link, #1677ff); text-decoration: underline; }
+.rich-text-link-popover { display: flex; flex-direction: column; gap: 8px; width: 260px; }
+.rich-text-content {
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.rich-text-content > :first-child { margin-top: 0; }
+.rich-text-content > :last-child { margin-bottom: 0; }
+.rich-text-content p,
+.rich-text-content div { margin: 0.6em 0; }
+.rich-text-content h1,
+.rich-text-content h2,
+.rich-text-content h3,
+.rich-text-content h4 { margin: 0.9em 0 0.45em; line-height: 1.45; }
+.rich-text-content ul,
+.rich-text-content ol { margin: 0.6em 0; padding-left: 1.8em; }
+.rich-text-content blockquote {
+  margin: 0.7em 0;
+  padding: 0.15em 0.8em;
+  border-left: 3px solid var(--ant-color-primary, #1677ff);
+  background: var(--ant-color-fill-quaternary, #fafafa);
+}
+.rich-text-content pre {
+  overflow-x: auto;
+  padding: 10px;
+  border-radius: var(--ant-border-radius, 6px);
+  background: var(--ant-color-fill-quaternary, #fafafa);
+}
+.rich-text-content a { color: var(--ant-color-link, #1677ff); text-decoration: underline; }
 .notice-marquee {
   position: sticky;
   top: 0;
-  z-index: 1100;
+  z-index: 20;
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0;
+  margin: 0 0 10px;
   padding: 8px 12px;
-  border: 0;
-  border-bottom: 1px solid color-mix(in srgb, #ff4d4f 40%, var(--border));
-  border-radius: 0;
+  border: 1px solid color-mix(in srgb, #ff4d4f 40%, var(--border));
+  border-radius: var(--radius, 6px);
   background: color-mix(in srgb, #ff4d4f 10%, var(--surface, #fff));
   overflow: hidden;
   flex: 0 0 auto;
@@ -164,12 +421,6 @@
   min-width: 0;
   overflow: hidden;
 }
-.notice-marquee-body-measure {
-  position: absolute;
-  visibility: hidden;
-  white-space: nowrap;
-  pointer-events: none;
-}
 .notice-marquee-body {
   display: block;
   overflow: hidden;
@@ -200,6 +451,11 @@
   line-height: 1.7;
   max-height: 50vh;
   overflow: auto;
+}
+.default-avatar {
+  display: block;
+  width: 20px;
+  height: 20px;
 }
 .user-avatar {
   position: relative;
@@ -448,3 +704,52 @@
   color: var(--text) !important;
 }
 /* Width follows preference / drag via --mobile-drawer-width (set on drawer root). */
+
+/* Keep form labels on a single line inside modals and drawers. */
+.ant-modal .ant-form-item-label > label,
+.ant-drawer .ant-form-item-label > label {
+  white-space: nowrap;
+}
+.ant-modal .ant-descriptions-item-label,
+.ant-drawer .ant-descriptions-item-label {
+  white-space: nowrap;
+}
+/* Horizontal forms in modals/drawers: one shared label column sized to the
+   widest label (subgrid through antd's .ant-form-item-row wrapper), controls
+   fill the remaining width. */
+.ant-modal .ant-form:not(.ant-form-vertical),
+.ant-drawer .ant-form:not(.ant-form-vertical) {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 24px;
+}
+.ant-modal .ant-form:not(.ant-form-vertical) > .ant-form-item,
+.ant-drawer .ant-form:not(.ant-form-vertical) > .ant-form-item {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  margin-bottom: 0;
+}
+.ant-modal .ant-form:not(.ant-form-vertical) > *:not(.ant-form-item),
+.ant-drawer .ant-form:not(.ant-form-vertical) > *:not(.ant-form-item) {
+  grid-column: 1 / -1;
+}
+.ant-modal .ant-form:not(.ant-form-vertical) .ant-form-item-row,
+.ant-drawer .ant-form:not(.ant-form-vertical) .ant-form-item-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  column-gap: 8px;
+  align-items: start;
+}
+.ant-modal .ant-form:not(.ant-form-vertical) .ant-form-item-row > .ant-col,
+.ant-drawer .ant-form:not(.ant-form-vertical) .ant-form-item-row > .ant-col {
+  width: auto;
+  max-width: none;
+  flex: none;
+}
+.ant-modal .ant-form:not(.ant-form-vertical) .ant-form-item-label,
+.ant-drawer .ant-form:not(.ant-form-vertical) .ant-form-item-label {
+  text-align: right;
+}

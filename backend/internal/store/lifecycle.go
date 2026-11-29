@@ -165,13 +165,8 @@ RETURNING id`, username, in.PasswordHash, displayName, in.Email, in.Mobile).Scan
 			return wrapDuplicate(err)
 		}
 		if _, err := tx.ExecContext(ctx, `
-UPDATE sys_user SET department_id = $2 WHERE id = $1`,
-			out.UserID, provision.departmentID); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `
-INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, status)
-VALUES ($1, $2, $3, TRUE, 1)`, out.TenantID, out.UserID, provision.departmentID); err != nil {
+INSERT INTO sys_tenant_member (tenant_id, user_id, is_tenant_admin, status)
+VALUES ($1, $2, TRUE, 1)`, out.TenantID, out.UserID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
@@ -194,8 +189,7 @@ WHERE tenant_id = $1 AND quota_key = 'seats'`, out.TenantID)
 
 // provisionResult is what a fresh tenant needs from provisioning.
 type provisionResult struct {
-	departmentID uint64
-	adminRoleID  uint64
+	adminRoleID uint64
 }
 
 // provisionTenant seeds a new tenant. It is used by both self-service signup
@@ -203,19 +197,10 @@ type provisionResult struct {
 // usable as one created by signup, otherwise the console creates dead tenants.
 func provisionTenant(ctx context.Context, tx *Tx, tenantID uint64, planCode string) (provisionResult, error) {
 	var out provisionResult
-	// Root department: the tree every other department hangs under, and the
-	// owner's initial department.
-	err := tx.QueryRowContext(ctx, `
-INSERT INTO sys_department (tenant_id, parent_id, ancestors, code, name, sort, status)
-VALUES ($1, 0, '0', 'root', '总部', 0, 1)
-RETURNING id`, tenantID).Scan(&out.departmentID)
-	if err != nil {
-		return out, err
-	}
 	// Administrator role. Allowlisted menu grants are inserted here rather
 	// than derived at request time: permissions are role_menu button rows, so
 	// an empty grant set would leave the tenant owner unable to do anything.
-	err = tx.QueryRowContext(ctx, `
+	err := tx.QueryRowContext(ctx, `
 INSERT INTO sys_role (tenant_id, code, name, data_scope, sort, status, is_system, remark)
 VALUES ($1, 'tenant_admin', '租户管理员', 0, 0, 1, TRUE, '租户内置管理员角色')
 RETURNING id`, tenantID).Scan(&out.adminRoleID)
@@ -1179,4 +1164,3 @@ func scanInviteWithDelivery(scanner interface{ Scan(...any) error }) (Invite, er
 	}
 	return item, nil
 }
-

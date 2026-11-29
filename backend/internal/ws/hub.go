@@ -21,18 +21,24 @@ import (
 
 const (
 	redisChannel = "dragz:ws"
-	writeWait    = 5 * time.Second
-	pongWait     = 60 * time.Second
-	pingPeriod   = 30 * time.Second
+	// scopeTenant marks an envelope as a tenant-wide broadcast, so delivery
+	// costs O(connected sockets) instead of carrying an audience id list.
+	scopeTenant = "tenant"
+	writeWait   = 5 * time.Second
+	pongWait    = 60 * time.Second
+	pingPeriod  = 30 * time.Second
 )
 
 // envelope is the Redis message. Payload is the event already encoded for the socket.
 // TenantID scopes the fan-out: a socket belongs to exactly one tenant and must
 // never receive another tenant's event, even when the user id matches.
+// Scope "tenant" broadcasts Payload to every socket of TenantID; an empty
+// scope keeps the legacy per-user fan-out over UserIDs.
 type envelope struct {
 	Origin   string          `json:"origin"`
 	TenantID uint64          `json:"tenantId"`
-	UserIDs  []uint64        `json:"userIds"`
+	Scope    string          `json:"scope,omitempty"`
+	UserIDs  []uint64        `json:"userIds,omitempty"`
 	Payload  json.RawMessage `json:"payload"`
 }
 
@@ -72,9 +78,10 @@ type Hub struct {
 	client *redis.Client
 	remote publisher
 
-	mu     sync.RWMutex
-	conns  map[uint64]map[*peer]struct{}
-	closed bool
+	mu       sync.RWMutex
+	conns    map[uint64]map[*peer]struct{}
+	byTenant map[uint64]map[*peer]struct{}
+	closed   bool
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -113,11 +120,12 @@ func NewHub(addr, password string) (*Hub, error) {
 func newHub(client *redis.Client) *Hub {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Hub{
-		origin: uuid.NewString(),
-		client: client,
-		conns:  map[uint64]map[*peer]struct{}{},
-		ctx:    ctx,
-		cancel: cancel,
+		origin:   uuid.NewString(),
+		client:   client,
+		conns:    map[uint64]map[*peer]struct{}{},
+		byTenant: map[uint64]map[*peer]struct{}{},
+		ctx:      ctx,
+		cancel:   cancel,
 	}
 }
 
@@ -139,6 +147,32 @@ func (h *Hub) Push(tenantID uint64, userIDs []uint64, payload any) error {
 	}
 	h.deliver(tenantID, ids, raw)
 	body, err := json.Marshal(envelope{Origin: h.origin, TenantID: tenantID, UserIDs: ids, Payload: raw})
+	if err != nil {
+		return err
+	}
+	if h.remote == nil {
+		return nil
+	}
+	if err := h.remote.Publish(context.Background(), redisChannel, body); err != nil {
+		return fmt.Errorf("publish ws event: %w", err)
+	}
+	return nil
+}
+
+// PushTenant broadcasts payload to every local socket inside tenantID and
+// publishes a scope=tenant envelope, which carries no user ids at all. Use it
+// for audience-wide events (target_type='all' notices) so delivery stays
+// O(connected sockets) instead of O(users).
+func (h *Hub) PushTenant(tenantID uint64, payload any) error {
+	if h == nil || tenantID == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	h.deliverTenant(tenantID, raw)
+	body, err := json.Marshal(envelope{Origin: h.origin, TenantID: tenantID, Scope: scopeTenant, Payload: raw})
 	if err != nil {
 		return err
 	}
@@ -203,6 +237,7 @@ func (h *Hub) Close() {
 			}
 		}
 		h.conns = map[uint64]map[*peer]struct{}{}
+		h.byTenant = map[uint64]map[*peer]struct{}{}
 		client := h.client
 		h.mu.Unlock()
 		if client != nil {
@@ -270,10 +305,32 @@ func (h *Hub) acceptRaw(payload string) {
 }
 
 func (h *Hub) accept(env envelope) {
-	if env.Origin == h.origin || env.TenantID == 0 || len(env.UserIDs) == 0 || len(env.Payload) == 0 {
+	if env.Origin == h.origin || env.TenantID == 0 || len(env.Payload) == 0 {
+		return
+	}
+	if env.Scope == scopeTenant {
+		h.deliverTenant(env.TenantID, env.Payload)
+		return
+	}
+	if len(env.UserIDs) == 0 {
 		return
 	}
 	h.deliver(env.TenantID, env.UserIDs, env.Payload)
+}
+
+func (h *Hub) deliverTenant(tenantID uint64, payload []byte) {
+	h.mu.RLock()
+	targets := make([]*peer, 0, len(h.byTenant[tenantID]))
+	for p := range h.byTenant[tenantID] {
+		targets = append(targets, p)
+	}
+	h.mu.RUnlock()
+	for _, p := range targets {
+		if err := p.write(websocket.TextMessage, payload); err != nil {
+			h.remove(p)
+			_ = p.conn.Close()
+		}
+	}
 }
 
 func (h *Hub) deliver(tenantID uint64, userIDs []uint64, payload []byte) {
@@ -307,6 +364,12 @@ func (h *Hub) add(p *peer) bool {
 		h.conns[p.userID] = set
 	}
 	set[p] = struct{}{}
+	tenants := h.byTenant[p.tenantID]
+	if tenants == nil {
+		tenants = map[*peer]struct{}{}
+		h.byTenant[p.tenantID] = tenants
+	}
+	tenants[p] = struct{}{}
 	return true
 }
 
@@ -317,6 +380,11 @@ func (h *Hub) remove(p *peer) {
 	delete(set, p)
 	if len(set) == 0 {
 		delete(h.conns, p.userID)
+	}
+	tenants := h.byTenant[p.tenantID]
+	delete(tenants, p)
+	if len(tenants) == 0 {
+		delete(h.byTenant, p.tenantID)
 	}
 }
 

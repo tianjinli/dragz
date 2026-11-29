@@ -1,32 +1,3 @@
--- name: CreateAPIToken :one
-INSERT INTO sys_api_token
-  (tenant_id, user_id, name, token_prefix, token_hash, scopes, ip_allowlist, expires_at, created_by)
-VALUES (
-  sqlc.arg(tenant_id), sqlc.arg(user_id), sqlc.arg(name), sqlc.arg(token_prefix),
-  sqlc.arg(token_hash), sqlc.arg(scopes), sqlc.arg(ip_allowlist), sqlc.arg(expires_at),
-  sqlc.arg(user_id)
-)
-RETURNING id;
-
--- name: RevokeAPIToken :execrows
-UPDATE sys_api_token SET status = 0, revoked_at = COALESCE(revoked_at, NOW())
-WHERE id = $1;
-
--- name: RevokeAPITokenOwned :execrows
-UPDATE sys_api_token SET status = 0, revoked_at = COALESCE(revoked_at, NOW())
-WHERE id = $1 AND user_id = $2;
-
--- name: AuthenticateAPIToken :one
-SELECT t.id, t.user_id, t.tenant_id, u.username, t.scopes,
-  COALESCE(t.ip_allowlist, '[]'::jsonb) AS ip_allowlist, t.expires_at
-FROM sys_api_token t
-INNER JOIN sys_user u ON u.id = t.user_id
-WHERE t.token_hash = $1 AND t.status = 1 AND t.revoked_at IS NULL
-  AND u.status = 1 AND u.deleted_at IS NULL;
-
--- name: TouchAPITokenUsage :exec
-UPDATE sys_api_token SET last_used_at = NOW(), last_used_ip = $1 WHERE id = $2;
-
 -- name: InsertOperationLog :exec
 INSERT INTO sys_operation_log
   (user_id, username, module, action, permission, method, path, target_type,
@@ -37,17 +8,6 @@ VALUES (NULLIF(sqlc.arg(user_id)::bigint, 0), sqlc.arg(username), sqlc.arg(modul
   sqlc.arg(target_id), sqlc.arg(request_id), sqlc.arg(ip), sqlc.arg(user_agent),
   sqlc.arg(success), sqlc.arg(status_code), sqlc.arg(duration_ms),
   sqlc.arg(error_code), sqlc.arg(error_message), COALESCE(sqlc.arg(user_id)::bigint, 0));
-
--- name: InsertErrorLog :exec
-INSERT INTO sys_error_log
-  (request_id, user_id, module, method, path, error_code, message, ip, created_by)
-VALUES (sqlc.arg(request_id), NULLIF(sqlc.arg(user_id)::bigint, 0), sqlc.arg(module), sqlc.arg(method),
-  sqlc.arg(path), sqlc.arg(error_code), sqlc.arg(message), sqlc.arg(ip),
-  COALESCE(sqlc.arg(user_id)::bigint, 0));
-
--- name: ResolveErrorLog :execrows
-UPDATE sys_error_log SET resolved = 1, resolved_by = $1, resolved_at = NOW()
-WHERE id = $2 AND resolved = 0;
 
 -- name: GetDashboardSummary :one
 SELECT
@@ -63,8 +23,7 @@ SELECT
     AND NOT EXISTS (SELECT 1 FROM sys_notice_read nr WHERE nr.notice_id = n.id AND nr.user_id = $1)) AS unread_notices,
   (SELECT COUNT(*) FROM sys_notification nt WHERE nt.user_id = $1 AND nt.read_at IS NULL) AS unread_notifications,
   (SELECT COUNT(*) FROM sys_login_log WHERE success = 1 AND created_at >= CURRENT_DATE) AS today_logins,
-  (SELECT COUNT(*) FROM sys_login_log WHERE success = 0 AND created_at >= CURRENT_DATE) AS today_failures,
-  (SELECT COUNT(*) FROM sys_error_log WHERE resolved = 0) AS unresolved_errors;
+  (SELECT COUNT(*) FROM sys_login_log WHERE success = 0 AND created_at >= CURRENT_DATE) AS today_failures;
 
 -- name: ListLoginTrendLast7Days :many
 SELECT TO_CHAR(created_at::date, 'YYYY-MM-DD') AS date, success, COUNT(*) AS count
@@ -73,76 +32,159 @@ WHERE created_at >= CURRENT_DATE - INTERVAL '6 days'
 GROUP BY created_at::date, success
 ORDER BY created_at::date;
 
--- name: CountSessionsFiltered :one
+-- name: CountOnlineUsersFiltered :one
+-- One row per account that still has at least one live refresh token.
+-- Location filters map ipgeo kinds onto IP-class predicates (location is not stored).
+SELECT COUNT(*) FROM (
+  SELECT DISTINCT ON (rt.user_id)
+    COALESCE(rt.last_used_at, rt.created_at) AS last_login_at
+  FROM sys_refresh_token rt
+  INNER JOIN sys_user u ON u.id = rt.user_id
+  WHERE rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
+    AND (sqlc.narg('username_pattern')::text IS NULL OR u.username LIKE sqlc.narg('username_pattern'))
+    AND (sqlc.narg('display_name_pattern')::text IS NULL OR u.display_name LIKE sqlc.narg('display_name_pattern'))
+    AND (sqlc.narg('ip_pattern')::text IS NULL OR rt.ip LIKE sqlc.narg('ip_pattern'))
+    AND (sqlc.narg('location_none')::boolean IS NOT TRUE)
+    AND (
+      sqlc.narg('location_any')::boolean IS NOT TRUE
+      OR (
+        (sqlc.narg('location_private')::boolean IS TRUE AND (
+          rt.ip LIKE '10.%'
+          OR rt.ip LIKE '192.168.%'
+          OR rt.ip ~ '^172\.(1[6-9]|2[0-9]|3[0-1])\.'))
+        OR (sqlc.narg('location_loopback')::boolean IS TRUE AND (
+          rt.ip LIKE '127.%' OR rt.ip = '::1'))
+        OR (sqlc.narg('location_link_local')::boolean IS TRUE AND (
+          rt.ip LIKE '169.254.%' OR lower(rt.ip) LIKE 'fe80:%'))
+        OR (sqlc.narg('location_unspecified')::boolean IS TRUE AND (
+          rt.ip IN ('0.0.0.0', '::')))
+        OR (sqlc.narg('location_public')::boolean IS TRUE AND NOT (
+          rt.ip LIKE '10.%'
+          OR rt.ip LIKE '192.168.%'
+          OR rt.ip ~ '^172\.(1[6-9]|2[0-9]|3[0-1])\.'
+          OR rt.ip LIKE '127.%'
+          OR rt.ip = '::1'
+          OR rt.ip LIKE '169.254.%'
+          OR lower(rt.ip) LIKE 'fe80:%'
+          OR rt.ip IN ('0.0.0.0', '::')))
+      )
+    )
+  ORDER BY rt.user_id, COALESCE(rt.last_used_at, rt.created_at) DESC
+) online
+WHERE (sqlc.narg('login_from')::timestamptz IS NULL OR last_login_at >= sqlc.narg('login_from'))
+  AND (sqlc.narg('login_to')::timestamptz IS NULL OR last_login_at <= sqlc.narg('login_to'));
+
+-- name: ListOnlineUsersFiltered :many
+-- Latest live session per account, plus how many tokens that account still holds.
+SELECT * FROM (
+  SELECT DISTINCT ON (rt.user_id)
+    rt.id, rt.user_id, u.username, u.display_name,
+    rt.device_id, rt.device_name, rt.login_method, rt.ip, rt.user_agent, rt.expires_at,
+    rt.last_used_at, rt.created_at,
+    (SELECT COUNT(*)::bigint FROM sys_refresh_token t
+      WHERE t.user_id = rt.user_id AND t.revoked_at IS NULL AND t.expires_at > NOW()) AS token_count
+  FROM sys_refresh_token rt
+  INNER JOIN sys_user u ON u.id = rt.user_id
+  WHERE rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
+    AND (sqlc.narg('username_pattern')::text IS NULL OR u.username LIKE sqlc.narg('username_pattern'))
+    AND (sqlc.narg('display_name_pattern')::text IS NULL OR u.display_name LIKE sqlc.narg('display_name_pattern'))
+    AND (sqlc.narg('ip_pattern')::text IS NULL OR rt.ip LIKE sqlc.narg('ip_pattern'))
+    AND (sqlc.narg('location_none')::boolean IS NOT TRUE)
+    AND (
+      sqlc.narg('location_any')::boolean IS NOT TRUE
+      OR (
+        (sqlc.narg('location_private')::boolean IS TRUE AND (
+          rt.ip LIKE '10.%'
+          OR rt.ip LIKE '192.168.%'
+          OR rt.ip ~ '^172\.(1[6-9]|2[0-9]|3[0-1])\.'))
+        OR (sqlc.narg('location_loopback')::boolean IS TRUE AND (
+          rt.ip LIKE '127.%' OR rt.ip = '::1'))
+        OR (sqlc.narg('location_link_local')::boolean IS TRUE AND (
+          rt.ip LIKE '169.254.%' OR lower(rt.ip) LIKE 'fe80:%'))
+        OR (sqlc.narg('location_unspecified')::boolean IS TRUE AND (
+          rt.ip IN ('0.0.0.0', '::')))
+        OR (sqlc.narg('location_public')::boolean IS TRUE AND NOT (
+          rt.ip LIKE '10.%'
+          OR rt.ip LIKE '192.168.%'
+          OR rt.ip ~ '^172\.(1[6-9]|2[0-9]|3[0-1])\.'
+          OR rt.ip LIKE '127.%'
+          OR rt.ip = '::1'
+          OR rt.ip LIKE '169.254.%'
+          OR lower(rt.ip) LIKE 'fe80:%'
+          OR rt.ip IN ('0.0.0.0', '::')))
+      )
+    )
+  ORDER BY rt.user_id, COALESCE(rt.last_used_at, rt.created_at) DESC
+) online
+WHERE (sqlc.narg('login_from')::timestamptz IS NULL OR COALESCE(last_used_at, created_at) >= sqlc.narg('login_from'))
+  AND (sqlc.narg('login_to')::timestamptz IS NULL OR COALESCE(last_used_at, created_at) <= sqlc.narg('login_to'))
+ORDER BY COALESCE(last_used_at, created_at) DESC
+LIMIT $1 OFFSET $2;
+
+-- name: CountSessionsByUser :one
 SELECT COUNT(*)
 FROM sys_refresh_token rt
 INNER JOIN sys_user u ON u.id = rt.user_id
-WHERE rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
+WHERE rt.user_id = $1
+  AND rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
   AND (sqlc.narg('keyword_pattern')::text IS NULL OR (
-    u.username LIKE sqlc.narg('keyword_pattern')
-    OR u.display_name LIKE sqlc.narg('keyword_pattern')
-    OR rt.ip LIKE sqlc.narg('keyword_pattern')
-    OR rt.device_name LIKE sqlc.narg('keyword_pattern')));
+    rt.ip LIKE sqlc.narg('keyword_pattern')
+    OR rt.device_name LIKE sqlc.narg('keyword_pattern')
+    OR rt.user_agent LIKE sqlc.narg('keyword_pattern')));
 
--- name: ListSessionsFiltered :many
+-- name: ListSessionsByUser :many
 SELECT rt.id, rt.user_id, u.username, u.display_name,
   rt.device_id, rt.device_name, rt.login_method, rt.ip, rt.user_agent, rt.expires_at,
   rt.last_used_at, rt.created_at
 FROM sys_refresh_token rt
 INNER JOIN sys_user u ON u.id = rt.user_id
-WHERE rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
+WHERE rt.user_id = $1
+  AND rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
   AND (sqlc.narg('keyword_pattern')::text IS NULL OR (
-    u.username LIKE sqlc.narg('keyword_pattern')
-    OR u.display_name LIKE sqlc.narg('keyword_pattern')
-    OR rt.ip LIKE sqlc.narg('keyword_pattern')
-    OR rt.device_name LIKE sqlc.narg('keyword_pattern')))
+    rt.ip LIKE sqlc.narg('keyword_pattern')
+    OR rt.device_name LIKE sqlc.narg('keyword_pattern')
+    OR rt.user_agent LIKE sqlc.narg('keyword_pattern')))
 ORDER BY COALESCE(rt.last_used_at, rt.created_at) DESC
-LIMIT $1 OFFSET $2;
+LIMIT $2 OFFSET $3;
 
--- name: CountAPITokensFiltered :one
-SELECT COUNT(*)
-FROM sys_api_token t
-INNER JOIN sys_user u ON u.id = t.user_id
-WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
-    t.name LIKE sqlc.narg('keyword_pattern')
-    OR t.token_prefix LIKE sqlc.narg('keyword_pattern')
-    OR u.username LIKE sqlc.narg('keyword_pattern')))
-  AND (sqlc.narg('user_id')::bigint IS NULL OR t.user_id = sqlc.narg('user_id'))
-  AND (sqlc.narg('status')::smallint IS NULL OR t.status = sqlc.narg('status'));
-
--- name: ListAPITokensFiltered :many
-SELECT t.id, t.user_id, u.username, t.name, t.token_prefix, t.scopes,
-  COALESCE(t.ip_allowlist, '[]'::jsonb) AS ip_allowlist, t.status, t.expires_at, t.last_used_at,
-  t.last_used_ip, t.created_at, t.revoked_at
-FROM sys_api_token t
-INNER JOIN sys_user u ON u.id = t.user_id
-WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
-    t.name LIKE sqlc.narg('keyword_pattern')
-    OR t.token_prefix LIKE sqlc.narg('keyword_pattern')
-    OR u.username LIKE sqlc.narg('keyword_pattern')))
-  AND (sqlc.narg('user_id')::bigint IS NULL OR t.user_id = sqlc.narg('user_id'))
-  AND (sqlc.narg('status')::smallint IS NULL OR t.status = sqlc.narg('status'))
-ORDER BY t.created_at DESC
-LIMIT $1 OFFSET $2;
+-- name: GetSessionByID :one
+SELECT rt.id, rt.user_id, u.username, u.display_name,
+  rt.device_id, rt.device_name, rt.login_method, rt.ip, rt.user_agent, rt.expires_at,
+  rt.last_used_at, rt.created_at
+FROM sys_refresh_token rt
+INNER JOIN sys_user u ON u.id = rt.user_id
+WHERE rt.id = $1 AND u.deleted_at IS NULL
+LIMIT 1;
 
 -- name: CountLoginLogsFiltered :one
-SELECT COUNT(*) FROM sys_login_log
+SELECT COUNT(*) FROM sys_login_log l
 WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
-    username LIKE sqlc.narg('keyword_pattern')
-    OR ip LIKE sqlc.narg('keyword_pattern')
-    OR failure_reason LIKE sqlc.narg('keyword_pattern')))
-  AND (sqlc.narg('success')::smallint IS NULL OR success = sqlc.narg('success'));
+    l.username LIKE sqlc.narg('keyword_pattern')
+    OR l.ip LIKE sqlc.narg('keyword_pattern')
+    OR l.failure_reason LIKE sqlc.narg('keyword_pattern')))
+  AND (sqlc.narg('success')::smallint IS NULL OR l.success = sqlc.narg('success'))
+  AND (sqlc.narg('username_pattern')::text IS NULL OR l.username LIKE sqlc.narg('username_pattern'))
+  AND (sqlc.narg('ip_pattern')::text IS NULL OR l.ip LIKE sqlc.narg('ip_pattern'))
+  AND (sqlc.narg('created_from')::timestamptz IS NULL OR l.created_at >= sqlc.narg('created_from'))
+  AND (sqlc.narg('created_to')::timestamptz IS NULL OR l.created_at <= sqlc.narg('created_to'));
 
 -- name: ListLoginLogsFiltered :many
-SELECT id, user_id, username, login_method, success,
-  failure_reason, ip, location, user_agent, is_suspicious, created_at
-FROM sys_login_log
+SELECT l.id, l.user_id, l.username, l.login_method, l.success,
+  l.failure_reason, l.ip, l.location, l.user_agent, l.is_suspicious, l.created_at,
+  COALESCE(u.display_name, '') AS display_name
+FROM sys_login_log l
+LEFT JOIN sys_user u ON u.deleted_at IS NULL
+  AND (u.id = l.user_id OR (l.user_id IS NULL AND u.username = l.username))
 WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
-    username LIKE sqlc.narg('keyword_pattern')
-    OR ip LIKE sqlc.narg('keyword_pattern')
-    OR failure_reason LIKE sqlc.narg('keyword_pattern')))
-  AND (sqlc.narg('success')::smallint IS NULL OR success = sqlc.narg('success'))
-ORDER BY id DESC
+    l.username LIKE sqlc.narg('keyword_pattern')
+    OR l.ip LIKE sqlc.narg('keyword_pattern')
+    OR l.failure_reason LIKE sqlc.narg('keyword_pattern')))
+  AND (sqlc.narg('success')::smallint IS NULL OR l.success = sqlc.narg('success'))
+  AND (sqlc.narg('username_pattern')::text IS NULL OR l.username LIKE sqlc.narg('username_pattern'))
+  AND (sqlc.narg('ip_pattern')::text IS NULL OR l.ip LIKE sqlc.narg('ip_pattern'))
+  AND (sqlc.narg('created_from')::timestamptz IS NULL OR l.created_at >= sqlc.narg('created_from'))
+  AND (sqlc.narg('created_to')::timestamptz IS NULL OR l.created_at <= sqlc.narg('created_to'))
+ORDER BY l.created_at DESC, l.id DESC
 LIMIT $1 OFFSET $2;
 
 -- name: CountOperationLogsFiltered :one
@@ -153,7 +195,12 @@ WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
     OR target_name LIKE sqlc.narg('keyword_pattern')
     OR request_id LIKE sqlc.narg('keyword_pattern')))
   AND (sqlc.narg('module')::text IS NULL OR module = sqlc.narg('module'))
-  AND (sqlc.narg('success')::smallint IS NULL OR success = sqlc.narg('success'));
+  AND (sqlc.narg('success')::smallint IS NULL OR success = sqlc.narg('success'))
+  AND (sqlc.narg('username_pattern')::text IS NULL OR username LIKE sqlc.narg('username_pattern'))
+  AND (sqlc.narg('ip_pattern')::text IS NULL OR ip LIKE sqlc.narg('ip_pattern'))
+  AND (sqlc.narg('permissions')::text[] IS NULL OR permission = ANY(sqlc.narg('permissions')::text[]))
+  AND (sqlc.narg('created_from')::timestamptz IS NULL OR created_at >= sqlc.narg('created_from'))
+  AND (sqlc.narg('created_to')::timestamptz IS NULL OR created_at <= sqlc.narg('created_to'));
 
 -- name: ListOperationLogsFiltered :many
 SELECT id, user_id, username, module, action, permission,
@@ -169,25 +216,10 @@ WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
     OR request_id LIKE sqlc.narg('keyword_pattern')))
   AND (sqlc.narg('module')::text IS NULL OR module = sqlc.narg('module'))
   AND (sqlc.narg('success')::smallint IS NULL OR success = sqlc.narg('success'))
-ORDER BY id DESC
-LIMIT $1 OFFSET $2;
-
--- name: CountErrorLogsFiltered :one
-SELECT COUNT(*) FROM sys_error_log
-WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
-    message LIKE sqlc.narg('keyword_pattern')
-    OR path LIKE sqlc.narg('keyword_pattern')
-    OR request_id LIKE sqlc.narg('keyword_pattern')))
-  AND (sqlc.narg('resolved')::smallint IS NULL OR resolved = sqlc.narg('resolved'));
-
--- name: ListErrorLogsFiltered :many
-SELECT id, request_id, user_id, module, method, path,
-  error_code, message, ip, resolved, resolved_by, resolved_at, created_at
-FROM sys_error_log
-WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
-    message LIKE sqlc.narg('keyword_pattern')
-    OR path LIKE sqlc.narg('keyword_pattern')
-    OR request_id LIKE sqlc.narg('keyword_pattern')))
-  AND (sqlc.narg('resolved')::smallint IS NULL OR resolved = sqlc.narg('resolved'))
+  AND (sqlc.narg('username_pattern')::text IS NULL OR username LIKE sqlc.narg('username_pattern'))
+  AND (sqlc.narg('ip_pattern')::text IS NULL OR ip LIKE sqlc.narg('ip_pattern'))
+  AND (sqlc.narg('permissions')::text[] IS NULL OR permission = ANY(sqlc.narg('permissions')::text[]))
+  AND (sqlc.narg('created_from')::timestamptz IS NULL OR created_at >= sqlc.narg('created_from'))
+  AND (sqlc.narg('created_to')::timestamptz IS NULL OR created_at <= sqlc.narg('created_to'))
 ORDER BY id DESC
 LIMIT $1 OFFSET $2;

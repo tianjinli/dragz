@@ -11,6 +11,16 @@
   --border: #e5e7eb;
   --text: #1f2937;
   --muted: #6b7280;
+  /* Side department list tree depth; TreeSelect uses --department-tree-select-indent-unit. */
+  --department-tree-indent-unit: 20px;
+  --department-tree-select-indent-unit: 16px;
+  --department-tree-switcher-size: 20px;
+  --department-tree-row-min-height: 36px;
+  --department-tree-content-padding-inline: 2px;
+  --department-tree-title-padding-inline: 8px;
+  --department-tree-name-inset-inline: calc(
+    var(--department-tree-content-padding-inline) + var(--department-tree-title-padding-inline)
+  );
 }
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; min-height: 100%; height: 100%; }
@@ -347,7 +357,8 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
   overflow: hidden;
 }
 .list-table-render-wrapper.is-fullscreen > .list-table-toolbar-search,
-.list-table-render-wrapper.is-fullscreen > .list-table-panel {
+.list-table-render-wrapper.is-fullscreen > .list-table-panel,
+.list-table-render-wrapper.is-fullscreen > .notice-marquee {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -450,7 +461,8 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
   inset: 0;
   background: transparent;
 }
-/* TablePanel 列表与表头使用直角：覆盖 antd 表格默认圆角（含 sticky holder）。 */
+/* TablePanel 列表与表头使用直角：覆盖 antd 表格默认圆角（含 sticky holder）。
+   `.token-list-table` covers the Online Users token drawer (no Card wrapper). */
 .table-card .list-page-table.ant-table-wrapper .ant-table,
 .table-card .list-page-table.ant-table-wrapper .ant-table-title,
 .table-card .list-page-table.ant-table-wrapper .ant-table-header,
@@ -463,7 +475,20 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
 .table-card .list-page-table.ant-table-wrapper .ant-table-container table > thead > tr:first-child > *:first-child,
 .table-card .list-page-table.ant-table-wrapper .ant-table-container table > thead > tr:first-child > *:last-child,
 .table-card .list-page-table.ant-table-wrapper .ant-table-header table > thead > tr:first-child > th:first-child,
-.table-card .list-page-table.ant-table-wrapper .ant-table-header table > thead > tr:first-child > th:last-child {
+.table-card .list-page-table.ant-table-wrapper .ant-table-header table > thead > tr:first-child > th:last-child,
+.token-list-table.ant-table-wrapper .ant-table,
+.token-list-table.ant-table-wrapper .ant-table-title,
+.token-list-table.ant-table-wrapper .ant-table-header,
+.token-list-table.ant-table-wrapper .ant-table-header.ant-table-sticky-holder,
+.token-list-table.ant-table-wrapper .ant-table-container,
+.token-list-table.ant-table-wrapper .ant-table-container::before,
+.token-list-table.ant-table-wrapper .ant-table-container::after,
+.token-list-table.ant-table-wrapper .ant-table-container > .ant-table-content,
+.token-list-table.ant-table-wrapper .ant-table table,
+.token-list-table.ant-table-wrapper .ant-table-container table > thead > tr:first-child > *:first-child,
+.token-list-table.ant-table-wrapper .ant-table-container table > thead > tr:first-child > *:last-child,
+.token-list-table.ant-table-wrapper .ant-table-header table > thead > tr:first-child > th:first-child,
+.token-list-table.ant-table-wrapper .ant-table-header table > thead > tr:first-child > th:last-child {
   border-radius: 0 !important;
   border-start-start-radius: 0 !important;
   border-start-end-radius: 0 !important;
@@ -482,9 +507,27 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
   border-inline-start: 1px solid var(--border);
 }
 
+/* Token drawer: fit-list already paints border-inline on header/body/content.
+   Drop Ant's duplicate start edge so the left side is a single 1px line. */
+.token-list-table.ant-table-wrapper .ant-table-bordered > .ant-table-container,
+.token-list-table.ant-table-wrapper .ant-table-bordered > .ant-table-container::before,
+.token-list-table.ant-table-wrapper .ant-table-bordered > .ant-table-container > .ant-table-content > table,
+.token-list-table.ant-table-wrapper .ant-table-bordered > .ant-table-container > .ant-table-header > table,
+.token-list-table.ant-table-wrapper .ant-table-bordered > .ant-table-container > .ant-table-body > table {
+  border-inline-start: 0 !important;
+}
+.token-list-table.ant-table-wrapper .ant-table-thead > tr > th:first-child,
+.token-list-table.ant-table-wrapper .ant-table-tbody > tr > td:first-child {
+  border-inline-start: 0 !important;
+}
+
 .list-page-table .ant-table-header.ant-table-sticky-holder {
   z-index: 3;
   background: var(--surface-soft);
+  /* The sticky header is a visual copy only: it must never own a horizontal
+     scrollbar, otherwise a wide table briefly paints a bar above the rows
+     while Ant rearranges the DOM. The body is the single scrollport. */
+  overflow-x: hidden;
 }
 .list-page-table .ant-table-sticky-scroll {
   z-index: 4;
@@ -545,7 +588,7 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
   border-radius: 4px;
   background: var(--ant-color-primary, var(--primary));
   color: var(--primary-foreground);
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 18px;
   white-space: nowrap;
   box-shadow: 0 4px 12px color-mix(in srgb, #000 18%, transparent);
@@ -621,7 +664,7 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
 .number-stepper.is-disabled { opacity: .5; pointer-events: none; }
 .number-stepper input { min-width: 0; border: 0; border-inline: 1px solid color-mix(in srgb, currentColor 10%, transparent); outline: 0; background: transparent; color: inherit; text-align: center; -moz-appearance: textfield; }
 .number-stepper input::-webkit-inner-spin-button { display: none; }
-.number-stepper > span { color: color-mix(in srgb, currentColor 55%, transparent); font-size: 11px; }
+.number-stepper > span { color: color-mix(in srgb, currentColor 55%, transparent); font-size: 0.6875rem; }
 /* 参数配置「参数值」列：控件水平居中、宽度统一 */
 .config-value-cell {
   display: flex;

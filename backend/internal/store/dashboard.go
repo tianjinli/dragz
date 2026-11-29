@@ -19,7 +19,6 @@ type DashboardSummary struct {
 	UnreadMessages      int64 `json:"unreadMessages"`
 	TodayLogins         int64 `json:"todayLogins"`
 	TodayFailures       int64 `json:"todayFailures"`
-	UnresolvedErrors    int64 `json:"unresolvedErrors"`
 }
 
 // DashboardTrend is one day of the login trend chart.
@@ -40,7 +39,7 @@ func (r *AuthRepository) Dashboard(ctx context.Context, userID uint64) (Dashboar
 		Departments: row.Departments, Roles: row.Roles, Files: row.Files,
 		StorageBytes: int64(row.StorageBytes), UnreadNotices: row.UnreadNotices,
 		UnreadNotifications: row.UnreadNotifications, UnreadMessages: row.UnreadNotices + row.UnreadNotifications,
-		TodayLogins: row.TodayLogins, TodayFailures: row.TodayFailures, UnresolvedErrors: row.UnresolvedErrors,
+		TodayLogins: row.TodayLogins, TodayFailures: row.TodayFailures,
 	}
 	today := time.Now()
 	trendMap := make(map[string]*DashboardTrend, 7)

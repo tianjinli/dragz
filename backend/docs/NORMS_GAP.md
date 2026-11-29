@@ -51,7 +51,7 @@ until there is a real need, and block misconfiguration at startup with the `Data
 ### sqlc Migration Progress
 
 - **Schema**: `schema/tables.sql` is synced from the `migrations/001_init.sql` DDL (including `token_version`, `menu_parent_is_descendant`).
-- **Migrated to sqlc**: users / refresh_tokens / auth_rbac / jobs / settings / oauth / dictionaries / roles·menus·menu_buttons / organizations·positions / notices / files / webhooks / audit (including list filtering) / data_scope. Optional filters uniformly use `sqlc.narg` (see the `ListRolesFiltered` pattern).
+- **Migrated to sqlc**: users / refresh_tokens / auth_rbac / jobs / settings / oauth / dictionaries / roles·menus·menu_buttons / organizations·positions / notices / files / audit (including list filtering) / data_scope. Optional filters uniformly use `sqlc.narg` (see the `ListRolesFiltered` pattern).
 - **Menu cycle detection**: the sqlc analyzer does not support recursive CTEs, so the schema function `menu_parent_is_descendant` is used (only in `001_init.sql` / `schema/tables.sql`); query `MenuParentIsDescendant`.
 - **Boundaries**: httpapi does **not** import `internal/store/sqlc`; `repos.go` extends `AuthStore` / `UserStore` / `JobStore` / `SettingsStore`. Business SQL lives only in `queries/`.
 

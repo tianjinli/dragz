@@ -9,7 +9,7 @@ import (
 
 func TestIssueCreatesValidAccessAndOpaqueRefreshTokens(t *testing.T) {
 	manager := NewTokenManager("01234567890123456789012345678901", "dragz-admin-test", 60, 120)
-	pair, err := manager.Issue(42, "alice", 3, 9)
+	pair, err := manager.Issue(42, "alice", 3, 9, 77)
 	if err != nil {
 		t.Fatalf("Issue() error = %v", err)
 	}
@@ -30,7 +30,7 @@ func TestIssueCreatesValidAccessAndOpaqueRefreshTokens(t *testing.T) {
 	if err != nil || !parsed.Valid {
 		t.Fatalf("issued access token is invalid: %v", err)
 	}
-	if claims.UserID != 42 || claims.Username != "alice" || claims.TokenVersion != 3 || claims.TenantID != 9 {
+	if claims.UserID != 42 || claims.Username != "alice" || claims.TokenVersion != 3 || claims.TenantID != 9 || claims.SessionID != 77 {
 		t.Fatalf("unexpected claims: %#v", claims)
 	}
 }
@@ -43,18 +43,5 @@ func TestHashOpaqueTokenIsDeterministicAndNonEmpty(t *testing.T) {
 	}
 	if first == HashOpaqueToken("different-token") {
 		t.Fatal("different tokens must not have the same test hash")
-	}
-}
-
-func TestNewAPITokenUsesExpectedPrefixAndHash(t *testing.T) {
-	value, hash, err := NewAPIToken()
-	if err != nil {
-		t.Fatalf("NewAPIToken() error = %v", err)
-	}
-	if len(value) < 20 || value[:3] != "ua_" {
-		t.Fatalf("unexpected API token %q", value)
-	}
-	if hash != HashOpaqueToken(value) || hash == value {
-		t.Fatal("API token hash is invalid")
 	}
 }

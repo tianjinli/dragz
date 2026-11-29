@@ -1,5 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import dayjs from 'dayjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resolveSearchDateRangeValue } from './searchDateRange';
 
 const apiMocks = vi.hoisted(() => ({ listResourceApi: vi.fn(), updateResourceApi: vi.fn(), updateResourceStatusApi: vi.fn() }));
 
@@ -17,8 +19,17 @@ vi.mock('@/stores/preferences', () => ({
 vi.mock('./TablePanel', () => ({
   TablePanel: ({ columns, dataSource }: { columns: Array<{ dataIndex?: string; render?: (value: unknown, row: Record<string, unknown>) => React.ReactNode }>; dataSource: Array<Record<string, unknown>> }) => <div>{dataSource.map((row) => <div key={String(row.id)}>{columns.map((column, index) => <div key={column.dataIndex || index}>{column.render ? column.render(column.dataIndex ? row[column.dataIndex] : undefined, row) : String(column.dataIndex ? row[column.dataIndex] ?? '' : '')}</div>)}</div>)}</div>,
 }));
-vi.mock('./FormDrawer', () => ({ FormDrawer: ({ children, onOk, open }: { children: React.ReactNode; onOk: () => void | Promise<void>; open: boolean }) => <div aria-hidden={!open} role={open ? 'dialog' : undefined}>{children}<button type="button" onClick={() => void onOk()}>保存</button></div> }));
+vi.mock('./FormDrawer', () => ({
+  FormDrawer: ({ afterClose, children, destroyOnHidden, onOk, open }: { afterClose?: () => void; children: React.ReactNode; destroyOnHidden?: boolean; onOk: () => void | Promise<void>; open: boolean }) => (
+    <div aria-hidden={!open} data-destroy-on-hidden={String(destroyOnHidden)} role="dialog">
+      {children}
+      <button type="button" onClick={() => void onOk()}>保存</button>
+      {!open ? <button type="button" onClick={afterClose}>结束关闭动画</button> : null}
+    </div>
+  ),
+}));
 vi.mock('./Page', () => ({ Page: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
+vi.mock('@/components/NoticeRealtimeAlerts', () => ({ NoticeRealtimeAlerts: () => null }));
 
 // The delete Popconfirm measures its own trigger; jsdom has no ResizeObserver.
 class ResizeObserverStub {
@@ -115,6 +126,32 @@ describe('ResourceCrudPage edit drawer', () => {
     await waitFor(() => expect(screen.getByLabelText('名称')).toHaveValue('产品部'));
   });
 
+  it('keeps the form mounted while closing and resets it after the animation', async () => {
+    const createResourceApi = (await import('@/api/system')).createResourceApi as ReturnType<typeof vi.fn>;
+    createResourceApi.mockReset();
+    createResourceApi.mockResolvedValue({ id: 9 });
+    apiMocks.listResourceApi.mockResolvedValue([]);
+
+    render(<ResourceCrudPage columns={[{ dataIndex: 'name', title: '名称' }]} createCode="create" deleteCode="delete" endpoint="/system/departments" fields={[{ key: 'name', label: '名称', required: true }]} title="部门" updateCode="update"/>);
+
+    fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+    const openDrawer = await screen.findByRole('dialog');
+    const nameInput = within(openDrawer).getByLabelText('名称');
+    fireEvent.change(nameInput, { target: { value: '新部门' } });
+    await waitFor(() => expect(nameInput).toHaveValue('新部门'));
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() => expect(createResourceApi).toHaveBeenCalledWith('/system/departments', expect.objectContaining({ name: '新部门' })));
+    const drawer = screen.getByRole('dialog', { hidden: true });
+    expect(drawer).toHaveAttribute('aria-hidden', 'true');
+    expect(drawer).toHaveAttribute('data-destroy-on-hidden', 'false');
+    expect(screen.getByLabelText('名称')).toHaveValue('新部门');
+
+    fireEvent.click(screen.getByRole('button', { name: '结束关闭动画', hidden: true }));
+
+    await waitFor(() => expect(screen.getByLabelText('名称')).toHaveValue(''));
+  });
+
   it('does not reset switches while closing after save', async () => {
     apiMocks.listResourceApi.mockResolvedValue([{ id: 3, code: 'dev', name: '研发部', status: 0 }]);
     apiMocks.updateResourceApi.mockResolvedValue(undefined);
@@ -132,6 +169,41 @@ describe('ResourceCrudPage edit drawer', () => {
   });
 });
 
+describe('ResourceCrudPage field placeholders', () => {
+  afterEach(cleanup);
+
+  it('auto-derives 请输入 / 请选择 placeholders from field labels', async () => {
+    apiMocks.listResourceApi.mockResolvedValue([]);
+
+    render(
+      <ResourceCrudPage
+        columns={[{ dataIndex: 'name', title: '名称' }]}
+        createCode="create"
+        deleteCode="delete"
+        endpoint="/system/departments"
+        fields={[
+          { key: 'name', label: '名称', required: true },
+          { key: 'remark', label: '备注', type: 'textarea' },
+          {
+            key: 'parentId',
+            label: '上级',
+            type: 'select',
+            options: [{ label: '无', value: 0 }],
+          },
+        ]}
+        title="部门"
+        updateCode="update"
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+
+    expect(await screen.findByPlaceholderText('请输入名称')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('请输入备注')).toBeInTheDocument();
+    expect(screen.getByText('请选择上级')).toBeInTheDocument();
+  });
+});
+
 describe('ResourceCrudPage status switch', () => {
   afterEach(cleanup);
 
@@ -146,6 +218,17 @@ describe('ResourceCrudPage status switch', () => {
     expect(within(screen.getByRole('dialog')).queryByRole('combobox')).toBeNull();
     const labels = Array.from(document.querySelectorAll('.ant-segmented-item-label')).map((node) => node.textContent);
     expect(labels).toEqual(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
+  });
+
+  it('keeps required option selects as a dropdown when requested', async () => {
+    apiMocks.listResourceApi.mockResolvedValue([{ id: 3, code: 'dev', name: '研发部', status: 1 }]);
+
+    render(<ResourceCrudPage columns={[{ dataIndex: 'name', title: '名称' }]} createCode="create" deleteCode="delete" endpoint="/system/departments" fields={[{ key: 'method', label: '方法', required: true, type: 'select', selectAsDropdown: true, options: ['GET','POST'].map((item) => ({ label: item, value: item })) }]} title="部门" updateCode="update"/>);
+
+    fireEvent.click(await screen.findByRole('button', { name: '修改' }));
+
+    await waitFor(() => expect(within(screen.getByRole('dialog')).queryByRole('combobox')).not.toBeNull());
+    expect(screen.getByRole('dialog').querySelector('.ant-segmented')).toBeNull();
   });
 
   it('keeps non-required option selects as a dropdown', async () => {
@@ -199,6 +282,111 @@ describe('ResourceCrudPage status switch', () => {
 
     // 「确定删除吗？」没说是哪一条：确认框留在了屏幕上，被删的行却已经滚走了。
     expect(await screen.findByText('确定删除「研发部」吗？')).toBeInTheDocument();
+  });
+});
+
+describe('ResourceCrudPage dateRange reset', () => {
+  // Hang-proof: no RangePicker render, dropdown, waitFor, or cell clicks.
+  // Notice page uses searchMode=auto, which only stores createdFrom/createdTo;
+  // reset empties those maps and resolveSearchDateRangeValue must return null.
+  it('clears the range picker value when filter state is reset', () => {
+    const applied = resolveSearchDateRangeValue({
+      isStagedSearch: false,
+      filterKey: 'createdAt',
+      fromKey: 'createdFrom',
+      toKey: 'createdTo',
+      filterValues: {
+        createdFrom: dayjs('2026-01-01').startOf('day').toISOString(),
+        createdTo: dayjs('2026-01-31').endOf('day').toISOString(),
+      },
+      searchFilterValues: {},
+    });
+    expect(applied).not.toBeNull();
+
+    const afterReset = resolveSearchDateRangeValue({
+      isStagedSearch: false,
+      filterKey: 'createdAt',
+      fromKey: 'createdFrom',
+      toKey: 'createdTo',
+      filterValues: {},
+      searchFilterValues: {},
+    });
+    expect(afterReset).toBeNull();
+  });
+});
+
+describe('ResourceCrudPage rich text fields', () => {
+  afterEach(cleanup);
+
+  it('sanitizes rich text before saving', async () => {
+    apiMocks.listResourceApi.mockResolvedValue([
+      { id: 7, name: '公告', status: 'draft', content: '<p>旧正文</p>' },
+    ]);
+    apiMocks.updateResourceApi.mockResolvedValue(undefined);
+
+    render(
+      <ResourceCrudPage
+        columns={[{ dataIndex: 'name', title: '标题' }]}
+        createCode="create"
+        deleteCode="delete"
+        endpoint="/system/notices"
+        fields={[
+          { key: 'name', label: '标题', required: true },
+          { key: 'content', label: '正文', required: true, type: 'rich-text' },
+        ]}
+        title="通知公告"
+        updateCode="update"
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: '修改' }));
+    const editor = await screen.findByRole('textbox', { name: '正文' });
+    expect(editor.innerHTML).toBe('<p>旧正文</p>');
+    editor.innerHTML =
+      '<p>新<strong>正文</strong></p><img src=x onerror="alert(1)">';
+    fireEvent.input(editor);
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() =>
+      expect(apiMocks.updateResourceApi).toHaveBeenCalledWith(
+        '/system/notices',
+        7,
+        expect.objectContaining({ content: '<p>新<strong>正文</strong></p>' }),
+      ),
+    );
+  });
+
+  it('rejects formatting-only rich text for a required field', async () => {
+    apiMocks.listResourceApi.mockResolvedValue([
+      { id: 7, name: '公告', status: 'draft', content: '<p>旧正文</p>' },
+    ]);
+    apiMocks.updateResourceApi.mockClear();
+
+    render(
+      <ResourceCrudPage
+        columns={[{ dataIndex: 'name', title: '标题' }]}
+        createCode="create"
+        deleteCode="delete"
+        endpoint="/system/notices"
+        fields={[
+          { key: 'name', label: '标题', required: true },
+          { key: 'content', label: '正文', required: true, type: 'rich-text' },
+        ]}
+        title="通知公告"
+        updateCode="update"
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: '修改' }));
+    const editor = await screen.findByRole('textbox', { name: '正文' });
+    editor.innerHTML = '<p><br></p>';
+    fireEvent.input(editor);
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() => {
+      expect(document.querySelector('.ant-form-item-explain-error')).toBeNull();
+    });
+    expect(apiMocks.updateResourceApi).not.toHaveBeenCalled();
   });
 });
 

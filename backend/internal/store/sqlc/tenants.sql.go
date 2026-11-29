@@ -41,7 +41,7 @@ type ClaimPendingOutboxRow struct {
 // Claiming, not listing. Two workers running the relay must never deliver the
 // same event twice, and a plain SELECT has no way to express that: both read
 // the same rows, both deliver, and the second MarkOutboxSent becomes a no-op
-// the webhook has already seen. FOR UPDATE SKIP LOCKED moves the row to
+// after the first worker has published it. FOR UPDATE SKIP LOCKED moves the row to
 // status 3 inside the same statement, so a concurrent worker skips it instead
 // of blocking on it.
 //
@@ -177,32 +177,6 @@ func (q *Queries) FirstTenantForUser(ctx context.Context, userID uint64) (FirstT
 		&i.Code,
 		&i.Name,
 		&i.IsPlatformOperator,
-	)
-	return i, err
-}
-
-const getOpenTenant = `-- name: GetOpenTenant :one
-SELECT id, code, name, status
-FROM sys_tenant
-WHERE id = $1 AND deleted_at IS NULL
-`
-
-type GetOpenTenantRow struct {
-	ID     int64  `json:"id"`
-	Code   string `json:"code"`
-	Name   string `json:"name"`
-	Status int16  `json:"status"`
-}
-
-// Current tenant row for the open API. Row-level security already limits sys_tenant to the caller.
-func (q *Queries) GetOpenTenant(ctx context.Context, id int64) (GetOpenTenantRow, error) {
-	row := q.db.QueryRowContext(ctx, getOpenTenant, id)
-	var i GetOpenTenantRow
-	err := row.Scan(
-		&i.ID,
-		&i.Code,
-		&i.Name,
-		&i.Status,
 	)
 	return i, err
 }
@@ -616,8 +590,8 @@ WHERE status = 3
   AND claimed_at < NOW() - make_interval(secs => $1::int)
 `
 
-// Returns rows whose worker never reported back. The lease is generous: a
-// delivery holds its claim across webhook retries.
+// Returns rows whose worker never reported back. The lease is generous enough
+// for a worker to publish and mark the event before it is reclaimed.
 func (q *Queries) ReclaimStaleOutbox(ctx context.Context, leaseSeconds int32) (int64, error) {
 	result, err := q.db.ExecContext(ctx, reclaimStaleOutbox, leaseSeconds)
 	if err != nil {

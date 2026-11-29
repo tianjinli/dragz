@@ -13,7 +13,10 @@
 #   5. recent registry auth errors from docker logs
 #   6. nginx upstream backend for hub.cszqq.top
 #   7. login test DIRECT to registry backend vs VIA nginx (HTTP code only)
-set -uo pipefail
+set -Eeuo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091
+source "$SCRIPT_DIR/../../scripts/common.sh"
 
 USER_NAME="${1:?usage: sudo bash check-registry.sh <username> <password>}"
 USER_PASS="${2:?usage: sudo bash check-registry.sh <username> <password>}"
@@ -75,11 +78,13 @@ say "6. nginx upstream for hub.cszqq.top"
 NGX_C="$(docker ps --format '{{.Names}}' 2>/dev/null | grep -i nginx | head -1 || true)"
 if [ -n "$NGX_C" ]; then
   echo "nginx container: $NGX_C"
-  docker exec "$NGX_C" sh -c 'grep -rl "hub.cszqq.top" /etc/nginx/ 2>/dev/null' | head -3
-  for f in $(docker exec "$NGX_C" sh -c 'grep -rl "hub.cszqq.top" /etc/nginx/ 2>/dev/null' | head -2); do
+  NGX_FILES="$(docker exec "$NGX_C" sh -c 'grep -rl "hub.cszqq.top" /etc/nginx/ 2>/dev/null | head -3' || true)"
+  printf '%s\n' "$NGX_FILES"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
     echo "--- $f ---"
-    docker exec "$NGX_C" cat "$f" 2>/dev/null | grep -iE 'server_name|proxy_pass|listen|auth_basic|proxy_set_header Authorization' | head -12
-  done
+    docker exec "$NGX_C" cat "$f" 2>/dev/null | grep -iE 'server_name|proxy_pass|listen|auth_basic|proxy_set_header Authorization' | head -12 || true
+  done <<< "$NGX_FILES"
 else
   echo "(nginx not in docker; checking host nginx)"
   grep -rl "hub.cszqq.top" /etc/nginx/ 2>/dev/null | head -3 || echo "(no hub vhost found on host)"

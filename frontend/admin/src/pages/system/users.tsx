@@ -17,6 +17,7 @@ import {
   Modal,
   Select,
   Space,
+  Switch,
   Tag,
   Tooltip,
   Tree as AntTree,
@@ -43,8 +44,10 @@ import {
   type ResourceRecord,
 } from "@/api/system";
 import { FormDrawer } from "@/components/FormDrawer";
+import { formFieldTooltip, ValidatedFormItem } from "@/components/FormItemLabel";
 import {
   ResourceCrudPage,
+  normalizeTreeSelectIds,
   type ColumnConfig,
   type FieldConfig,
   type RowAction,
@@ -275,9 +278,6 @@ function UserDepartmentSidePanel({
   const selectedId = Number(filters.departmentId || 0);
   return (
     <div className="side-panel-groups">
-      <div className="side-panel-heading">
-        <span>{t("system.users.department")}</span>
-      </div>
       <Input
         allowClear
         className="side-panel-search"
@@ -343,13 +343,19 @@ function userFields(passwordMinLength: number): FieldConfig[] {
     {
       key: "username",
       label: i18n.t("system.users.loginAccount"),
+      hint: i18n.t("validation.username"),
       required: true,
       disabledOnEdit: true,
-      rules: [{ validator: formValidator(usernameError) }],
+      // The account is immutable on edit, so validating its format there only
+      // blocks saving legacy accounts that predate the current rule. Validate
+      // on create only.
+      rules: ({ editing }) =>
+        editing ? [] : [{ validator: formValidator(usernameError) }],
     },
     {
       key: "password",
       label: i18n.t("system.users.initialPassword"),
+      hint: i18n.t("system.users.initialPasswordHint"),
       type: "password",
       required: true,
       hiddenOnEdit: true,
@@ -445,6 +451,9 @@ function userFields(passwordMinLength: number): FieldConfig[] {
       key: "mustChangePassword",
       label: i18n.t("system.users.mustChangePassword"),
       type: "switch",
+      // First-login password change is only meaningful on create / password
+      // reset. Hiding it on edit avoids implying the flag can be toggled here.
+      hiddenOnEdit: true,
     },
     {
       key: "remark",
@@ -452,6 +461,31 @@ function userFields(passwordMinLength: number): FieldConfig[] {
       type: "textarea",
     },
   ];
+}
+
+// generateRandomPassword builds a 12+ char password with one guaranteed
+// character from each class (upper/lower/digit/symbol), shuffled with
+// crypto randomness. Ambiguous glyphs (O0Il1) are excluded.
+function generateRandomPassword(minLength: number) {
+  const sets = [
+    "ABCDEFGHJKMNPQRSTUVWXYZ",
+    "abcdefghijkmnpqrstuvwxyz",
+    "23456789",
+    "!@#$%^&*_-+=?",
+  ];
+  const length = Math.max(12, minLength);
+  const bytes = new Uint32Array(length);
+  crypto.getRandomValues(bytes);
+  const all = sets.join("");
+  const chars = sets.map((set, i) => set[bytes[i] % set.length]);
+  while (chars.length < length) {
+    chars.push(all[bytes[chars.length] % all.length]);
+  }
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = bytes[i] % (i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join("");
 }
 
 export function UserPage() {
@@ -476,7 +510,9 @@ export function UserPage() {
         options: [],
         type: "dateRange" as const,
         rangeKeys: ["createdFrom", "createdTo"] as [string, string],
-        width: 280,
+        inputReadOnly: true,
+        // Fits `YYYY-MM-DD 至 YYYY-MM-DD` without ellipsis; keep compact.
+        width: 244,
       },
     ],
     [i18n.language],
@@ -495,7 +531,11 @@ export function UserPage() {
     const values = await resetForm.validateFields();
     setResetSaving(true);
     try {
-      await resetUserPasswordApi(Number(resetTarget.id), values.password);
+      await resetUserPasswordApi(
+        Number(resetTarget.id),
+        values.password,
+        !!values.mustChangePassword,
+      );
       void message.success(t("system.users.passwordReset"));
       closeReset();
     } finally {
@@ -544,6 +584,14 @@ export function UserPage() {
         extraSearchFilters={extraSearchFilters}
         fields={fields}
         loadDetailOnEdit
+        // The first-login flag is hidden on edit, so it is not in the form
+        // values. Restore it from the loaded record to keep the backend's
+        // full-record update from clearing it back to false.
+        mapSubmitValues={(values, editing) =>
+          editing && typeof editing.mustChangePassword === "boolean"
+            ? { ...values, mustChangePassword: editing.mustChangePassword }
+            : values
+        }
         paged
         protectedField="isSuperAdmin"
         rowActions={rowActions}
@@ -559,23 +607,65 @@ export function UserPage() {
         okText={t("common.confirm")}
         cancelText={t("common.cancel")}
         open={!!resetTarget}
-        title={t("system.users.resetPasswordFor", { name: String(resetTarget?.displayName || resetTarget?.username || "") })}
+        title={t("system.users.resetPassword")}
+        width={560}
         onCancel={closeReset}
         onOk={() => void submitReset()}
       >
-        <Form form={resetForm} layout="vertical" preserve={false}>
+        <Form form={resetForm} preserve={false}>
+          <Form.Item label={t("system.users.userAccount")}>
+            <Input disabled value={String(resetTarget?.username ?? "")} />
+          </Form.Item>
+          <Form.Item label={t("system.users.userNickname")}>
+            <Input disabled value={String(resetTarget?.displayName ?? "")} />
+          </Form.Item>
           <Form.Item
-            name="password"
             label={t("system.users.newPassword")}
-            rules={[
-              {
-                validator: formValidator((value) =>
-                  passwordError(String(value || ""), passwordMinLength),
-                ),
-              },
-            ]}
+            required
+            tooltip={formFieldTooltip(t("system.users.initialPasswordHint"))}
           >
-            <Input.Password autoComplete="new-password" />
+            <div style={{ display: "flex", gap: 8 }}>
+              <ValidatedFormItem
+                defaultPlaceholder={t("common.inputPlaceholder", {
+                  label: t("system.users.newPassword"),
+                })}
+                name="password"
+                noStyle
+                rules={[
+                  {
+                    validator: formValidator((value) =>
+                      passwordError(String(value || ""), passwordMinLength),
+                    ),
+                  },
+                ]}
+              >
+                <Input.Password
+                  autoComplete="new-password"
+                  style={{ flex: 1 }}
+                />
+              </ValidatedFormItem>
+              <Button
+                type="primary"
+                onClick={() => {
+                  resetForm.setFieldValue(
+                    "password",
+                    generateRandomPassword(passwordMinLength),
+                  );
+                  void resetForm
+                    .validateFields(["password"])
+                    .catch(() => undefined);
+                }}
+              >
+                {t("system.users.generateRandomPassword")}
+              </Button>
+            </div>
+          </Form.Item>
+          <Form.Item
+            label={t("system.users.mustChangePassword")}
+            name="mustChangePassword"
+            valuePropName="checked"
+          >
+            <Switch />
           </Form.Item>
         </Form>
       </Modal>
@@ -767,6 +857,8 @@ function RoleGrantTree({
 }
 
 /** sys_role.data_scope enum: 0 ALL, 1 SELF, 2 DEPT, 3 DEPT_AND_CHILDREN, 4 CUSTOM. */
+const ROLE_DATA_SCOPE_CUSTOM = 4;
+
 function dataScopeOptions(): SelectOption[] {
   return [
     { label: i18n.t("system.users.dataScopeAll"), value: 0 },
@@ -807,7 +899,51 @@ function roleFields(): FieldConfig[] {
       key: "dataScope",
       label: i18n.t("system.users.dataScope"),
       type: "select",
+      required: true,
       options: dataScopeOptions(),
+      selectAsDropdown: true,
+      showSearch: false,
+    },
+    {
+      key: "departmentIds",
+      label: i18n.t("system.users.departmentField"),
+      type: "tree-select",
+      mode: "multiple",
+      showSearch: false,
+      treeCheckable: false,
+      treeCheckStrictly: true,
+      dependencies: ["dataScope"],
+      visibleWhen: (get) => get("dataScope") === ROLE_DATA_SCOPE_CUSTOM,
+      optionLoader: async ({ editing }) => {
+        const keep = new Set(
+          (Array.isArray(editing?.departmentIds) ? editing.departmentIds : [])
+            .map(Number)
+            .filter((id) => Number.isFinite(id) && id > 0),
+        );
+        return (await listDepartmentsApi()).map((item) => ({
+          label: String(item.name),
+          parentId: Number(item.parentId || 0),
+          value: item.id,
+          disabled:
+            !isEnabledStatus(Number(item.status ?? 1)) &&
+            !keep.has(Number(item.id)),
+        }));
+      },
+      rules: ({ getFieldValue }) => [
+        {
+          validator: async (_rule, value) => {
+            if (getFieldValue("dataScope") !== ROLE_DATA_SCOPE_CUSTOM) return;
+            const ids = normalizeTreeSelectIds(value);
+            if (!ids.length) {
+              throw new Error(
+                i18n.t("common.selectPlaceholder", {
+                  label: i18n.t("system.users.departmentField"),
+                }),
+              );
+            }
+          },
+        },
+      ],
     },
     statusField(),
     {
@@ -821,9 +957,11 @@ function roleFields(): FieldConfig[] {
 export function RolePage() {
   const { t } = useTranslation();
   const [grant, setGrant] = useState<ResourceRecord | null>(null);
+  const [grantValues, setGrantValues] = useState<Record<string, unknown>>({});
   const columns = useMemo(() => roleColumns(), [i18n.language]);
   const fields = useMemo(() => roleFields(), [i18n.language]);
   const [grantForm] = Form.useForm();
+  const grantDataScope = Form.useWatch("dataScope", grantForm);
   const [menuResources, setMenuResources] = useState<ResourceRecord[]>([]);
   const [menuTree, setMenuTree] = useState<GrantTreeNode[]>([]);
   const [departments, setDepartments] = useState<
@@ -837,6 +975,7 @@ export function RolePage() {
       listDepartmentsApi(),
     ]);
     setGrant(row);
+    setGrantValues(value);
     grantForm.setFieldsValue(value);
     setMenuResources(menus);
     setMenuTree(menuGrantTreeOptions(menus));
@@ -846,8 +985,11 @@ export function RolePage() {
   const saveGrant = async () => {
     if (!grant) return;
     const value = await grantForm.validateFields();
+    const departmentIds = normalizeTreeSelectIds(value.departmentIds);
     await saveRoleGrantsApi(grant.id, {
       ...value,
+      departmentIds:
+        value.dataScope === ROLE_DATA_SCOPE_CUSTOM ? departmentIds : [],
       menuIds: expandSelectedMenuIds(menuResources, value.menuIds || []),
     });
     setGrant(null);
@@ -869,10 +1011,28 @@ export function RolePage() {
       <ResourceCrudPage
         columns={columns}
         createCode="system:role:create"
-        defaultValues={{ dataScope: 1, sort: 0, status: 1 }}
+        defaultValues={{ dataScope: 1, departmentIds: [], sort: 0, status: 1 }}
         deleteCode="system:role:delete"
         endpoint="/system/roles"
+        enrichRecordOnEdit={async (record) => {
+          const grants = await getRoleGrantsApi(Number(record.id));
+          return {
+            ...record,
+            departmentIds: Array.isArray(grants.departmentIds)
+              ? grants.departmentIds
+              : [],
+          };
+        }}
         fields={fields}
+        mapSubmitValues={(values) => {
+          const dataScope = Number(values.dataScope);
+          const departmentIds = normalizeTreeSelectIds(values.departmentIds);
+          return {
+            ...values,
+            departmentIds:
+              dataScope === ROLE_DATA_SCOPE_CUSTOM ? departmentIds : [],
+          };
+        }}
         protectedField="isSystem"
         rowActions={rowActions}
         searchMode="local-submit"
@@ -881,6 +1041,7 @@ export function RolePage() {
       />
       <FormDrawer
         form={grantForm}
+        initialValues={grantValues}
         open={!!grant}
         title={t("system.users.roleGrant")}
         width={720}
@@ -888,12 +1049,19 @@ export function RolePage() {
         onClose={() => setGrant(null)}
         onOk={saveGrant}
       >
-        <Form form={grantForm} labelCol={{ span: 5 }}>
+        <Form
+          key={grant ? `grant-${grant.id}` : "grant-closed"}
+          form={grantForm}
+          initialValues={grantValues}
+          labelCol={{ span: 5 }}
+          preserve={false}
+        >
           <Form.Item
             name="dataScope"
             label={t("system.users.dataScopeRange")}
           >
             <Select
+              showSearch={false}
               options={[
                 { label: t("system.users.dataScopeAll"), value: 0 },
                 {
@@ -913,24 +1081,61 @@ export function RolePage() {
                   value: 4,
                 },
               ]}
+              placeholder={t("common.selectPlaceholder", {
+                label: t("system.users.dataScopeRange"),
+              })}
             />
           </Form.Item>
-          <Form.Item shouldUpdate noStyle>
-            {({ getFieldValue }) =>
-              getFieldValue("dataScope") === 4 && (
-                <Form.Item
-                  name="departmentIds"
-                  label={t("system.users.grantDepartments")}
-                >
-                  <TreeSelect
-                    treeCheckable
-                    treeData={departments}
-                    treeDefaultExpandAll
-                  />
-                </Form.Item>
-              )
-            }
-          </Form.Item>
+          {grantDataScope === ROLE_DATA_SCOPE_CUSTOM && (
+            <ValidatedFormItem
+              defaultPlaceholder={t("common.selectPlaceholder", {
+                label: t("system.users.grantDepartments"),
+              })}
+              getValueFromEvent={normalizeTreeSelectIds}
+              isEmptyValue={(value) =>
+                !Array.isArray(value) || value.length === 0
+              }
+              label={t("system.users.grantDepartments")}
+              name="departmentIds"
+              placeholderKind="select"
+              rules={[
+                {
+                  validator: async (_rule, value) => {
+                    const ids = normalizeTreeSelectIds(value);
+                    if (!ids.length) {
+                      throw new Error(
+                        t("common.selectPlaceholder", {
+                          label: t("system.users.grantDepartments"),
+                        }),
+                      );
+                    }
+                  },
+                },
+              ]}
+            >
+              <TreeSelect
+                allowClear
+                className="full-width"
+                classNames={{
+                  popup: { root: "department-tree-select-dropdown" },
+                }}
+                multiple
+                placeholder={t("common.selectPlaceholder", {
+                  label: t("system.users.grantDepartments"),
+                })}
+                showSearch={false}
+                treeData={departments}
+                treeDefaultExpandAll
+                treeNodeFilterProp="label"
+                treeNodeLabelProp="label"
+                treeTitleRender={(node) => (
+                  <span className="department-tree-title">
+                    <span>{String(node.label ?? node.title ?? "")}</span>
+                  </span>
+                )}
+              />
+            </ValidatedFormItem>
+          )}
           <Form.Item
             name="menuIds"
             label={t("system.users.menusAndButtons")}
