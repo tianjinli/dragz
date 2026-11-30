@@ -25,23 +25,17 @@ INNER JOIN sys_storage_config s ON s.id = f.storage_id
 LEFT JOIN sys_user u ON u.id = f.uploader_id
 WHERE f.id = $1 AND f.deleted_at IS NULL;
 
--- name: RecycleFile :execrows
-UPDATE sys_file f SET status = 'recycled',
-  recycle_at = NOW(), purge_after = NOW() + (sqlc.arg(days)::int * INTERVAL '1 day')
-WHERE f.id = sqlc.arg(id) AND f.status = 'ready' AND f.deleted_at IS NULL
-  AND NOT EXISTS (SELECT 1 FROM sys_file_reference fr WHERE fr.file_id = f.id)
-  AND NOT EXISTS (SELECT 1 FROM sys_user au WHERE au.avatar_file_id = f.id AND au.deleted_at IS NULL);
-
--- name: RestoreFile :execrows
-UPDATE sys_file SET status = 'ready', recycle_at = NULL, purge_after = NULL
-WHERE id = $1 AND status = 'recycled' AND deleted_at IS NULL;
-
 -- name: DeleteFileReferences :exec
 DELETE FROM sys_file_reference WHERE file_id = $1;
 
 -- name: PurgeFileRecord :execrows
 UPDATE sys_file SET deleted_at = NOW(), status = 'purged'
-WHERE id = $1 AND status IN ('recycled', 'failed') AND deleted_at IS NULL;
+WHERE id = $1 AND status IN ('ready', 'recycled', 'failed') AND deleted_at IS NULL;
+
+-- name: RenameFile :execrows
+-- 行内改名只动展示名；updated_at 由 trg_touch_updated_at 触发器维护。
+UPDATE sys_file SET original_name = $2
+WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: AddFileReference :one
 INSERT INTO sys_file_reference (file_id, business_type, business_id, field_name, created_by)

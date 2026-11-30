@@ -155,12 +155,15 @@ export async function uploadStorageFileApi(
   if (options?.storageId) data.append("storageId", String(options.storageId));
   return uploadFileApi(data);
 }
-export const recycleFileApi = (id: number) =>
+/** 彻底删除文件：服务端删存储对象并把元数据置为 purged，不可恢复。 */
+export const deleteFileApi = (id: number) =>
   apiDelete<void>(`/system/files/${id}`);
-export const restoreFileApi = (id: number) =>
-  apiPost<void>(`/system/files/${id}/restore`);
-export const purgeFileApi = (id: number) =>
-  apiDelete<void>(`/system/files/${id}/purge`);
+/** 行内改名：更新文件的展示名。 */
+export const renameFileApi = (id: number, name: string) =>
+  apiPut<void>(`/system/files/${id}/name`, { name });
+/** 链接上传：服务端拉取 http/https 远程文件并按现有上传链路入库。 */
+export const uploadFileByUrlApi = (url: string) =>
+  apiPost<ResourceRecord & { url?: string }>("/system/files/upload-url", { url });
 export const getFileDetailApi = (id: number) =>
   apiGet<{ file: ResourceRecord; references: ResourceRecord[] }>(
     `/system/files/${id}`,
@@ -226,6 +229,18 @@ export async function downloadFileApi(id: number, filename: string) {
   anchor.download = filename;
   anchor.click();
   URL.revokeObjectURL(url);
+}
+/**
+ * Inline blob for the authenticated preview of any ready file. The public
+ * /content URL only serves accessType=public files, so private uploads need
+ * this endpoint (same bytes, Content-Disposition: inline) to render.
+ */
+export async function getFileContentBlobApi(id: number) {
+  const response = await requestClient.get<Blob>(
+    `/system/files/${id}/download`,
+    { params: { inline: true }, responseType: "blob" },
+  );
+  return response.data;
 }
 export const listSessionsApi = (
   params?: ListQuery & {

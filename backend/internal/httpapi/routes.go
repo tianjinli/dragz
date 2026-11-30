@@ -147,10 +147,10 @@ func Routes() []plugin.Route {
 		{Method: http.MethodGet, Path: "/api/system/files", Permission: "system:file:query", Handler: listFilesHandler},
 		{Method: http.MethodGet, Path: "/api/system/files/:id", Permission: "system:file:query", Handler: getFileHandler},
 		{Method: http.MethodPost, Path: "/api/system/files/upload", Permission: "system:file:upload", FeatureKey: "feature.fileUpload.enabled", Handler: uploadFileHandler},
+		{Method: http.MethodPost, Path: "/api/system/files/upload-url", Permission: "system:file:upload", FeatureKey: "feature.fileUpload.enabled", Handler: uploadURLFileHandler},
+		{Method: http.MethodPut, Path: "/api/system/files/:id/name", Permission: "system:file:upload", Handler: renameFileHandler},
 		{Method: http.MethodGet, Path: "/api/system/files/:id/download", Permission: "system:file:query", Handler: downloadFileHandler},
-		{Method: http.MethodDelete, Path: "/api/system/files/:id", Permission: "system:file:delete", Handler: recycleFileHandler},
-		{Method: http.MethodPost, Path: "/api/system/files/:id/restore", Permission: "system:file:delete", Handler: restoreFileHandler},
-		{Method: http.MethodDelete, Path: "/api/system/files/:id/purge", Permission: "system:file:delete", Handler: purgeFileHandler},
+		{Method: http.MethodDelete, Path: "/api/system/files/:id", Permission: "system:file:delete", Handler: deleteFileHandler},
 		{Method: http.MethodPost, Path: "/api/system/files/:id/references", Permission: "system:file:upload", Handler: addFileReferenceHandler},
 		{Method: http.MethodDelete, Path: "/api/system/file-references/:id", Permission: "system:file:delete", Handler: deleteFileReferenceHandler},
 

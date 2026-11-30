@@ -247,39 +247,20 @@ func (r *AuthRepository) PublicFileByID(ctx context.Context, fileID uint64) (Fil
 	return fileFromRow(row), nil
 }
 
-// RecycleFile moves a ready file to the recycle bin and schedules its purge.
-// Files that still have business references (including user avatars) are refused.
-func (r *AuthRepository) RecycleFile(ctx context.Context, fileID uint64, days int) error {
-	item, err := r.FileByID(ctx, fileID)
-	if err != nil {
-		return err
-	}
-	if item.ReferenceCount > 0 {
-		return ErrFileInUse
-	}
-	affected, err := r.queries.RecycleFile(ctx, sqlcstore.RecycleFileParams{Days: int32(days), ID: int64(fileID)})
+// RenameFile updates one file's display name. Rows that are missing or already
+// purged (deleted_at set) match zero rows and report ErrNotFound.
+func (r *AuthRepository) RenameFile(ctx context.Context, fileID uint64, name string) error {
+	affected, err := r.queries.RenameFile(ctx, sqlcstore.RenameFileParams{ID: int64(fileID), OriginalName: name})
 	if err != nil {
 		return err
 	}
 	if affected != 1 {
-		return ErrFileStateConflict
+		return ErrNotFound
 	}
 	return nil
 }
 
-// RestoreFile moves a recycled file back to ready and clears the purge deadline.
-func (r *AuthRepository) RestoreFile(ctx context.Context, fileID uint64) error {
-	affected, err := r.queries.RestoreFile(ctx, int64(fileID))
-	if err != nil {
-		return err
-	}
-	if affected != 1 {
-		return ErrFileStateConflict
-	}
-	return nil
-}
-
-// PurgeFileRecord deletes the reference rows and then the file row in one transaction.
+// PurgeFileRecord deletes the reference rows and then marks the file purged in one transaction.
 func (r *AuthRepository) PurgeFileRecord(ctx context.Context, fileID uint64) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {

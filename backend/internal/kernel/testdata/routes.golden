@@ -140,10 +140,10 @@ POST|/api/system/my-notices/:id/read|-|feature.notice.enabled|-|protected
 GET|/api/system/files|system:file:query|-|-|protected
 GET|/api/system/files/:id|system:file:query|-|-|protected
 POST|/api/system/files/upload|system:file:upload|feature.fileUpload.enabled|system:file:upload|protected
+POST|/api/system/files/upload-url|system:file:upload|feature.fileUpload.enabled|system:file:upload|protected
+PUT|/api/system/files/:id/name|system:file:upload|-|system:file:upload|protected
 GET|/api/system/files/:id/download|system:file:query|-|-|protected
 DELETE|/api/system/files/:id|system:file:delete|-|system:file:delete|protected
-POST|/api/system/files/:id/restore|system:file:delete|-|system:file:delete|protected
-DELETE|/api/system/files/:id/purge|system:file:delete|-|system:file:delete|protected
 POST|/api/system/files/:id/references|system:file:upload|-|system:file:upload|protected
 DELETE|/api/system/file-references/:id|system:file:delete|-|system:file:delete|protected
 GET|/api/system/sessions|system:session:manage|-|-|protected

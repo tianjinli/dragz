@@ -58,6 +58,12 @@ export type DataTableQuery = {
   filters: Record<string, unknown>;
 };
 
+/** 多选状态：当前选中的行 id 与清空回调，供页面工具栏渲染批量操作。 */
+export interface DataTableSelection {
+  selectedKeys: number[];
+  clear: () => void;
+}
+
 const EMPTY_FILTER_VALUES: Record<string, unknown> = {};
 
 export function DataTablePage({
@@ -69,6 +75,9 @@ export function DataTablePage({
   extra,
   searchFilters = [],
   hideKeyword = false,
+  showAllActions = false,
+  selectable = false,
+  selectionActions,
   initialFilterValues = EMPTY_FILTER_VALUES,
 }: {
   actions?: RowAction[];
@@ -82,6 +91,12 @@ export function DataTablePage({
   searchFilters?: DataTableSearchFilter[];
   /** Hide the generic keyword box when the page uses named search fields. */
   hideKeyword?: boolean;
+  /** Paint every row action as an icon instead of folding the tail into 「更多」. */
+  showAllActions?: boolean;
+  /** Render a leading checkbox column and track selected row keys. */
+  selectable?: boolean;
+  /** Toolbar node fed with the current selection; only used when selectable. */
+  selectionActions?: (selection: DataTableSelection) => ReactNode;
   /** Seed staged filter values (and apply them on the first load). When the
    *  prop identity changes afterwards (e.g. a deep-link re-click), the filters
    *  are re-applied and the table reloads. Must be a stable/memoized value. */
@@ -103,6 +118,8 @@ export function DataTablePage({
   const [items, setItems] = useState<ResourceRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<number[]>([]);
+  const clearSelection = useCallback(() => setSelectedRowKeys([]), []);
   const seedMountedRef = useRef(false);
 
   // 外部种子变化（如小铃铛深链重复点击）时重新套用筛选并回到第一页触发加载
@@ -183,9 +200,10 @@ export function DataTablePage({
           {
             title: t("common.actions"),
             key: "actions",
-            width: actionColumnWidth(actions),
+            width: actionColumnWidth(actions, showAllActions),
             render: (_, row) => (
               <TableActionGroup
+                showAll={showAllActions}
                 actions={actions
                   .filter((action) => !action.hidden?.(row))
                   .map((action) => ({
@@ -321,7 +339,18 @@ export function DataTablePage({
                 </Tooltip>
               </Space>
             ),
-            actions: extra,
+            actions:
+              selectable && selectionActions ? (
+                <>
+                  {selectionActions({
+                    selectedKeys: selectedRowKeys,
+                    clear: clearSelection,
+                  })}
+                  {extra}
+                </>
+              ) : (
+                extra
+              ),
             onRefresh: () => void load(),
           }}
         >
@@ -334,6 +363,14 @@ export function DataTablePage({
             dataSource={items}
             loading={loading}
             rowKey="id"
+            rowSelection={
+              selectable
+                ? {
+                    selectedRowKeys,
+                    onChange: (keys) => setSelectedRowKeys(keys as number[]),
+                  }
+                : undefined
+            }
             pagination={
               paged
                 ? {

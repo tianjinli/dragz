@@ -52,7 +52,8 @@ describe('profile password settings', () => {
 
     expect(screen.getByRole('heading', { name: '密码设置' })).toBeInTheDocument();
     expect(screen.getByText('当前密码')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '修改密码' })).toBeInTheDocument();
+    // Untouched form: the submit button is present but unusable.
+    expect(screen.getByRole('button', { name: '修改密码' })).toBeDisabled();
   });
 
   it('puts the policy in a hint icon instead of a paragraph', () => {

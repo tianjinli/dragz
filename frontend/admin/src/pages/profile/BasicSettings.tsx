@@ -73,18 +73,15 @@ function genderControl(displayType: string, options: GenderOption[]) {
  * dictionary so an operator can reorder or relabel them without a code change.
  */
 export function BasicSettings({
-  dirty,
   onDirty,
   user,
 }: {
-  dirty: boolean;
   onDirty: (dirty: boolean) => void;
   user: AdminUserInfo;
 }) {
   const { t } = useTranslation();
   const [form] = Form.useForm<BasicValues>();
   const loadAccess = useAuthStore((state) => state.loadAccess);
-  const [edited, setEdited] = useState(false);
   const [saving, setSaving] = useState(false);
   const [genderOptions, setGenderOptions] = useState<GenderOption[]>(() =>
     fallbackGenderOptions(t),
@@ -118,6 +115,18 @@ export function BasicSettings({
     realName: user.realName,
   };
 
+  // Typing a value and then restoring it counts as "no change", so the submit
+  // button stays unusable until the form really differs from the profile.
+  const watchedRealName = Form.useWatch('realName', form);
+  const watchedEmail = Form.useWatch('email', form);
+  const watchedMobile = Form.useWatch('mobile', form);
+  const watchedGender = Form.useWatch('gender', form);
+  const unchanged =
+    (watchedRealName ?? initialValues.realName).trim() === initialValues.realName.trim() &&
+    (watchedEmail ?? '').trim() === (initialValues.email ?? '').trim() &&
+    (watchedMobile ?? '').trim() === (initialValues.mobile ?? '').trim() &&
+    (watchedGender ?? initialValues.gender ?? 0) === (initialValues.gender ?? 0);
+
   const submit = async (values: BasicValues) => {
     const realName = values.realName.trim();
     const email = values.email?.trim() ?? '';
@@ -127,7 +136,6 @@ export function BasicSettings({
       await updateProfileApi({ email, gender: values.gender ?? 0, mobile, realName });
       await loadAccess();
       form.setFieldsValue({ email, mobile, realName });
-      setEdited(false);
       onDirty(false);
       void message.success(t('pages.profile.profileUpdated'));
     } finally {
@@ -146,10 +154,7 @@ export function BasicSettings({
           labelCol={{ flex: '0 0 96px' }}
           layout="horizontal"
           onFinish={(values) => void submit(values)}
-          onValuesChange={() => {
-            setEdited(true);
-            onDirty(true);
-          }}
+          onValuesChange={() => onDirty(true)}
           wrapperCol={{ flex: '1 1 auto' }}
         >
           <Form.Item
@@ -178,9 +183,11 @@ export function BasicSettings({
           </Form.Item>
         </Form>
         {/* The action bar lives outside the form so the grid can keep one
-            shared label column; the button triggers validation itself. */}
+            shared label column; the button triggers validation itself. It is
+            always present and only unlocks once the values really differ from
+            the profile. */}
         <div className="settings-actions">
-          <Button disabled={saving || (!edited && !dirty)} loading={saving} onClick={() => form.submit()} type="primary">
+          <Button disabled={saving || unchanged} loading={saving} onClick={() => form.submit()} type="primary">
             {t('pages.profile.saveSettings')}
           </Button>
         </div>

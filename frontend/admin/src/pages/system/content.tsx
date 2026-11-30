@@ -3,15 +3,16 @@ import { useSearchParams } from "react-router-dom";
 import {
   Button,
   Drawer,
+  Modal,
   Tag,
-  Upload,
+  Tooltip,
   message,
 } from "antd";
 import {
+  Copy,
   Download,
   Eye,
   ListTree,
-  RotateCcw,
   Send,
   Trash2,
   Undo2,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
+  deleteFileApi,
   downloadFileApi,
   getFileDetailApi,
   getMyNoticeApi,
@@ -32,17 +34,17 @@ import {
   markNoticeReadApi,
   markNotificationReadApi,
   publishNoticeApi,
-  purgeFileApi,
-  recycleFileApi,
-  restoreFileApi,
   revokeNoticeApi,
-  uploadFileApi,
+  storageFileContentUrl,
+  toAbsoluteHttpUrl,
   type ResourceRecord,
 } from "@/api/system";
 import {
   DataTablePage,
   type DataTableQuery,
 } from "@/components/DataTablePage";
+import { FilePreviewOverlay } from "@/components/FilePreviewOverlay";
+import { FileUploadModal } from "@/components/FileUploadModal";
 import {
   NoticeDetailDrawer,
   NoticeDetailTable,
@@ -56,6 +58,7 @@ import {
 import { useMessagesStore } from "@/stores/messages";
 import { useSystemConfigStore } from "@/stores/system-config";
 import { formatDateTime } from "@/utils/format-time";
+import { formatFileSize } from "@/utils/format-file-size";
 import {
   isAnnouncementNoticeType,
   normalizeNoticeType,
@@ -698,145 +701,155 @@ export function MyMessagesPage() {
   );
 }
 
-export function FilePage({ recycle = false }: { recycle?: boolean }) {
+export function FilePage() {
   const { t } = useTranslation();
   const [reloadKey, setReloadKey] = useState(0);
-  const [recycleOpen, setRecycleOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [previewFile, setPreviewFile] = useState<ResourceRecord | null>(null);
+  const reload = useCallback(() => setReloadKey((k) => k + 1), []);
   const load = useCallback(
     (q: DataTableQuery) =>
       listFilesApi({
         keyword: q.keyword,
         page: q.page,
         pageSize: q.pageSize,
-        recycled: recycle,
         reloadKey,
       }),
-    [recycle, reloadKey],
+    [reloadKey],
   );
-  const upload = (
-    <Upload
-      showUploadList={false}
-      customRequest={({ file, onSuccess, onError }) => {
-        const data = new FormData();
-        data.append("file", file as Blob);
-        void uploadFileApi(data)
-          .then(() => {
-            onSuccess?.({});
-            setReloadKey((k) => k + 1);
-            void message.success(t("upload.uploadSuccess"));
-          })
-          .catch(onError);
-      }}
-    >
-      <Button
-        aria-label={t("system.content.uploadFile")}
-        title={t("system.content.uploadFile")}
-        type="primary"
-        icon={<UploadIcon size={16} />}
-      />
-    </Upload>
-  );
-  const toolbar = recycle ? undefined : (
-    <>
-      {upload}
-      <Button
-        aria-label={t("system.content.recycleTitle")}
-        title={t("system.content.recycleTitle")}
-        icon={<Trash2 size={16} />}
-        onClick={() => setRecycleOpen(true)}
-      />
-    </>
-  );
-  const common = [
-    { title: t("system.content.fileName"), dataIndex: "originalName" },
-    { title: t("system.content.size"), dataIndex: "size" },
+  const batchDelete = (keys: number[], clear: () => void) => {
+    Modal.confirm({
+      title: t("system.content.batchDelete"),
+      content: t("system.content.batchDeleteConfirm", { count: keys.length }),
+      okButtonProps: { danger: true },
+      okText: t("common.confirm"),
+      cancelText: t("common.cancel"),
+      onOk: async () => {
+        const results = await Promise.allSettled(
+          keys.map((id) => deleteFileApi(id)),
+        );
+        const removed = results.filter((r) => r.status === "fulfilled").length;
+        void message.success(
+          t("system.content.batchDeleteResult", { count: removed }),
+        );
+        clear();
+        reload();
+      },
+    });
+  };
+  const columns = [
+    {
+      title: t("system.content.fileName"),
+      dataIndex: "originalName",
+      width: 400,
+      render: (_value: unknown, row: ResourceRecord) =>
+        String(row.originalName ?? row.name ?? ""),
+    },
+    {
+      title: t("system.content.size"),
+      dataIndex: "size",
+      render: (value: unknown) => formatFileSize(value),
+    },
     { title: t("common.type"), dataIndex: "mimeType" },
+    { title: t("system.content.storageLocation"), dataIndex: "storageName" },
     { title: t("system.content.uploader"), dataIndex: "uploaderName" },
-    { title: t("system.content.time"), dataIndex: "createdAt" },
+    // UploadedAt is the real ingest time; createdAt is only the metadata row's
+    // insert time. Data timestamps are formatted by normalizeListColumns, and
+    // the width + nowrap keep the full "yyyy-MM-dd HH:mm:ss" visible.
+    {
+      title: t("system.content.uploadedAt"),
+      dataIndex: "uploadedAt",
+      width: 180,
+      ellipsis: false,
+      onCell: () => ({ style: { whiteSpace: "nowrap" as const } }),
+    },
   ];
-  const actions = recycle
-    ? [
-        {
-          icon: <RotateCcw size={16} />,
-          label: t("system.content.restore"),
-          onClick: async (
-            row: ResourceRecord,
-            reload: () => Promise<void>,
-          ) => {
-            await restoreFileApi(row.id);
-            void message.success(t("system.content.restored"));
-            await reload();
-          },
-        },
-        {
-          icon: <Trash2 size={16} />,
-          label: t("system.content.purge"),
-          danger: true,
-          onClick: async (
-            row: ResourceRecord,
-            reload: () => Promise<void>,
-          ) => {
-            await purgeFileApi(row.id);
-            void message.success(t("system.content.purged"));
-            await reload();
-          },
-        },
-      ]
-    : [
-        {
-          icon: <Download size={16} />,
-          label: t("system.content.download"),
-          onClick: (row: ResourceRecord) =>
-            downloadFileApi(
-              row.id,
-              String(row.originalName || row.name || "download"),
-            ),
-        },
-        {
-          icon: <Trash2 size={16} />,
-          label: t("common.delete"),
-          danger: true,
-          onClick: async (
-            row: ResourceRecord,
-            reload: () => Promise<void>,
-          ) => {
-            await recycleFileApi(row.id);
-            void message.success(t("system.content.movedToRecycle"));
-            await reload();
-          },
-        },
-      ];
+  const actions = [
+    {
+      icon: <Eye size={16} />,
+      label: t("common.preview"),
+      onClick: (row: ResourceRecord) => setPreviewFile(row),
+    },
+    {
+      icon: <Copy size={16} />,
+      label: t("system.content.copyLink"),
+      onClick: async (row: ResourceRecord) => {
+        const link = String(row.accessType) === "public"
+          ? storageFileContentUrl(row.id)
+          : toAbsoluteHttpUrl(`/api/system/files/${row.id}/download`);
+        try {
+          await navigator.clipboard.writeText(link);
+          void message.success(t("system.content.linkCopied"));
+        } catch {
+          void message.error(t("system.content.linkCopyFailed"));
+        }
+      },
+    },
+    {
+      icon: <Download size={16} />,
+      label: t("system.content.download"),
+      onClick: (row: ResourceRecord) =>
+        downloadFileApi(
+          row.id,
+          String(row.originalName || row.name || "download"),
+        ),
+    },
+    {
+      icon: <Trash2 size={16} />,
+      label: t("common.delete"),
+      danger: true,
+      onClick: async (
+        row: ResourceRecord,
+        reloadTable: () => Promise<void>,
+      ) => {
+        await deleteFileApi(row.id);
+        void message.success(t("system.content.deleted"));
+        await reloadTable();
+      },
+    },
+  ];
   return (
     <>
       <DataTablePage
-        title={
-          recycle
-            ? t("system.content.recycleTitle")
-            : t("system.content.fileTitle")
-        }
+        title={t("system.content.fileTitle")}
         loadData={load}
-        columns={common}
+        columns={columns}
         actions={actions}
-        extra={toolbar}
+        showAllActions
+        selectable
+        selectionActions={({ selectedKeys, clear }) => (
+          <Tooltip title={t("system.content.batchDelete")}>
+            <Button
+              aria-label={t("system.content.batchDelete")}
+              danger
+              disabled={selectedKeys.length === 0}
+              icon={<Trash2 size={16} />}
+              onClick={() => batchDelete(selectedKeys, clear)}
+            />
+          </Tooltip>
+        )}
+        extra={
+          <Button
+            aria-label={t("system.content.uploadFile")}
+            title={t("system.content.uploadFile")}
+            type="primary"
+            icon={<UploadIcon size={16} />}
+            onClick={() => setUploadOpen(true)}
+          />
+        }
       />
-      {recycle ? null : (
-        <Drawer
-          destroyOnHidden
-          open={recycleOpen}
-          title={t("system.content.recycleTitle")}
-          width={960}
-          onClose={() => {
-            setRecycleOpen(false);
-            setReloadKey((k) => k + 1);
-          }}
-        >
-          <FilePage recycle />
-        </Drawer>
-      )}
+      <FileUploadModal
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        onFinished={reload}
+      />
+      <FilePreviewOverlay
+        file={previewFile}
+        onClose={() => setPreviewFile(null)}
+      />
     </>
   );
 }
-export const FileRecyclePage = () => <FilePage recycle />;
 export function FileReferencesPage() {
   const { t } = useTranslation();
   const [current, setCurrent] = useState<{

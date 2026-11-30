@@ -268,6 +268,7 @@ CREATE TABLE sys_storage_config (
   max_file_size BIGINT NOT NULL DEFAULT 104857600,
   allowed_extensions TEXT NULL,
   is_default BOOLEAN NOT NULL DEFAULT FALSE,
+  path_style BOOLEAN NOT NULL DEFAULT FALSE,
 
   status SMALLINT NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

@@ -49,29 +49,17 @@ func TestFileListFilterFromQuery(t *testing.T) {
 			wantStatus: "ready", wantPage: 1, wantPageSize: 20,
 		},
 		{
-			name: "recycled true lists only recycled", rawQuery: "recycled=true",
-			page: 1, pageSize: 20, wantStatus: "recycled", wantPage: 1, wantPageSize: 20,
-		},
-		{
-			name: "recycled false excludes recycled", rawQuery: "recycled=false",
-			page: 1, pageSize: 20, wantExclude: "recycled", wantPage: 1, wantPageSize: 20,
-		},
-		{
-			name: "invalid recycled ignored defaults ready", rawQuery: "recycled=maybe",
+			name: "recycled param ignored, list stays ready", rawQuery: "recycled=true",
 			page: 1, pageSize: 20, wantStatus: "ready", wantPage: 1, wantPageSize: 20,
 		},
 		{
-			name: "explicit status preserved", rawQuery: "status=ready",
+			name: "status param ignored, list stays ready", rawQuery: "status=failed",
 			page: 1, pageSize: 20, wantStatus: "ready", wantPage: 1, wantPageSize: 20,
 		},
 		{
-			name: "recycled overrides status", rawQuery: "status=ready&recycled=true",
-			page: 1, pageSize: 20, wantStatus: "recycled", wantPage: 1, wantPageSize: 20,
-		},
-		{
-			name: "all filters", rawQuery: "keyword=logo&mimeType=image/&uploaderId=7&recycled=false",
+			name: "all filters", rawQuery: "keyword=logo&mimeType=image/&uploaderId=7",
 			page: 2, pageSize: 50, wantKeyword: "logo", wantMime: "image/", wantUploader: 7,
-			wantExclude: "recycled", wantPage: 2, wantPageSize: 50,
+			wantStatus: "ready", wantPage: 2, wantPageSize: 50,
 		},
 	}
 	for _, test := range tests {

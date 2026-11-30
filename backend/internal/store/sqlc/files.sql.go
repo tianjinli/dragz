@@ -593,7 +593,7 @@ func (q *Queries) ListFilesFiltered(ctx context.Context, arg ListFilesFilteredPa
 
 const purgeFileRecord = `-- name: PurgeFileRecord :execrows
 UPDATE sys_file SET deleted_at = NOW(), status = 'purged'
-WHERE id = $1 AND status IN ('recycled', 'failed') AND deleted_at IS NULL
+WHERE id = $1 AND status IN ('ready', 'recycled', 'failed') AND deleted_at IS NULL
 `
 
 func (q *Queries) PurgeFileRecord(ctx context.Context, id int64) (int64, error) {
@@ -604,34 +604,19 @@ func (q *Queries) PurgeFileRecord(ctx context.Context, id int64) (int64, error) 
 	return result.RowsAffected()
 }
 
-const recycleFile = `-- name: RecycleFile :execrows
-UPDATE sys_file f SET status = 'recycled',
-  recycle_at = NOW(), purge_after = NOW() + ($1::int * INTERVAL '1 day')
-WHERE f.id = $2 AND f.status = 'ready' AND f.deleted_at IS NULL
-  AND NOT EXISTS (SELECT 1 FROM sys_file_reference fr WHERE fr.file_id = f.id)
-  AND NOT EXISTS (SELECT 1 FROM sys_user au WHERE au.avatar_file_id = f.id AND au.deleted_at IS NULL)
+const renameFile = `-- name: RenameFile :execrows
+UPDATE sys_file SET original_name = $2
+WHERE id = $1 AND deleted_at IS NULL
 `
 
-type RecycleFileParams struct {
-	Days int32 `json:"days"`
-	ID   int64 `json:"id"`
+type RenameFileParams struct {
+	ID           int64  `json:"id"`
+	OriginalName string `json:"original_name"`
 }
 
-func (q *Queries) RecycleFile(ctx context.Context, arg RecycleFileParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, recycleFile, arg.Days, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const restoreFile = `-- name: RestoreFile :execrows
-UPDATE sys_file SET status = 'ready', recycle_at = NULL, purge_after = NULL
-WHERE id = $1 AND status = 'recycled' AND deleted_at IS NULL
-`
-
-func (q *Queries) RestoreFile(ctx context.Context, id int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, restoreFile, id)
+// 行内改名只动展示名；updated_at 由 trg_touch_updated_at 触发器维护。
+func (q *Queries) RenameFile(ctx context.Context, arg RenameFileParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameFile, arg.ID, arg.OriginalName)
 	if err != nil {
 		return 0, err
 	}

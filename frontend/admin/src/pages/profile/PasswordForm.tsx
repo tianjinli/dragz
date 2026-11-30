@@ -39,7 +39,12 @@ export function PasswordForm({ user }: { user: AdminUserInfo }) {
   const loadAccess = useAuthStore((state) => state.loadAccess);
   const [saving, setSaving] = useState(false);
   const newPassword = Form.useWatch('newPassword', form) ?? '';
+  const oldPassword = Form.useWatch('oldPassword', form) ?? '';
+  const confirm = Form.useWatch('confirm', form) ?? '';
   const score = useMemo(() => strengthScore(newPassword), [newPassword]);
+  // All three fields start empty, so "nothing typed" means the form still
+  // matches its initial state and the submit button stays unusable.
+  const hasInput = Boolean(oldPassword || newPassword || confirm);
 
   const submit = async (values: PasswordValues) => {
     setSaving(true);
@@ -75,7 +80,10 @@ export function PasswordForm({ user }: { user: AdminUserInfo }) {
           name="oldPassword"
           rules={[{ message: t('pages.profile.currentPasswordRequired'), required: true }]}
         >
-          <Input.Password autoComplete="current-password" />
+          <Input.Password
+            autoComplete="current-password"
+            placeholder={t('pages.profile.currentPasswordPlaceholder')}
+          />
         </Form.Item>
         <Form.Item
           label={t('pages.profile.newPassword')}
@@ -91,7 +99,10 @@ export function PasswordForm({ user }: { user: AdminUserInfo }) {
             },
           ]}
         >
-          <Input.Password autoComplete="new-password" />
+          <Input.Password
+            autoComplete="new-password"
+            placeholder={t('pages.profile.newPasswordPlaceholder')}
+          />
         </Form.Item>
         {newPassword ? (
           <div className="settings-strength">
@@ -122,13 +133,22 @@ export function PasswordForm({ user }: { user: AdminUserInfo }) {
             }),
           ]}
         >
-          <Input.Password autoComplete="new-password" />
+          <Input.Password
+            autoComplete="new-password"
+            placeholder={t('pages.profile.confirmPasswordPlaceholder')}
+          />
         </Form.Item>
       </Form>
       {/* The action bar lives outside the form so the grid can keep one
           shared label column; the button triggers validation itself. */}
+      {/* Always visible; it only unlocks once the user starts typing. */}
       <div className="settings-actions">
-        <Button loading={saving} onClick={() => form.submit()} type="primary">
+        <Button
+          disabled={saving || !hasInput}
+          loading={saving}
+          onClick={() => form.submit()}
+          type="primary"
+        >
           {t('pages.profile.changePassword')}
         </Button>
       </div>

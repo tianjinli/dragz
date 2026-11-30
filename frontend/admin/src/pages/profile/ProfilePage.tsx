@@ -93,7 +93,7 @@ export function ProfilePage() {
   const panel = (() => {
     if (!user) return null;
     if (section === 'password') return <PasswordSettings user={user} />;
-    return <BasicSettings dirty={dirty} onDirty={setDirty} user={user} />;
+    return <BasicSettings onDirty={setDirty} user={user} />;
   })();
 
   return (

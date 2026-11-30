@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -78,12 +79,11 @@ func listFilesHandler(ctx *app.Context) http.HandlerFunc {
 }
 
 // fileListFilterFromQuery maps supported list filters onto store.FileListFilter.
-// The admin file asset list defaults to ready files. recycled=true/false remains
-// for internal/API use but the UI no longer exposes a recycle bin.
+// 回收站机制已下线：列表固定只展示正常文件（ready）。
 func fileListFilterFromQuery(query url.Values, page, pageSize int) store.FileListFilter {
 	filter := store.FileListFilter{
 		Keyword: query.Get("keyword"), MimeType: query.Get("mimeType"),
-		Status: query.Get("status"), UploaderID: queryUint64(query.Get("uploaderId")),
+		Status: "ready", UploaderID: queryUint64(query.Get("uploaderId")),
 		Uploader: query.Get("uploader"), BusinessType: query.Get("businessType"),
 		FileCategory: query.Get("fileCategory"),
 		Page:         page, PageSize: pageSize,
@@ -93,18 +93,6 @@ func fileListFilterFromQuery(query url.Values, page, pageSize int) store.FileLis
 	}
 	if to := parseQueryTime(query.Get("createdTo")); to != nil {
 		filter.CreatedTo = to
-	}
-	if raw := strings.TrimSpace(query.Get("recycled")); raw != "" {
-		if recycled, err := strconv.ParseBool(raw); err == nil {
-			if recycled {
-				filter.Status = "recycled"
-			} else {
-				filter.ExcludeStatus = "recycled"
-			}
-		}
-	}
-	if filter.Status == "" && filter.ExcludeStatus == "" {
-		filter.Status = "ready"
 	}
 	return filter
 }
@@ -390,41 +378,9 @@ func writeFileContent(w http.ResponseWriter, r *http.Request, ctx *app.Context, 
 	_, _ = io.Copy(w, reader)
 }
 
-func recycleFileHandler(ctx *app.Context) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		id, valid := pathID(r)
-		if !valid {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.file_id_invalid")
-			return
-		}
-		if err := ctx.Auth.RecycleFile(r.Context(), id, 30); err != nil {
-			if errors.Is(err, store.ErrFileInUse) {
-				fail(w, r, http.StatusConflict, 40901, "errors.file_still_referenced")
-				return
-			}
-			fail(w, r, http.StatusConflict, 40901, "errors.file_trash_only_ready")
-			return
-		}
-		ok(w, r, map[string]bool{"success": true})
-	}
-}
-
-func restoreFileHandler(ctx *app.Context) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		id, valid := pathID(r)
-		if !valid {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.file_id_invalid")
-			return
-		}
-		if err := ctx.Auth.RestoreFile(r.Context(), id); err != nil {
-			fail(w, r, http.StatusConflict, 40901, "errors.file_restore_only_trash")
-			return
-		}
-		ok(w, r, map[string]bool{"success": true})
-	}
-}
-
-func purgeFileHandler(ctx *app.Context) http.HandlerFunc {
+// deleteFileHandler 彻底删除文件：先删存储对象，再把元数据置为 purged（保留行）。
+// 回收站机制已下线，ready 文件可直接删除；failed 行没有对象可删，只清元数据。
+func deleteFileHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, valid := pathID(r)
 		if !valid {
@@ -432,8 +388,12 @@ func purgeFileHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		item, err := ctx.Auth.FileByID(r.Context(), id)
-		if err != nil || (item.Status != "recycled" && item.Status != "failed") {
-			fail(w, r, http.StatusConflict, 40901, "errors.file_purge_invalid")
+		if err != nil {
+			fail(w, r, http.StatusNotFound, 40401, "errors.file_not_found")
+			return
+		}
+		if item.Status != "ready" && item.Status != "recycled" && item.Status != "failed" {
+			fail(w, r, http.StatusNotFound, 40401, "errors.file_not_found")
 			return
 		}
 		config, err := ctx.Auth.StorageConfigByID(r.Context(), item.StorageID)
@@ -454,6 +414,197 @@ func purgeFileHandler(ctx *app.Context) http.HandlerFunc {
 			_ = ctx.Tenants.ReleaseQuota(r.Context(), tenantID, "storage_bytes", item.Size)
 		}
 		ok(w, r, map[string]bool{"success": true})
+	}
+}
+
+type renameFileRequest struct {
+	Name string `json:"name"`
+}
+
+// renameFileHandler 行内改名：trim 后非空且不超过 255 个字符。
+func renameFileHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, valid := pathID(r)
+		if !valid {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.file_id_invalid")
+			return
+		}
+		var req renameFileRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		name := strings.TrimSpace(req.Name)
+		if name == "" || utf8.RuneCountInString(name) > 255 {
+			fail(w, r, http.StatusBadRequest, 40002, "errors.file_name_invalid")
+			return
+		}
+		if err := ctx.Auth.RenameFile(r.Context(), id, name); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				fail(w, r, http.StatusNotFound, 40401, "errors.file_not_found")
+				return
+			}
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.file_detail_failed")
+			return
+		}
+		ok(w, r, map[string]bool{"success": true})
+	}
+}
+
+type uploadFileURLRequest struct {
+	URL string `json:"url"`
+}
+
+// uploadURLFileHandler 拉取远程链接的文件并按现有上传链路入库。
+// 仅允许 http/https；整体 10 秒超时；最多跟随一次重定向；大小上限与直传一致；
+// 类型按响应 Content-Type 存储。
+func uploadURLFileHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req uploadFileURLRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		rawURL := strings.TrimSpace(req.URL)
+		parsed, err := url.Parse(rawURL)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.file_url_invalid")
+			return
+		}
+		storageID := queryUint64(r.URL.Query().Get("storageId"))
+		config, err := loadStorageConfig(ctx, r, storageID)
+		if err != nil {
+			fail(w, r, http.StatusBadRequest, 40002, "errors.storage_unavailable")
+			return
+		}
+		client := &http.Client{
+			Timeout: 10 * time.Second,
+			CheckRedirect: func(_ *http.Request, via []*http.Request) error {
+				if len(via) >= 2 {
+					return errors.New("too many redirects")
+				}
+				return nil
+			},
+		}
+		fetchReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, rawURL, nil)
+		if err != nil {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.file_url_invalid")
+			return
+		}
+		resp, err := client.Do(fetchReq)
+		if err != nil {
+			fail(w, r, http.StatusBadGateway, 50202, "errors.file_url_fetch_failed")
+			return
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			fail(w, r, http.StatusBadGateway, 50202, "errors.file_url_fetch_failed")
+			return
+		}
+		size := resp.ContentLength
+		var body io.Reader = resp.Body
+		if size <= 0 {
+			// 没有 Content-Length 时先按上限读入内存，超限即失败。
+			buffered, readErr := io.ReadAll(io.LimitReader(resp.Body, int64(config.MaxFileSize)+1))
+			if readErr != nil {
+				fail(w, r, http.StatusBadGateway, 50202, "errors.file_url_fetch_failed")
+				return
+			}
+			if uint64(len(buffered)) > config.MaxFileSize {
+				fail(w, r, http.StatusBadRequest, 40004, "errors.file_too_large")
+				return
+			}
+			size = int64(len(buffered))
+			body = bytes.NewReader(buffered)
+		}
+		if size <= 0 || uint64(size) > config.MaxFileSize {
+			fail(w, r, http.StatusBadRequest, 40004, "errors.file_too_large")
+			return
+		}
+		name := filepath.Base(parsed.Path)
+		if name == "" || name == "." || name == "/" {
+			name = "upload"
+		}
+		extension := strings.ToLower(strings.TrimPrefix(filepath.Ext(name), "."))
+		if !extensionAllowed(extension, config.AllowedExtensions) {
+			fail(w, r, http.StatusBadRequest, 40005, "errors.file_ext_not_allowed")
+			return
+		}
+		contentType := strings.TrimSpace(resp.Header.Get("Content-Type"))
+		if idx := strings.Index(contentType, ";"); idx >= 0 {
+			contentType = strings.TrimSpace(contentType[:idx])
+		}
+		if contentType == "" {
+			contentType = "application/octet-stream"
+		}
+		accessType := "public"
+		if config.PrivateAccess {
+			accessType = "private"
+		}
+		tenantID, _ := ctxkey.TenantIDFrom(r.Context())
+		reserved := false
+		if tenantID != 0 && ctx.Tenants != nil {
+			if err := ctx.Tenants.ConsumeQuotaIfConfigured(r.Context(), tenantID, "storage_bytes", uint64(size)); err != nil {
+				if errors.Is(err, store.ErrQuotaExceeded) {
+					fail(w, r, http.StatusConflict, 40900, "errors.quota_exceeded")
+					return
+				}
+				fail(w, r, http.StatusInternalServerError, 50000, "errors.internal")
+				return
+			}
+			reserved = true
+		}
+		releaseStorage := func() {
+			if reserved && tenantID != 0 && ctx.Tenants != nil {
+				_ = ctx.Tenants.ReleaseQuota(r.Context(), tenantID, "storage_bytes", uint64(size))
+				reserved = false
+			}
+		}
+		objectKey := tenantObjectPrefix(r.Context(), "") +
+			time.Now().Format("2006-01-02") + "/" + uuid.NewString()
+		if extension != "" {
+			objectKey += "." + extension
+		}
+		uploaderID, _ := currentUserID(r.Context())
+		fileID, err := ctx.Auth.CreatePendingFile(r.Context(), store.File{
+			StorageID: config.ID, OriginalName: name, ObjectKey: objectKey,
+			Extension: extension, MimeType: contentType, Size: uint64(size),
+			AccessType: accessType, UploaderID: uploaderID,
+		})
+		if err != nil {
+			releaseStorage()
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.file_meta_create_failed")
+			return
+		}
+		provider, err := storageProvider(ctx, config)
+		if err != nil {
+			releaseStorage()
+			ctx.Auth.FailFile(r.Context(), fileID, err.Error())
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.storage_driver_failed")
+			return
+		}
+		hash := sha256.New()
+		if err := provider.Put(r.Context(), objectKey, io.TeeReader(body, hash), size, contentType); err != nil {
+			releaseStorage()
+			ctx.Auth.FailFile(r.Context(), fileID, err.Error())
+			fail(w, r, http.StatusBadGateway, 50201, "errors.file_write_failed")
+			return
+		}
+		checksum := hex.EncodeToString(hash.Sum(nil))
+		if err := ctx.Auth.CompleteFile(r.Context(), fileID, checksum); err != nil {
+			releaseStorage()
+			_ = provider.Delete(r.Context(), objectKey)
+			ctx.Auth.FailFile(r.Context(), fileID, err.Error())
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.file_confirm_failed")
+			return
+		}
+		item, _ := ctx.Auth.FileByID(r.Context(), fileID)
+		payload := map[string]any{
+			"id": item.ID, "originalName": item.OriginalName, "mimeType": item.MimeType,
+			"size": item.Size, "accessType": item.AccessType, "status": item.Status,
+		}
+		if item.AccessType == "public" {
+			payload["url"] = systemStoragePublicURL(config, item.ObjectKey, r, fileID)
+		}
+		ok(w, r, payload)
 	}
 }
 
