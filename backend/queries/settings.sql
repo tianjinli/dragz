@@ -89,7 +89,7 @@ SELECT id, name, storage_type, endpoint, bucket, region,
   COALESCE(secret_key_encrypted, '') AS secret_key_encrypted, base_path,
   public_base_url, use_https, private_access, max_file_size,
   COALESCE(allowed_extensions, '') AS allowed_extensions,
-  is_default, status, updated_at
+  is_default, path_style, status, updated_at
 FROM sys_storage_config
 WHERE deleted_at IS NULL
 ORDER BY is_default DESC, id;
@@ -104,7 +104,7 @@ SELECT id, name, storage_type, endpoint, bucket, region,
   COALESCE(secret_key_encrypted, '') AS secret_key_encrypted, base_path,
   public_base_url, use_https, private_access, max_file_size,
   COALESCE(allowed_extensions, '') AS allowed_extensions,
-  is_default, status, updated_at
+  is_default, path_style, status, updated_at
 FROM sys_storage_config
 WHERE id = $1 AND deleted_at IS NULL;
 
@@ -114,7 +114,7 @@ SELECT id, name, storage_type, endpoint, bucket, region,
   COALESCE(secret_key_encrypted, '') AS secret_key_encrypted, base_path,
   public_base_url, use_https, private_access, max_file_size,
   COALESCE(allowed_extensions, '') AS allowed_extensions,
-  is_default, status, updated_at
+  is_default, path_style, status, updated_at
 FROM sys_storage_config
 WHERE is_default = TRUE AND status = 1 AND deleted_at IS NULL
 LIMIT 1;
@@ -129,37 +129,37 @@ UPDATE sys_storage_config SET is_default = FALSE WHERE id <> $1 AND deleted_at I
 INSERT INTO sys_storage_config
   (name, storage_type, endpoint, bucket, region, access_key_encrypted, secret_key_encrypted,
    base_path, public_base_url, use_https, private_access, max_file_size,
-   allowed_extensions, is_default, status, created_by, updated_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16)
+   allowed_extensions, is_default, path_style, status, created_by, updated_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)
 RETURNING id;
 
 -- name: UpdateStorageConfig :execrows
 UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
   region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, status = $13,
-  updated_by = $14
-WHERE id = $15 AND deleted_at IS NULL;
+  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, status = $14,
+  updated_by = $15
+WHERE id = $16 AND deleted_at IS NULL;
 
 -- name: UpdateStorageConfigWithAccessKey :execrows
 UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
   region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, status = $13,
-  access_key_encrypted = $14, updated_by = $15
-WHERE id = $16 AND deleted_at IS NULL;
+  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, status = $14,
+  access_key_encrypted = $15, updated_by = $16
+WHERE id = $17 AND deleted_at IS NULL;
 
 -- name: UpdateStorageConfigWithSecretKey :execrows
 UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
   region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, status = $13,
-  secret_key_encrypted = $14, updated_by = $15
-WHERE id = $16 AND deleted_at IS NULL;
+  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, status = $14,
+  secret_key_encrypted = $15, updated_by = $16
+WHERE id = $17 AND deleted_at IS NULL;
 
 -- name: UpdateStorageConfigWithBothKeys :execrows
 UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
   region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, status = $13,
-  access_key_encrypted = $14, secret_key_encrypted = $15, updated_by = $16
-WHERE id = $17 AND deleted_at IS NULL;
+  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, status = $14,
+  access_key_encrypted = $15, secret_key_encrypted = $16, updated_by = $17
+WHERE id = $18 AND deleted_at IS NULL;
 
 -- name: GetStorageDeleteChecks :one
 SELECT s.is_default,

@@ -165,6 +165,7 @@ func mapAuthUser(row sqlcstore.GetUserByIDRow) User {
 		DisplayName:        row.DisplayName,
 		Email:              row.Email,
 		Mobile:             row.Mobile,
+		Gender:             int8(row.Gender),
 		Status:             int8(row.Status),
 		IsSuperAdmin:       row.IsSuperAdmin,
 		MustChangePassword: smallIntBool(row.MustChangePassword),
@@ -172,6 +173,10 @@ func mapAuthUser(row sqlcstore.GetUserByIDRow) User {
 		LockedUntil:        row.LockedUntil,
 		TokenVersion:       int64(row.TokenVersion),
 		AvatarFileID:       row.AvatarFileID,
+		CreatedAt:          row.CreatedAt,
+		UpdatedAt:          row.UpdatedAt,
+		LastLoginAt:        row.LastLoginAt,
+		PasswordChangedAt:  row.PasswordChangedAt,
 	}
 }
 

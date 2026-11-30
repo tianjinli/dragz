@@ -13,7 +13,21 @@ const CODE_PASSWORD_CHANGE_REQUIRED = 40302;
 export const rawClient = axios.create({ baseURL, timeout: 30_000, withCredentials: true });
 export const requestClient = axios.create({ baseURL, timeout: 30_000, withCredentials: true });
 
-type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean };
+/**
+ * Request config plus the flags this layer understands. `silent` suppresses the
+ * global error toast for optional reads whose caller already has a fallback.
+ */
+export type ApiRequestConfig = AxiosRequestConfig & { silent?: boolean };
+
+type RetriableConfig = InternalAxiosRequestConfig & {
+  _retried?: boolean;
+  /**
+   * Suppress the global error toast for this request. Used by optional reads
+   * (e.g. a dictionary that may not exist in a tenant) whose caller already
+   * has a fallback and must not nag the operator.
+   */
+  silent?: boolean;
+};
 
 let isRefreshing = false;
 let refreshTokenQueue: Array<(token: string | null) => void> = [];
@@ -119,7 +133,7 @@ requestClient.interceptors.response.use(
     if (envelope && typeof envelope.code === 'number') {
       if (isSuccess(envelope.code)) return envelope.data as never;
       const text = envelope.message || i18n.t('requestFailed');
-      showErrorOnce(text);
+      if (!(response.config as RetriableConfig).silent) showErrorOnce(text);
       return Promise.reject(new Error(text));
     }
     return response.data;
@@ -165,14 +179,14 @@ requestClient.interceptors.response.use(
       if (access.userInfo && !access.userInfo.mustChangePassword) {
         access.setUserInfo({ ...access.userInfo, mustChangePassword: true });
       }
-    } else if (!shouldSilentPublicAuthError(status, original?.url)) {
+    } else if (!original?.silent && !shouldSilentPublicAuthError(status, original?.url)) {
       showErrorOnce(text);
     }
     return Promise.reject(error);
   },
 );
 
-export async function apiGet<T>(url: string, config?: AxiosRequestConfig): Promise<T> {
+export async function apiGet<T>(url: string, config?: ApiRequestConfig): Promise<T> {
   if (config?.responseType === 'blob') return requestClient.get(url, config) as Promise<T>;
   const key = getRequestKey(url, config);
   const pending = pendingGetRequests.get(key);
@@ -191,12 +205,12 @@ export async function apiGet<T>(url: string, config?: AxiosRequestConfig): Promi
 export function dropPendingGetDedupes() {
   pendingGetRequests.clear();
 }
-export async function apiPost<T>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T> {
+export async function apiPost<T>(url: string, data?: unknown, config?: ApiRequestConfig): Promise<T> {
   return requestClient.post(url, data, config) as Promise<T>;
 }
-export async function apiPut<T>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T> {
+export async function apiPut<T>(url: string, data?: unknown, config?: ApiRequestConfig): Promise<T> {
   return requestClient.put(url, data, config) as Promise<T>;
 }
-export async function apiDelete<T>(url: string, config?: AxiosRequestConfig): Promise<T> {
+export async function apiDelete<T>(url: string, config?: ApiRequestConfig): Promise<T> {
   return requestClient.delete(url, config) as Promise<T>;
 }

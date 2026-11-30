@@ -125,8 +125,40 @@ describe('ValidatedFormItem', () => {
     });
   });
 
-  it('auto-derives resting placeholders from the field label', () => {
-    render(<AutoDeriveFixture />);
+  it('shows the error line and keeps the resting placeholder when showErrors is on', async () => {
+    render(
+      <Form>
+        <ValidatedFormItem
+          defaultPlaceholder="请输入手机号"
+          label="手机号"
+          name="mobile"
+          rules={[
+            {
+              validator: (_rule, value) =>
+                String(value ?? '').length === 11
+                  ? Promise.resolve()
+                  : Promise.reject(new Error('请输入 11 位中国大陆手机号')),
+            },
+          ]}
+          showErrors
+        >
+          <Input id="mobile" />
+        </ValidatedFormItem>
+      </Form>,
+    );
+    const input = document.getElementById('mobile')!;
+    // A non-empty but invalid value has no placeholder slot for the message.
+    fireEvent.change(input, { target: { value: '123' } });
+
+    await waitFor(() =>
+      expect(
+        document.querySelector('.ant-form-item-explain-error')?.textContent,
+      ).toBe('请输入 11 位中国大陆手机号'),
+    );
+    expect(input).toHaveAttribute('placeholder', '请输入手机号');
+  });
+
+  it('auto-derives resting placeholders from the field label', () => {    render(<AutoDeriveFixture />);
     expect(document.getElementById('displayName')).toHaveAttribute(
       'placeholder',
       '请输入姓名',

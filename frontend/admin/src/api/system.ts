@@ -3,6 +3,16 @@ import { requestClient } from "./request";
 import type { ListQuery, PagedResult } from "@/types";
 
 export type ResourceRecord = Record<string, unknown> & { id: number };
+export interface DictionaryValueRecord {
+  id: number;
+  label: string;
+  value: string;
+}
+export interface DictionaryValuesResponse {
+  /** `segmented` | `dropdown` | `checkbox` — the control the type is rendered with. */
+  displayType: string;
+  items: DictionaryValueRecord[];
+}
 export const listResourceApi = <T>(path: string, params?: ListQuery) =>
   apiGet<T>(path, { params });
 export const getResourceApi = <T>(path: string) => apiGet<T>(path);
@@ -50,6 +60,14 @@ export const updateDictionaryItemApi = (id: number, data: unknown) =>
   apiPut<void>(`/system/dictionary-items/${id}`, data);
 export const deleteDictionaryItemApi = (id: number) =>
   apiDelete<void>(`/system/dictionary-items/${id}`);
+/** Presentation values of one dictionary type, keyed by its `code`. */
+export const listDictionaryValuesApi = (code: string) =>
+  apiGet<DictionaryValuesResponse>(
+    `/system/dictionary-values/${encodeURIComponent(code)}`,
+    // Optional read: a tenant that does not define the dictionary gets the
+    // caller's fallback instead of a global error toast.
+    { silent: true },
+  );
 export const listConfigsApi = (group?: string) =>
   apiGet<ResourceRecord[]>("/system/configs", { params: { group } });
 export const updateConfigApi = (key: string, value: string) =>
@@ -379,7 +397,7 @@ export const deleteAllTranslationsApi = (id: number, code: string) =>
  */
 export const deleteTranslationByCodeApi = (code: string) =>
   // The code is also a query parameter: codes contain dots
-  // (`menu.dashboard`, `dict.yes_no.Y`), and a path segment can lose the part
+  // (`menu.dashboard`, `dict.user_sex.male`), and a path segment can lose the part
   // after the last dot. The query value is the one the handler trusts.
   apiDelete<void>(`/system/translations/code/${encodeURIComponent(code)}`, {
     params: { code },

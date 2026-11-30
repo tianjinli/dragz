@@ -573,7 +573,7 @@ CREATE INDEX idx_translation_lang ON sys_translation (lang);
 -- registered in exactly one place: the translation page's lists, its candidates
 -- and the source-language write-back all read from here. Adding a namespace is
 -- one UNION here plus one case in store.(*AuthRepository).writeSourceText.
-CREATE VIEW v_preset_entity AS
+CREATE VIEW v_preset_entity WITH (security_invoker = true) AS
   -- Only the first branch carries the column names: a CREATE VIEW column list
   -- is legal SQL but sqlc cannot read it, so the aliases live on the SELECT.
   -- Translation management is intentionally narrow: menu permissions plus
@@ -584,6 +584,9 @@ CREATE VIEW v_preset_entity AS
   UNION ALL
   SELECT 'perm.' || code, name, updated_at FROM sys_menu
     WHERE deleted_at IS NULL AND type = 'button'
+  UNION ALL
+  SELECT 'dict.' || code, name, updated_at FROM sys_dict_type
+    WHERE deleted_at IS NULL AND is_system = TRUE
   UNION ALL
   SELECT 'dict.' || dt.code || '.' || di.value, di.label, di.updated_at
     FROM sys_dict_item di JOIN sys_dict_type dt ON dt.id = di.dict_type_id
@@ -730,14 +733,8 @@ INSERT INTO sys_translation (entity_key, lang, value) VALUES
   ('job.maintenance.orphan_files', 'en', 'Clean up orphan files'),
   ('storage.local', 'en', 'Local Storage'),
   ('menu.system_translation', 'en', 'Translations'),
-  ('dicttype.normal_disable', 'en', 'Status'),
-  ('dicttype.yes_no', 'en', 'Yes/No'),
-  ('dicttype.user_sex', 'en', 'Gender'),
-  ('dicttype.priority', 'en', 'Priority'),
-  ('dict.normal_disable.1', 'en', 'Enabled'),
-  ('dict.normal_disable.0', 'en', 'Disabled'),
-  ('dict.yes_no.Y', 'en', 'Yes'),
-  ('dict.yes_no.N', 'en', 'No'),
+  ('dict.user_sex', 'en', 'Gender'),
+  ('dict.priority', 'en', 'Priority'),
   ('dict.user_sex.male', 'en', 'Male'),
   ('dict.user_sex.female', 'en', 'Female'),
   ('dict.user_sex.unknown', 'en', 'Unknown'),
@@ -752,16 +749,10 @@ INSERT INTO sys_translation (entity_key, lang, value) VALUES
 -- is_system rows are read-only templates: provisionTenant copies them into
 -- every new tenant, and their codes are locked once seeded.
 INSERT INTO sys_dict_type (id, code, name, display_type, status, is_system, remark) VALUES
-  (1, 'normal_disable', '系统状态', 'segmented', 1, TRUE, '通用启用/停用状态'),
-  (2, 'yes_no', '是否', 'segmented', 1, TRUE, '通用是/否选项'),
   (3, 'user_sex', '性别', 'segmented', 1, TRUE, '通用性别选项'),
   (4, 'priority', '优先级', 'segmented', 1, TRUE, '通用优先级选项');
 
 INSERT INTO sys_dict_item (id, dict_type_id, label, value, color, css_class, sort, status, is_default, remark) VALUES
-  (1, 1, '正常', '1', 'green', '', 1, 1, 1, ''),
-  (2, 1, '停用', '0', 'red', '', 2, 1, 0, ''),
-  (3, 2, '是', 'Y', 'green', '', 1, 1, 1, ''),
-  (4, 2, '否', 'N', '', '', 2, 1, 0, ''),
   (5, 3, '男', 'male', 'blue', '', 1, 1, 1, ''),
   (6, 3, '女', 'female', 'pink', '', 2, 1, 0, ''),
   (7, 3, '未知', 'unknown', '', '', 3, 1, 0, ''),

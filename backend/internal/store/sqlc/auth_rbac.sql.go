@@ -9,6 +9,51 @@ import (
 	"context"
 )
 
+const listUserPositions = `-- name: ListUserPositions :many
+SELECT p.code, p.name FROM sys_position p
+INNER JOIN sys_user_position up ON up.position_id = p.id
+WHERE up.user_id = $1
+  AND p.status = 1
+  AND p.deleted_at IS NULL
+  AND (p.tenant_id = $2 OR up.tenant_id = $2)
+ORDER BY p.sort, p.id
+`
+
+type ListUserPositionsParams struct {
+	UserID   uint64 `json:"user_id"`
+	TenantID uint64 `json:"tenant_id"`
+}
+
+type ListUserPositionsRow struct {
+	Code string `json:"code"`
+	Name string `json:"name"`
+}
+
+// Same shape as ListUserRoles: the code keys the preset translation
+// (post.<code>) and the name is the source-language fallback.
+func (q *Queries) ListUserPositions(ctx context.Context, arg ListUserPositionsParams) ([]ListUserPositionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUserPositions, arg.UserID, arg.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUserPositionsRow{}
+	for rows.Next() {
+		var i ListUserPositionsRow
+		if err := rows.Scan(&i.Code, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getDepartmentNameByID = `-- name: GetDepartmentNameByID :one
 SELECT code, name FROM sys_department
 WHERE id = $1 AND deleted_at IS NULL

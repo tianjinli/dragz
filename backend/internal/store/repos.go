@@ -25,6 +25,7 @@ type AuthStore interface {
 	FeatureEnabled(ctx context.Context, key string, defaultValue bool) (bool, error)
 	UserRoleIDs(ctx context.Context, userID, tenantID uint64) ([]uint64, error)
 	UserRoles(ctx context.Context, userID uint64) ([]UserRole, error)
+	UserPositions(ctx context.Context, userID uint64) ([]NamedRef, error)
 	DepartmentRef(ctx context.Context, departmentID sql.NullInt64) (NamedRef, error)
 	PermissionCodes(ctx context.Context, userID uint64, superAdmin bool) ([]string, error)
 	Menus(ctx context.Context, userID uint64, superAdmin bool) ([]Menu, error)
@@ -39,7 +40,7 @@ type UserStore interface {
 	UpdateUser(ctx context.Context, userID uint64, input SaveUserInput) error
 	DeleteUser(ctx context.Context, userID uint64) error
 	ResetUserPassword(ctx context.Context, userID uint64, passwordHash string, mustChangePassword bool) error
-	UpdateSelfProfile(ctx context.Context, userID uint64, displayName, email, mobile string, avatarFileID sql.NullInt64) error
+	UpdateSelfProfile(ctx context.Context, userID uint64, displayName, email, mobile string, gender sql.NullInt16, avatarFileID sql.NullInt64) error
 	ChangeSelfPassword(ctx context.Context, userID uint64, oldHash, passwordHash string) error
 }
 

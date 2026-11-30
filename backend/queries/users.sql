@@ -1,6 +1,7 @@
 -- name: GetUserByID :one
 SELECT id, department_id, username, password_hash, display_name, email, mobile, status,
-  is_super_admin, must_change_password, failed_login_count, locked_until, token_version, avatar_file_id
+  is_super_admin, must_change_password, failed_login_count, locked_until, token_version, avatar_file_id,
+  gender, created_at, updated_at, last_login_at, password_changed_at
 FROM sys_user
 WHERE id = $1 AND deleted_at IS NULL
 LIMIT 1;
@@ -26,8 +27,9 @@ INSERT INTO sys_user_role (user_id, role_id, created_by) VALUES ($1, $2, $3);
 
 -- name: UpdateSelfProfile :execrows
 UPDATE sys_user
-SET display_name = $1, email = $2, mobile = $3, avatar_file_id = $4, updated_at = NOW(),
-  updated_by = $5
+SET display_name = $1, email = $2, mobile = $3, avatar_file_id = $4,
+  gender = COALESCE($7::smallint, gender),
+  updated_at = NOW(), updated_by = $5
 WHERE id = $6 AND deleted_at IS NULL;
 
 -- name: ChangeSelfPassword :execrows

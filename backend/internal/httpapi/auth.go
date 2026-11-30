@@ -70,6 +70,22 @@ type profileResponse struct {
 	PasswordMinLength  int             `json:"passwordMinLength"`
 	TenantID           uint64          `json:"tenantId"`
 	Tenants            []profileTenant `json:"tenants"`
+	Gender             int8            `json:"gender"`
+	Status             int8            `json:"status"`
+	CreatedAt          time.Time       `json:"createdAt"`
+	UpdatedAt          time.Time       `json:"updatedAt"`
+	LastLoginAt        *time.Time      `json:"lastLoginAt"`
+	PasswordChangedAt  *time.Time      `json:"passwordChangedAt"`
+	PositionNames      []string        `json:"positionNames"`
+}
+
+// nullTimePtr renders an optional timestamp as null instead of a zero date.
+func nullTimePtr(value sql.NullTime) *time.Time {
+	if !value.Valid {
+		return nil
+	}
+	stamp := value.Time
+	return &stamp
 }
 
 type routeNode struct {
@@ -355,6 +371,22 @@ func profileHandler(ctx *app.Context) http.HandlerFunc {
 		// The department name is preset data like the role names above: the
 		// stored text is the source, sys_translation carries the rest.
 		department = localizeRef(r, ctx.Auth, "dept.", department)
+		positions, err := ctx.Auth.UserPositions(r.Context(), userID)
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.position_load_failed")
+			return
+		}
+		positions = localizePreset(r, ctx.Auth, positions,
+			func(position store.NamedRef) []string { return []string{"post." + position.Code} },
+			func(position *store.NamedRef, values map[string]string) {
+				if s, ok := values["post."+position.Code]; ok {
+					position.Name = s
+				}
+			})
+		positionNames := make([]string, 0, len(positions))
+		for _, position := range positions {
+			positionNames = append(positionNames, position.Name)
+		}
 		settings, err := ctx.Auth.LoginSecuritySettings(r.Context())
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.password_policy_load_failed")
@@ -376,14 +408,20 @@ func profileHandler(ctx *app.Context) http.HandlerFunc {
 			Roles: roleCodes, RoleNames: roleNames, Permissions: permissions, HomePath: "/analytics",
 			IsSuperAdmin: user.IsSuperAdmin, MustChangePassword: user.MustChangePassword, PasswordMinLength: settings.PasswordMinLength,
 			TenantID: tenantID, Tenants: tenants,
+			Gender: user.Gender, Status: user.Status, CreatedAt: user.CreatedAt, UpdatedAt: user.UpdatedAt,
+			LastLoginAt: nullTimePtr(user.LastLoginAt), PasswordChangedAt: nullTimePtr(user.PasswordChangedAt),
+			PositionNames: positionNames,
 		})
 	}
 }
 
 type updateProfileRequest struct {
-	RealName     string  `json:"realName"`
-	Email        string  `json:"email"`
-	Mobile       string  `json:"mobile"`
+	RealName string `json:"realName"`
+	// Email/Mobile/Gender are optional: a nil value keeps the stored one, so an
+	// avatar-only save cannot wipe the contact details.
+	Email        *string `json:"email"`
+	Mobile       *string `json:"mobile"`
+	Gender       *int16  `json:"gender"`
 	AvatarFileID *uint64 `json:"avatarFileId"`
 }
 
@@ -408,24 +446,37 @@ func updateProfileHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		req.RealName = strings.TrimSpace(req.RealName)
-		req.Email = strings.TrimSpace(req.Email)
-		req.Mobile = strings.TrimSpace(req.Mobile)
 		if req.RealName == "" || len(req.RealName) > 128 {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.profile_display_name_invalid")
-			return
-		}
-		if validation.ValidateEmail(req.Email) != nil {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.email_invalid")
-			return
-		}
-		if validation.ValidateMobile(req.Mobile) != nil {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.mobile_invalid")
 			return
 		}
 		current, err := ctx.Auth.FindUserByID(r.Context(), userID)
 		if err != nil {
 			fail(w, r, http.StatusNotFound, 40401, "errors.user_not_found")
 			return
+		}
+		email, mobile := current.Email, current.Mobile
+		if req.Email != nil {
+			email = strings.TrimSpace(*req.Email)
+			if validation.ValidateEmail(email) != nil {
+				fail(w, r, http.StatusBadRequest, 40001, "errors.email_invalid")
+				return
+			}
+		}
+		if req.Mobile != nil {
+			mobile = strings.TrimSpace(*req.Mobile)
+			if validation.ValidateMobile(mobile) != nil {
+				fail(w, r, http.StatusBadRequest, 40001, "errors.mobile_invalid")
+				return
+			}
+		}
+		var gender sql.NullInt16
+		if req.Gender != nil {
+			if *req.Gender < 0 || *req.Gender > 2 {
+				fail(w, r, http.StatusBadRequest, 40001, "errors.profile_gender_invalid")
+				return
+			}
+			gender = sql.NullInt16{Int16: *req.Gender, Valid: true}
 		}
 		avatarFileID := current.AvatarFileID
 		if req.AvatarFileID != nil {
@@ -436,7 +487,7 @@ func updateProfileHandler(ctx *app.Context) http.HandlerFunc {
 			}
 			avatarFileID = sql.NullInt64{Int64: int64(*req.AvatarFileID), Valid: true}
 		}
-		if err := ctx.Auth.UpdateSelfProfile(r.Context(), userID, req.RealName, req.Email, req.Mobile, avatarFileID); err != nil {
+		if err := ctx.Auth.UpdateSelfProfile(r.Context(), userID, req.RealName, email, mobile, gender, avatarFileID); err != nil {
 			fail(w, r, http.StatusNotFound, 40401, "errors.user_not_found")
 			return
 		}

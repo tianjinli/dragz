@@ -32,7 +32,7 @@ export const loginChallengeApi = (username: string) =>
 export const getAccessCodesApi = () => apiGet<string[]>('/auth/codes');
 export const getMenusApi = () => apiGet<MenuRoute[]>('/auth/menus');
 export const getUserInfoApi = () => apiGet<AdminUserInfo>('/auth/profile');
-export const updateProfileApi = (data: { avatarFileId?: number; email?: string; mobile?: string; realName: string }) => apiPut<void>('/auth/profile', data);
+export const updateProfileApi = (data: { avatarFileId?: number; email?: string; gender?: number; mobile?: string; realName: string }) => apiPut<void>('/auth/profile', data);
 export const changePasswordApi = (data: { newPassword: string; oldPassword: string }) => apiPost<{ reloginRequired?: boolean; success: boolean }>('/auth/change-password', data);
 export const verifyPasswordApi = (data: { password: string }) => apiPost<{ success: boolean }>('/auth/verify-password', data);
 export const publicAuthProvidersApi = () => apiGet<Array<Record<string, unknown>>>('/auth/providers');

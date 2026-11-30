@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 
@@ -46,7 +47,8 @@ func TestAuthenticateAcceptsValidAccessToken(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "department_id", "username", "password_hash", "display_name", "email", "mobile",
 			"status", "is_super_admin", "must_change_password", "failed_login_count", "locked_until", "token_version", "avatar_file_id",
-		}).AddRow(42, 1, "admin", "hash", "Admin", "", "", 1, 1, 0, 0, nil, 0, nil))
+			"gender", "created_at", "updated_at", "last_login_at", "password_changed_at",
+		}).AddRow(42, 1, "admin", "hash", "Admin", "", "", 1, 1, 0, 0, nil, 0, nil, 0, time.Now(), time.Now(), nil, nil))
 
 	ctx := &app.Context{Tokens: tokens, Auth: store.NewAuthRepository(&store.DB{DB: db})}
 	var gotUserID uint64
@@ -94,7 +96,8 @@ func TestAuthenticateCarriesMustChangePasswordFlag(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "department_id", "username", "password_hash", "display_name", "email", "mobile",
 			"status", "is_super_admin", "must_change_password", "failed_login_count", "locked_until", "token_version", "avatar_file_id",
-		}).AddRow(42, 1, "admin", "hash", "Admin", "", "", 1, 1, 1, 0, nil, 0, nil))
+			"gender", "created_at", "updated_at", "last_login_at", "password_changed_at",
+		}).AddRow(42, 1, "admin", "hash", "Admin", "", "", 1, 1, 1, 0, nil, 0, nil, 0, time.Now(), time.Now(), nil, nil))
 
 	ctx := &app.Context{Tokens: tokens, Auth: store.NewAuthRepository(&store.DB{DB: db})}
 	handler := authenticate(ctx, func(w http.ResponseWriter, r *http.Request) {
@@ -149,7 +152,8 @@ func TestRequirePermissionAllowsSuperAdmin(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "department_id", "username", "password_hash", "display_name", "email", "mobile",
 			"status", "is_super_admin", "must_change_password", "failed_login_count", "locked_until", "token_version", "avatar_file_id",
-		}).AddRow(1, 1, "admin", "hash", "Admin", "", "", 1, 1, 0, 0, nil, 0, nil))
+			"gender", "created_at", "updated_at", "last_login_at", "password_changed_at",
+		}).AddRow(1, 1, "admin", "hash", "Admin", "", "", 1, 1, 0, 0, nil, 0, nil, 0, time.Now(), time.Now(), nil, nil))
 
 	handler := requirePermission(ctx, "system:user:query", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -189,7 +193,8 @@ func TestRequirePermissionDeniesWithoutPolicy(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "department_id", "username", "password_hash", "display_name", "email", "mobile",
 			"status", "is_super_admin", "must_change_password", "failed_login_count", "locked_until", "token_version", "avatar_file_id",
-		}).AddRow(9, 1, "user", "hash", "User", "", "", 1, 0, 0, 0, nil, 0, nil))
+			"gender", "created_at", "updated_at", "last_login_at", "password_changed_at",
+		}).AddRow(9, 1, "user", "hash", "User", "", "", 1, 0, 0, 0, nil, 0, nil, 0, time.Now(), time.Now(), nil, nil))
 	mock.ExpectQuery("SELECT ur.role_id FROM sys_user_role").
 		WithArgs(uint64(9), uint64(0)).
 		WillReturnRows(sqlmock.NewRows([]string{"role_id"}).AddRow(3))
@@ -240,7 +245,8 @@ func TestRequirePermissionUsesCasbinPolicy(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "department_id", "username", "password_hash", "display_name", "email", "mobile",
 			"status", "is_super_admin", "must_change_password", "failed_login_count", "locked_until", "token_version", "avatar_file_id",
-		}).AddRow(7, 1, "operator", "hash", "Operator", "", "", 1, 0, 0, 0, nil, 0, nil))
+			"gender", "created_at", "updated_at", "last_login_at", "password_changed_at",
+		}).AddRow(7, 1, "operator", "hash", "Operator", "", "", 1, 0, 0, 0, nil, 0, nil, 0, time.Now(), time.Now(), nil, nil))
 	mock.ExpectQuery("SELECT ur.role_id FROM sys_user_role").
 		WithArgs(uint64(7), uint64(0)).
 		WillReturnRows(sqlmock.NewRows([]string{"role_id"}).AddRow(5))

@@ -49,6 +49,7 @@ type User struct {
 	DisplayName        string
 	Email              string
 	Mobile             string
+	Gender             int8
 	Status             int8
 	IsSuperAdmin       bool
 	MustChangePassword bool
@@ -56,6 +57,10 @@ type User struct {
 	LockedUntil        sql.NullTime
 	TokenVersion       int64
 	AvatarFileID       sql.NullInt64
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	LastLoginAt        sql.NullTime
+	PasswordChangedAt  sql.NullTime
 }
 
 // RefreshSession is one refresh-token row, resolved by the hash of the token the client presented.
@@ -75,17 +80,17 @@ type RefreshSession struct {
 
 // Menu is a sidebar node. Permission buttons never reach it: both menu queries filter type <> 'button'.
 type Menu struct {
-	ID          uint64
-	ParentID    uint64
-	Type        string
-	Name        string
-	Code        string
-	RouteName   string
-	RoutePath   string
-	Component   string
-	Redirect    string
-	Icon        string
-	Sort        int
+	ID        uint64
+	ParentID  uint64
+	Type      string
+	Name      string
+	Code      string
+	RouteName string
+	RoutePath string
+	Component string
+	Redirect  string
+	Icon      string
+	Sort      int
 }
 
 // NewAuthRepository binds the generated queries to a database handle.
@@ -152,9 +157,10 @@ func (r *AuthRepository) FindUserByID(ctx context.Context, userID uint64) (User,
 }
 
 // UpdateSelfProfile writes the fields a user may change about themselves, including the avatar file id.
-func (r *AuthRepository) UpdateSelfProfile(ctx context.Context, userID uint64, displayName, email, mobile string, avatarFileID sql.NullInt64) error {
+// `gender` is optional: a nil value keeps the stored one (avatar-only saves must not reset it).
+func (r *AuthRepository) UpdateSelfProfile(ctx context.Context, userID uint64, displayName, email, mobile string, gender sql.NullInt16, avatarFileID sql.NullInt64) error {
 	affected, err := r.queries.UpdateSelfProfile(ctx, sqlcstore.UpdateSelfProfileParams{
-		DisplayName: displayName, Email: email, Mobile: mobile,
+		DisplayName: displayName, Email: email, Mobile: mobile, Gender: gender,
 		AvatarFileID: avatarFileID, UpdatedBy: actorID(ctx), ID: int64(userID),
 	})
 	if err != nil {
@@ -399,6 +405,23 @@ func (r *AuthRepository) UserRoles(ctx context.Context, userID uint64) ([]UserRo
 		roles = append(roles, UserRole{Code: row.Code, Name: row.Name})
 	}
 	return roles, nil
+}
+
+// UserPositions lists the positions assigned to one user. Same contract as
+// UserRoles: the code keys the preset translation ("post.<code>") and the name
+// is the source-language fallback.
+func (r *AuthRepository) UserPositions(ctx context.Context, userID uint64) ([]NamedRef, error) {
+	rows, err := r.queries.ListUserPositions(ctx, sqlcstore.ListUserPositionsParams{
+		UserID: userID, TenantID: requestTenantID(ctx),
+	})
+	if err != nil {
+		return nil, err
+	}
+	positions := make([]NamedRef, 0, len(rows))
+	for _, row := range rows {
+		positions = append(positions, NamedRef{Code: row.Code, Name: row.Name})
+	}
+	return positions, nil
 }
 
 // DepartmentRef resolves a nullable department reference to its code and name,

@@ -40,7 +40,6 @@ type TenantRepository struct {
 	// baseDomain is the parent of {slug}.{base} hosts. Empty disables slug
 	// subdomains. Set once at startup via SetBaseDomain.
 	baseDomain string
-
 }
 
 // NewTenantRepository binds the tenant queries to a database handle.

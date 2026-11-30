@@ -73,6 +73,7 @@ func translationPattern(keyword string) string {
 // sys_translation for runtime lookups, but are not listed or created here:
 //   menu.<menu code>          page/directory rows of sys_menu
 //   perm.<permission code>    button rows of sys_menu (written by the sync)
+//   dict.<dict code>          built-in (is_system) sys_dict_type name
 //   dict.<dict code>.<value>  built-in (is_system) sys_dict_item labels
 
 // knownTranslationNamespaces is the fixed set the translation page may filter
@@ -147,13 +148,19 @@ func (r *AuthRepository) writeSourceText(ctx context.Context, namespace, code, v
 	case "storage":
 		return r.queries.SetStorageSourceText(ctx, sqlcstore.SetStorageSourceTextParams{Value: value, Code: code, Actor: actorID(ctx)})
 	case "dicttype":
+		// Legacy key space (dicttype.<code>). Kept so older installations can
+		// still resolve their rows; new seeds use dict.<code> below.
 		return r.queries.SetDictTypeSourceText(ctx, sqlcstore.SetDictTypeSourceTextParams{Value: value, Code: code, Actor: actorID(ctx)})
 	case "dict":
-		// The key is dict.<type code>.<value>; the type code was validated to
-		// be dot-free at save time, so the first dot separates it from the
-		// value, which may itself contain dots.
+		// dict.<type code> addresses the dictionary type's name; dict.<type
+		// code>.<value> addresses one item label. Type codes are dot-free, so
+		// the first dot (when present) separates them from an item value that
+		// may itself contain dots.
 		dot := strings.Index(code, ".")
-		if dot <= 0 || dot == len(code)-1 {
+		if dot < 0 {
+			return r.queries.SetDictTypeSourceText(ctx, sqlcstore.SetDictTypeSourceTextParams{Value: value, Code: code, Actor: actorID(ctx)})
+		}
+		if dot == 0 || dot == len(code)-1 {
 			return 0, ErrUnknownCode
 		}
 		return r.queries.SetDictItemSourceText(ctx, sqlcstore.SetDictItemSourceTextParams{
@@ -318,7 +325,7 @@ func (r *AuthRepository) ListTranslations(ctx context.Context, lang, keyword str
 // the generated id is a display key only. An empty namespace lists every
 // namespace; a non-empty one must already have been normalised by the caller.
 func (r *AuthRepository) ListSourceTranslations(ctx context.Context, keyword, namespace string, page, pageSize int) ([]TranslationRow, int64, error) {
-	rows, err := r.queries.ListSourceEntities(ctx, sqlcstore.ListSourceEntitiesParams{
+	rows, err := r.sourceEntities(ctx, sqlcstore.ListSourceEntitiesParams{
 		Keyword:    translationPattern(keyword),
 		Namespace:  strings.TrimSpace(namespace),
 		Status:     "all",
@@ -356,8 +363,16 @@ func (r *AuthRepository) ListSourceTranslations(ctx context.Context, keyword, na
 // text from this page. The id stays the display key ListSourceEntities
 // generates: an edit is addressed by code, never by id. namespace is the
 // same prefix filter ListSourceEntities applies; empty means all namespaces.
+// sourceEntities reads the preset-entity catalog through the platform identity.
+// The view joins RLS-protected dictionary tables and the translation page has
+// no tenant session, so the application role would filter every dictionary row
+// out. Other translation reads stay on the tenant-bound pool.
+func (r *AuthRepository) sourceEntities(ctx context.Context, params sqlcstore.ListSourceEntitiesParams) ([]sqlcstore.ListSourceEntitiesRow, error) {
+	return sqlcstore.New(r.platformHandle()).ListSourceEntities(ctx, params)
+}
+
 func (r *AuthRepository) ListEntityTranslations(ctx context.Context, lang, status, keyword, namespace string, page, pageSize int) ([]TranslationRow, int64, error) {
-	rows, err := r.queries.ListSourceEntities(ctx, sqlcstore.ListSourceEntitiesParams{
+	rows, err := r.sourceEntities(ctx, sqlcstore.ListSourceEntitiesParams{
 		Keyword:    translationPattern(keyword),
 		Namespace:  strings.TrimSpace(namespace),
 		Status:     status,
@@ -420,7 +435,7 @@ func (r *AuthRepository) ListEntityTranslationsForLanguages(ctx context.Context,
 	if len(langs) > 0 {
 		primaryLang = langs[0]
 	}
-	rows, err := r.queries.ListSourceEntities(ctx, sqlcstore.ListSourceEntitiesParams{
+	rows, err := r.sourceEntities(ctx, sqlcstore.ListSourceEntitiesParams{
 		Keyword:    translationPattern(keyword),
 		Namespace:  strings.TrimSpace(namespace),
 		Status:     status,

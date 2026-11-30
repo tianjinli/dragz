@@ -377,6 +377,13 @@ interface Props {
    */
   searchKeys?: readonly string[];
   searchPlaceholder?: string;
+  /**
+   * Render Ant Design's inline error line under invalid fields. Defaults to
+   * false (the resting placeholder carries empty/required messages). Turn it on
+   * where the operator must see why a value was rejected — an invalid non-empty
+   * value has no placeholder slot to show it.
+   */
+  showFieldErrors?: boolean;
   sidePanel?: (context: {
     filters: Record<string, unknown>;
     items: ResourceRecord[];
@@ -675,6 +682,7 @@ export function ResourceCrudPage({
   searchMode = "auto",
   searchKeys = DEFAULT_SEARCH_KEYS,
   searchPlaceholder,
+  showFieldErrors = false,
   sidePanel,
   statusFilterAfterExtra = false,
   statusSwitchDisabled,
@@ -2074,14 +2082,17 @@ export function ResourceCrudPage({
                   placeholderKind={
                     fieldPlaceholderKind(type) ?? undefined
                   }
+                  showErrors={showFieldErrors}
                 >
                   {linkedControl}
                 </ValidatedFormItem>
               ) : (
                 <Form.Item
                   {...sharedItemProps}
-                  className="form-item-validated"
-                  help=""
+                  className={showFieldErrors ? undefined : "form-item-validated"}
+                  // An empty help prop suppresses the error line; when the page
+                  // wants errors visible, leave it undefined.
+                  help={showFieldErrors ? undefined : ""}
                 >
                   {linkedControl}
                 </Form.Item>

@@ -2,6 +2,9 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"strconv"
+	"strings"
 	"time"
 
 	sqlcstore "dragz-admin/backend/internal/store/sqlc"
@@ -12,8 +15,9 @@ type File struct {
 	ID             uint64     `json:"id"`
 	StorageID      uint64     `json:"storageId"`
 	StorageName    string     `json:"storageName"`
+	StorageType    string     `json:"storageType,omitempty"`
 	OriginalName   string     `json:"originalName"`
-	ObjectKey      string     `json:"objectKey"`
+	ObjectKey      string     `json:"objectKey,omitempty"`
 	Extension      string     `json:"extension"`
 	MimeType       string     `json:"mimeType"`
 	Size           uint64     `json:"size"`
@@ -23,10 +27,15 @@ type File struct {
 	UploaderID     uint64     `json:"uploaderId"`
 	UploaderName   string     `json:"uploaderName"`
 	UploadedAt     *time.Time `json:"uploadedAt"`
-	RecycleAt      *time.Time `json:"recycleAt"`
-	PurgeAfter     *time.Time `json:"purgeAfter"`
+	RecycleAt      *time.Time `json:"recycleAt,omitempty"`
+	PurgeAfter     *time.Time `json:"purgeAfter,omitempty"`
 	ReferenceCount int64      `json:"referenceCount"`
+	BusinessType   string     `json:"businessType,omitempty"`
+	BusinessID     string     `json:"businessId,omitempty"`
+	BusinessName   string     `json:"businessName,omitempty"`
+	FieldName      string     `json:"fieldName,omitempty"`
 	CreatedAt      time.Time  `json:"createdAt"`
+	UpdatedAt      *time.Time `json:"updatedAt,omitempty"`
 }
 
 // FileReference records that a business row points at a file, which is what protects the file from being purged.
@@ -35,20 +44,35 @@ type FileReference struct {
 	FileID       uint64    `json:"fileId"`
 	BusinessType string    `json:"businessType"`
 	BusinessID   string    `json:"businessId"`
+	BusinessName string    `json:"businessName,omitempty"`
 	FieldName    string    `json:"fieldName"`
 	CreatedBy    uint64    `json:"createdBy"`
 	CreatedAt    time.Time `json:"createdAt"`
 }
 
-// FileListFilter is the query string of the file list. ExcludeStatus is how the recycle bin and the live list are separated.
+// FileListFilter is the query string of the file list.
 type FileListFilter struct {
 	Keyword       string
 	MimeType      string
 	Status        string
 	ExcludeStatus string
 	UploaderID    uint64
+	Uploader      string
+	BusinessType  string
+	FileCategory  string
+	CreatedFrom   *time.Time
+	CreatedTo     *time.Time
 	Page          int
 	PageSize      int
+}
+
+// FileReadyStats is the tenant-scoped ready-file summary shown above the list.
+type FileReadyStats struct {
+	TotalCount    uint64 `json:"totalCount"`
+	TotalBytes    uint64 `json:"totalBytes"`
+	ImageCount    uint64 `json:"imageCount"`
+	DocumentCount uint64 `json:"documentCount"`
+	OtherCount    uint64 `json:"otherCount"`
 }
 
 // CreatePendingFile records the metadata before the bytes are written, so a failed upload leaves a row that can be cleaned up.
@@ -78,15 +102,41 @@ func (r *AuthRepository) FailFile(ctx context.Context, fileID uint64, reason str
 	_ = r.queries.FailFile(ctx, sqlcstore.FailFileParams{PurgeError: reason, ID: int64(fileID)})
 }
 
+func fileKeywordPattern(keyword string) sql.NullString {
+	keyword = strings.TrimSpace(keyword)
+	if keyword == "" {
+		return sql.NullString{}
+	}
+	escaped := escapeLikePattern(keyword)
+	return sql.NullString{String: "%" + escaped + "%", Valid: true}
+}
+
+func escapeLikePattern(value string) string {
+	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return replacer.Replace(value)
+}
+
+func optionalTimeNull(t *time.Time) sql.NullTime {
+	if t == nil || t.IsZero() {
+		return sql.NullTime{}
+	}
+	return sql.NullTime{Time: *t, Valid: true}
+}
+
 // ListFiles returns one page of files plus the total count.
 func (r *AuthRepository) ListFiles(ctx context.Context, filter FileListFilter) ([]File, int64, error) {
 	filter.Page, filter.PageSize = normalizePage(filter.Page, filter.PageSize)
 	params := sqlcstore.CountFilesFilteredParams{
-		KeywordPattern: optionalPattern(filter.Keyword),
-		MimePattern:    optionalPrefix(filter.MimeType),
-		Status:         optionalString(filter.Status),
-		ExcludeStatus:  optionalString(filter.ExcludeStatus),
-		UploaderID:     optionalUint64Null(filter.UploaderID),
+		KeywordPattern:  fileKeywordPattern(filter.Keyword),
+		MimePattern:     optionalPrefix(filter.MimeType),
+		Status:          optionalString(filter.Status),
+		ExcludeStatus:   optionalString(filter.ExcludeStatus),
+		UploaderID:      optionalUint64Null(filter.UploaderID),
+		UploaderPattern: fileKeywordPattern(filter.Uploader),
+		CreatedFrom:     optionalTimeNull(filter.CreatedFrom),
+		CreatedTo:       optionalTimeNull(filter.CreatedTo),
+		FileCategory:    optionalString(filter.FileCategory),
+		BusinessType:    optionalString(filter.BusinessType),
 	}
 	total, err := r.queries.CountFilesFiltered(ctx, params)
 	if err != nil {
@@ -96,6 +146,8 @@ func (r *AuthRepository) ListFiles(ctx context.Context, filter FileListFilter) (
 		Limit: int32(filter.PageSize), Offset: int32((filter.Page - 1) * filter.PageSize),
 		KeywordPattern: params.KeywordPattern, MimePattern: params.MimePattern,
 		Status: params.Status, ExcludeStatus: params.ExcludeStatus, UploaderID: params.UploaderID,
+		UploaderPattern: params.UploaderPattern, CreatedFrom: params.CreatedFrom, CreatedTo: params.CreatedTo,
+		FileCategory: params.FileCategory, BusinessType: params.BusinessType,
 	})
 	if err != nil {
 		return nil, 0, err
@@ -104,34 +156,107 @@ func (r *AuthRepository) ListFiles(ctx context.Context, filter FileListFilter) (
 	for _, row := range rows {
 		items = append(items, File{
 			ID: uint64(row.ID), StorageID: row.StorageID, StorageName: row.StorageName,
-			OriginalName: row.OriginalName, ObjectKey: row.ObjectKey, Extension: row.Extension,
+			StorageType: row.StorageType, OriginalName: row.OriginalName, Extension: row.Extension,
 			MimeType: row.MimeType, Size: row.Size, SHA256: row.Sha256, AccessType: row.AccessType,
 			Status: row.Status, UploaderID: row.UploaderID, UploaderName: row.UploaderName,
 			UploadedAt: nullTimePtr(row.UploadedAt), RecycleAt: nullTimePtr(row.RecycleAt),
-			PurgeAfter: nullTimePtr(row.PurgeAfter), ReferenceCount: row.ReferenceCount, CreatedAt: row.CreatedAt,
+			PurgeAfter: nullTimePtr(row.PurgeAfter), ReferenceCount: int64(row.ReferenceCount),
+			BusinessType: row.BusinessType, BusinessID: row.BusinessID, BusinessName: row.BusinessName,
+			FieldName: row.FieldName, CreatedAt: row.CreatedAt,
 		})
 	}
 	return items, total, nil
 }
 
-// FileByID loads one file by primary key.
+// FileReadyStats returns tenant-scoped ready-file aggregates (RLS applies).
+func (r *AuthRepository) FileReadyStats(ctx context.Context) (FileReadyStats, error) {
+	row, err := r.queries.FileReadyStats(ctx)
+	if err != nil {
+		return FileReadyStats{}, err
+	}
+	other := row.TotalCount - row.ImageCount - row.DocumentCount
+	if other < 0 {
+		other = 0
+	}
+	return FileReadyStats{
+		TotalCount: row.TotalCount, TotalBytes: row.TotalBytes,
+		ImageCount: row.ImageCount, DocumentCount: row.DocumentCount, OtherCount: other,
+	}, nil
+}
+
+// ListFileBusinessTypes returns distinct business_type values plus the synthetic user_avatar.
+func (r *AuthRepository) ListFileBusinessTypes(ctx context.Context) ([]string, error) {
+	rows, err := r.queries.ListFileBusinessTypes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{"user_avatar": true}
+	out := []string{"user_avatar"}
+	for _, code := range rows {
+		code = strings.TrimSpace(code)
+		if code == "" || seen[code] {
+			continue
+		}
+		seen[code] = true
+		out = append(out, code)
+	}
+	return out, nil
+}
+
+func fileFromRow(row sqlcstore.GetFileByIDRow) File {
+	updated := row.UpdatedAt
+	return File{
+		ID: uint64(row.ID), StorageID: row.StorageID, StorageName: row.StorageName,
+		StorageType: row.StorageType, OriginalName: row.OriginalName, ObjectKey: row.ObjectKey,
+		Extension: row.Extension, MimeType: row.MimeType, Size: row.Size, SHA256: row.Sha256,
+		AccessType: row.AccessType, Status: row.Status, UploaderID: row.UploaderID,
+		UploaderName: row.UploaderName, UploadedAt: nullTimePtr(row.UploadedAt),
+		RecycleAt: nullTimePtr(row.RecycleAt), PurgeAfter: nullTimePtr(row.PurgeAfter),
+		ReferenceCount: int64(row.ReferenceCount), CreatedAt: row.CreatedAt, UpdatedAt: &updated,
+	}
+}
+
+// FileByID loads one file by primary key on the tenant-bound application identity.
 func (r *AuthRepository) FileByID(ctx context.Context, fileID uint64) (File, error) {
 	row, err := r.queries.GetFileByID(ctx, int64(fileID))
 	if err != nil {
 		return File{}, err
 	}
-	return File{
-		ID: uint64(row.ID), StorageID: row.StorageID, StorageName: row.StorageName,
-		OriginalName: row.OriginalName, ObjectKey: row.ObjectKey, Extension: row.Extension,
-		MimeType: row.MimeType, Size: row.Size, SHA256: row.Sha256, AccessType: row.AccessType,
-		Status: row.Status, UploaderID: row.UploaderID, UploaderName: row.UploaderName,
-		UploadedAt: nullTimePtr(row.UploadedAt), RecycleAt: nullTimePtr(row.RecycleAt),
-		PurgeAfter: nullTimePtr(row.PurgeAfter), ReferenceCount: row.ReferenceCount, CreatedAt: row.CreatedAt,
-	}, nil
+	return fileFromRow(row), nil
+}
+
+// PublicFileByID loads a file for the unauthenticated content endpoint using
+// the cross-tenant platform identity. The public route has no session, so it
+// has no app.tenant_id: the application role would be filtered out by RLS and
+// every <img src> link would return 404. The platform identity bypasses RLS,
+// therefore this method only ever returns rows explicitly marked public and
+// ready — private, pending and recycled files stay hidden even if the numeric
+// ID is guessed.
+func (r *AuthRepository) PublicFileByID(ctx context.Context, fileID uint64) (File, error) {
+	db := r.platformHandle()
+	if db == nil {
+		return File{}, sql.ErrNoRows
+	}
+	row, err := sqlcstore.New(db).GetFileByID(ctx, int64(fileID))
+	if err != nil {
+		return File{}, err
+	}
+	if row.AccessType != "public" || row.Status != "ready" {
+		return File{}, sql.ErrNoRows
+	}
+	return fileFromRow(row), nil
 }
 
 // RecycleFile moves a ready file to the recycle bin and schedules its purge.
+// Files that still have business references (including user avatars) are refused.
 func (r *AuthRepository) RecycleFile(ctx context.Context, fileID uint64, days int) error {
+	item, err := r.FileByID(ctx, fileID)
+	if err != nil {
+		return err
+	}
+	if item.ReferenceCount > 0 {
+		return ErrFileInUse
+	}
 	affected, err := r.queries.RecycleFile(ctx, sqlcstore.RecycleFileParams{Days: int32(days), ID: int64(fileID)})
 	if err != nil {
 		return err
@@ -196,17 +321,28 @@ func (r *AuthRepository) DeleteFileReference(ctx context.Context, referenceID ui
 	return nil
 }
 
-// ListFileReferences returns every business row that points at a file.
+// ListFileReferences returns every business row that points at a file, including avatar owners.
 func (r *AuthRepository) ListFileReferences(ctx context.Context, fileID uint64) ([]FileReference, error) {
 	rows, err := r.queries.ListFileReferences(ctx, fileID)
 	if err != nil {
 		return nil, err
 	}
-	items := make([]FileReference, 0, len(rows))
+	items := make([]FileReference, 0, len(rows)+2)
 	for _, row := range rows {
 		items = append(items, FileReference{
 			ID: uint64(row.ID), FileID: row.FileID, BusinessType: row.BusinessType,
-			BusinessID: row.BusinessID, FieldName: row.FieldName, CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt,
+			BusinessID: row.BusinessID, BusinessName: row.BusinessName, FieldName: row.FieldName,
+			CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt,
+		})
+	}
+	avatars, err := r.queries.ListAvatarReferences(ctx, sql.NullInt64{Int64: int64(fileID), Valid: true})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range avatars {
+		items = append(items, FileReference{
+			FileID: fileID, BusinessType: "user_avatar",
+			BusinessID: strconv.FormatInt(row.UserID, 10), BusinessName: row.DisplayName, FieldName: "avatar",
 		})
 	}
 	return items, nil

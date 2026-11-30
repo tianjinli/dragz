@@ -73,4 +73,11 @@ describe('requestClient error toast', () => {
     await expect(requestClient.get('/system/users')).rejects.toBeDefined();
     expect(message.error).toHaveBeenCalled();
   });
+
+  it('skips the toast when the caller marks the request silent', async () => {
+    requestClient.defaults.adapter = rejectWith(404, '/system/dictionary-values/user_sex', 40401, 'not found') as never;
+
+    await expect(apiGet('/system/dictionary-values/user_sex', { silent: true })).rejects.toBeDefined();
+    expect(message.error).not.toHaveBeenCalled();
+  });
 });

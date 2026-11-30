@@ -341,10 +341,10 @@ export function TranslationPage() {
       key: "en",
       label: languageLabel("en", t),
       type: "input",
-      // Empty English clears the translation on save (entity falls back to
-      // Chinese). Requiring it would block editing Chinese alone, and would
-      // make "clear this translation" impossible from the drawer.
-      required: false,
+      // Every field in the drawer is required: a translation row without its
+      // English text is a half-finished record. Clearing one is the delete
+      // action's job, not an empty save.
+      required: true,
       suffix: ({ getFieldValue, setFieldValue }) =>
         translateButton("en", getFieldValue, setFieldValue),
     },

@@ -1294,6 +1294,15 @@ button.breadcrumb-plain-link:hover {
 .page-heading { display: flex; justify-content: space-between; align-items: flex-start; }
 .page-heading h2 { font-size: 1.25rem; margin: 0 0 4px; }
 .page-description { color: var(--muted); }
+
+.list-table-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding: 8px 16px 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
 .user-list-layout {
   display: flex;
   flex: 1 1 auto;

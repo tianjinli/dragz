@@ -100,8 +100,8 @@ const createStorageConfig = `-- name: CreateStorageConfig :one
 INSERT INTO sys_storage_config
   (name, storage_type, endpoint, bucket, region, access_key_encrypted, secret_key_encrypted,
    base_path, public_base_url, use_https, private_access, max_file_size,
-   allowed_extensions, is_default, status, created_by, updated_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16)
+   allowed_extensions, is_default, path_style, status, created_by, updated_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)
 RETURNING id
 `
 
@@ -120,6 +120,7 @@ type CreateStorageConfigParams struct {
 	MaxFileSize        uint64         `json:"max_file_size"`
 	AllowedExtensions  sql.NullString `json:"allowed_extensions"`
 	IsDefault          bool           `json:"is_default"`
+	PathStyle          bool           `json:"path_style"`
 	Status             int16          `json:"status"`
 	CreatedBy          uint64         `json:"created_by"`
 }
@@ -140,6 +141,7 @@ func (q *Queries) CreateStorageConfig(ctx context.Context, arg CreateStorageConf
 		arg.MaxFileSize,
 		arg.AllowedExtensions,
 		arg.IsDefault,
+		arg.PathStyle,
 		arg.Status,
 		arg.CreatedBy,
 	)
@@ -262,7 +264,7 @@ SELECT id, name, storage_type, endpoint, bucket, region,
   COALESCE(secret_key_encrypted, '') AS secret_key_encrypted, base_path,
   public_base_url, use_https, private_access, max_file_size,
   COALESCE(allowed_extensions, '') AS allowed_extensions,
-  is_default, status, updated_at
+  is_default, path_style, status, updated_at
 FROM sys_storage_config
 WHERE is_default = TRUE AND status = 1 AND deleted_at IS NULL
 LIMIT 1
@@ -284,6 +286,7 @@ type GetDefaultStorageConfigRow struct {
 	MaxFileSize        uint64    `json:"max_file_size"`
 	AllowedExtensions  string    `json:"allowed_extensions"`
 	IsDefault          bool      `json:"is_default"`
+	PathStyle          bool      `json:"path_style"`
 	Status             int16     `json:"status"`
 	UpdatedAt          time.Time `json:"updated_at"`
 }
@@ -307,6 +310,7 @@ func (q *Queries) GetDefaultStorageConfig(ctx context.Context) (GetDefaultStorag
 		&i.MaxFileSize,
 		&i.AllowedExtensions,
 		&i.IsDefault,
+		&i.PathStyle,
 		&i.Status,
 		&i.UpdatedAt,
 	)
@@ -331,7 +335,7 @@ SELECT id, name, storage_type, endpoint, bucket, region,
   COALESCE(secret_key_encrypted, '') AS secret_key_encrypted, base_path,
   public_base_url, use_https, private_access, max_file_size,
   COALESCE(allowed_extensions, '') AS allowed_extensions,
-  is_default, status, updated_at
+  is_default, path_style, status, updated_at
 FROM sys_storage_config
 WHERE id = $1 AND deleted_at IS NULL
 `
@@ -352,6 +356,7 @@ type GetStorageConfigByIDRow struct {
 	MaxFileSize        uint64    `json:"max_file_size"`
 	AllowedExtensions  string    `json:"allowed_extensions"`
 	IsDefault          bool      `json:"is_default"`
+	PathStyle          bool      `json:"path_style"`
 	Status             int16     `json:"status"`
 	UpdatedAt          time.Time `json:"updated_at"`
 }
@@ -375,6 +380,7 @@ func (q *Queries) GetStorageConfigByID(ctx context.Context, id int64) (GetStorag
 		&i.MaxFileSize,
 		&i.AllowedExtensions,
 		&i.IsDefault,
+		&i.PathStyle,
 		&i.Status,
 		&i.UpdatedAt,
 	)
@@ -634,7 +640,7 @@ SELECT id, name, storage_type, endpoint, bucket, region,
   COALESCE(secret_key_encrypted, '') AS secret_key_encrypted, base_path,
   public_base_url, use_https, private_access, max_file_size,
   COALESCE(allowed_extensions, '') AS allowed_extensions,
-  is_default, status, updated_at
+  is_default, path_style, status, updated_at
 FROM sys_storage_config
 WHERE deleted_at IS NULL
 ORDER BY is_default DESC, id
@@ -656,6 +662,7 @@ type ListStorageConfigsRow struct {
 	MaxFileSize        uint64    `json:"max_file_size"`
 	AllowedExtensions  string    `json:"allowed_extensions"`
 	IsDefault          bool      `json:"is_default"`
+	PathStyle          bool      `json:"path_style"`
 	Status             int16     `json:"status"`
 	UpdatedAt          time.Time `json:"updated_at"`
 }
@@ -685,6 +692,7 @@ func (q *Queries) ListStorageConfigs(ctx context.Context) ([]ListStorageConfigsR
 			&i.MaxFileSize,
 			&i.AllowedExtensions,
 			&i.IsDefault,
+			&i.PathStyle,
 			&i.Status,
 			&i.UpdatedAt,
 		); err != nil {
@@ -884,9 +892,9 @@ func (q *Queries) UpdateConfigValue(ctx context.Context, arg UpdateConfigValuePa
 const updateStorageConfig = `-- name: UpdateStorageConfig :execrows
 UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
   region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, status = $13,
-  updated_by = $14
-WHERE id = $15 AND deleted_at IS NULL
+  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, status = $14,
+  updated_by = $15
+WHERE id = $16 AND deleted_at IS NULL
 `
 
 type UpdateStorageConfigParams struct {
@@ -902,6 +910,7 @@ type UpdateStorageConfigParams struct {
 	MaxFileSize       uint64         `json:"max_file_size"`
 	AllowedExtensions sql.NullString `json:"allowed_extensions"`
 	IsDefault         bool           `json:"is_default"`
+	PathStyle         bool           `json:"path_style"`
 	Status            int16          `json:"status"`
 	UpdatedBy         uint64         `json:"updated_by"`
 	ID                int64          `json:"id"`
@@ -921,6 +930,7 @@ func (q *Queries) UpdateStorageConfig(ctx context.Context, arg UpdateStorageConf
 		arg.MaxFileSize,
 		arg.AllowedExtensions,
 		arg.IsDefault,
+		arg.PathStyle,
 		arg.Status,
 		arg.UpdatedBy,
 		arg.ID,
@@ -934,9 +944,9 @@ func (q *Queries) UpdateStorageConfig(ctx context.Context, arg UpdateStorageConf
 const updateStorageConfigWithAccessKey = `-- name: UpdateStorageConfigWithAccessKey :execrows
 UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
   region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, status = $13,
-  access_key_encrypted = $14, updated_by = $15
-WHERE id = $16 AND deleted_at IS NULL
+  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, status = $14,
+  access_key_encrypted = $15, updated_by = $16
+WHERE id = $17 AND deleted_at IS NULL
 `
 
 type UpdateStorageConfigWithAccessKeyParams struct {
@@ -952,6 +962,7 @@ type UpdateStorageConfigWithAccessKeyParams struct {
 	MaxFileSize        uint64         `json:"max_file_size"`
 	AllowedExtensions  sql.NullString `json:"allowed_extensions"`
 	IsDefault          bool           `json:"is_default"`
+	PathStyle          bool           `json:"path_style"`
 	Status             int16          `json:"status"`
 	AccessKeyEncrypted sql.NullString `json:"access_key_encrypted"`
 	UpdatedBy          uint64         `json:"updated_by"`
@@ -972,6 +983,7 @@ func (q *Queries) UpdateStorageConfigWithAccessKey(ctx context.Context, arg Upda
 		arg.MaxFileSize,
 		arg.AllowedExtensions,
 		arg.IsDefault,
+		arg.PathStyle,
 		arg.Status,
 		arg.AccessKeyEncrypted,
 		arg.UpdatedBy,
@@ -986,9 +998,9 @@ func (q *Queries) UpdateStorageConfigWithAccessKey(ctx context.Context, arg Upda
 const updateStorageConfigWithBothKeys = `-- name: UpdateStorageConfigWithBothKeys :execrows
 UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
   region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, status = $13,
-  access_key_encrypted = $14, secret_key_encrypted = $15, updated_by = $16
-WHERE id = $17 AND deleted_at IS NULL
+  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, status = $14,
+  access_key_encrypted = $15, secret_key_encrypted = $16, updated_by = $17
+WHERE id = $18 AND deleted_at IS NULL
 `
 
 type UpdateStorageConfigWithBothKeysParams struct {
@@ -1004,6 +1016,7 @@ type UpdateStorageConfigWithBothKeysParams struct {
 	MaxFileSize        uint64         `json:"max_file_size"`
 	AllowedExtensions  sql.NullString `json:"allowed_extensions"`
 	IsDefault          bool           `json:"is_default"`
+	PathStyle          bool           `json:"path_style"`
 	Status             int16          `json:"status"`
 	AccessKeyEncrypted sql.NullString `json:"access_key_encrypted"`
 	SecretKeyEncrypted sql.NullString `json:"secret_key_encrypted"`
@@ -1025,6 +1038,7 @@ func (q *Queries) UpdateStorageConfigWithBothKeys(ctx context.Context, arg Updat
 		arg.MaxFileSize,
 		arg.AllowedExtensions,
 		arg.IsDefault,
+		arg.PathStyle,
 		arg.Status,
 		arg.AccessKeyEncrypted,
 		arg.SecretKeyEncrypted,
@@ -1040,9 +1054,9 @@ func (q *Queries) UpdateStorageConfigWithBothKeys(ctx context.Context, arg Updat
 const updateStorageConfigWithSecretKey = `-- name: UpdateStorageConfigWithSecretKey :execrows
 UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
   region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, status = $13,
-  secret_key_encrypted = $14, updated_by = $15
-WHERE id = $16 AND deleted_at IS NULL
+  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, status = $14,
+  secret_key_encrypted = $15, updated_by = $16
+WHERE id = $17 AND deleted_at IS NULL
 `
 
 type UpdateStorageConfigWithSecretKeyParams struct {
@@ -1058,6 +1072,7 @@ type UpdateStorageConfigWithSecretKeyParams struct {
 	MaxFileSize        uint64         `json:"max_file_size"`
 	AllowedExtensions  sql.NullString `json:"allowed_extensions"`
 	IsDefault          bool           `json:"is_default"`
+	PathStyle          bool           `json:"path_style"`
 	Status             int16          `json:"status"`
 	SecretKeyEncrypted sql.NullString `json:"secret_key_encrypted"`
 	UpdatedBy          uint64         `json:"updated_by"`
@@ -1078,6 +1093,7 @@ func (q *Queries) UpdateStorageConfigWithSecretKey(ctx context.Context, arg Upda
 		arg.MaxFileSize,
 		arg.AllowedExtensions,
 		arg.IsDefault,
+		arg.PathStyle,
 		arg.Status,
 		arg.SecretKeyEncrypted,
 		arg.UpdatedBy,

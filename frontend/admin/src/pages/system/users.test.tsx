@@ -377,6 +377,24 @@ describe('UserPage query form', () => {
     expect(screen.getByPlaceholderText('请输入备注')).toBeInTheDocument();
   });
 
+  it('shows why an already-typed value was rejected when saving a user', async () => {
+    render(<UserPage />);
+    await waitForUserPageReady();
+    await waitFor(() => expect(listDepartmentsApi).toHaveBeenCalled());
+
+    await openCreateUserDrawer();
+    fireEvent.change(screen.getByLabelText('账号', { selector: 'input' }), { target: { value: 'admin1' } });
+    fireEvent.change(screen.getByLabelText('密码', { selector: 'input' }), { target: { value: 'StrongPwd1!' } });
+    fireEvent.change(screen.getByLabelText('姓名', { selector: 'input' }), { target: { value: '管理员' } });
+    fireEvent.change(screen.getByLabelText('手机号'), { target: { value: '123' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    // A non-empty invalid value cannot fall back to the placeholder, so the
+    // reason has to render as the field's error line.
+    expect(await screen.findByText('请输入 11 位中国大陆手机号')).toBeInTheDocument();
+    expect(createResourceApi).not.toHaveBeenCalled();
+  });
+
   it('prefills the selected department when creating a user', async () => {
     render(<UserPage />);
     await waitForUserPageReady();

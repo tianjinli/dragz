@@ -35,6 +35,10 @@ var (
 	ErrNoticeRevokeExpired = errors.New("revoke window expired")
 	// ErrDefaultOrInUse means a storage config is the default one or still referenced by files.
 	ErrDefaultOrInUse = errors.New("default or in use")
+	// ErrCannotDisableDefault means the current default storage cannot be disabled.
+	ErrCannotDisableDefault = errors.New("cannot disable default storage")
+	// ErrFileInUse means the file still has business references and cannot be recycled.
+	ErrFileInUse = errors.New("file still referenced")
 	// ErrUserProtected means the user is missing or is the built-in administrator.
 	ErrUserProtected = errors.New("user not found or protected")
 	// ErrRoleProtected means the role is missing or is the built-in super administrator.

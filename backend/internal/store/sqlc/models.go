@@ -464,6 +464,7 @@ type SysStorageConfig struct {
 	MaxFileSize        uint64         `json:"max_file_size"`
 	AllowedExtensions  sql.NullString `json:"allowed_extensions"`
 	IsDefault          bool           `json:"is_default"`
+	PathStyle          bool           `json:"path_style"`
 	Status             int16          `json:"status"`
 	CreatedAt          time.Time      `json:"created_at"`
 	CreatedBy          uint64         `json:"created_by"`

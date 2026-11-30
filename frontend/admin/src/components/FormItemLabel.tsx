@@ -257,6 +257,13 @@ export interface ValidatedFormItemProps extends FormItemProps {
   isEmptyValue?: (value: unknown) => boolean;
   /** Force placeholder kind when auto-deriving from label (defaults from control). */
   placeholderKind?: FormFieldPlaceholderKind;
+  /**
+   * Keep Ant Design's inline error line under the control. Defaults to false:
+   * the resting placeholder carries the message instead. Pages that must not
+   * hide why a value was rejected (a non-empty but invalid value has no
+   * placeholder to carry it) opt in.
+   */
+  showErrors?: boolean;
 }
 
 function resolveRestingPlaceholder(
@@ -352,6 +359,7 @@ function ValidatedControl({
  * Form field with validation rules: suppresses Ant Design's bottom error text
  * and surfaces empty/required messages via the control placeholder instead.
  * When no explicit placeholder is set, derives 请输入/请选择{label} from the label.
+ * `showErrors` opts out of the swap and renders the normal error line.
  */
 export function ValidatedFormItem({
   children,
@@ -361,12 +369,13 @@ export function ValidatedFormItem({
   name,
   placeholderKind,
   rules,
+  showErrors = false,
   ...rest
 }: ValidatedFormItemProps) {
   const hasRules = Array.isArray(rules)
     ? rules.length > 0
     : rules !== undefined;
-  const swapErrorIntoPlaceholder = hasRules && name !== undefined;
+  const swapErrorIntoPlaceholder = hasRules && name !== undefined && !showErrors;
 
   const control = (
     <ValidatedControl

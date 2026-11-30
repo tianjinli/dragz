@@ -1093,6 +1093,7 @@ export function StorageConfigPage() {
         basePath: "./data/uploads",
         publicBaseUrl: "",
         useHttps: true,
+        pathStyle: false,
         privateAccess: true,
         maxFileSize: 100,
         allowedExtensions: "",
@@ -1257,6 +1258,14 @@ export function StorageConfigPage() {
           key: "useHttps",
           label: t("system.settings.storage.useHttps"),
           type: "switch",
+        },
+        {
+          key: "pathStyle",
+          label: t("system.settings.storage.pathStyle"),
+          type: "switch",
+          dependencies: ["storageType"],
+          visibleWhen: (get) => get("storageType") === "s3",
+          hint: t("system.settings.storage.pathStyleHint"),
         },
         {
           key: "privateAccess",

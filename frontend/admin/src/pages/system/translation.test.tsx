@@ -199,6 +199,21 @@ describe('TranslationPage', () => {
     });
   }, 120000);
 
+  it('requires every drawer field, so an empty translation cannot be saved', async () => {
+    apiMocks.listResourceApi.mockResolvedValue({ items: [untranslatedRow], total: 1 });
+    render(<StrictMode><TranslationPage /></StrictMode>);
+
+    await waitFor(() => expect(screen.getByText('未翻译')).toBeInTheDocument());
+    await openEditor('menu.system', /修改/);
+    expect((document.getElementById('en') as HTMLInputElement).value).toBe('');
+
+    fireEvent.click(await screen.findByRole('button', { name: /保\s*存/ }));
+
+    // Required rule keeps the drawer open and never reaches the API.
+    await waitFor(() => expect(document.getElementById('en')).not.toBeNull());
+    expect(apiMocks.updateResourceApi).not.toHaveBeenCalled();
+  }, 120000);
+
   it('adds a translation by picking an entity that has none yet', async () => {
     apiMocks.listResourceApi.mockResolvedValue({ items: [untranslatedRow], total: 1 });
     apiMocks.listTranslationCandidatesApi.mockResolvedValue([
@@ -243,7 +258,7 @@ describe('TranslationPage', () => {
   it('does not refill the old Chinese text when re-adding a deleted code', async () => {
     apiMocks.listResourceApi.mockResolvedValue({ items: [untranslatedRow], total: 1 });
     apiMocks.listTranslationCandidatesApi.mockResolvedValue([
-      { code: 'dict.normal_disable.test', source: '' },
+      { code: 'dict.priority.test', source: '' },
     ]);
     render(<StrictMode><TranslationPage /></StrictMode>);
 
@@ -258,7 +273,7 @@ describe('TranslationPage', () => {
       await waitFor(() => {
         const option = Array.from(
           document.querySelectorAll('.ant-select-item-option'),
-        ).find((node) => node.textContent?.trim() === 'dict.normal_disable.test');
+        ).find((node) => node.textContent?.trim() === 'dict.priority.test');
         expect(option).toBeDefined();
         return option as HTMLElement;
       }),
@@ -273,7 +288,7 @@ describe('TranslationPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: /保\s*存/ }));
     await waitFor(() => expect(apiMocks.createResourceApi).toHaveBeenCalled());
     expect(apiMocks.createResourceApi.mock.calls[0][1]).toEqual({
-      code: 'dict.normal_disable.test',
+      code: 'dict.priority.test',
       source: '新测试',
       values: { en: 'New Test' },
     });

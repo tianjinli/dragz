@@ -278,7 +278,8 @@ func (q *Queries) FindUserIDByMobile(ctx context.Context, mobile string) (int64,
 
 const getUserByID = `-- name: GetUserByID :one
 SELECT id, department_id, username, password_hash, display_name, email, mobile, status,
-  is_super_admin, must_change_password, failed_login_count, locked_until, token_version, avatar_file_id
+  is_super_admin, must_change_password, failed_login_count, locked_until, token_version, avatar_file_id,
+  gender, created_at, updated_at, last_login_at, password_changed_at
 FROM sys_user
 WHERE id = $1 AND deleted_at IS NULL
 LIMIT 1
@@ -299,6 +300,11 @@ type GetUserByIDRow struct {
 	LockedUntil        sql.NullTime  `json:"locked_until"`
 	TokenVersion       uint64        `json:"token_version"`
 	AvatarFileID       sql.NullInt64 `json:"avatar_file_id"`
+	Gender             int16         `json:"gender"`
+	CreatedAt          time.Time     `json:"created_at"`
+	UpdatedAt          time.Time     `json:"updated_at"`
+	LastLoginAt        sql.NullTime  `json:"last_login_at"`
+	PasswordChangedAt  sql.NullTime  `json:"password_changed_at"`
 }
 
 func (q *Queries) GetUserByID(ctx context.Context, id int64) (GetUserByIDRow, error) {
@@ -319,6 +325,11 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (GetUserByIDRow, er
 		&i.LockedUntil,
 		&i.TokenVersion,
 		&i.AvatarFileID,
+		&i.Gender,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastLoginAt,
+		&i.PasswordChangedAt,
 	)
 	return i, err
 }
@@ -853,8 +864,9 @@ func (q *Queries) SoftDeleteUser(ctx context.Context, arg SoftDeleteUserParams) 
 
 const updateSelfProfile = `-- name: UpdateSelfProfile :execrows
 UPDATE sys_user
-SET display_name = $1, email = $2, mobile = $3, avatar_file_id = $4, updated_at = NOW(),
-  updated_by = $5
+SET display_name = $1, email = $2, mobile = $3, avatar_file_id = $4,
+  gender = COALESCE($7::smallint, gender),
+  updated_at = NOW(), updated_by = $5
 WHERE id = $6 AND deleted_at IS NULL
 `
 
@@ -865,6 +877,7 @@ type UpdateSelfProfileParams struct {
 	AvatarFileID sql.NullInt64 `json:"avatar_file_id"`
 	UpdatedBy    uint64        `json:"updated_by"`
 	ID           int64         `json:"id"`
+	Gender       sql.NullInt16 `json:"gender"`
 }
 
 func (q *Queries) UpdateSelfProfile(ctx context.Context, arg UpdateSelfProfileParams) (int64, error) {
@@ -875,6 +888,7 @@ func (q *Queries) UpdateSelfProfile(ctx context.Context, arg UpdateSelfProfilePa
 		arg.AvatarFileID,
 		arg.UpdatedBy,
 		arg.ID,
+		arg.Gender,
 	)
 	if err != nil {
 		return 0, err

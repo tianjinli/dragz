@@ -7,9 +7,14 @@ WHERE lang = $1 AND code = ANY($2::text[]);
 
 -- name: UpsertTranslationIfAbsent :exec
 -- Seed-time insert only: an administrator-edited translation must never be
--- clobbered by the compiled-in default.
+-- clobbered by the compiled-in default. A code the operator deleted from the
+-- page carries a tombstone; seeding it again would resurrect a row the list
+-- deliberately hides, so the seed leaves those alone.
 INSERT INTO sys_translation (code, lang, value)
-VALUES ($1, $2, $3)
+SELECT $1::text, $2::text, $3::text
+WHERE NOT EXISTS (
+    SELECT 1 FROM sys_translation_hidden_code h WHERE h.code = $1::text
+  )
 ON CONFLICT (code, lang) DO NOTHING;
 
 -- name: ListTranslationRows :many

@@ -478,12 +478,15 @@ BEGIN
     DROP VIEW IF EXISTS v_preset_entity;
   END IF;
 END $$`,
-	`CREATE OR REPLACE VIEW v_preset_entity AS
+	`CREATE OR REPLACE VIEW v_preset_entity WITH (security_invoker = true) AS
   SELECT 'menu.' || code AS code, name AS source, updated_at FROM sys_menu
     WHERE deleted_at IS NULL AND type IN ('page', 'directory')
   UNION ALL
   SELECT 'perm.' || code, name, updated_at FROM sys_menu
     WHERE deleted_at IS NULL AND type = 'button'
+  UNION ALL
+  SELECT 'dict.' || code, name, updated_at FROM sys_dict_type
+    WHERE deleted_at IS NULL AND is_system = TRUE
   UNION ALL
   SELECT 'dict.' || dt.code || '.' || di.value, di.label, di.updated_at
     FROM sys_dict_item di JOIN sys_dict_type dt ON dt.id = di.dict_type_id
@@ -1323,6 +1326,15 @@ END $$`,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 )`,
 
+	// A tombstone only records "this translation was deleted": the delete
+	// removes every row of the code in the same transaction, so a tombstone
+	// that still has a translation is stale — the row came back through an
+	// import, a seed or a direct write. Data wins, otherwise the page hides a
+	// translation nobody can reach (a dictionary item whose Chinese is still
+	// there but whose row vanished from the list).
+	`DELETE FROM sys_translation_hidden_code h
+  WHERE EXISTS (SELECT 1 FROM sys_translation t WHERE t.code = h.code)`,
+
 	// ---- persistent machine-translation cache (migrations/041) ----
 	`CREATE TABLE IF NOT EXISTS sys_translate_cache (
   cache_key VARCHAR(32) PRIMARY KEY,
@@ -1652,8 +1664,6 @@ WHERE code = 'organization'
 	`INSERT INTO sys_dict_type (tenant_id, code, name, display_type, status, is_system, remark)
 SELECT 1, v.code, v.name, v.display_type, 1, TRUE, v.remark
 FROM (VALUES
-  ('normal_disable', '系统状态', 'segmented', '通用启用/停用状态'),
-  ('yes_no', '是否', 'segmented', '通用是/否选项'),
   ('user_sex', '性别', 'segmented', '通用性别选项'),
   ('priority', '优先级', 'segmented', '通用优先级选项')
 ) AS v(code, name, display_type, remark)
@@ -1664,10 +1674,6 @@ WHERE NOT EXISTS (
 	`INSERT INTO sys_dict_item (tenant_id, dict_type_id, label, value, color, css_class, sort, status, is_default, remark)
 SELECT 1, t.id, v.label, v.value, v.color, v.css_class, v.sort, 1, v.is_default, ''
 FROM (VALUES
-  ('normal_disable', '正常', '1', 'green', '', 1, TRUE),
-  ('normal_disable', '停用', '0', 'red', '', 2, FALSE),
-  ('yes_no', '是', 'Y', 'green', '', 1, TRUE),
-  ('yes_no', '否', 'N', '', '', 2, FALSE),
   ('user_sex', '男', 'male', 'blue', '', 1, TRUE),
   ('user_sex', '女', 'female', 'pink', '', 2, FALSE),
   ('user_sex', '未知', 'unknown', '', '', 3, FALSE),
@@ -1683,14 +1689,8 @@ WHERE NOT EXISTS (
 	`INSERT INTO sys_translation (code, lang, value)
 SELECT v.code, 'en', v.value
 FROM (VALUES
-  ('dicttype.normal_disable', 'Status'),
-  ('dicttype.yes_no', 'Yes/No'),
-  ('dicttype.user_sex', 'Gender'),
-  ('dicttype.priority', 'Priority'),
-  ('dict.normal_disable.1', 'Enabled'),
-  ('dict.normal_disable.0', 'Disabled'),
-  ('dict.yes_no.Y', 'Yes'),
-  ('dict.yes_no.N', 'No'),
+  ('dict.user_sex', 'Gender'),
+  ('dict.priority', 'Priority'),
   ('dict.user_sex.male', 'Male'),
   ('dict.user_sex.female', 'Female'),
   ('dict.user_sex.unknown', 'Unknown'),

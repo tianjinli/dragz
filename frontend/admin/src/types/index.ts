@@ -23,6 +23,16 @@ export interface AdminUserInfo {
   permissions: string[]; realName: string; roleNames: string[]; roles: string[];
   tenantId: number; tenants: TenantMembership[];
   userId: string; username: string;
+  /** Read-only profile facts the self-service page displays. 0 = secret, 1 = male, 2 = female. */
+  gender?: number;
+  /** 1 = active, 0 = disabled. */
+  status?: number;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  lastLoginAt?: string | null;
+  passwordChangedAt?: string | null;
+  /** Position names in the request language, preset data like roleNames. */
+  positionNames?: string[];
 }
 export interface TabDefinition {
   icon?: string; key: string;

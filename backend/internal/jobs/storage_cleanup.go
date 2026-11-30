@@ -78,7 +78,7 @@ func storageProviderFromConfig(config store.StorageConfig, secrets secretDecrypt
 	return filestore.New(filestore.Config{
 		Type: config.StorageType, Endpoint: config.Endpoint, Bucket: config.Bucket,
 		Region: config.Region, AccessKey: accessKey, SecretKey: secretKey,
-		BasePath: config.BasePath, UseHTTPS: config.UseHTTPS,
+		BasePath: config.BasePath, UseHTTPS: config.UseHTTPS, PathStyle: config.PathStyle,
 	})
 }
 

@@ -52,6 +52,7 @@ type saveStorageConfigRequest struct {
 	MaxFileSize       uint64 `json:"maxFileSize"`
 	AllowedExtensions string `json:"allowedExtensions"`
 	IsDefault         bool   `json:"isDefault"`
+	PathStyle         bool   `json:"pathStyle"`
 	Status            int8   `json:"status"`
 }
 
@@ -434,13 +435,15 @@ func validateStorageConfig(w http.ResponseWriter, r *http.Request, req saveStora
 }
 
 func storageConfigInput(req saveStorageConfigRequest, accessKey, secretKey string) store.SaveStorageConfigInput {
+	pathStyle := req.PathStyle && req.StorageType == "s3"
 	return store.SaveStorageConfigInput{
 		Name: strings.TrimSpace(req.Name), StorageType: req.StorageType, Endpoint: strings.TrimSpace(req.Endpoint),
 		Bucket: strings.TrimSpace(req.Bucket), Region: strings.TrimSpace(req.Region),
 		AccessKeyEncrypted: accessKey, SecretKeyEncrypted: secretKey, BasePath: strings.TrimSpace(req.BasePath),
 		PublicBaseURL: strings.TrimSpace(req.PublicBaseURL), UseHTTPS: req.UseHTTPS,
 		PrivateAccess: req.PrivateAccess, MaxFileSize: req.MaxFileSize,
-		AllowedExtensions: strings.TrimSpace(req.AllowedExtensions), IsDefault: req.IsDefault, Status: req.Status,
+		AllowedExtensions: strings.TrimSpace(req.AllowedExtensions), IsDefault: req.IsDefault,
+		PathStyle: pathStyle, Status: req.Status,
 	}
 }
 

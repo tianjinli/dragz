@@ -1,0 +1,486 @@
+.settings-page {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 32px;
+  align-items: stretch;
+  min-height: 0;
+}
+
+/* Full-height chain: every wrapper between .admin-content and the grid is a
+   flex column that fills the viewport, so the panel's bottom edge (action bar
+   divider included) sits near the browser bottom. min-height:100% keeps each
+   layer at least as tall as its parent even where flex-grow does not resolve
+   (measured: .page-shell stopped at content height with min-height:0); taller
+   content still grows past it and .admin-content's overflow:auto scrolls. */
+.admin-content:has(.settings-page) {
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-content:has(.settings-page) > div,
+.keepalive-container:has(.settings-page),
+.cached-view:has(.settings-page),
+.cached-view:has(.settings-page) > *:not([hidden]),
+.page-shell:has(.settings-page) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.settings-page .settings-rail {
+  position: sticky;
+  top: 8px;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 4px 0 32px;
+}
+
+.settings-page .settings-identity {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  text-align: center;
+}
+
+.settings-page .settings-avatar-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin-bottom: 10px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.settings-page .settings-avatar-button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.settings-page .settings-avatar-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, #000 46%, transparent);
+  color: #fff;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.settings-page .settings-avatar-button:hover .settings-avatar-overlay,
+.settings-page .settings-avatar-button:focus-visible .settings-avatar-overlay {
+  opacity: 1;
+}
+
+.settings-page .settings-avatar-button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+.settings-page .settings-identity-name {
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.settings-page .settings-avatar-button .ant-avatar {
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+
+.settings-page .settings-rail-sep {
+  width: 100%;
+  height: 1px;
+  margin: 20px 0;
+  border: 0;
+  background: var(--border);
+}
+
+.settings-page .settings-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+}
+
+.settings-page .settings-fact {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.settings-page .settings-fact dt {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+}
+
+.settings-page .settings-fact-icon {
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.8;
+}
+
+.settings-page .settings-fact dd {
+  margin: 0;
+  max-width: 62%;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.settings-page .settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+
+.settings-page .settings-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+  text-align: left;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.settings-page .settings-nav-item:hover {
+  background: var(--surface-soft);
+  color: var(--text);
+}
+
+.settings-page .settings-nav-item:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.settings-page .settings-nav-item.is-active {
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface));
+  color: var(--primary);
+  font-weight: 500;
+}
+
+.settings-page .settings-nav-item.is-active::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--primary);
+}
+
+.settings-page .settings-nav-icon {
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.72;
+}
+
+.settings-page .settings-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  /* A comfortable card, not a viewport-tall one: the action bar sits on the
+     bottom edge, but the panel stops well above the browser's bottom. */
+  min-height: 480px;
+  padding: 28px 32px 32px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--surface);
+}
+
+/* The section fills the panel edge to edge: no inner max-width, and its body
+   grows so the action bar can sit on the panel's bottom edge. */
+.settings-page .settings-section {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  max-width: none;
+}
+
+.settings-page .settings-section-header {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 16px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-page .settings-section-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.settings-page .settings-section-desc {
+  width: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.settings-page .settings-form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  max-width: none;
+}
+
+.settings-page .settings-password-block,
+.settings-page .settings-form-block {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.settings-page .settings-form .ant-form-item {
+  margin-bottom: 18px;
+}
+
+/* The panel spans its container, but controls stay intentionally narrow so
+   labels and inputs read as a compact settings list. Only the action bar
+   (divider included) runs the full panel width. */
+.settings-page .settings-form .ant-form-item-control {
+  max-width: 260px;
+}
+
+.settings-page .settings-form .ant-form-item-label > label {
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* Horizontal rows: the label and its control sit on the same line, the label
+   keeps a fixed column and the control takes the rest of the width. */
+.settings-page .settings-form .ant-form-item-label {
+  text-align: left;
+}
+
+.settings-page .settings-form .ant-form-item-label > label {
+  height: 32px;
+  white-space: nowrap;
+}
+
+/* One shared label column per form: max-content sizes it to the widest label
+   of the whole form, so every control starts at the same x whether the UI is
+   Chinese (short labels) or English (long ones that used to push their own
+   row's column past the fixed 96px). Where subgrid is unavailable the flex
+   rules above keep the old fixed-column layout. */
+@supports (grid-template-columns: subgrid) {
+  .settings-page .settings-form {
+    align-content: start;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 260px);
+    row-gap: 18px;
+  }
+
+  .settings-page .settings-form .ant-form-item {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    margin-bottom: 0;
+  }
+
+  /* antd nests the two columns inside .ant-form-item-row; the subgrid has to
+     pass through that layer or the row keeps its own content-sized layout. */
+  .settings-page .settings-form .ant-form-item-row {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+
+  .settings-page .settings-form .settings-strength {
+    grid-column: 2;
+    margin: -8px 0 0;
+    padding-left: 0;
+  }
+}
+
+.settings-page .settings-form .ant-select {
+  width: 100%;
+}
+
+.settings-page .settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  /* Pushed to the bottom edge of the panel, divider included. */
+  margin-top: auto;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.settings-page .settings-strength {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  /* Aligned with the control column of the horizontal form above. */
+  margin: -8px 0 18px;
+  padding-left: 96px;
+}
+
+.settings-page .settings-strength-bar {
+  display: flex;
+  gap: 4px;
+}
+
+.settings-page .settings-strength-segment {
+  width: 28px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border);
+  transition: background 0.2s ease;
+}
+
+.settings-page .settings-strength-segment.is-level-1 {
+  background: #dc2626;
+}
+
+.settings-page .settings-strength-segment.is-level-2 {
+  background: #d97706;
+}
+
+.settings-page .settings-strength-segment.is-level-3 {
+  background: #0284c7;
+}
+
+.settings-page .settings-strength-segment.is-level-4 {
+  background: #16a34a;
+}
+
+.settings-page .settings-form .ant-select,
+.settings-page .settings-form .ant-input {
+  max-width: 100%;
+}
+
+.settings-page .settings-strength-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+@media (max-width: 1080px) {
+  /* Stacked rail + form can exceed the viewport, so let the chain grow and
+     scroll instead of clipping at the fixed viewport height. */
+  .admin-content:has(.settings-page) > div,
+  .keepalive-container:has(.settings-page),
+  .cached-view:has(.settings-page),
+  .page-shell:has(.settings-page) {
+    height: auto;
+    min-height: 100%;
+  }
+
+  .settings-page {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .settings-page .settings-rail {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px 20px;
+    padding: 0 0 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .settings-page .settings-identity {
+    flex: 1 1 200px;
+  }
+
+  .settings-page .settings-avatar-button {
+    margin-bottom: 0;
+  }
+
+  .settings-page .settings-rail-sep {
+    display: none;
+  }
+
+  .settings-page .settings-facts {
+    flex: 1 1 360px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px 24px;
+  }
+
+  .settings-page .settings-nav {
+    flex: 1 1 100%;
+    flex-direction: row;
+    overflow-x: auto;
+    margin-top: 4px;
+  }
+
+  .settings-page .settings-nav-item {
+    width: auto;
+    white-space: nowrap;
+  }
+
+  .settings-page .settings-nav-item.is-active::before {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .settings-page {
+    gap: 20px;
+  }
+
+  .settings-page .settings-panel {
+    padding: 20px 16px 24px;
+    border-radius: var(--radius);
+  }
+
+  .settings-page .settings-facts {
+    display: none;
+  }
+
+  .settings-page .settings-section-header {
+    margin-bottom: 20px;
+  }
+
+  .settings-page .settings-form {
+    max-width: none;
+  }
+
+  .settings-page .settings-actions {
+    flex-wrap: wrap;
+  }
+}

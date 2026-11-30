@@ -135,16 +135,29 @@ func listDictionaryItemsHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
+// dictionaryValuesResponse is what a business page needs to render a dictionary:
+// the enabled items plus the display type the operator configured for the type
+// (segmented / select / radio …), so the control is not hardcoded per page.
+type dictionaryValuesResponse struct {
+	DisplayType string                 `json:"displayType"`
+	Items       []store.DictionaryItem `json:"items"`
+}
+
 func dictionaryItemsByCodeHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		code := pathvarValue(r, "code")
+		dictType, err := ctx.Auth.DictionaryTypeByCode(r.Context(), code)
+		if err != nil {
+			fail(w, r, http.StatusNotFound, 40401, "errors.dict.not_found")
+			return
+		}
 		items, err := ctx.Auth.DictionaryItemsByCode(r.Context(), code)
 		if err != nil {
 			fail(w, r, http.StatusNotFound, 40401, "errors.dict.not_found")
 			return
 		}
 		items = localizeDictItems(r, ctx.Auth, code, items)
-		ok(w, r, items)
+		ok(w, r, dictionaryValuesResponse{DisplayType: dictType.DisplayType, Items: items})
 	}
 }
 

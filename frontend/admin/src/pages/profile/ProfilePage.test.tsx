@@ -1,0 +1,178 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { message } from 'antd';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ProfilePage } from './ProfilePage';
+
+const mocks = vi.hoisted(() => ({
+  listDictionaryValuesApi: vi.fn(),
+  updateProfileApi: vi.fn(),
+  changePasswordApi: vi.fn(),
+  uploadStorageFileApi: vi.fn(),
+  loadAccess: vi.fn(),
+  logout: vi.fn(),
+  navigate: vi.fn(),
+  userInfo: null as Record<string, unknown> | null,
+}));
+
+vi.mock('@/api/auth', () => ({
+  getUserInfoApi: vi.fn(),
+  updateProfileApi: mocks.updateProfileApi,
+  changePasswordApi: mocks.changePasswordApi,
+  verifyPasswordApi: vi.fn(),
+}));
+
+vi.mock('@/api/system', () => ({
+  listDictionaryValuesApi: mocks.listDictionaryValuesApi,
+  uploadStorageFileApi: mocks.uploadStorageFileApi,
+  parseStorageFileId: () => null,
+  storageFileContentUrl: () => '',
+  toAbsoluteHttpUrl: (url: string) => url,
+}));
+
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: Object.assign(
+    (selector: (state: { loadAccess: typeof mocks.loadAccess }) => unknown) =>
+      selector({ loadAccess: mocks.loadAccess }),
+    { getState: () => ({ logout: mocks.logout, loadAccess: mocks.loadAccess }) },
+  ),
+}));
+
+vi.mock('@/stores/access', () => ({
+  useAccessStore: (selector: (state: { userInfo: unknown }) => unknown) =>
+    selector({ userInfo: mocks.userInfo }),
+}));
+
+vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate }));
+
+vi.mock('@/components/AvatarCropModal', () => ({
+  AvatarCropModal: ({
+    open,
+    onSave,
+  }: {
+    open: boolean;
+    onSave: (blob: Blob) => void;
+  }) => (open ? <button type="button" onClick={() => onSave(new Blob(['x']))}>crop</button> : null),
+}));
+
+vi.mock('antd', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('antd')>();
+  return {
+    ...actual,
+    message: { ...actual.message, error: vi.fn(), success: vi.fn() },
+  };
+});
+
+function renderPage() {
+  return render(<ProfilePage />);
+}
+
+describe('ProfilePage', () => {
+  beforeEach(() => {
+    mocks.userInfo = {
+      avatar: '',
+      createdAt: '2026-01-01T00:00:00Z',
+      departmentName: '研发部',
+      email: 'alice@example.com',
+      gender: 0,
+      lastLoginAt: '2026-01-02T00:00:00Z',
+      updatedAt: '2026-01-04T00:00:00Z',
+      positionNames: ['前端工程师'],
+      mobile: '13800138000',
+      mustChangePassword: false,
+      passwordChangedAt: '2026-01-03T00:00:00Z',
+      passwordMinLength: 8,
+      realName: '张三',
+      roleNames: ['管理员'],
+      status: 1,
+      tenantId: 1,
+      userId: 'U-1001',
+      username: 'alice',
+    };
+    mocks.updateProfileApi.mockReset().mockResolvedValue(undefined);
+    mocks.changePasswordApi.mockReset().mockResolvedValue({ reloginRequired: true, success: true });
+    mocks.uploadStorageFileApi.mockReset().mockResolvedValue({ id: 42 });
+    mocks.listDictionaryValuesApi.mockReset().mockResolvedValue({
+      displayType: 'segmented',
+      items: [
+        { id: 5, label: '男', value: 'male' },
+        { id: 6, label: '女', value: 'female' },
+        { id: 7, label: '未知', value: 'unknown' },
+      ],
+    });
+    mocks.loadAccess.mockReset().mockResolvedValue(undefined);
+    mocks.logout.mockReset().mockResolvedValue(undefined);
+    mocks.navigate.mockReset();
+    vi.mocked(message.success).mockClear();
+    vi.mocked(message.error).mockClear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('renders the centered identity block and two settings sections', () => {
+    renderPage();
+
+    expect(screen.getByText('张三')).toBeInTheDocument();
+    expect(screen.getByText('alice')).toBeInTheDocument();
+    expect(screen.getByText('研发部')).toBeInTheDocument();
+    expect(screen.getByText('前端工程师')).toBeInTheDocument();
+    expect(screen.getByText('管理员')).toBeInTheDocument();
+    expect(screen.getByText('注册')).toBeInTheDocument();
+    expect(screen.getByText('更新')).toBeInTheDocument();
+
+    const nav = screen.getByRole('navigation', { name: '个人中心' });
+    expect(within(nav).getAllByRole('button')).toHaveLength(2);
+    expect(within(nav).getByRole('button', { name: '基本资料' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('switches settings sections with the rail navigation', async () => {
+    renderPage();
+
+    fireEvent.click(screen.getByRole('button', { name: '密码设置' }));
+    await waitFor(() => expect(screen.getByText('当前密码')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: '密码设置' })).toHaveAttribute('aria-current', 'page');
+
+    fireEvent.click(screen.getByRole('button', { name: '基本资料' }));
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: '基本资料' })).toBeInTheDocument(),
+    );
+  });
+
+  it('switches sections without prompting for unsaved edits', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    const addSpy = vi.spyOn(window, 'addEventListener');
+    const { container } = renderPage();
+
+    fireEvent.change(container.querySelector<HTMLInputElement>('#realName')!, {
+      target: { value: '张三改' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '密码设置' }));
+
+    // Leaving 基本资料 drops the edit silently: no confirm dialog, no unload hook.
+    await waitFor(() => expect(screen.getByText('当前密码')).toBeInTheDocument());
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(addSpy).not.toHaveBeenCalledWith('beforeunload', expect.any(Function));
+  });
+
+  it('uploads a cropped avatar and refreshes access state', async () => {
+    const { container } = renderPage();
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File([new Uint8Array([1, 2, 3])], 'avatar.png', { type: 'image/png' });
+    Object.defineProperty(input, 'files', { value: [file] });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'crop' }));
+
+    await waitFor(() =>
+      expect(mocks.uploadStorageFileApi).toHaveBeenCalledWith(file, { accessType: 'public' }),
+    );
+    await waitFor(() =>
+      expect(mocks.updateProfileApi).toHaveBeenCalledWith({ realName: '张三', avatarFileId: 42 }),
+    );
+    expect(mocks.loadAccess).toHaveBeenCalledTimes(1);
+    expect(message.success).toHaveBeenCalled();
+  });
+});

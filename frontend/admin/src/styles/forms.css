@@ -232,10 +232,6 @@
   transition: .2s;
 }
 .source-list { display: flex; flex-direction: column; gap: 12px; }
-.profile-grid { display: grid; grid-template-columns: 290px 1fr; gap: 16px; }
-.profile-summary { text-align: center; }
-.profile-summary .ant-descriptions { margin-top: 25px; text-align: left; }
-.profile-settings .ant-form { max-width: 520px; }
 .split-page { display: grid; grid-template-columns: minmax(330px, .8fr) minmax(500px, 1.4fr); gap: 16px; }
 .dictionary-split-page {
   box-sizing: border-box;
@@ -449,11 +445,7 @@
   .department-side-panel-resizer {
     display: none;
   }
-  .profile-grid,
   .split-page { grid-template-columns: 1fr; }
-  .profile-settings .ant-tabs { display: block; }
-  .profile-settings .ant-tabs-nav { width: 100%; }
-  .profile-settings .ant-tabs-nav-list { flex-direction: row !important; }
   .ant-layout-sider { display: none; }
   .mixed-menu-rail { display: none !important; }
   .mobile-menu { display: inline-flex !important; }

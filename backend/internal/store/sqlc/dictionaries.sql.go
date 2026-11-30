@@ -196,6 +196,27 @@ func (q *Queries) GetDictionaryTypeIDByCode(ctx context.Context, code string) (i
 	return id, err
 }
 
+const getDictionaryTypeByCode = `-- name: GetDictionaryTypeByCode :one
+SELECT id, code, name, display_type, status, is_system, remark
+FROM sys_dict_type
+WHERE code = $1 AND status = 1 AND deleted_at IS NULL
+`
+
+func (q *Queries) GetDictionaryTypeByCode(ctx context.Context, code string) (GetDictionaryTypeByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getDictionaryTypeByCode, code)
+	var i GetDictionaryTypeByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Name,
+		&i.DisplayType,
+		&i.Status,
+		&i.IsSystem,
+		&i.Remark,
+	)
+	return i, err
+}
+
 const listDictionaryItems = `-- name: ListDictionaryItems :many
 SELECT id, dict_type_id, label, value, color, css_class, sort, status,
   is_default, remark, created_at

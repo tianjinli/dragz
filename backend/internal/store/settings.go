@@ -87,6 +87,7 @@ type StorageConfig struct {
 	MaxFileSize       uint64    `json:"maxFileSize"`
 	AllowedExtensions string    `json:"allowedExtensions"`
 	IsDefault         bool      `json:"isDefault"`
+	PathStyle         bool      `json:"pathStyle"`
 	Status            int8      `json:"status"`
 	UpdatedAt         time.Time `json:"updatedAt"`
 }
@@ -107,6 +108,7 @@ type SaveStorageConfigInput struct {
 	MaxFileSize        uint64
 	AllowedExtensions  string
 	IsDefault          bool
+	PathStyle          bool
 	Status             int8
 }
 
@@ -418,12 +420,12 @@ func (r *AuthRepository) DeleteAuthProvider(ctx context.Context, providerID uint
 	return nil
 }
 
-func mapStorageRow(id int64, name, storageType, endpoint, bucket, region, accessKey, secretKey, basePath, publicBaseURL string, useHTTPS, privateAccess int16, maxFileSize uint64, allowedExtensions string, isDefault bool, status int16, updatedAt time.Time) StorageConfig {
+func mapStorageRow(id int64, name, storageType, endpoint, bucket, region, accessKey, secretKey, basePath, publicBaseURL string, useHTTPS, privateAccess int16, maxFileSize uint64, allowedExtensions string, isDefault, pathStyle bool, status int16, updatedAt time.Time) StorageConfig {
 	return StorageConfig{
 		ID: uint64(id), Name: name, StorageType: storageType, Endpoint: endpoint, Bucket: bucket, Region: region,
 		AccessKey: accessKey, SecretKey: secretKey, BasePath: basePath, PublicBaseURL: publicBaseURL,
 		UseHTTPS: smallIntBool(useHTTPS), PrivateAccess: smallIntBool(privateAccess), MaxFileSize: maxFileSize,
-		AllowedExtensions: allowedExtensions, IsDefault: isDefault, Status: int8(status), UpdatedAt: updatedAt,
+		AllowedExtensions: allowedExtensions, IsDefault: isDefault, PathStyle: pathStyle, Status: int8(status), UpdatedAt: updatedAt,
 	}
 }
 
@@ -437,7 +439,7 @@ func (r *AuthRepository) ListStorageConfigs(ctx context.Context) ([]StorageConfi
 	for _, row := range rows {
 		item := mapStorageRow(row.ID, row.Name, row.StorageType, row.Endpoint, row.Bucket, row.Region,
 			row.AccessKeyEncrypted, row.SecretKeyEncrypted, row.BasePath, row.PublicBaseUrl,
-			row.UseHttps, row.PrivateAccess, row.MaxFileSize, row.AllowedExtensions, row.IsDefault, row.Status, row.UpdatedAt)
+			row.UseHttps, row.PrivateAccess, row.MaxFileSize, row.AllowedExtensions, row.IsDefault, row.PathStyle, row.Status, row.UpdatedAt)
 		if item.AccessKey != "" {
 			item.AccessKey = "********"
 		}
@@ -463,7 +465,7 @@ func (r *AuthRepository) StorageConfigByID(ctx context.Context, storageID uint64
 	}
 	return mapStorageRow(row.ID, row.Name, row.StorageType, row.Endpoint, row.Bucket, row.Region,
 		row.AccessKeyEncrypted, row.SecretKeyEncrypted, row.BasePath, row.PublicBaseUrl,
-		row.UseHttps, row.PrivateAccess, row.MaxFileSize, row.AllowedExtensions, row.IsDefault, row.Status, row.UpdatedAt), nil
+		row.UseHttps, row.PrivateAccess, row.MaxFileSize, row.AllowedExtensions, row.IsDefault, row.PathStyle, row.Status, row.UpdatedAt), nil
 }
 
 // DefaultStorageConfig loads the backend new uploads go to.
@@ -474,7 +476,7 @@ func (r *AuthRepository) DefaultStorageConfig(ctx context.Context) (StorageConfi
 	}
 	return mapStorageRow(row.ID, row.Name, row.StorageType, row.Endpoint, row.Bucket, row.Region,
 		row.AccessKeyEncrypted, row.SecretKeyEncrypted, row.BasePath, row.PublicBaseUrl,
-		row.UseHttps, row.PrivateAccess, row.MaxFileSize, row.AllowedExtensions, row.IsDefault, row.Status, row.UpdatedAt), nil
+		row.UseHttps, row.PrivateAccess, row.MaxFileSize, row.AllowedExtensions, row.IsDefault, row.PathStyle, row.Status, row.UpdatedAt), nil
 }
 
 // CreateStorageConfig inserts a backend. Setting it as default clears the flag on every other backend in the same transaction, so exactly one default can exist.
@@ -497,7 +499,7 @@ func (r *AuthRepository) CreateStorageConfig(ctx context.Context, input SaveStor
 		PublicBaseUrl: input.PublicBaseURL, UseHttps: boolSmallInt16(input.UseHTTPS),
 		PrivateAccess: boolSmallInt16(input.PrivateAccess), MaxFileSize: input.MaxFileSize,
 		AllowedExtensions: optionalString(input.AllowedExtensions), IsDefault: input.IsDefault,
-		Status: int16(input.Status), CreatedBy: operatorID,
+		PathStyle: input.PathStyle, Status: int16(input.Status), CreatedBy: operatorID,
 	})
 	if err != nil {
 		return 0, err
@@ -516,6 +518,13 @@ func (r *AuthRepository) UpdateStorageConfig(ctx context.Context, storageID uint
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := r.qtx(tx)
+	current, err := q.GetStorageConfigByID(ctx, int64(storageID))
+	if err != nil {
+		return err
+	}
+	if current.IsDefault && input.Status != 1 {
+		return ErrCannotDisableDefault
+	}
 	if input.IsDefault {
 		if err := q.ClearOtherDefaultStorageConfigs(ctx, int64(storageID)); err != nil {
 			return err
@@ -527,7 +536,7 @@ func (r *AuthRepository) UpdateStorageConfig(ctx context.Context, storageID uint
 		Region: input.Region, BasePath: input.BasePath, PublicBaseUrl: input.PublicBaseURL,
 		UseHttps: boolSmallInt16(input.UseHTTPS), PrivateAccess: boolSmallInt16(input.PrivateAccess),
 		MaxFileSize: input.MaxFileSize, AllowedExtensions: optionalString(input.AllowedExtensions),
-		IsDefault: input.IsDefault, Status: int16(input.Status), ID: int64(storageID),
+		IsDefault: input.IsDefault, PathStyle: input.PathStyle, Status: int16(input.Status), ID: int64(storageID),
 		UpdatedBy: operatorID,
 	}
 	switch {
@@ -536,8 +545,8 @@ func (r *AuthRepository) UpdateStorageConfig(ctx context.Context, storageID uint
 			Name: base.Name, StorageType: base.StorageType, Endpoint: base.Endpoint, Bucket: base.Bucket,
 			Region: base.Region, BasePath: base.BasePath, PublicBaseUrl: base.PublicBaseUrl,
 			UseHttps: base.UseHttps, PrivateAccess: base.PrivateAccess, MaxFileSize: base.MaxFileSize,
-			AllowedExtensions: base.AllowedExtensions, IsDefault: base.IsDefault, Status: base.Status,
-			AccessKeyEncrypted: optionalString(input.AccessKeyEncrypted),
+			AllowedExtensions: base.AllowedExtensions, IsDefault: base.IsDefault, PathStyle: base.PathStyle,
+			Status: base.Status, AccessKeyEncrypted: optionalString(input.AccessKeyEncrypted),
 			SecretKeyEncrypted: optionalString(input.SecretKeyEncrypted), ID: base.ID, UpdatedBy: operatorID,
 		})
 	case !keepAccessKey:
@@ -545,16 +554,16 @@ func (r *AuthRepository) UpdateStorageConfig(ctx context.Context, storageID uint
 			Name: base.Name, StorageType: base.StorageType, Endpoint: base.Endpoint, Bucket: base.Bucket,
 			Region: base.Region, BasePath: base.BasePath, PublicBaseUrl: base.PublicBaseUrl,
 			UseHttps: base.UseHttps, PrivateAccess: base.PrivateAccess, MaxFileSize: base.MaxFileSize,
-			AllowedExtensions: base.AllowedExtensions, IsDefault: base.IsDefault, Status: base.Status,
-			AccessKeyEncrypted: optionalString(input.AccessKeyEncrypted), ID: base.ID, UpdatedBy: operatorID,
+			AllowedExtensions: base.AllowedExtensions, IsDefault: base.IsDefault, PathStyle: base.PathStyle,
+			Status: base.Status, AccessKeyEncrypted: optionalString(input.AccessKeyEncrypted), ID: base.ID, UpdatedBy: operatorID,
 		})
 	case !keepSecretKey:
 		affected, err = q.UpdateStorageConfigWithSecretKey(ctx, sqlcstore.UpdateStorageConfigWithSecretKeyParams{
 			Name: base.Name, StorageType: base.StorageType, Endpoint: base.Endpoint, Bucket: base.Bucket,
 			Region: base.Region, BasePath: base.BasePath, PublicBaseUrl: base.PublicBaseUrl,
 			UseHttps: base.UseHttps, PrivateAccess: base.PrivateAccess, MaxFileSize: base.MaxFileSize,
-			AllowedExtensions: base.AllowedExtensions, IsDefault: base.IsDefault, Status: base.Status,
-			SecretKeyEncrypted: optionalString(input.SecretKeyEncrypted), ID: base.ID, UpdatedBy: operatorID,
+			AllowedExtensions: base.AllowedExtensions, IsDefault: base.IsDefault, PathStyle: base.PathStyle,
+			Status: base.Status, SecretKeyEncrypted: optionalString(input.SecretKeyEncrypted), ID: base.ID, UpdatedBy: operatorID,
 		})
 	default:
 		affected, err = q.UpdateStorageConfig(ctx, base)
@@ -568,16 +577,27 @@ func (r *AuthRepository) UpdateStorageConfig(ctx context.Context, storageID uint
 	return tx.Commit()
 }
 
-// DeleteStorageConfig soft deletes a backend. The default backend and any backend still holding files are refused with ErrDefaultOrInUse.
+// DeleteStorageConfig soft deletes a backend. The default backend and any backend still holding
+// files (across all tenants) are refused with ErrDefaultOrInUse. File counts temporarily bypass
+// RLS because sys_file is tenant-scoped while storage configs are global.
 func (r *AuthRepository) DeleteStorageConfig(ctx context.Context, storageID uint64) error {
-	checks, err := r.queries.GetStorageDeleteChecks(ctx, int64(storageID))
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.rls_bypass', 'true', true)`); err != nil {
+		return err
+	}
+	q := r.qtx(tx)
+	checks, err := q.GetStorageDeleteChecks(ctx, int64(storageID))
 	if err != nil {
 		return err
 	}
 	if checks.IsDefault || checks.FileCount > 0 {
 		return ErrDefaultOrInUse
 	}
-	affected, err := r.queries.SoftDeleteStorageConfig(ctx, sqlcstore.SoftDeleteStorageConfigParams{
+	affected, err := q.SoftDeleteStorageConfig(ctx, sqlcstore.SoftDeleteStorageConfigParams{
 		ID: int64(storageID), UpdatedBy: actorID(ctx),
 	})
 	if err != nil {
@@ -586,7 +606,10 @@ func (r *AuthRepository) DeleteStorageConfig(ctx context.Context, storageID uint
 	if affected != 1 {
 		return ErrNotFound
 	}
-	return nil
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.rls_bypass', 'false', true)`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func auditConfigValue(value string, secret bool) string {

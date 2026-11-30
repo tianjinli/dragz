@@ -143,7 +143,7 @@ const existingTablesSQL = `SELECT table_name FROM information_schema.tables
 	WHERE table_schema = current_schema() AND table_name = ANY(string_to_array($1, ','))`
 
 const duePurgedFilesSQL = `
-	SELECT id, storage_id, object_key
+	SELECT id, storage_id, object_key, tenant_id, size
 	FROM sys_file
 	WHERE status = 'recycled' AND deleted_at IS NULL
 	  AND purge_after IS NOT NULL AND purge_after < NOW()
@@ -159,11 +159,13 @@ type orphanFile struct {
 	id        uint64
 	storageID uint64
 	objectKey string
+	tenantID  uint64
+	size      uint64
 }
 
 // cleanupOrphanFiles 先回收无引用的新文件，再删掉回收站里已到期的对象。
 // 单个对象删除失败只跳过该条，留给下一轮，不影响其余文件。
-func cleanupOrphanFiles(ctx context.Context, db *store.DB, repo *store.AuthRepository, secrets secretDecryptor, graceDays, maxFiles, recycleDays int) (string, error) {
+func cleanupOrphanFiles(ctx context.Context, db *store.DB, repo *store.AuthRepository, tenants *store.TenantRepository, secrets secretDecryptor, graceDays, maxFiles, recycleDays int) (string, error) {
 	if db == nil {
 		return "", fmt.Errorf("orphan file cleanup requires database")
 	}
@@ -186,14 +188,14 @@ func cleanupOrphanFiles(ctx context.Context, db *store.DB, repo *store.AuthRepos
 		return "", fmt.Errorf("recycle orphan files failed: %w", err)
 	}
 	recycled, _ := res.RowsAffected()
-	purged, skipped, err := purgeExpiredFiles(ctx, db, repo, secrets, maxFiles)
+	purged, skipped, err := purgeExpiredFiles(ctx, db, repo, tenants, secrets, maxFiles)
 	if err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("recycled %d orphan files, purged %d, kept %d undeletable", recycled, purged, skipped), nil
 }
 
-func purgeExpiredFiles(ctx context.Context, db *store.DB, repo *store.AuthRepository, secrets secretDecryptor, limit int) (purged, skipped int, err error) {
+func purgeExpiredFiles(ctx context.Context, db *store.DB, repo *store.AuthRepository, tenants *store.TenantRepository, secrets secretDecryptor, limit int) (purged, skipped int, err error) {
 	rows, err := db.QueryContext(ctx, duePurgedFilesSQL, limit)
 	if err != nil {
 		return 0, 0, fmt.Errorf("list expired recycled files failed: %w", err)
@@ -201,7 +203,7 @@ func purgeExpiredFiles(ctx context.Context, db *store.DB, repo *store.AuthReposi
 	due := make([]orphanFile, 0, limit)
 	for rows.Next() {
 		var item orphanFile
-		if scanErr := rows.Scan(&item.id, &item.storageID, &item.objectKey); scanErr != nil {
+		if scanErr := rows.Scan(&item.id, &item.storageID, &item.objectKey, &item.tenantID, &item.size); scanErr != nil {
 			_ = rows.Close()
 			return 0, 0, fmt.Errorf("read expired recycled file failed: %w", scanErr)
 		}
@@ -240,6 +242,9 @@ func purgeExpiredFiles(ctx context.Context, db *store.DB, repo *store.AuthReposi
 		}
 		if err := purgeFileRow(ctx, db, item.id); err != nil {
 			return purged, skipped, err
+		}
+		if tenants != nil && item.tenantID != 0 && item.size > 0 {
+			_ = tenants.ReleaseQuota(ctx, item.tenantID, "storage_bytes", item.size)
 		}
 		purged++
 	}

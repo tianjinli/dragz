@@ -56,16 +56,16 @@ type RoleGrants struct {
 
 // MenuResource is one sys_menu row as the menu manager shows it, buttons included.
 type MenuResource struct {
-	ID          uint64 `json:"id"`
-	ParentID    uint64 `json:"parentId"`
-	Type        string `json:"type"`
-	Name        string `json:"name"`
-	Code        string `json:"code"`
-	RouteName   string `json:"routeName"`
-	RoutePath   string `json:"routePath"`
-	Component   string `json:"component"`
-	Redirect    string `json:"redirect"`
-	Icon        string `json:"icon"`
+	ID        uint64 `json:"id"`
+	ParentID  uint64 `json:"parentId"`
+	Type      string `json:"type"`
+	Name      string `json:"name"`
+	Code      string `json:"code"`
+	RouteName string `json:"routeName"`
+	RoutePath string `json:"routePath"`
+	Component string `json:"component"`
+	Redirect  string `json:"redirect"`
+	Icon      string `json:"icon"`
 	Method    string `json:"method"`
 	Path      string `json:"path"`
 	// Managed marks a row the route-table sync owns (a declared permission
@@ -78,15 +78,15 @@ type MenuResource struct {
 
 // SaveMenuInput is the payload shared by create and update.
 type SaveMenuInput struct {
-	ParentID    uint64
-	Type        string
-	Name        string
-	Code        string
-	RouteName   string
-	RoutePath   string
-	Component   string
-	Redirect    string
-	Icon        string
+	ParentID  uint64
+	Type      string
+	Name      string
+	Code      string
+	RouteName string
+	RoutePath string
+	Component string
+	Redirect  string
+	Icon      string
 	Method    string
 	Path      string
 	Sort      int

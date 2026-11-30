@@ -133,6 +133,20 @@ func (r *AuthRepository) DictionaryTypeByID(ctx context.Context, dictTypeID uint
 	}, nil
 }
 
+// DictionaryTypeByCode resolves a live type by its code. The by-code item
+// endpoint needs the type's display_type so the caller can pick the matching
+// control, and it must not require the dictionary management permission.
+func (r *AuthRepository) DictionaryTypeByCode(ctx context.Context, code string) (DictionaryType, error) {
+	row, err := r.queries.GetDictionaryTypeByCode(ctx, code)
+	if err != nil {
+		return DictionaryType{}, ErrNotFound
+	}
+	return DictionaryType{
+		ID: uint64(row.ID), Code: row.Code, Name: row.Name, DisplayType: row.DisplayType,
+		Status: int8(row.Status), IsSystem: row.IsSystem, Remark: row.Remark,
+	}, nil
+}
+
 // CreateDictionaryType inserts a type and reports a code clash as ErrDuplicateEntry.
 func (r *AuthRepository) CreateDictionaryType(ctx context.Context, input SaveDictionaryTypeInput) (uint64, error) {
 	id, err := r.queries.CreateDictionaryType(ctx, sqlcstore.CreateDictionaryTypeParams{

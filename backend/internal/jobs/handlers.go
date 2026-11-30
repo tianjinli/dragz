@@ -138,7 +138,7 @@ func RunHandler(ctx context.Context, env HandlerEnv, job store.ScheduledJob) (st
 		if payload.MaxFiles > 5000 {
 			return "", errors.New("maxFiles cannot exceed 5000")
 		}
-		return cleanupOrphanFiles(ctx, env.DB, env.Repo, env.Secrets, payload.GraceDays, payload.MaxFiles, payload.RecycleDays)
+		return cleanupOrphanFiles(ctx, env.DB, env.Repo, env.Tenants, env.Secrets, payload.GraceDays, payload.MaxFiles, payload.RecycleDays)
 	case "notice.notify_due":
 		delivered, deliverErr := noticenotify.DeliverDue(ctx, env.Repo, env.WS, 50)
 		if deliverErr != nil {

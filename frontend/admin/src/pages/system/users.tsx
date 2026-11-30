@@ -597,6 +597,10 @@ export function UserPage() {
         rowActions={rowActions}
         searchMode="submit"
         searchPlaceholder={t("system.users.searchPlaceholder")}
+        // Account/password/mobile/email rules reject values the operator has
+        // already typed, so the reason has to be readable in the drawer — a
+        // placeholder can only carry "required" on an empty control.
+        showFieldErrors
         sidePanel={(context) => <UserDepartmentSidePanel {...context} />}
         statusSwitchDisabled={(record) => String(record.id) === currentUserId}
         title={t("system.users.title")}

@@ -1,35 +1,167 @@
-import { useState } from 'react';
-import { Avatar, Button, Card, Descriptions, Form, Input, List, Segmented, Tabs, Tag, Typography, message } from 'antd';
-import { Shield, UserRound } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Avatar, message } from 'antd';
+import {
+  AtSign,
+  Briefcase,
+  Building2,
+  CalendarClock,
+  CalendarPlus,
+  Camera,
+  KeyRound,
+  ShieldCheck,
+  UserRound,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
-import { changePasswordApi, updateProfileApi } from '@/api/auth';
-import { formFieldTooltip, ValidatedFormItem } from '@/components/FormItemLabel';
+import { updateProfileApi } from '@/api/auth';
+import { uploadStorageFileApi } from '@/api/system';
+import { AvatarCropModal } from '@/components/AvatarCropModal';
 import { Page } from '@/components/Page';
 import { useAccessStore } from '@/stores/access';
 import { useAuthStore } from '@/stores/auth';
-import { emailError, formValidator, mobileError, passwordError } from '@/utils/user-validation';
+import { formatDateTime } from '@/utils/format-time';
+import { BasicSettings } from './BasicSettings';
+import { PasswordSettings } from './PasswordSettings';
+import './profile.css';
 
+type SectionKey = 'basic' | 'password';
+
+const SECTIONS: Array<{ icon: typeof UserRound; key: SectionKey; labelKey: string }> = [
+  { icon: UserRound, key: 'basic', labelKey: 'pages.profile.basicTab' },
+  { icon: KeyRound, key: 'password', labelKey: 'pages.profile.passwordTab' },
+];
+
+/**
+ * 个人中心.
+ *
+ * A centered identity block (avatar + name) above the read-only account facts
+ * and the section nav on the left, one settings panel on the right. Only the
+ * panel is remounted when switching, so the shell layout, tabs and navigation
+ * are untouched. Switching sections never prompts: an unsaved edit is simply
+ * dropped, the same way the panel's own save button reports its state.
+ */
 export function ProfilePage() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-  const user = useAccessStore((state) => state.userInfo); const passwordMinLength = user?.passwordMinLength ?? 8; const loadAccess = useAuthStore((state) => state.loadAccess); const [active, setActive] = useState('base');
-  const saveProfile = async (values: { email?: string; mobile?: string; realName: string }) => { await updateProfileApi(values); await loadAccess(); void message.success(t('pages.profile.profileUpdated')); };
-  const changePassword = async (values: { confirm: string; newPassword: string; oldPassword: string }) => {
-    const result = await changePasswordApi(values);
-    if (result.reloginRequired !== false) {
-      await useAuthStore.getState().logout();
-      navigate('/auth/login', { replace: true });
-      void message.success(t('auth.passwordChangedRelogin'));
-      return;
-    }
-    void message.success(t('pages.profile.passwordChanged'));
+  const user = useAccessStore((state) => state.userInfo);
+  const loadAccess = useAuthStore((state) => state.loadAccess);
+  const [section, setSection] = useState<SectionKey>('basic');
+  const [dirty, setDirty] = useState(false);
+  const [cropFile, setCropFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const switchSection = (next: SectionKey) => {
+    if (next === section) return;
+    setDirty(false);
+    setSection(next);
   };
-  const items = [
-    { key:'base', label:t('pages.profile.baseTab'), children:<Form layout="vertical" initialValues={user || {}} onFinish={(v) => void saveProfile(v)}><ValidatedFormItem label={t('pages.profile.realName')} name="realName" rules={[{required:true}]}><Input/></ValidatedFormItem><ValidatedFormItem label={t('pages.profile.email')} name="email" tooltip={formFieldTooltip(t('validation.email'))} rules={[{validator:formValidator(emailError)}]}><Input/></ValidatedFormItem><ValidatedFormItem label={t('pages.profile.mobile')} name="mobile" tooltip={formFieldTooltip(t('validation.mobile'))} rules={[{validator:formValidator(mobileError)}]}><Input/></ValidatedFormItem><Button type="primary" htmlType="submit">{t('pages.profile.saveSettings')}</Button></Form> },
-    { key:'password', label:t('pages.profile.passwordTab'), children:<Form layout="vertical" onFinish={(v) => void changePassword(v)}><ValidatedFormItem label={t('pages.profile.currentPassword')} name="oldPassword" rules={[{required:true}]}><Input.Password/></ValidatedFormItem><ValidatedFormItem label={t('pages.profile.newPassword')} name="newPassword" tooltip={formFieldTooltip(t('pages.profile.passwordHint', { min: passwordMinLength }))} rules={[{required:true},{validator:formValidator((value)=>passwordError(value||'',passwordMinLength,user?.username))}]}><Input.Password/></ValidatedFormItem><ValidatedFormItem label={t('pages.profile.confirmPassword')} name="confirm" dependencies={['newPassword']} rules={[{required:true},({getFieldValue})=>({validator:(_,value)=>value===getFieldValue('newPassword')?Promise.resolve():Promise.reject(new Error(t('validation.passwordMismatch')))})]}><Input.Password/></ValidatedFormItem><Button type="primary" htmlType="submit">{t('pages.profile.changePassword')}</Button></Form> },
-    { key:'security', label:t('pages.profile.securityTab'), children:<List dataSource={[[t('pages.profile.accountPassword'),t('pages.profile.passwordStrength')],[t('pages.profile.bindMobile'),user?.mobile || t('pages.profile.notBound')],[t('pages.profile.bindEmail'),user?.email || t('pages.profile.notBound')],[t('pages.profile.twoFactor'),t('pages.profile.notEnabled')]]} renderItem={(item) => <List.Item actions={[<Button type="link" key="edit">{t('common.edit')}</Button>]}><List.Item.Meta avatar={<Shield/>} title={item[0]} description={item[1]}/></List.Item>}/> },
-    { key:'other', label:t('pages.profile.otherTab'), children:<><Typography.Title level={5}>{t('pages.profile.interfaceDensity')}</Typography.Title><Segmented options={[t('pages.profile.densityDefault'),t('pages.profile.densityComfortable'),t('pages.profile.densityCompact')]} defaultValue={t('pages.profile.densityDefault')}/><Typography.Title level={5}>{t('pages.profile.accountStatus')}</Typography.Title><Tag color="success">{t('pages.profile.statusNormal')}</Tag></> },
+
+  const pickAvatar = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file) setCropFile(file);
+  };
+
+  const saveAvatar = async (blob: Blob) => {
+    setUploading(true);
+    try {
+      const uploaded = await uploadStorageFileApi(new File([blob], 'avatar.jpg', { type: 'image/jpeg' }), {
+        accessType: 'public',
+      });
+      await updateProfileApi({ avatarFileId: Number(uploaded.id), realName: user?.realName ?? '' });
+      await loadAccess();
+      setCropFile(null);
+      void message.success(t('pages.profile.profileUpdated'));
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const roleText = user?.roleNames?.length ? user.roleNames.join(t('pages.profile.roleSeparator')) : '—';
+  const positionText = user?.positionNames?.length
+    ? user.positionNames.join(t('pages.profile.roleSeparator'))
+    : '—';
+
+  const facts = [
+    { icon: AtSign, label: t('pages.profile.account'), value: user?.username || '—' },
+    { icon: Building2, label: t('pages.profile.department'), value: user?.departmentName || '—' },
+    { icon: Briefcase, label: t('pages.profile.position'), value: positionText },
+    { icon: ShieldCheck, label: t('pages.profile.role'), value: roleText },
+    { icon: CalendarPlus, label: t('pages.profile.registered'), value: formatDateTime(user?.createdAt) },
+    { icon: CalendarClock, label: t('pages.profile.updatedAt'), value: formatDateTime(user?.updatedAt) },
   ];
-  return <Page title={t('pages.profile.title')}><div className="profile-grid"><Card className="profile-summary"><Avatar size={96} src={user?.avatar} icon={<UserRound/>}/><Typography.Title level={3}>{user?.realName || user?.username}</Typography.Title><Typography.Text type="secondary">{user?.departmentName}</Typography.Text><Descriptions column={1} size="small" items={[{key:'account',label:t('pages.profile.account'),children:user?.username},{key:'role',label:t('pages.profile.role'),children:user?.roleNames?.join(t('pages.profile.roleSeparator')) || '—'},{key:'email',label:t('pages.profile.email'),children:user?.email || '—'}]}/></Card><Card className="profile-settings"><Tabs activeKey={active} onChange={setActive} tabPosition="left" items={items}/></Card></div></Page>;
+
+  const panel = (() => {
+    if (!user) return null;
+    if (section === 'password') return <PasswordSettings user={user} />;
+    return <BasicSettings dirty={dirty} onDirty={setDirty} user={user} />;
+  })();
+
+  return (
+    <Page>
+      <div className="settings-page">
+        <aside className="settings-rail">
+          <div className="settings-identity">
+            <button
+              aria-label={t('pages.profile.changeAvatar')}
+              className="settings-avatar-button"
+              disabled={uploading}
+              onClick={() => fileInputRef.current?.click()}
+              type="button"
+            >
+              <Avatar icon={<UserRound />} size={76} src={user?.avatar || undefined} />
+              <span aria-hidden="true" className="settings-avatar-overlay">
+                <Camera size={18} strokeWidth={1.75} />
+              </span>
+            </button>
+            <input accept="image/*" hidden onChange={pickAvatar} ref={fileInputRef} type="file" />
+            <div className="settings-identity-name">{user?.realName || user?.username}</div>
+          </div>
+
+          <hr className="settings-rail-sep" />
+
+          <dl className="settings-facts">
+            {facts.map(({ icon: Icon, label, value }) => (
+              <div className="settings-fact" key={label}>
+                <dt>
+                  <span aria-hidden="true" className="settings-fact-icon">
+                    <Icon size={14} strokeWidth={1.75} />
+                  </span>
+                  {label}
+                </dt>
+                <dd title={value}>{value}</dd>
+              </div>
+            ))}
+          </dl>
+
+          <hr className="settings-rail-sep" />
+
+          <nav aria-label={t('pages.profile.title')} className="settings-nav">
+            {SECTIONS.map(({ icon: Icon, key, labelKey }) => (
+              <button
+                aria-current={section === key ? 'page' : undefined}
+                className={`settings-nav-item${section === key ? ' is-active' : ''}`}
+                key={key}
+                onClick={() => switchSection(key)}
+                type="button"
+              >
+                <span aria-hidden="true" className="settings-nav-icon">
+                  <Icon size={16} strokeWidth={1.75} />
+                </span>
+                {t(labelKey)}
+              </button>
+            ))}
+          </nav>
+        </aside>
+
+        <div className="settings-panel">{panel}</div>
+      </div>
+
+      <AvatarCropModal
+        file={cropFile}
+        onCancel={() => setCropFile(null)}
+        onSave={saveAvatar}
+        open={Boolean(cropFile)}
+      />
+    </Page>
+  );
 }

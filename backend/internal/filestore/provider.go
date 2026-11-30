@@ -39,6 +39,9 @@ type Config struct {
 	SecretKey string
 	BasePath  string
 	UseHTTPS  bool
+	// PathStyle forces S3 path-style addressing (MinIO). When false, DNS /
+	// virtual-hosted style is used (Tencent COS and AWS S3).
+	PathStyle bool
 }
 
 // New builds a provider from a storage config. Local storage requires a base path; S3 requires a reachable endpoint and bucket.
@@ -58,14 +61,16 @@ func New(config Config) (Provider, error) {
 		if parsed, err := url.Parse(endpoint); err == nil && parsed.Host != "" {
 			endpoint = parsed.Host
 		}
+		lookup := minio.BucketLookupDNS
+		if config.PathStyle {
+			lookup = minio.BucketLookupPath
+		}
 		client, err := minio.New(endpoint, &minio.Options{
 			Creds:  credentials.NewStaticV4(config.AccessKey, config.SecretKey, ""),
 			Secure: config.UseHTTPS,
 			Region: config.Region,
-			// Tencent COS (and virtual-hosted S3 in general) rejects
-			// path-style requests; minio-go defaults to path-style for
-			// non-AWS endpoints, so force DNS (virtual-hosted) style.
-			BucketLookup: minio.BucketLookupDNS,
+			// Default DNS/virtual-hosted for COS/AWS; PathStyle for MinIO.
+			BucketLookup: lookup,
 		})
 		if err != nil {
 			return nil, err

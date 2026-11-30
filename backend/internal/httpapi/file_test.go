@@ -45,8 +45,8 @@ func TestFileListFilterFromQuery(t *testing.T) {
 		wantPageSize int
 	}{
 		{
-			name: "no filters", page: 1, pageSize: 20,
-			wantPage: 1, wantPageSize: 20,
+			name: "no filters defaults to ready", page: 1, pageSize: 20,
+			wantStatus: "ready", wantPage: 1, wantPageSize: 20,
 		},
 		{
 			name: "recycled true lists only recycled", rawQuery: "recycled=true",
@@ -57,8 +57,8 @@ func TestFileListFilterFromQuery(t *testing.T) {
 			page: 1, pageSize: 20, wantExclude: "recycled", wantPage: 1, wantPageSize: 20,
 		},
 		{
-			name: "invalid recycled ignored", rawQuery: "recycled=maybe",
-			page: 1, pageSize: 20, wantPage: 1, wantPageSize: 20,
+			name: "invalid recycled ignored defaults ready", rawQuery: "recycled=maybe",
+			page: 1, pageSize: 20, wantStatus: "ready", wantPage: 1, wantPageSize: 20,
 		},
 		{
 			name: "explicit status preserved", rawQuery: "status=ready",

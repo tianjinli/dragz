@@ -1056,7 +1056,10 @@ func (q *Queries) UpdateTranslation(ctx context.Context, arg UpdateTranslationPa
 
 const upsertTranslationIfAbsent = `-- name: UpsertTranslationIfAbsent :exec
 INSERT INTO sys_translation (code, lang, value)
-VALUES ($1, $2, $3)
+SELECT $1::text, $2::text, $3::text
+WHERE NOT EXISTS (
+    SELECT 1 FROM sys_translation_hidden_code h WHERE h.code = $1::text
+  )
 ON CONFLICT (code, lang) DO NOTHING
 `
 

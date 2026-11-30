@@ -36,6 +36,13 @@ ORDER BY sort, id;
 SELECT id FROM sys_dict_type
 WHERE code = $1 AND status = 1 AND deleted_at IS NULL;
 
+-- name: GetDictionaryTypeByCode :one
+-- Business pages read a dictionary by code (no dict permission), and the type's
+-- display_type decides which control the value is rendered with.
+SELECT id, code, name, display_type, status, is_system, remark
+FROM sys_dict_type
+WHERE code = $1 AND status = 1 AND deleted_at IS NULL;
+
 -- name: CreateDictionaryItem :one
 INSERT INTO sys_dict_item
   (dict_type_id, label, value, color, css_class, sort, status, is_default, remark,

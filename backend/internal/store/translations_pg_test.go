@@ -6,6 +6,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	sqlcstore "dragz-admin/backend/internal/store/sqlc"
 )
 
 // TestTranslationDeletesReportWhatTheyRemoved runs the real DELETE statements
@@ -205,7 +207,8 @@ func TestListEntityTranslationsFiltersByNamespace(t *testing.T) {
 		   SELECT * FROM (VALUES
 		     ('menu.dashboard'::text, '工作台'::text, NOW()),
 		     ('menu.system', '系统管理', NOW()),
-		     ('dict.yes_no.Y', '是', NOW())
+		     ('dict.priority', '优先级', NOW()),
+		     ('dict.user_sex.male', '男', NOW())
 		   ) AS t(code, source, updated_at)`,
 	}
 	for _, stmt := range schema {
@@ -231,7 +234,7 @@ func TestListEntityTranslationsFiltersByNamespace(t *testing.T) {
 	}
 	for _, item := range items {
 		if len(item.Code) < 5 || item.Code[:5] != "menu." {
-			t.Fatalf("unexpected entity key %q under menu filter", item.Code)
+			t.Fatalf("unexpected code %q under menu filter", item.Code)
 		}
 	}
 	if items[0].Value != "Workbench" {
@@ -245,16 +248,22 @@ func TestListEntityTranslationsFiltersByNamespace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list dict: %v", err)
 	}
-	if total != 1 || len(items) != 1 || items[0].Code != "dict.yes_no.Y" {
-		t.Fatalf("dict filter = total %d items %+v, want one dict.yes_no.Y", total, items)
+	if total != 2 || len(items) != 2 {
+		t.Fatalf("dict filter = total %d items %+v, want the type and its item", total, items)
+	}
+	if items[0].Code != "dict.priority" || items[0].Value != "" {
+		t.Fatalf("dict type row = %+v, want untranslated dict.priority", items[0])
+	}
+	if items[1].Code != "dict.user_sex.male" {
+		t.Fatalf("dict item row = %+v, want dict.user_sex.male", items[1])
 	}
 
 	_, total, err = repo.ListEntityTranslations(ctx, "en", "all", "", "", 1, 20)
 	if err != nil {
 		t.Fatalf("list all: %v", err)
 	}
-	if total != 3 {
-		t.Fatalf("all total = %d, want 3", total)
+	if total != 4 {
+		t.Fatalf("all total = %d, want 4", total)
 	}
 
 	// A deleted code disappears from both the page and its window total,
@@ -286,5 +295,86 @@ func TestListEntityTranslationsFiltersByNamespace(t *testing.T) {
 	}
 	if preset != 1 {
 		t.Fatalf("preset entity was removed, count = %d", preset)
+	}
+}
+
+// TestSeedTranslationSkipsDeletedCodes keeps a compiled-in default from
+// resurrecting a translation the operator deleted.
+//
+// Deleting a row writes a tombstone and removes every translation of that code,
+// so the list hides it. The seed path inserts with ON CONFLICT DO NOTHING and
+// would happily add the row back on the next boot, leaving a translation that
+// exists in the table but never appears on the page (the dictionary item whose
+// Chinese is still there yet has no row in the list). The seed must respect the
+// tombstone; only an explicit save may restore the code.
+//
+// Skipped unless DRAGZ_VERIFY_DSN is set — same disposable-database rule as
+// TestTranslationDeletesReportWhatTheyRemoved.
+func TestSeedTranslationSkipsDeletedCodes(t *testing.T) {
+	dsn := os.Getenv("DRAGZ_VERIFY_DSN")
+	if dsn == "" {
+		t.Skip("DRAGZ_VERIFY_DSN not set; skipping the real-database translation test")
+	}
+
+	db, err := OpenPostgres(dsn)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	for _, stmt := range []string{
+		`DROP TABLE IF EXISTS sys_translation`,
+		`CREATE TABLE sys_translation (
+		   id BIGSERIAL PRIMARY KEY,
+		   code VARCHAR(128) NOT NULL,
+		   lang VARCHAR(16) NOT NULL,
+		   value TEXT NOT NULL,
+		   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		   created_by BIGINT NOT NULL DEFAULT 0,
+		   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		   updated_by BIGINT NOT NULL DEFAULT 0,
+		   UNIQUE (code, lang)
+		 )`,
+		`DROP TABLE IF EXISTS sys_translation_hidden_code`,
+		`CREATE TABLE sys_translation_hidden_code (
+		   code VARCHAR(128) PRIMARY KEY,
+		   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		 )`,
+		`INSERT INTO sys_translation_hidden_code (code) VALUES ('dict.user_sex.unknown')`,
+	} {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("schema: %v", err)
+		}
+	}
+
+	repo := NewAuthRepository(db)
+	if err := repo.queries.UpsertTranslationIfAbsent(ctx, sqlcstore.UpsertTranslationIfAbsentParams{
+		Code: "dict.user_sex.unknown", Lang: "en", Value: "Unknown",
+	}); err != nil {
+		t.Fatalf("seed insert: %v", err)
+	}
+	var seeded int
+	if err := db.QueryRowContext(ctx,
+		`SELECT count(*) FROM sys_translation WHERE code = 'dict.user_sex.unknown'`).Scan(&seeded); err != nil {
+		t.Fatalf("count seeded: %v", err)
+	}
+	if seeded != 0 {
+		t.Fatalf("seed wrote %d rows for a deleted code, want 0", seeded)
+	}
+
+	// A code that was never deleted still gets its seeded default.
+	if err := repo.queries.UpsertTranslationIfAbsent(ctx, sqlcstore.UpsertTranslationIfAbsentParams{
+		Code: "dict.user_sex.male", Lang: "en", Value: "Male",
+	}); err != nil {
+		t.Fatalf("seed insert: %v", err)
+	}
+	if err := db.QueryRowContext(ctx,
+		`SELECT count(*) FROM sys_translation WHERE code = 'dict.user_sex.male'`).Scan(&seeded); err != nil {
+		t.Fatalf("count seeded: %v", err)
+	}
+	if seeded != 1 {
+		t.Fatalf("seed wrote %d rows for a live code, want 1", seeded)
 	}
 }

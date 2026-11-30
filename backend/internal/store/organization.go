@@ -71,7 +71,7 @@ func (r *AuthRepository) ListDepartments(ctx context.Context, keyword string, st
 	for _, row := range rows {
 		items = append(items, Department{
 			ID: uint64(row.ID), ParentID: row.ParentID, Ancestors: row.Ancestors, Code: row.Code, Name: row.Name,
-			Remark: row.Remark,
+			Remark:       row.Remark,
 			LeaderUserID: nullInt64Ptr(row.LeaderUserID), LeaderName: row.LeaderName,
 			Sort: int(row.Sort), Status: int8(row.Status), CreatedAt: row.CreatedAt,
 		})
@@ -94,7 +94,7 @@ func (r *AuthRepository) CreateDepartment(ctx context.Context, input SaveDepartm
 	}
 	id, err := r.queries.CreateDepartment(ctx, sqlcstore.CreateDepartmentParams{
 		ParentID: input.ParentID, Ancestors: ancestors, Code: input.Code, Name: input.Name,
-		Remark: input.Remark,
+		Remark:       input.Remark,
 		LeaderUserID: ptrUint64Null(input.LeaderUserID), Sort: int32(input.Sort), Status: int16(input.Status),
 		CreatedBy: actorID(ctx),
 	})
@@ -131,7 +131,7 @@ func (r *AuthRepository) UpdateDepartment(ctx context.Context, departmentID uint
 	q := r.qtx(tx)
 	affected, err := q.UpdateDepartment(ctx, sqlcstore.UpdateDepartmentParams{
 		ParentID: input.ParentID, Ancestors: newAncestors, Code: input.Code, Name: input.Name,
-		Remark: input.Remark,
+		Remark:       input.Remark,
 		LeaderUserID: ptrUint64Null(input.LeaderUserID), Sort: int32(input.Sort), Status: int16(input.Status),
 		UpdatedBy: actorID(ctx),
 		ID:        int64(departmentID),

@@ -54,23 +54,45 @@ func listFilesHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
 		page, pageSize := queryInt(query.Get("page"), 1), queryInt(query.Get("pageSize"), 20)
-		items, total, err := ctx.Auth.ListFiles(r.Context(), fileListFilterFromQuery(query, page, pageSize))
+		filter := fileListFilterFromQuery(query, page, pageSize)
+		items, total, err := ctx.Auth.ListFiles(r.Context(), filter)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.file_list_failed")
 			return
 		}
-		ok(w, r, map[string]any{"items": items, "total": total, "page": page, "pageSize": pageSize})
+		stats, err := ctx.Auth.FileReadyStats(r.Context())
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.file_list_failed")
+			return
+		}
+		businessTypes, err := ctx.Auth.ListFileBusinessTypes(r.Context())
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.file_list_failed")
+			return
+		}
+		ok(w, r, map[string]any{
+			"items": items, "total": total, "page": page, "pageSize": pageSize,
+			"stats": stats, "businessTypes": businessTypes,
+		})
 	}
 }
 
 // fileListFilterFromQuery maps supported list filters onto store.FileListFilter.
-// The `recycled` boolean is a convenience alias used by the admin recycle bin:
-// recycled=true lists only trashed files, recycled=false excludes them.
+// The admin file asset list defaults to ready files. recycled=true/false remains
+// for internal/API use but the UI no longer exposes a recycle bin.
 func fileListFilterFromQuery(query url.Values, page, pageSize int) store.FileListFilter {
 	filter := store.FileListFilter{
 		Keyword: query.Get("keyword"), MimeType: query.Get("mimeType"),
 		Status: query.Get("status"), UploaderID: queryUint64(query.Get("uploaderId")),
-		Page: page, PageSize: pageSize,
+		Uploader: query.Get("uploader"), BusinessType: query.Get("businessType"),
+		FileCategory: query.Get("fileCategory"),
+		Page:         page, PageSize: pageSize,
+	}
+	if from := parseQueryTime(query.Get("createdFrom")); from != nil {
+		filter.CreatedFrom = from
+	}
+	if to := parseQueryTime(query.Get("createdTo")); to != nil {
+		filter.CreatedTo = to
 	}
 	if raw := strings.TrimSpace(query.Get("recycled")); raw != "" {
 		if recycled, err := strconv.ParseBool(raw); err == nil {
@@ -81,7 +103,24 @@ func fileListFilterFromQuery(query url.Values, page, pageSize int) store.FileLis
 			}
 		}
 	}
+	if filter.Status == "" && filter.ExcludeStatus == "" {
+		filter.Status = "ready"
+	}
 	return filter
+}
+
+func parseQueryTime(raw string) *time.Time {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return &t
+	}
+	if t, err := time.Parse("2006-01-02", raw); err == nil {
+		return &t
+	}
+	return nil
 }
 
 func getFileHandler(ctx *app.Context) http.HandlerFunc {
@@ -241,11 +280,19 @@ func downloadFileHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusNotFound, 40401, "errors.file_not_downloadable")
 			return
 		}
-		writeFileContent(w, r, ctx, item, true)
+		inline := false
+		if raw := strings.TrimSpace(r.URL.Query().Get("inline")); raw != "" {
+			inline, _ = strconv.ParseBool(raw)
+		}
+		writeFileContent(w, r, ctx, item, !inline)
 	}
 }
 
 // publicFileContentHandler serves ready public files for <img src> / CDN-style access.
+// It has no session, so the lookup must use the platform identity: the tenant
+// application role is filtered out by RLS without app.tenant_id and would make
+// every public link 404. PublicFileByID still restricts the result to files
+// explicitly marked public and ready.
 func publicFileContentHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, valid := pathID(r)
@@ -253,13 +300,13 @@ func publicFileContentHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.file_id_invalid")
 			return
 		}
-		item, err := ctx.Auth.FileByID(r.Context(), id)
+		item, err := ctx.Auth.PublicFileByID(r.Context(), id)
 		if errors.Is(err, sql.ErrNoRows) {
 			fail(w, r, http.StatusNotFound, 40401, "errors.file_not_found")
 			return
 		}
-		if err != nil || item.Status != "ready" || item.AccessType != "public" {
-			fail(w, r, http.StatusNotFound, 40401, "errors.file_not_found")
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.file_read_failed")
 			return
 		}
 		writeFileContent(w, r, ctx, item, false)
@@ -351,6 +398,10 @@ func recycleFileHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		if err := ctx.Auth.RecycleFile(r.Context(), id, 30); err != nil {
+			if errors.Is(err, store.ErrFileInUse) {
+				fail(w, r, http.StatusConflict, 40901, "errors.file_still_referenced")
+				return
+			}
 			fail(w, r, http.StatusConflict, 40901, "errors.file_trash_only_ready")
 			return
 		}
@@ -480,7 +531,7 @@ func testStorageConfigHandler(ctx *app.Context) http.HandlerFunc {
 		fileID, err := ctx.Auth.CreatePendingFile(r.Context(), store.File{
 			StorageID: config.ID, OriginalName: "storage-connection-test.svg", ObjectKey: objectKey,
 			Extension: "svg", MimeType: "image/svg+xml", Size: uint64(size),
-			AccessType: "public", UploaderID: uploaderID,
+			AccessType: "private", UploaderID: uploaderID,
 		})
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.storage_test_failed")
@@ -496,10 +547,7 @@ func testStorageConfigHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.storage_test_failed")
 			return
 		}
-		ok(w, r, map[string]any{
-			"success": true, "objectKey": objectKey,
-			"fileId": fileID, "url": systemStoragePublicURL(config, objectKey, r, fileID),
-		})
+		ok(w, r, map[string]any{"success": true})
 	}
 }
 
@@ -529,7 +577,7 @@ func storageProvider(ctx *app.Context, config store.StorageConfig) (filestore.Pr
 	return filestore.New(filestore.Config{
 		Type: config.StorageType, Endpoint: config.Endpoint, Bucket: config.Bucket,
 		Region: config.Region, AccessKey: accessKey, SecretKey: secretKey,
-		BasePath: config.BasePath, UseHTTPS: config.UseHTTPS,
+		BasePath: config.BasePath, UseHTTPS: config.UseHTTPS, PathStyle: config.PathStyle,
 	})
 }
 

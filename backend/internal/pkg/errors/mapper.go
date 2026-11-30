@@ -89,6 +89,9 @@ func MapSettings(err error) HTTPError {
 	if errors.Is(err, store.ErrInUse) || errors.Is(err, store.ErrDefaultOrInUse) {
 		return HTTPError{Status: http.StatusConflict, Code: CodeProtected, Message: "errors.settings.protected"}
 	}
+	if errors.Is(err, store.ErrCannotDisableDefault) {
+		return HTTPError{Status: http.StatusConflict, Code: CodeConflict, Message: "errors.storage_cannot_disable_default"}
+	}
 	return HTTPError{Status: http.StatusInternalServerError, Code: CodeInternal, Message: "errors.settings.failed"}
 }
 

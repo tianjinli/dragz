@@ -59,29 +59,60 @@ func (q *Queries) CompleteFile(ctx context.Context, arg CompleteFileParams) (int
 }
 
 const countFilesFiltered = `-- name: CountFilesFiltered :one
+
 SELECT COUNT(*)
 FROM sys_file f
 INNER JOIN sys_storage_config s ON s.id = f.storage_id
 LEFT JOIN sys_user u ON u.id = f.uploader_id
 WHERE f.deleted_at IS NULL
-  AND ($1::text IS NULL OR (
-    f.original_name LIKE $1
-    OR f.sha256 LIKE $1
-    OR u.username LIKE $1))
+  AND f.object_key NOT LIKE '_storage-test/%'
+  AND ($1::text IS NULL OR f.original_name LIKE $1 ESCAPE '\')
   AND ($2::text IS NULL OR f.mime_type LIKE $2)
   AND ($3::text IS NULL OR f.status = $3)
   AND ($4::text IS NULL OR f.status <> $4)
   AND ($5::bigint IS NULL OR f.uploader_id = $5)
+  AND ($6::text IS NULL OR (
+    u.display_name LIKE $6 ESCAPE '\'
+    OR u.username LIKE $6 ESCAPE '\'))
+  AND ($7::timestamptz IS NULL OR f.created_at >= $7)
+  AND ($8::timestamptz IS NULL OR f.created_at <= $8)
+  AND ($9::text IS NULL OR (
+    ($9 = 'image' AND f.mime_type LIKE 'image/%')
+    OR ($9 = 'document' AND (
+      f.mime_type LIKE 'application/pdf%'
+      OR f.mime_type LIKE 'application/msword%'
+      OR f.mime_type LIKE 'application/vnd.%'
+      OR f.mime_type LIKE 'text/%'))
+    OR ($9 = 'other' AND NOT (
+      f.mime_type LIKE 'image/%'
+      OR f.mime_type LIKE 'application/pdf%'
+      OR f.mime_type LIKE 'application/msword%'
+      OR f.mime_type LIKE 'application/vnd.%'
+      OR f.mime_type LIKE 'text/%'))
+  ))
+  AND ($10::text IS NULL OR (
+    ($10 = 'user_avatar' AND EXISTS (
+      SELECT 1 FROM sys_user au WHERE au.avatar_file_id = f.id AND au.deleted_at IS NULL))
+    OR EXISTS (
+      SELECT 1 FROM sys_file_reference fr
+      WHERE fr.file_id = f.id AND fr.business_type = $10)
+  ))
 `
 
 type CountFilesFilteredParams struct {
-	KeywordPattern sql.NullString `json:"keyword_pattern"`
-	MimePattern    sql.NullString `json:"mime_pattern"`
-	Status         sql.NullString `json:"status"`
-	ExcludeStatus  sql.NullString `json:"exclude_status"`
-	UploaderID     sql.NullInt64  `json:"uploader_id"`
+	KeywordPattern  sql.NullString `json:"keyword_pattern"`
+	MimePattern     sql.NullString `json:"mime_pattern"`
+	Status          sql.NullString `json:"status"`
+	ExcludeStatus   sql.NullString `json:"exclude_status"`
+	UploaderID      sql.NullInt64  `json:"uploader_id"`
+	UploaderPattern sql.NullString `json:"uploader_pattern"`
+	CreatedFrom     sql.NullTime   `json:"created_from"`
+	CreatedTo       sql.NullTime   `json:"created_to"`
+	FileCategory    sql.NullString `json:"file_category"`
+	BusinessType    sql.NullString `json:"business_type"`
 }
 
+// sqlc maps pg int8 to uint64; store layer converts to signed stats.
 func (q *Queries) CountFilesFiltered(ctx context.Context, arg CountFilesFilteredParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countFilesFiltered,
 		arg.KeywordPattern,
@@ -89,6 +120,11 @@ func (q *Queries) CountFilesFiltered(ctx context.Context, arg CountFilesFiltered
 		arg.Status,
 		arg.ExcludeStatus,
 		arg.UploaderID,
+		arg.UploaderPattern,
+		arg.CreatedFrom,
+		arg.CreatedTo,
+		arg.FileCategory,
+		arg.BusinessType,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -166,12 +202,48 @@ func (q *Queries) FailFile(ctx context.Context, arg FailFileParams) error {
 	return err
 }
 
+const fileReadyStats = `-- name: FileReadyStats :one
+SELECT
+  COUNT(*)::bigint AS total_count,
+  COALESCE(SUM(size), 0)::bigint AS total_bytes,
+  COUNT(*) FILTER (WHERE mime_type LIKE 'image/%')::bigint AS image_count,
+  COUNT(*) FILTER (WHERE
+    mime_type LIKE 'application/pdf%'
+    OR mime_type LIKE 'application/msword%'
+    OR mime_type LIKE 'application/vnd.%'
+    OR mime_type LIKE 'text/%'
+  )::bigint AS document_count
+FROM sys_file
+WHERE deleted_at IS NULL AND status = 'ready'
+  AND object_key NOT LIKE '_storage-test/%'
+`
+
+type FileReadyStatsRow struct {
+	TotalCount    uint64 `json:"total_count"`
+	TotalBytes    uint64 `json:"total_bytes"`
+	ImageCount    uint64 `json:"image_count"`
+	DocumentCount uint64 `json:"document_count"`
+}
+
+func (q *Queries) FileReadyStats(ctx context.Context) (FileReadyStatsRow, error) {
+	row := q.db.QueryRowContext(ctx, fileReadyStats)
+	var i FileReadyStatsRow
+	err := row.Scan(
+		&i.TotalCount,
+		&i.TotalBytes,
+		&i.ImageCount,
+		&i.DocumentCount,
+	)
+	return i, err
+}
+
 const getFileByID = `-- name: GetFileByID :one
-SELECT f.id, f.storage_id, s.name AS storage_name, f.original_name,
-  f.object_key, f.extension, f.mime_type, f.size, f.sha256, f.access_type, f.status,
+SELECT f.id, f.storage_id, s.name AS storage_name, s.storage_type,
+  f.original_name, f.object_key, f.extension, f.mime_type, f.size, f.sha256, f.access_type, f.status,
   f.uploader_id, COALESCE(u.display_name, '') AS uploader_name, f.uploaded_at, f.recycle_at, f.purge_after,
-  (SELECT COUNT(*) FROM sys_file_reference fr WHERE fr.file_id = f.id) AS reference_count,
-  f.created_at
+  ((SELECT COUNT(*) FROM sys_file_reference fr WHERE fr.file_id = f.id)
+    + (SELECT COUNT(*) FROM sys_user au WHERE au.avatar_file_id = f.id AND au.deleted_at IS NULL))::bigint AS reference_count,
+  f.created_at, f.updated_at
 FROM sys_file f
 INNER JOIN sys_storage_config s ON s.id = f.storage_id
 LEFT JOIN sys_user u ON u.id = f.uploader_id
@@ -182,6 +254,7 @@ type GetFileByIDRow struct {
 	ID             int64        `json:"id"`
 	StorageID      uint64       `json:"storage_id"`
 	StorageName    string       `json:"storage_name"`
+	StorageType    string       `json:"storage_type"`
 	OriginalName   string       `json:"original_name"`
 	ObjectKey      string       `json:"object_key"`
 	Extension      string       `json:"extension"`
@@ -195,8 +268,9 @@ type GetFileByIDRow struct {
 	UploadedAt     sql.NullTime `json:"uploaded_at"`
 	RecycleAt      sql.NullTime `json:"recycle_at"`
 	PurgeAfter     sql.NullTime `json:"purge_after"`
-	ReferenceCount int64        `json:"reference_count"`
+	ReferenceCount uint64       `json:"reference_count"`
 	CreatedAt      time.Time    `json:"created_at"`
+	UpdatedAt      time.Time    `json:"updated_at"`
 }
 
 func (q *Queries) GetFileByID(ctx context.Context, id int64) (GetFileByIDRow, error) {
@@ -206,6 +280,7 @@ func (q *Queries) GetFileByID(ctx context.Context, id int64) (GetFileByIDRow, er
 		&i.ID,
 		&i.StorageID,
 		&i.StorageName,
+		&i.StorageType,
 		&i.OriginalName,
 		&i.ObjectKey,
 		&i.Extension,
@@ -221,15 +296,86 @@ func (q *Queries) GetFileByID(ctx context.Context, id int64) (GetFileByIDRow, er
 		&i.PurgeAfter,
 		&i.ReferenceCount,
 		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
 
-const listFileReferences = `-- name: ListFileReferences :many
-SELECT id, file_id, business_type, business_id, field_name, created_by, created_at
+const listAvatarReferences = `-- name: ListAvatarReferences :many
+SELECT u.id AS user_id, COALESCE(u.display_name, u.username) AS display_name
+FROM sys_user u
+WHERE u.avatar_file_id = $1 AND u.deleted_at IS NULL
+ORDER BY u.id
+`
+
+type ListAvatarReferencesRow struct {
+	UserID      int64  `json:"user_id"`
+	DisplayName string `json:"display_name"`
+}
+
+func (q *Queries) ListAvatarReferences(ctx context.Context, avatarFileID sql.NullInt64) ([]ListAvatarReferencesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAvatarReferences, avatarFileID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAvatarReferencesRow{}
+	for rows.Next() {
+		var i ListAvatarReferencesRow
+		if err := rows.Scan(&i.UserID, &i.DisplayName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFileBusinessTypes = `-- name: ListFileBusinessTypes :many
+SELECT DISTINCT business_type
 FROM sys_file_reference
-WHERE file_id = $1
-ORDER BY id
+ORDER BY business_type
+`
+
+func (q *Queries) ListFileBusinessTypes(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listFileBusinessTypes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var business_type string
+		if err := rows.Scan(&business_type); err != nil {
+			return nil, err
+		}
+		items = append(items, business_type)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFileReferences = `-- name: ListFileReferences :many
+SELECT fr.id, fr.file_id, fr.business_type, fr.business_id, fr.field_name, fr.created_by, fr.created_at,
+  CASE
+    WHEN fr.business_type IN ('user', 'user_avatar') THEN COALESCE(bu.display_name, fr.business_id)
+    ELSE fr.business_id
+  END::text AS business_name
+FROM sys_file_reference fr
+LEFT JOIN sys_user bu ON fr.business_type IN ('user', 'user_avatar')
+  AND bu.id::text = fr.business_id AND bu.deleted_at IS NULL
+WHERE fr.file_id = $1
+ORDER BY fr.id
 `
 
 type ListFileReferencesRow struct {
@@ -240,6 +386,7 @@ type ListFileReferencesRow struct {
 	FieldName    string    `json:"field_name"`
 	CreatedBy    uint64    `json:"created_by"`
 	CreatedAt    time.Time `json:"created_at"`
+	BusinessName string    `json:"business_name"`
 }
 
 func (q *Queries) ListFileReferences(ctx context.Context, fileID uint64) ([]ListFileReferencesRow, error) {
@@ -259,6 +406,7 @@ func (q *Queries) ListFileReferences(ctx context.Context, fileID uint64) ([]List
 			&i.FieldName,
 			&i.CreatedBy,
 			&i.CreatedAt,
+			&i.BusinessName,
 		); err != nil {
 			return nil, err
 		}
@@ -274,43 +422,97 @@ func (q *Queries) ListFileReferences(ctx context.Context, fileID uint64) ([]List
 }
 
 const listFilesFiltered = `-- name: ListFilesFiltered :many
-SELECT f.id, f.storage_id, s.name AS storage_name, f.original_name,
-  f.object_key, f.extension, f.mime_type, f.size, f.sha256, f.access_type, f.status,
+SELECT f.id, f.storage_id, s.name AS storage_name, s.storage_type,
+  f.original_name, f.extension, f.mime_type, f.size, f.sha256, f.access_type, f.status,
   f.uploader_id, COALESCE(u.display_name, '') AS uploader_name, f.uploaded_at, f.recycle_at, f.purge_after,
-  (SELECT COUNT(*) FROM sys_file_reference fr WHERE fr.file_id = f.id) AS reference_count,
+  ((SELECT COUNT(*) FROM sys_file_reference fr WHERE fr.file_id = f.id)
+    + (SELECT COUNT(*) FROM sys_user au WHERE au.avatar_file_id = f.id AND au.deleted_at IS NULL))::bigint AS reference_count,
+  COALESCE(biz.business_type, '') AS business_type,
+  COALESCE(biz.business_id, '') AS business_id,
+  COALESCE(biz.business_name, '') AS business_name,
+  COALESCE(biz.field_name, '') AS field_name,
   f.created_at
 FROM sys_file f
 INNER JOIN sys_storage_config s ON s.id = f.storage_id
 LEFT JOIN sys_user u ON u.id = f.uploader_id
+LEFT JOIN LATERAL (
+  SELECT x.business_type, x.business_id, x.field_name,
+    CASE
+      WHEN x.business_type IN ('user', 'user_avatar') THEN COALESCE(bu.display_name, x.business_id)
+      ELSE x.business_id
+    END::text AS business_name
+  FROM (
+    SELECT fr.business_type, fr.business_id, fr.field_name, 1 AS ord
+    FROM sys_file_reference fr
+    WHERE fr.file_id = f.id
+    UNION ALL
+    SELECT 'user_avatar', au.id::text, 'avatar', 0
+    FROM sys_user au
+    WHERE au.avatar_file_id = f.id AND au.deleted_at IS NULL
+  ) x
+  LEFT JOIN sys_user bu ON x.business_type IN ('user', 'user_avatar')
+    AND bu.id::text = x.business_id AND bu.deleted_at IS NULL
+  ORDER BY x.ord, x.business_type, x.business_id
+  LIMIT 1
+) biz ON TRUE
 WHERE f.deleted_at IS NULL
-  AND ($3::text IS NULL OR (
-    f.original_name LIKE $3
-    OR f.sha256 LIKE $3
-    OR u.username LIKE $3))
+  AND f.object_key NOT LIKE '_storage-test/%'
+  AND ($3::text IS NULL OR f.original_name LIKE $3 ESCAPE '\')
   AND ($4::text IS NULL OR f.mime_type LIKE $4)
   AND ($5::text IS NULL OR f.status = $5)
   AND ($6::text IS NULL OR f.status <> $6)
   AND ($7::bigint IS NULL OR f.uploader_id = $7)
-ORDER BY f.id DESC
+  AND ($8::text IS NULL OR (
+    u.display_name LIKE $8 ESCAPE '\'
+    OR u.username LIKE $8 ESCAPE '\'))
+  AND ($9::timestamptz IS NULL OR f.created_at >= $9)
+  AND ($10::timestamptz IS NULL OR f.created_at <= $10)
+  AND ($11::text IS NULL OR (
+    ($11 = 'image' AND f.mime_type LIKE 'image/%')
+    OR ($11 = 'document' AND (
+      f.mime_type LIKE 'application/pdf%'
+      OR f.mime_type LIKE 'application/msword%'
+      OR f.mime_type LIKE 'application/vnd.%'
+      OR f.mime_type LIKE 'text/%'))
+    OR ($11 = 'other' AND NOT (
+      f.mime_type LIKE 'image/%'
+      OR f.mime_type LIKE 'application/pdf%'
+      OR f.mime_type LIKE 'application/msword%'
+      OR f.mime_type LIKE 'application/vnd.%'
+      OR f.mime_type LIKE 'text/%'))
+  ))
+  AND ($12::text IS NULL OR (
+    ($12 = 'user_avatar' AND EXISTS (
+      SELECT 1 FROM sys_user au WHERE au.avatar_file_id = f.id AND au.deleted_at IS NULL))
+    OR EXISTS (
+      SELECT 1 FROM sys_file_reference fr
+      WHERE fr.file_id = f.id AND fr.business_type = $12)
+  ))
+ORDER BY f.created_at DESC, f.id DESC
 LIMIT $1 OFFSET $2
 `
 
 type ListFilesFilteredParams struct {
-	Limit          int32          `json:"limit"`
-	Offset         int32          `json:"offset"`
-	KeywordPattern sql.NullString `json:"keyword_pattern"`
-	MimePattern    sql.NullString `json:"mime_pattern"`
-	Status         sql.NullString `json:"status"`
-	ExcludeStatus  sql.NullString `json:"exclude_status"`
-	UploaderID     sql.NullInt64  `json:"uploader_id"`
+	Limit           int32          `json:"limit"`
+	Offset          int32          `json:"offset"`
+	KeywordPattern  sql.NullString `json:"keyword_pattern"`
+	MimePattern     sql.NullString `json:"mime_pattern"`
+	Status          sql.NullString `json:"status"`
+	ExcludeStatus   sql.NullString `json:"exclude_status"`
+	UploaderID      sql.NullInt64  `json:"uploader_id"`
+	UploaderPattern sql.NullString `json:"uploader_pattern"`
+	CreatedFrom     sql.NullTime   `json:"created_from"`
+	CreatedTo       sql.NullTime   `json:"created_to"`
+	FileCategory    sql.NullString `json:"file_category"`
+	BusinessType    sql.NullString `json:"business_type"`
 }
 
 type ListFilesFilteredRow struct {
 	ID             int64        `json:"id"`
 	StorageID      uint64       `json:"storage_id"`
 	StorageName    string       `json:"storage_name"`
+	StorageType    string       `json:"storage_type"`
 	OriginalName   string       `json:"original_name"`
-	ObjectKey      string       `json:"object_key"`
 	Extension      string       `json:"extension"`
 	MimeType       string       `json:"mime_type"`
 	Size           uint64       `json:"size"`
@@ -322,7 +524,11 @@ type ListFilesFilteredRow struct {
 	UploadedAt     sql.NullTime `json:"uploaded_at"`
 	RecycleAt      sql.NullTime `json:"recycle_at"`
 	PurgeAfter     sql.NullTime `json:"purge_after"`
-	ReferenceCount int64        `json:"reference_count"`
+	ReferenceCount uint64       `json:"reference_count"`
+	BusinessType   string       `json:"business_type"`
+	BusinessID     string       `json:"business_id"`
+	BusinessName   string       `json:"business_name"`
+	FieldName      string       `json:"field_name"`
 	CreatedAt      time.Time    `json:"created_at"`
 }
 
@@ -335,6 +541,11 @@ func (q *Queries) ListFilesFiltered(ctx context.Context, arg ListFilesFilteredPa
 		arg.Status,
 		arg.ExcludeStatus,
 		arg.UploaderID,
+		arg.UploaderPattern,
+		arg.CreatedFrom,
+		arg.CreatedTo,
+		arg.FileCategory,
+		arg.BusinessType,
 	)
 	if err != nil {
 		return nil, err
@@ -347,8 +558,8 @@ func (q *Queries) ListFilesFiltered(ctx context.Context, arg ListFilesFilteredPa
 			&i.ID,
 			&i.StorageID,
 			&i.StorageName,
+			&i.StorageType,
 			&i.OriginalName,
-			&i.ObjectKey,
 			&i.Extension,
 			&i.MimeType,
 			&i.Size,
@@ -361,6 +572,10 @@ func (q *Queries) ListFilesFiltered(ctx context.Context, arg ListFilesFilteredPa
 			&i.RecycleAt,
 			&i.PurgeAfter,
 			&i.ReferenceCount,
+			&i.BusinessType,
+			&i.BusinessID,
+			&i.BusinessName,
+			&i.FieldName,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -390,9 +605,11 @@ func (q *Queries) PurgeFileRecord(ctx context.Context, id int64) (int64, error) 
 }
 
 const recycleFile = `-- name: RecycleFile :execrows
-UPDATE sys_file SET status = 'recycled',
+UPDATE sys_file f SET status = 'recycled',
   recycle_at = NOW(), purge_after = NOW() + ($1::int * INTERVAL '1 day')
-WHERE id = $2 AND status = 'ready' AND deleted_at IS NULL
+WHERE f.id = $2 AND f.status = 'ready' AND f.deleted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM sys_file_reference fr WHERE fr.file_id = f.id)
+  AND NOT EXISTS (SELECT 1 FROM sys_user au WHERE au.avatar_file_id = f.id AND au.deleted_at IS NULL)
 `
 
 type RecycleFileParams struct {

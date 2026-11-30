@@ -19,6 +19,17 @@ WHERE ur.user_id = sqlc.arg(user_id)
   AND (r.tenant_id = sqlc.arg(tenant_id) OR ur.tenant_id = sqlc.arg(tenant_id))
 ORDER BY r.sort, r.id;
 
+-- name: ListUserPositions :many
+-- Same shape as ListUserRoles: the code keys the preset translation
+-- (post.<code>) and the name is the source-language fallback.
+SELECT p.code, p.name FROM sys_position p
+INNER JOIN sys_user_position up ON up.position_id = p.id
+WHERE up.user_id = sqlc.arg(user_id)
+  AND p.status = 1
+  AND p.deleted_at IS NULL
+  AND (p.tenant_id = sqlc.arg(tenant_id) OR up.tenant_id = sqlc.arg(tenant_id))
+ORDER BY p.sort, p.id;
+
 -- name: GetDepartmentNameByID :one
 -- The code comes along so the profile can render the name in the request
 -- language: "dept.<code>" is the translation key, name is the source fallback.
