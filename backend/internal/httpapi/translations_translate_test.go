@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeromicro/go-zero/rest/pathvar"
+
 	"dragz-admin/backend/internal/app"
 	"dragz-admin/backend/internal/pkg/translate"
 )
@@ -137,6 +139,27 @@ func TestTranslateHandlerTranslatesBackIntoChinese(t *testing.T) {
 	}
 }
 
+func TestTranslateHandlerAcceptsPageFieldKey(t *testing.T) {
+	// The Chinese column on the management page is named zhCN. Both directions
+	// have to accept that field key, not only the short code zh.
+	rec, reply := callTranslate(t, translateTestContext(stubProvider{out: "Department"}),
+		`{"text":"部门","source":"zhCN","target":"en"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("zhCN→en status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+	}
+	if reply.Data.Text != "Department" {
+		t.Fatalf("text = %q, want Department", reply.Data.Text)
+	}
+	rec, reply = callTranslate(t, translateTestContext(stubProvider{out: "部门"}),
+		`{"text":"Department","source":"en","target":"zhCN"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("en→zhCN status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+	}
+	if reply.Data.Text != "部门" {
+		t.Fatalf("text = %q, want 部门", reply.Data.Text)
+	}
+}
+
 func TestTranslateHandlerRejectsUnsupportedSource(t *testing.T) {
 	rec, reply := callTranslate(t, translateTestContext(stubProvider{out: "x"}),
 		`{"text":"Department","source":"ja"}`)
@@ -168,6 +191,34 @@ func TestTranslateHandlerRejectsMalformedBody(t *testing.T) {
 	}
 }
 
+func TestUpdateTranslationAcceptsCodeAddressedPath(t *testing.T) {
+	// The management page uses rowKey=code, so an edit is
+	// PUT /translations/menu.dashboard. The body carries code/source;
+	// a numeric path id must not be required. A nil Auth panics in the store —
+	// that still proves we got past pathID, which used to 400 first.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(
+		http.MethodPut,
+		"/api/system/translations/menu.dashboard",
+		strings.NewReader(`{"code":"menu.dashboard","source":"工作台","values":{"en":"Dashboard"}}`),
+	)
+	req = pathvar.WithVars(req, map[string]string{"id": "menu.dashboard"})
+	result := make(chan int, 1)
+	go func() {
+		defer func() {
+			if recover() != nil {
+				result <- 1 // reached the store
+				return
+			}
+			result <- rec.Code
+		}()
+		updateTranslationHandler(&app.Context{})(rec, req)
+	}()
+	if code := <-result; code == http.StatusBadRequest {
+		t.Fatalf("code-addressed update was rejected for a non-numeric path id: %s", rec.Body.String())
+	}
+}
+
 func TestListTranslationsRejectsUnknownNamespace(t *testing.T) {
 	// Validation runs before the store is touched, so a nil Auth is enough.
 	rec := httptest.NewRecorder()
@@ -183,5 +234,37 @@ func TestListTranslationsRejectsUnknownNamespace(t *testing.T) {
 	}
 	if reply.Message != "errors.translation_namespace_unsupported" {
 		t.Fatalf("message = %q, want errors.translation_namespace_unsupported", reply.Message)
+	}
+}
+
+func TestNormalizeTranslationStatus(t *testing.T) {
+	for raw, want := range map[string]string{
+		"": "all", "all": "all", "ALL": "all",
+		"translated": "translated", " UNTRANSLATED ": "untranslated",
+	} {
+		got, ok := normalizeTranslationStatus(raw)
+		if !ok || got != want {
+			t.Fatalf("normalizeTranslationStatus(%q) = %q, %v; want %q, true", raw, got, ok, want)
+		}
+	}
+	if _, ok := normalizeTranslationStatus("pending"); ok {
+		t.Fatal("unexpected status 'pending' was accepted")
+	}
+}
+
+func TestNormalizeTranslationValues(t *testing.T) {
+	values, message := normalizeTranslationValues(map[string]string{" en ": " Dashboard "})
+	if message != "" {
+		t.Fatalf("message = %q, want empty", message)
+	}
+	if got := values["en"]; got != "Dashboard" {
+		t.Fatalf("en = %q, want Dashboard", got)
+	}
+	// The Chinese source lives in the owning table, never in sys_translation;
+	// an unregistered language must be rejected before anything is written.
+	for _, lang := range []string{"zh", "ja"} {
+		if _, message := normalizeTranslationValues(map[string]string{lang: "text"}); message == "" {
+			t.Fatalf("%s was accepted, want errors.translation_lang_unsupported", lang)
+		}
 	}
 }

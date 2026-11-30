@@ -19,6 +19,8 @@ type AuthRepository struct {
 	platformDB *DB
 	queries    *sqlcstore.Queries
 	dictCache  dictCache
+	// translationCache backs TranslationsByKey (see translations.go).
+	translationCache translationCache
 }
 
 // SetPlatformDB installs the cross-tenant identity for policy loading.

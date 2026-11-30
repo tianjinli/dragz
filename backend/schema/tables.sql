@@ -662,15 +662,14 @@ $$;
 -- Other keys (role/dept/post/job/storage/dicttype) may still exist for runtime
 -- lookups but are not listed on the translation page.
 --
--- tenant_id 0 is the platform default. Entity keys are built from business
--- codes, and those codes repeat per tenant (role.admin exists in every
--- tenant), so a translation without tenant_id would make one tenant's label
--- change another's. A tenant row wins over the platform row of the same
--- (entity_key, lang); deleting a tenant row falls back to the platform text.
+-- Translations are global: one visible row per (code, lang). Codes are built
+-- from business codes and shared by the whole installation, so a single
+-- translation serves every reader; clearing a row falls back to the Chinese
+-- source text held by the owning table. The constraint keeps its historical
+-- name so existing installs need no index rebuild.
 CREATE TABLE sys_translation (
   id BIGSERIAL,
-  tenant_id BIGINT NOT NULL DEFAULT 0,
-  entity_key VARCHAR(191) NOT NULL,
+  code VARCHAR(255) NOT NULL,
   lang VARCHAR(16) NOT NULL,
   value TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -678,14 +677,38 @@ CREATE TABLE sys_translation (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_by BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
-  CONSTRAINT uk_translation_entity_lang UNIQUE (tenant_id, entity_key, lang),
-  CONSTRAINT ck_sys_translation_tenant CHECK (tenant_id >= 0)
+  CONSTRAINT uk_translation_entity_lang UNIQUE (code, lang)
 );
 
-CREATE INDEX idx_translation_lang ON sys_translation (tenant_id, lang);
+CREATE INDEX idx_translation_lang ON sys_translation (lang);
+
+-- Codes deleted from the translation page. The preset entity (menu, dict,
+-- button, ...) is left untouched; only its row in the translation list and the
+-- completion counts are suppressed. Saving a translation clears the marker.
+-- Global by design, like sys_translation itself: no tenant_id and no RLS.
+CREATE TABLE sys_translation_hidden_code (
+  code VARCHAR(255) PRIMARY KEY,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Persistent machine-translation cache (migration 041). A result is a pure
+-- function of (source_lang, target_lang, source_text), so rows are shared
+-- across processes. Rows expire; the store prunes on write.
+CREATE TABLE sys_translate_cache (
+  cache_key VARCHAR(32) PRIMARY KEY,
+  source_lang VARCHAR(16) NOT NULL,
+  target_lang VARCHAR(16) NOT NULL,
+  source_text TEXT NOT NULL,
+  result_text TEXT NOT NULL,
+  provider VARCHAR(32) NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX idx_translate_cache_expires ON sys_translate_cache (expires_at);
 
 -- Every preset entity that can carry a translation, as
--- (entity_key, source text, updated_at). One view so a translatable namespace is
+-- (code, source text, updated_at). One view so a translatable namespace is
 -- registered in exactly one place: the translation page's lists, its candidates
 -- and the source-language write-back all read from here. Adding a namespace is
 -- one UNION here plus one case in store.(*AuthRepository).writeSourceText.
@@ -695,7 +718,7 @@ CREATE VIEW v_preset_entity AS
   -- Translation management is intentionally narrow: menu permissions plus
   -- built-in dictionary items. Other namespaces keep their sys_translation
   -- rows for runtime lookups but are not offered on the translation page.
-  SELECT 'menu.' || code AS entity_key, name AS source, updated_at FROM sys_menu
+  SELECT 'menu.' || code AS code, name AS source, updated_at FROM sys_menu
     WHERE deleted_at IS NULL AND type IN ('page', 'directory')
   UNION ALL
   SELECT 'perm.' || code, name, updated_at FROM sys_menu

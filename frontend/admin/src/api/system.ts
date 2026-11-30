@@ -10,14 +10,17 @@ export const createResourceApi = <T = { id: number }>(
   path: string,
   data: unknown,
 ) => apiPost<T>(path, data);
-export const updateResourceApi = (path: string, id: number, data: unknown) =>
-  apiPut<void>(`${path}/${id}`, data);
+export const updateResourceApi = (
+  path: string,
+  id: string | number,
+  data: unknown,
+) => apiPut<void>(`${path}/${id}`, data);
 export const updateResourceStatusApi = (
   path: string,
-  id: number,
+  id: string | number,
   status: number,
 ) => apiPut<void>(`${path}/${id}/status`, { status });
-export const deleteResourceApi = (path: string, id: number) =>
+export const deleteResourceApi = (path: string, id: string | number) =>
   apiDelete<void>(`${path}/${id}`);
 
 export const listDepartmentsApi = () =>
@@ -251,24 +254,33 @@ export const listOperationLogsApi = (
 export const getDashboardApi = () =>
   apiGet<Record<string, unknown>>("/dashboard");
 
+export interface JobRunnerQueueStatus {
+  name: string;
+  pending: number;
+  active: number;
+  retry: number;
+  archived: number;
+  scheduled: number;
+}
+export interface JobRunnerStatus {
+  available: boolean;
+  workers: number;
+  queues: JobRunnerQueueStatus[];
+}
 export const listJobsApi = () =>
   apiGet<{ handlers: string[]; items: ResourceRecord[] }>("/system/jobs");
+export const getJobRunnerStatusApi = () =>
+  apiGet<JobRunnerStatus>("/system/jobs/status");
+export const createJobApi = (data: unknown) =>
+  apiPost<{ id: number }>("/system/jobs", data);
+export const deleteJobApi = (id: number) =>
+  apiDelete<void>(`/system/jobs/${id}`);
 export const runJobApi = (id: number) =>
   apiPost<void>(`/system/jobs/${id}/run`);
 export const updateJobApi = (id: number, data: unknown) =>
   apiPut<void>(`/system/jobs/${id}`, data);
 export const listJobLogsApi = (id: number, params?: ListQuery) =>
   apiGet<PagedResult<ResourceRecord>>(`/system/jobs/${id}/logs`, { params });
-export const listCacheKeysApi = (params?: ListQuery) =>
-  apiGet<{ items: ResourceRecord[]; nextCursor: number }>("/system/cache", {
-    params,
-  });
-export const deleteCacheKeyApi = (key: string) =>
-  apiDelete<void>(`/system/cache/${encodeURIComponent(key)}`);
-export const clearCacheApi = (data: {
-  confirmation?: string;
-  pattern: string;
-}) => apiPost<void>("/system/cache/clear", data);
 
 export interface UserInput {
   departmentId?: number;
@@ -310,7 +322,7 @@ export const forceLogoutUserApi = (id: number) =>
 
 /* ---- translations (preset-data localization) ---- */
 export interface TranslationCandidate {
-  entityKey: string;
+  code: string;
   source: string;
 }
 export const listTranslationsApi = (params?: ListQuery) =>
@@ -341,8 +353,76 @@ export const translatePresetTextApi = (payload: {
 /**
  * Drops one entity's translation, so it falls back to the Chinese source. The
  * id a row shows is a display key (the list is one row per preset entity), so
- * the entity key is what actually addresses it; the path id only satisfies the
- * route shape.
+ * the code is what actually addresses it; the path id only satisfies the route
+ * shape. `lang` names the target language of the row; left out the backend
+ * resolves the primary target.
  */
-export const deleteTranslationApi = (id: number, entityKey: string) =>
-  apiDelete<void>(`/system/translations/${id}`, { params: { entityKey } });
+export const deleteTranslationApi = (
+  id: number,
+  code: string,
+  lang?: string,
+) => apiDelete<void>(`/system/translations/${id}`, { params: { code, lang } });
+/**
+ * Deletes every translation of one entity in one request, whatever language
+ * it was filed under. The management page lists one row per entity, so that
+ * row's delete action must not leave other languages behind. The id is only a
+ * display key — the code is what addresses the row.
+ */
+export const deleteAllTranslationsApi = (id: number, code: string) =>
+  apiDelete<void>(`/system/translations/${id}`, {
+    params: { code, all: true },
+  });
+/**
+ * Deletes every translation filed under one code. The management page lists
+ * preset entities by code rather than by the synthetic numeric id, so this is
+ * the delete action it uses.
+ */
+export const deleteTranslationByCodeApi = (code: string) =>
+  // The code is also a query parameter: codes contain dots
+  // (`menu.dashboard`, `dict.yes_no.Y`), and a path segment can lose the part
+  // after the last dot. The query value is the one the handler trusts.
+  apiDelete<void>(`/system/translations/code/${encodeURIComponent(code)}`, {
+    params: { code },
+  });
+/** Per-target-language completion over the preset catalog. */
+export interface TranslationLanguageStat {
+  lang: string;
+  total: number;
+  translated: number;
+  /** Translations whose source text changed after they were saved. */
+  stale: number;
+}
+/** The source language plus every target with its completion stats. */
+export const listTranslationLanguagesApi = () =>
+  apiGet<{ source: string; targets: TranslationLanguageStat[] }>(
+    "/system/translations/languages",
+  );
+/**
+ * Downloads one XLSX workbook with a sheet per target language. Each sheet has
+ * the columns code / source / value, so it can be edited and imported
+ * straight back.
+ */
+export async function exportTranslationsApi(params?: { namespace?: string }) {
+  const response = await requestClient.get<Blob>("/system/translations/export", {
+    params,
+    responseType: "blob",
+  });
+  const url = URL.createObjectURL(response.data);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "translations.xlsx";
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+/** Feeds the exported workbook back in; reports imported/skipped rows. */
+export const importTranslationsApi = (file: File) => {
+  const data = new FormData();
+  data.append("file", file);
+  return apiPost<{ imported: number; skipped: number }>(
+    "/system/translations/import",
+    data,
+  );
+};
+/** Deletes translation rows whose preset entity no longer exists. */
+export const purgeOrphansApi = () =>
+  apiPost<{ removed: number }>("/system/translations/purge-orphans");

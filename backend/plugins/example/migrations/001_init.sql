@@ -34,9 +34,9 @@ SELECT 1, id FROM sys_menu WHERE code = 'example_page' AND deleted_at IS NULL
 ON CONFLICT DO NOTHING;
 
 -- English label for the seeded page; absent-on-conflict like every seed.
-INSERT INTO sys_translation (entity_key, lang, value)
+INSERT INTO sys_translation (code, lang, value)
 VALUES ('menu.example_page', 'en', 'Example Plugin')
-ON CONFLICT (entity_key, lang) DO NOTHING;
+ON CONFLICT (code, lang) DO NOTHING;
 
 INSERT INTO sys_example_item (name)
 SELECT 'hello' WHERE NOT EXISTS (SELECT 1 FROM sys_example_item);

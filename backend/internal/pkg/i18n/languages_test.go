@@ -42,6 +42,27 @@ func TestLangResolvesSupportedLanguages(t *testing.T) {
 	}
 }
 
+func TestResolveAcceptsPageFieldKeys(t *testing.T) {
+	// The translation page names its Chinese column zhCN. That string is not a
+	// BCP-47 tag, and rejecting it is what surfaces as "不支持的语言".
+	cases := map[string]string{
+		"zhCN": "zh", "zhcn": "zh", "zh-CN": "zh", "zh": "zh",
+		"enUS": "en", "enus": "en", "en-US": "en", "en": "en",
+	}
+	for tag, want := range cases {
+		got, ok := Resolve(tag)
+		if !ok || got != want {
+			t.Errorf("Resolve(%q) = %q, %v; want %q, true", tag, got, ok, want)
+		}
+	}
+	if _, ok := Resolve("ja"); ok {
+		t.Fatal("Resolve(ja) was accepted")
+	}
+	if IsTarget("zhCN") {
+		t.Fatal("zhCN is the source language, not a translation target")
+	}
+}
+
 func TestIsTargetExcludesSourceLanguage(t *testing.T) {
 	if IsTarget(SourceLanguage) {
 		t.Fatalf("IsTarget(%q) = true, the source language is not a translation target", SourceLanguage)

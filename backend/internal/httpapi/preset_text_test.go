@@ -19,9 +19,9 @@ type fakePresetTexts struct {
 
 type presetKeyPair struct{ oldKey, newKey string }
 type presetSavedText struct {
-	entityKey string
-	lang      string
-	value     string
+	translationCode string
+	lang            string
+	value           string
 }
 
 func (f *fakePresetTexts) PresetSourceRow(_ context.Context, namespace string, id uint64) (store.PresetSourceRow, error) {
@@ -36,13 +36,13 @@ func (f *fakePresetTexts) RekeyEntityTranslations(_ context.Context, oldKey, new
 	return nil
 }
 
-func (f *fakePresetTexts) CreateTranslation(_ context.Context, entityKey, lang, value string) error {
-	f.saved = append(f.saved, presetSavedText{entityKey: entityKey, lang: lang, value: value})
+func (f *fakePresetTexts) CreateTranslation(_ context.Context, translationCode, lang, value string) error {
+	f.saved = append(f.saved, presetSavedText{translationCode: translationCode, lang: lang, value: value})
 	return nil
 }
 
-func (f *fakePresetTexts) DeleteTranslationForEntity(_ context.Context, entityKey, lang string) (bool, error) {
-	f.deleted = append(f.deleted, entityKey+"|"+lang)
+func (f *fakePresetTexts) DeleteTranslationForEntity(_ context.Context, translationCode, lang string) (bool, error) {
+	f.deleted = append(f.deleted, translationCode+"|"+lang)
 	return true, nil
 }
 
@@ -80,7 +80,7 @@ func TestPresetSaveInAnotherLanguageKeepsSourceColumns(t *testing.T) {
 	if len(auth.rekeyed) != 0 {
 		t.Fatalf("unexpected rekey with an unchanged code: %v", auth.rekeyed)
 	}
-	want := presetSavedText{entityKey: "role.admin", lang: "en", value: "Administrator"}
+	want := presetSavedText{translationCode: "role.admin", lang: "en", value: "Administrator"}
 	if len(auth.saved) != 1 || auth.saved[0] != want {
 		t.Fatalf("saved = %v, want just %+v", auth.saved, want)
 	}
@@ -129,7 +129,7 @@ func TestPresetSaveRefilesRecordsWhenCodeChanges(t *testing.T) {
 		}
 	}
 	// The new text is filed under the new code, not the one it started under.
-	if len(auth.saved) != 1 || auth.saved[0].entityKey != "role.superadmin" {
+	if len(auth.saved) != 1 || auth.saved[0].translationCode != "role.superadmin" {
 		t.Fatalf("saved = %v, want the text under role.superadmin", auth.saved)
 	}
 }
@@ -151,7 +151,7 @@ func TestPresetSaveOnCreateKeepsTypedTextInColumns(t *testing.T) {
 	if len(auth.rekeyed) != 0 {
 		t.Fatalf("a create has no previous key: %v", auth.rekeyed)
 	}
-	want := presetSavedText{entityKey: "role.auditor", lang: "en", value: "Auditor"}
+	want := presetSavedText{translationCode: "role.auditor", lang: "en", value: "Auditor"}
 	if len(auth.saved) != 1 || auth.saved[0] != want {
 		t.Fatalf("saved = %v, want %+v", auth.saved, want)
 	}
@@ -170,7 +170,7 @@ func TestPresetSaveWithoutRemarkTouchesOneKey(t *testing.T) {
 	if len(auth.rekeyed) != 1 || auth.rekeyed[0] != (presetKeyPair{oldKey: "dept.root", newKey: "dept.head"}) {
 		t.Fatalf("rekeyed = %v, want only dept.root moved", auth.rekeyed)
 	}
-	if len(auth.saved) != 1 || auth.saved[0].entityKey != "dept.head" {
+	if len(auth.saved) != 1 || auth.saved[0].translationCode != "dept.head" {
 		t.Fatalf("saved = %v, want one text under dept.head", auth.saved)
 	}
 }

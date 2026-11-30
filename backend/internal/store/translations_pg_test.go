@@ -11,8 +11,8 @@ import (
 // TestTranslationDeletesReportWhatTheyRemoved runs the real DELETE statements
 // against a real server.
 //
-// The delete endpoint addresses a translation by entity key, and the page shows
-// one row per preset entity — so a key that no longer has a record is the normal
+// The delete endpoint addresses a translation by code, and the page shows
+// one row per preset entity — so a code that no longer has a record is the normal
 // case after another operator clears it. The handler decides 200 or 404 on the
 // row count, which only the real statement can produce; a fake would happily
 // report a deletion that never happened.
@@ -45,11 +45,19 @@ func TestTranslationDeletesReportWhatTheyRemoved(t *testing.T) {
 		`DROP TABLE IF EXISTS sys_translation`,
 		`CREATE TABLE sys_translation (
 		   id BIGSERIAL PRIMARY KEY,
-		   entity_key VARCHAR(128) NOT NULL,
+		   code VARCHAR(128) NOT NULL,
 		   lang VARCHAR(16) NOT NULL,
 		   value TEXT NOT NULL,
+		   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		   created_by BIGINT NOT NULL DEFAULT 0,
 		   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-		   UNIQUE (entity_key, lang)
+		   updated_by BIGINT NOT NULL DEFAULT 0,
+		   UNIQUE (code, lang)
+		 )`,
+		`DROP TABLE IF EXISTS sys_translation_hidden_code`,
+		`CREATE TABLE sys_translation_hidden_code (
+		   code VARCHAR(128) PRIMARY KEY,
+		   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		 )`,
 	}
 	for _, stmt := range schema {
@@ -80,6 +88,59 @@ func TestTranslationDeletesReportWhatTheyRemoved(t *testing.T) {
 		t.Fatal("second delete reported a removal, want false")
 	}
 
+	// The management page deletes an entity row, not one language cell: every
+	// language filed under the code must go in one statement, and deleting an
+	// entity with nothing left is a successful no-op (the icon stays enabled).
+	// The code is also hidden so the row disappears from the list.
+	if err := repo.CreateTranslation(ctx, "menu.dashboard", "en", "Dashboard"); err != nil {
+		t.Fatalf("create en: %v", err)
+	}
+	if err := repo.CreateTranslation(ctx, "menu.dashboard", "ja", "ダッシュボード"); err != nil {
+		t.Fatalf("create ja: %v", err)
+	}
+	// Chinese locales and a copy that kept the locale in the code must go with
+	// the same delete. Leaving them is what kept the Chinese side of a row.
+	for _, lang := range []string{"zh", "zh-CN", "zhCN"} {
+		if err := repo.CreateTranslation(ctx, "menu.dashboard", lang, "工作台"); err != nil {
+			t.Fatalf("create %s: %v", lang, err)
+		}
+	}
+	if _, err := db.ExecContext(ctx,
+		`INSERT INTO sys_translation (code, lang, value) VALUES ('menu.dashboard.zhCN', 'zh', '工作台')`); err != nil {
+		t.Fatalf("create suffixed chinese: %v", err)
+	}
+	if removedAll, err := repo.DeleteAndHideTranslationsForEntity(ctx, "menu.dashboard"); err != nil {
+		t.Fatalf("delete all: %v", err)
+	} else if removedAll != 6 {
+		t.Fatalf("delete all removed %d rows, want 6", removedAll)
+	}
+	var hidden int
+	if err := db.QueryRowContext(ctx,
+		`SELECT count(*) FROM sys_translation_hidden_code WHERE code = 'menu.dashboard'`).Scan(&hidden); err != nil {
+		t.Fatalf("select hidden: %v", err)
+	}
+	if hidden != 1 {
+		t.Fatalf("hidden rows = %d, want 1", hidden)
+	}
+	if removedAll, err := repo.DeleteAndHideTranslationsForEntity(ctx, "menu.dashboard"); err != nil {
+		t.Fatalf("second delete all: %v", err)
+	} else if removedAll != 0 {
+		t.Fatalf("second delete all removed %d rows, want 0", removedAll)
+	}
+
+	// Saving the same code again is the restore path: it un-hides the row as
+	// part of the insert, so the list brings it back exactly once.
+	if err := repo.CreateTranslation(ctx, "menu.dashboard", "en", "Dashboard"); err != nil {
+		t.Fatalf("restore create: %v", err)
+	}
+	if err := db.QueryRowContext(ctx,
+		`SELECT count(*) FROM sys_translation_hidden_code WHERE code = 'menu.dashboard'`).Scan(&hidden); err != nil {
+		t.Fatalf("select hidden after restore: %v", err)
+	}
+	if hidden != 0 {
+		t.Fatalf("hidden rows after restore = %d, want 0", hidden)
+	}
+
 	// The same statement is used to clear a language on save, where "nothing to
 	// delete" must stay a success: an entity with no text in this language is a
 	// normal state, not an error.
@@ -88,7 +149,7 @@ func TestTranslationDeletesReportWhatTheyRemoved(t *testing.T) {
 	}
 	var id int64
 	if err := db.QueryRowContext(ctx,
-		`SELECT id FROM sys_translation WHERE entity_key = 'menu.files' AND lang = 'en'`).Scan(&id); err != nil {
+		`SELECT id FROM sys_translation WHERE code = 'menu.files' AND lang = 'en'`).Scan(&id); err != nil {
 		t.Fatalf("select id: %v", err)
 	}
 	if err := repo.UpdateTranslation(ctx, id, "en", ""); err != nil {
@@ -102,7 +163,7 @@ func TestTranslationDeletesReportWhatTheyRemoved(t *testing.T) {
 }
 
 // TestListEntityTranslationsFiltersByNamespace covers the list page's group
-// filter: a namespace keeps only matching entity_key prefixes and the window
+// filter: a namespace keeps only matching code prefixes and the window
 // total reflects that filter, not the unfiltered catalog.
 //
 // Skipped unless DRAGZ_VERIFY_DSN is set — same disposable-database rule as
@@ -126,18 +187,26 @@ func TestListEntityTranslationsFiltersByNamespace(t *testing.T) {
 		`DROP TABLE IF EXISTS sys_translation`,
 		`CREATE TABLE sys_translation (
 		   id BIGSERIAL PRIMARY KEY,
-		   entity_key VARCHAR(128) NOT NULL,
+		   code VARCHAR(128) NOT NULL,
 		   lang VARCHAR(16) NOT NULL,
 		   value TEXT NOT NULL,
+		   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		   created_by BIGINT NOT NULL DEFAULT 0,
 		   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-		   UNIQUE (entity_key, lang)
+		   updated_by BIGINT NOT NULL DEFAULT 0,
+		   UNIQUE (code, lang)
+		 )`,
+		`DROP TABLE IF EXISTS sys_translation_hidden_code`,
+		`CREATE TABLE sys_translation_hidden_code (
+		   code VARCHAR(128) PRIMARY KEY,
+		   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		 )`,
 		`CREATE VIEW v_preset_entity AS
 		   SELECT * FROM (VALUES
 		     ('menu.dashboard'::text, '工作台'::text, NOW()),
 		     ('menu.system', '系统管理', NOW()),
 		     ('dict.yes_no.Y', '是', NOW())
-		   ) AS t(entity_key, source, updated_at)`,
+		   ) AS t(code, source, updated_at)`,
 	}
 	for _, stmt := range schema {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
@@ -150,7 +219,7 @@ func TestListEntityTranslationsFiltersByNamespace(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	items, total, err := repo.ListEntityTranslations(ctx, "en", "", "menu", 1, 20)
+	items, total, err := repo.ListEntityTranslations(ctx, "en", "all", "", "menu", 1, 20)
 	if err != nil {
 		t.Fatalf("list menu: %v", err)
 	}
@@ -161,8 +230,8 @@ func TestListEntityTranslationsFiltersByNamespace(t *testing.T) {
 		t.Fatalf("menu items = %d, want 2", len(items))
 	}
 	for _, item := range items {
-		if len(item.EntityKey) < 5 || item.EntityKey[:5] != "menu." {
-			t.Fatalf("unexpected entity key %q under menu filter", item.EntityKey)
+		if len(item.Code) < 5 || item.Code[:5] != "menu." {
+			t.Fatalf("unexpected entity key %q under menu filter", item.Code)
 		}
 	}
 	if items[0].Value != "Workbench" {
@@ -172,19 +241,50 @@ func TestListEntityTranslationsFiltersByNamespace(t *testing.T) {
 		t.Fatalf("system value = %q, want empty", items[1].Value)
 	}
 
-	items, total, err = repo.ListEntityTranslations(ctx, "en", "", "dict", 1, 20)
+	items, total, err = repo.ListEntityTranslations(ctx, "en", "all", "", "dict", 1, 20)
 	if err != nil {
 		t.Fatalf("list dict: %v", err)
 	}
-	if total != 1 || len(items) != 1 || items[0].EntityKey != "dict.yes_no.Y" {
+	if total != 1 || len(items) != 1 || items[0].Code != "dict.yes_no.Y" {
 		t.Fatalf("dict filter = total %d items %+v, want one dict.yes_no.Y", total, items)
 	}
 
-	_, total, err = repo.ListEntityTranslations(ctx, "en", "", "", 1, 20)
+	_, total, err = repo.ListEntityTranslations(ctx, "en", "all", "", "", 1, 20)
 	if err != nil {
 		t.Fatalf("list all: %v", err)
 	}
 	if total != 3 {
 		t.Fatalf("all total = %d, want 3", total)
+	}
+
+	// A deleted code disappears from both the page and its window total,
+	// while the preset entity that owns the source text stays in the catalog.
+	if _, err := db.ExecContext(ctx,
+		`INSERT INTO sys_translation_hidden_code (code) VALUES ('menu.system')`); err != nil {
+		t.Fatalf("hide code: %v", err)
+	}
+	items, total, err = repo.ListEntityTranslations(ctx, "en", "all", "", "menu", 1, 20)
+	if err != nil {
+		t.Fatalf("list menu after hide: %v", err)
+	}
+	if total != 1 || len(items) != 1 || items[0].Code != "menu.dashboard" {
+		t.Fatalf("menu after hide = total %d items %+v, want only dashboard", total, items)
+	}
+	// The hidden code is still offered for re-adding, but without its old
+	// Chinese text: a fresh add must not inherit the pre-delete wording.
+	candidates, err := repo.UntranslatedEntities(ctx, "en", "menu.system")
+	if err != nil {
+		t.Fatalf("candidates after hide: %v", err)
+	}
+	if len(candidates) != 1 || candidates[0].Code != "menu.system" || candidates[0].Source != "" {
+		t.Fatalf("candidates after hide = %+v, want one menu.system with empty source", candidates)
+	}
+	var preset int
+	if err := db.QueryRowContext(ctx,
+		`SELECT count(*) FROM v_preset_entity WHERE code = 'menu.system'`).Scan(&preset); err != nil {
+		t.Fatalf("select preset: %v", err)
+	}
+	if preset != 1 {
+		t.Fatalf("preset entity was removed, count = %d", preset)
 	}
 }

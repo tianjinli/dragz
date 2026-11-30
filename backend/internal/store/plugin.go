@@ -73,6 +73,39 @@ func NewPluginRepository(db *DB) *PluginRepository {
 // bootstrapStatements must stay idempotent: they run on every startup, against
 // a brand-new database and against one created months ago.
 var bootstrapStatements = []string{
+	// Migrations 043/044: drop the source hash and name the record by `code`.
+	// Placed first because the cleanup/seed statements below already address
+	// the final column; an older database would otherwise fail on `code`.
+	`ALTER TABLE sys_translation DROP COLUMN IF EXISTS source_hash`,
+	`DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'sys_translation'
+      AND column_name = 'entity_key'
+  ) THEN
+    ALTER TABLE sys_translation ALTER COLUMN entity_key TYPE VARCHAR(255);
+    ALTER TABLE sys_translation RENAME COLUMN entity_key TO "key";
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'sys_translation'
+      AND column_name = 'key'
+  ) THEN
+    ALTER TABLE sys_translation RENAME COLUMN "key" TO code;
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'sys_translation'
+      AND column_name = 'code'
+  ) THEN
+    ALTER TABLE sys_translation ALTER COLUMN code TYPE VARCHAR(255);
+  END IF;
+END $$`,
+
 	// Column rename from migrations/026_rename_description_to_remark.sql, repeated
 	// here and placed first because bootstrap runs on every start while migrations
 	// only run against an empty volume: an existing database would otherwise still
@@ -428,9 +461,25 @@ WHERE NOT EXISTS (
 	// queries against that file, so a drift here only shows up at runtime.
 	// Translation management only offers menu permissions and built-in
 	// dictionary items (not dict types, roles, jobs, …). Runtime lookups of
-	// other namespaces still read sys_translation by key.
+	// other namespaces still read sys_translation by code.
+	//
+	// Older databases created this view with entity_key as its first column;
+	// CREATE OR REPLACE VIEW cannot rename a column, so drop it first when the
+	// shape is stale. Without this guard every restart dies with 42P16.
+	`DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'v_preset_entity'
+      AND ordinal_position = 1
+      AND column_name <> 'code'
+  ) THEN
+    DROP VIEW IF EXISTS v_preset_entity;
+  END IF;
+END $$`,
 	`CREATE OR REPLACE VIEW v_preset_entity AS
-  SELECT 'menu.' || code AS entity_key, name AS source, updated_at FROM sys_menu
+  SELECT 'menu.' || code AS code, name AS source, updated_at FROM sys_menu
     WHERE deleted_at IS NULL AND type IN ('page', 'directory')
   UNION ALL
   SELECT 'perm.' || code, name, updated_at FROM sys_menu
@@ -920,7 +969,7 @@ WHERE v.plan_id = s.plan_id
 	`DROP TABLE IF EXISTS sys_invoice CASCADE`,
 	`DROP TABLE IF EXISTS sys_tenant_entitlement CASCADE`,
 	`UPDATE sys_menu SET deleted_at = NOW(), updated_at = NOW() WHERE code = 'platform_invoices' AND deleted_at IS NULL`,
-	`DELETE FROM sys_translation WHERE entity_key = 'menu.platform_invoices'`,
+	`DELETE FROM sys_translation WHERE code = 'menu.platform_invoices'`,
 
 	// The seat quota is the one limit that predates usage metering, so its
 	// used_value can disagree with the real member count. Align it once.
@@ -1035,18 +1084,18 @@ WHERE p.code = 'platform' AND p.deleted_at IS NULL
   AND NOT EXISTS (
     SELECT 1 FROM sys_menu WHERE code = 'platform_operators' AND deleted_at IS NULL
   )`,
-	`INSERT INTO sys_translation (entity_key, lang, value)
-SELECT v.entity_key, 'en', v.value
+	`INSERT INTO sys_translation (code, lang, value)
+SELECT v.code, 'en', v.value
 FROM (VALUES
   ('menu.platform', 'Platform'),
   ('menu.platform_tenants', 'Tenants'),
   ('menu.platform_plans', 'Plans'),
   ('menu.platform_operators', 'Platform Staff'),
   ('menu.system_member', 'Members')
-) AS v(entity_key, value)
+) AS v(code, value)
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_translation t
-  WHERE t.entity_key = v.entity_key AND t.lang = 'en'
+  WHERE t.code = v.code AND t.lang = 'en'
 )`,
 
 	// ---- schema hardening (migrations/022_schema_hardening.sql) ----------
@@ -1226,31 +1275,67 @@ END $$`,
 	`ALTER TABLE sys_tenant_invite ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ NULL`,
 	`ALTER TABLE sys_tenant_invite ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`,
 
-	// ---- per-tenant translations ----------------------------------------
-	// Entity keys are built from business codes (role.admin, dict.<code>.<value>)
-	// and every tenant has its own copy of those codes, so a single global row
-	// let one tenant's English label change another's. tenant_id 0 is the
-	// platform default; a tenant row wins over it. Existing rows become the
-	// defaults, which is exactly what they were before this change.
-	`ALTER TABLE sys_translation ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 0`,
-	`ALTER TABLE sys_translation DROP CONSTRAINT IF EXISTS uk_translation_entity_lang`,
-	`DROP INDEX IF EXISTS uk_translation_entity_lang`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS uk_translation_entity_lang ON sys_translation (tenant_id, entity_key, lang)`,
-	`DROP INDEX IF EXISTS idx_translation_lang`,
-	`CREATE INDEX IF NOT EXISTS idx_translation_lang ON sys_translation (tenant_id, lang)`,
-	`ALTER TABLE sys_translation ENABLE ROW LEVEL SECURITY`,
-	`ALTER TABLE sys_translation FORCE ROW LEVEL SECURITY`,
-	`DROP POLICY IF EXISTS tenant_isolation ON sys_translation`,
-	`DROP POLICY IF EXISTS translation_read ON sys_translation`,
-	`DROP POLICY IF EXISTS translation_write ON sys_translation`,
-	// Reads see the platform defaults plus the caller's own overrides. Writes
-	// are tenant-only: a tenant session must not be able to rewrite or delete a
-	// platform default (the store copies it into an override instead).
-	`CREATE POLICY translation_read ON sys_translation FOR SELECT
-  USING (app_rls_bypass() OR tenant_id = 0 OR tenant_id = app_current_tenant_id())`,
-	`CREATE POLICY translation_write ON sys_translation FOR ALL
-  USING (app_rls_bypass() OR tenant_id = app_current_tenant_id())
-  WITH CHECK (app_rls_bypass() OR tenant_id = app_current_tenant_id())`,
+	// ---- global translations ---------------------------------------------
+	// Translations are shared by the whole installation. Earlier builds stored
+	// a tenant_id with platform defaults and per-tenant overrides; on an old
+	// database this collapses those rows (the highest tenant used to win),
+	// drops the column and removes the row-level policies. Fresh installs from
+	// schema/tables.sql have no tenant_id and skip the whole block.
+	`DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'sys_translation'
+      AND column_name = 'tenant_id'
+  ) THEN
+    DELETE FROM sys_translation t
+    USING (
+      SELECT entity_key, lang, MAX(tenant_id) AS keep_tenant
+      FROM sys_translation
+      GROUP BY entity_key, lang
+      HAVING count(*) > 1
+    ) d
+    WHERE t.entity_key = d.entity_key
+      AND t.lang = d.lang
+      AND t.tenant_id < d.keep_tenant;
+
+    ALTER TABLE sys_translation DROP CONSTRAINT IF EXISTS uk_translation_entity_lang;
+    DROP INDEX IF EXISTS uk_translation_entity_lang;
+    DROP INDEX IF EXISTS idx_translation_lang;
+    DROP POLICY IF EXISTS tenant_isolation ON sys_translation;
+    DROP POLICY IF EXISTS translation_read ON sys_translation;
+    DROP POLICY IF EXISTS translation_write ON sys_translation;
+    ALTER TABLE sys_translation NO FORCE ROW LEVEL SECURITY;
+    ALTER TABLE sys_translation DISABLE ROW LEVEL SECURITY;
+    ALTER TABLE sys_translation DROP COLUMN tenant_id;
+    CREATE UNIQUE INDEX IF NOT EXISTS uk_translation_entity_lang
+      ON sys_translation (entity_key, lang);
+    CREATE INDEX IF NOT EXISTS idx_translation_lang ON sys_translation (lang);
+  END IF;
+END $$`,
+
+	// Migration 045: a deleted code stays hidden from the translation page
+	// until a translation is saved again. The preset entity itself is never
+	// touched. Global table: no tenant_id and no RLS.
+	`CREATE TABLE IF NOT EXISTS sys_translation_hidden_code (
+  code VARCHAR(255) PRIMARY KEY,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+)`,
+
+	// ---- persistent machine-translation cache (migrations/041) ----
+	`CREATE TABLE IF NOT EXISTS sys_translate_cache (
+  cache_key VARCHAR(32) PRIMARY KEY,
+  source_lang VARCHAR(16) NOT NULL,
+  target_lang VARCHAR(16) NOT NULL,
+  source_text TEXT NOT NULL,
+  result_text TEXT NOT NULL,
+  provider VARCHAR(32) NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at TIMESTAMPTZ NOT NULL
+)`,
+	`CREATE INDEX IF NOT EXISTS idx_translate_cache_expires
+  ON sys_translate_cache (expires_at)`,
 
 	// ---- actor audit columns (migrations/023_actor_audit_columns.sql) ----
 	// created_by/updated_by for tables a person maintains. 0 = no user
@@ -1393,7 +1478,7 @@ var retiredModuleStatements = []string{
   SELECT id FROM sys_menu WHERE code = 'system_billing'
 )`,
 	`DELETE FROM sys_menu WHERE code = 'system_billing'`,
-	`DELETE FROM sys_translation WHERE entity_key = 'menu.system_billing'`,
+	`DELETE FROM sys_translation WHERE code = 'menu.system_billing'`,
 	// 外部通知通道 (removed 2026-11-27). The plugin, its page and its generated
 	// permission buttons are gone; the three notify_* tables are dropped above.
 	`DELETE FROM sys_role_menu WHERE menu_id IN (
@@ -1403,6 +1488,15 @@ var retiredModuleStatements = []string{
 	`DELETE FROM sys_menu WHERE code = 'notify_page' OR code LIKE 'notify:%'`,
 	`DELETE FROM sys_plugin_migration WHERE plugin_id = 'notify'`,
 	`DELETE FROM sys_plugin WHERE plugin_id = 'notify'`,
+	// 缓存管理 (removed 2026-11-29). The page and its API endpoints are gone;
+	// only the menu row, its role grants and its translation remain in old DBs.
+	// Permission buttons (system:cache:manage) are soft-deleted by the startup
+	// route sync, so no explicit button cleanup is needed here.
+	`DELETE FROM sys_role_menu WHERE menu_id IN (
+  SELECT id FROM sys_menu WHERE code = 'system_cache'
+)`,
+	`DELETE FROM sys_menu WHERE code = 'system_cache'`,
+	`DELETE FROM sys_translation WHERE code = 'menu.system_cache'`,
 }
 
 // seedStatements are idempotent DML. They run after bootstrap, under the same
@@ -1450,23 +1544,23 @@ SET name = '运维审计', route_name = 'Operations', route_path = '/operations'
 WHERE code = 'operations' AND deleted_at IS NULL
   AND (name <> '运维审计' OR route_name <> 'Operations' OR route_path <> '/operations'
        OR redirect <> '/operations/online-users' OR icon <> 'lucide:shield' OR sort <> 50)`,
-	`UPDATE sys_translation SET entity_key = 'menu.operations', updated_at = NOW()
-WHERE entity_key IN ('menu.security', 'menu.ops')
+	`UPDATE sys_translation SET code = 'menu.operations', updated_at = NOW()
+WHERE code IN ('menu.security', 'menu.ops')
   AND NOT EXISTS (
-    SELECT 1 FROM sys_translation t WHERE t.entity_key = 'menu.operations' AND t.lang = sys_translation.lang AND t.tenant_id = sys_translation.tenant_id
+    SELECT 1 FROM sys_translation t WHERE t.code = 'menu.operations' AND t.lang = sys_translation.lang
   )`,
 	`UPDATE sys_translation SET value = 'Operations & Audit', updated_at = NOW()
-WHERE entity_key = 'menu.operations' AND lang = 'en' AND value <> 'Operations & Audit'`,
+WHERE code = 'menu.operations' AND lang = 'en' AND value <> 'Operations & Audit'`,
 	`UPDATE sys_translation SET value = 'System Management', updated_at = NOW()
-WHERE entity_key = 'menu.settings' AND lang = 'en' AND value IN ('Settings', 'System Settings')`,
+WHERE code = 'menu.settings' AND lang = 'en' AND value IN ('Settings', 'System Settings')`,
 	`UPDATE sys_translation SET value = 'Configuration', updated_at = NOW()
-WHERE entity_key = 'menu.system_config' AND lang = 'en' AND value IN ('Config Parameters', 'Parameters')`,
+WHERE code = 'menu.system_config' AND lang = 'en' AND value IN ('Config Parameters', 'Parameters')`,
 	`UPDATE sys_translation SET value = 'Plugins', updated_at = NOW()
-WHERE entity_key = 'menu.system_plugin' AND lang = 'en' AND value IN ('Plugin Center', 'Plugins Center')`,
-	`INSERT INTO sys_translation (entity_key, lang, value)
+WHERE code = 'menu.system_plugin' AND lang = 'en' AND value IN ('Plugin Center', 'Plugins Center')`,
+	`INSERT INTO sys_translation (code, lang, value)
 SELECT 'menu.operations', 'en', 'Operations & Audit'
 WHERE NOT EXISTS (
-  SELECT 1 FROM sys_translation t WHERE t.entity_key = 'menu.operations' AND t.lang = 'en'
+  SELECT 1 FROM sys_translation t WHERE t.code = 'menu.operations' AND t.lang = 'en'
 )`,
 	// Re-parent and re-path pages under 系统管理 / 运维审计.
 	`UPDATE sys_menu m
@@ -1511,12 +1605,6 @@ FROM sys_menu p
 WHERE m.code = 'system_job' AND m.deleted_at IS NULL
   AND p.code = 'operations' AND p.deleted_at IS NULL
   AND (m.parent_id <> p.id OR m.route_path <> '/operations/jobs' OR m.sort <> 54)`,
-	`UPDATE sys_menu m
-SET parent_id = p.id, route_path = '/operations/cache', sort = 55, updated_at = NOW()
-FROM sys_menu p
-WHERE m.code = 'system_cache' AND m.deleted_at IS NULL
-  AND p.code = 'operations' AND p.deleted_at IS NULL
-  AND (m.parent_id <> p.id OR m.route_path <> '/operations/cache' OR m.sort <> 55)`,
 	`INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
 SELECT 1, 1, id FROM sys_menu
 WHERE code = 'operations' AND deleted_at IS NULL
@@ -1534,7 +1622,7 @@ ON CONFLICT DO NOTHING`,
   'my_messages', 'system_file_recycle', 'system_storage',
   'system_token', 'system_error_log', 'system_webhook'
 )`,
-	`DELETE FROM sys_translation WHERE entity_key IN (
+	`DELETE FROM sys_translation WHERE code IN (
   'menu.messages', 'menu.files', 'menu.tools', 'menu.security', 'menu.ops',
   'menu.my_messages', 'menu.system_file_recycle', 'menu.system_storage',
   'menu.system_token', 'menu.system_error_log', 'menu.system_webhook'
@@ -1592,8 +1680,8 @@ WHERE NOT EXISTS (
   SELECT 1 FROM sys_dict_item i
   WHERE i.tenant_id = 1 AND i.dict_type_id = t.id AND i.value = v.value AND i.deleted_at IS NULL
 )`,
-	`INSERT INTO sys_translation (entity_key, lang, value)
-SELECT v.entity_key, 'en', v.value
+	`INSERT INTO sys_translation (code, lang, value)
+SELECT v.code, 'en', v.value
 FROM (VALUES
   ('dicttype.normal_disable', 'Status'),
   ('dicttype.yes_no', 'Yes/No'),
@@ -1609,10 +1697,10 @@ FROM (VALUES
   ('dict.priority.low', 'Low'),
   ('dict.priority.middle', 'Medium'),
   ('dict.priority.high', 'High')
-) AS v(entity_key, value)
+) AS v(code, value)
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_translation t
-  WHERE t.entity_key = v.entity_key AND t.lang = 'en'
+  WHERE t.code = v.code AND t.lang = 'en'
 )`,
 	// migrations/001_system_init.sql seeds rows with EXPLICIT ids, which leaves
 	// the owning sequence at its initial value. The first row created through

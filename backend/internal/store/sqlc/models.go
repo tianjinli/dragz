@@ -572,16 +572,31 @@ type SysTenantSubscription struct {
 	UpdatedBy     uint64          `json:"updated_by"`
 }
 
+type SysTranslateCache struct {
+	CacheKey   string    `json:"cache_key"`
+	SourceLang string    `json:"source_lang"`
+	TargetLang string    `json:"target_lang"`
+	SourceText string    `json:"source_text"`
+	ResultText string    `json:"result_text"`
+	Provider   string    `json:"provider"`
+	CreatedAt  time.Time `json:"created_at"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
 type SysTranslation struct {
 	ID        int64     `json:"id"`
-	TenantID  uint64    `json:"tenant_id"`
-	EntityKey string    `json:"entity_key"`
+	Code      string    `json:"code"`
 	Lang      string    `json:"lang"`
 	Value     string    `json:"value"`
 	CreatedAt time.Time `json:"created_at"`
 	CreatedBy uint64    `json:"created_by"`
 	UpdatedAt time.Time `json:"updated_at"`
 	UpdatedBy uint64    `json:"updated_by"`
+}
+
+type SysTranslationHiddenCode struct {
+	Code      string    `json:"code"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type SysUsageCounter struct {
@@ -649,7 +664,7 @@ type SysUserRole struct {
 }
 
 type VPresetEntity struct {
-	EntityKey interface{} `json:"entity_key"`
+	Code      interface{} `json:"code"`
 	Source    string      `json:"source"`
 	UpdatedAt time.Time   `json:"updated_at"`
 }

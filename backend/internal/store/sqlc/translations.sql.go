@@ -12,22 +12,36 @@ import (
 	"github.com/lib/pq"
 )
 
-const countTranslationRows = `-- name: CountTranslationRows :one
-WITH visible AS (
-  SELECT DISTINCT ON (entity_key, lang) entity_key, lang, value
-  FROM sys_translation
-  WHERE tenant_id IN (0, COALESCE(app_current_tenant_id(), 0))
-  ORDER BY entity_key, lang, tenant_id DESC
+const countPresetEntities = `-- name: CountPresetEntities :one
+SELECT count(*)::bigint
+FROM v_preset_entity e
+WHERE NOT EXISTS (
+  SELECT 1 FROM sys_translation_hidden_code h WHERE h.code = e.code
 )
+`
+
+// The denominator of the completion ratio PresetTranslationStats reports.
+// Hidden codes are excluded so the ratio matches the rows the page shows.
+func (q *Queries) CountPresetEntities(ctx context.Context) (uint64, error) {
+	row := q.db.QueryRowContext(ctx, countPresetEntities)
+	var column_1 uint64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countTranslationRows = `-- name: CountTranslationRows :one
 SELECT count(*)
-FROM visible v
-JOIN v_preset_entity e ON e.entity_key = v.entity_key
-WHERE ($1::text = '' OR v.lang = $1)
+FROM sys_translation t
+JOIN v_preset_entity e ON e.code = t.code
+WHERE NOT EXISTS (
+    SELECT 1 FROM sys_translation_hidden_code h WHERE h.code = t.code
+  )
+  AND ($1::text = '' OR t.lang = $1)
   AND (
     $2::text = ''
-    OR v.entity_key ILIKE $2::text
+    OR t.code ILIKE $2::text
     OR e.source ILIKE $2::text
-    OR v.value ILIKE $2::text
+    OR t.value ILIKE $2::text
   )
 `
 
@@ -44,26 +58,25 @@ func (q *Queries) CountTranslationRows(ctx context.Context, arg CountTranslation
 }
 
 const createTranslation = `-- name: CreateTranslation :exec
-INSERT INTO sys_translation (tenant_id, entity_key, lang, value, created_by, updated_by)
-VALUES (COALESCE(app_current_tenant_id(), 0), $1, $2, $3, $4, $4)
-ON CONFLICT (tenant_id, entity_key, lang) DO UPDATE
+INSERT INTO sys_translation (code, lang, value, created_by, updated_by)
+VALUES ($1, $2, $3, $4, $4)
+ON CONFLICT (code, lang) DO UPDATE
 SET value = EXCLUDED.value, updated_at = NOW(), updated_by = EXCLUDED.updated_by
 `
 
 type CreateTranslationParams struct {
-	EntityKey string `json:"entity_key"`
+	Code      string `json:"code"`
 	Lang      string `json:"lang"`
 	Value     string `json:"value"`
 	CreatedBy uint64 `json:"created_by"`
 }
 
 // Administrator-created translation; a conflict refreshes the value so the
-// create form is safe to retry. The row belongs to the caller's tenant
-// (platform 0 when no tenant session is set, e.g. during bootstrap).
-// created_by survives the conflict: the row still belongs to its first author.
+// create form is safe to retry. Translations are global: one row per
+// (code, lang).
 func (q *Queries) CreateTranslation(ctx context.Context, arg CreateTranslationParams) error {
 	_, err := q.db.ExecContext(ctx, createTranslation,
-		arg.EntityKey,
+		arg.Code,
 		arg.Lang,
 		arg.Value,
 		arg.CreatedBy,
@@ -73,22 +86,20 @@ func (q *Queries) CreateTranslation(ctx context.Context, arg CreateTranslationPa
 
 const deleteTranslation = `-- name: DeleteTranslation :execrows
 DELETE FROM sys_translation
-WHERE entity_key = $1 AND lang = $2
-  AND tenant_id = COALESCE(app_current_tenant_id(), 0)
+WHERE code = $1 AND lang = $2
 `
 
 type DeleteTranslationParams struct {
-	EntityKey string `json:"entity_key"`
-	Lang      string `json:"lang"`
+	Code string `json:"code"`
+	Lang string `json:"lang"`
 }
 
 // Drops one entity's translation in one language. The count is returned so a
-// delete addressed by entity_key can answer 404 instead of "ok" for a row that
-// does not exist; the save path ignores it, because clearing an already-empty
-// language is a normal save, not an error. Scoped to the caller's own rows, so
-// a tenant cannot erase the platform default it inherits.
+// delete addressed by code can answer 404 instead of "ok" for a row that does
+// not exist; the save path ignores it, because clearing an already-empty
+// language is a normal save.
 func (q *Queries) DeleteTranslation(ctx context.Context, arg DeleteTranslationParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteTranslation, arg.EntityKey, arg.Lang)
+	result, err := q.db.ExecContext(ctx, deleteTranslation, arg.Code, arg.Lang)
 	if err != nil {
 		return 0, err
 	}
@@ -96,16 +107,40 @@ func (q *Queries) DeleteTranslation(ctx context.Context, arg DeleteTranslationPa
 }
 
 const deleteTranslationByID = `-- name: DeleteTranslationByID :execrows
-DELETE FROM sys_translation
-WHERE id = $1
-  AND tenant_id = COALESCE(app_current_tenant_id(), 0)
+DELETE FROM sys_translation WHERE id = $1
 `
 
-// Clearing a text deletes its record, so the row count is what tells an edit
-// apart from a no-op: zero means the record was already gone — or that it is a
-// platform default the caller may not remove.
+// Clearing a text deletes its record, so the row count tells an edit apart from
+// a no-op: zero means the record was already gone.
 func (q *Queries) DeleteTranslationByID(ctx context.Context, id int64) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteTranslationByID, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteTranslationsForEntity = `-- name: DeleteTranslationsForEntity :execrows
+DELETE FROM sys_translation
+WHERE code = $1
+   OR code IN (
+        $1 || '.zh',
+        $1 || '.zh-CN',
+        $1 || '.zhCN',
+        $1 || '.zh-Hans',
+        $1 || '.zh-Hant',
+        $1 || '.zh-TW'
+      )
+`
+
+// Drops every translation of one entity, whatever language it was filed under.
+// The management page lists one row per entity rather than one row per
+// language, so its delete action must not leave other languages behind —
+// including Chinese locales (zh, zh-CN, zhCN, zh-Hans, zh-TW) and copies that
+// kept the locale in the code itself. Codes no longer registered in pkg/i18n
+// go too.
+func (q *Queries) DeleteTranslationsForEntity(ctx context.Context, code string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteTranslationsForEntity, code)
 	if err != nil {
 		return 0, err
 	}
@@ -139,16 +174,45 @@ func (q *Queries) GetPresetSourceRow(ctx context.Context, arg GetPresetSourceRow
 	return i, err
 }
 
+const getPresetSourceText = `-- name: GetPresetSourceText :one
+SELECT source::text AS source
+FROM v_preset_entity
+WHERE code = $1
+`
+
+// The source text one entity key currently has, straight from the catalog.
+// A key that is not (or no longer) in v_preset_entity answers no rows, and the
+// caller leaves the hash-free write alone.
+func (q *Queries) GetPresetSourceText(ctx context.Context, code interface{}) (string, error) {
+	row := q.db.QueryRowContext(ctx, getPresetSourceText, code)
+	var source string
+	err := row.Scan(&source)
+	return source, err
+}
+
+const getTranslateCache = `-- name: GetTranslateCache :one
+
+SELECT result_text FROM sys_translate_cache
+WHERE cache_key = $1 AND expires_at > NOW()
+`
+
+// ---- persistent machine-translation cache (sys_translate_cache) ------------
+func (q *Queries) GetTranslateCache(ctx context.Context, cacheKey string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getTranslateCache, cacheKey)
+	var result_text string
+	err := row.Scan(&result_text)
+	return result_text, err
+}
+
 const getTranslationByID = `-- name: GetTranslationByID :one
-SELECT id, tenant_id, entity_key, lang, value FROM sys_translation WHERE id = $1
+SELECT id, code::text AS code, lang, value FROM sys_translation WHERE id = $1
 `
 
 type GetTranslationByIDRow struct {
-	ID        int64  `json:"id"`
-	TenantID  uint64 `json:"tenant_id"`
-	EntityKey string `json:"entity_key"`
-	Lang      string `json:"lang"`
-	Value     string `json:"value"`
+	ID    int64  `json:"id"`
+	Code  string `json:"code"`
+	Lang  string `json:"lang"`
+	Value string `json:"value"`
 }
 
 func (q *Queries) GetTranslationByID(ctx context.Context, id int64) (GetTranslationByIDRow, error) {
@@ -156,41 +220,117 @@ func (q *Queries) GetTranslationByID(ctx context.Context, id int64) (GetTranslat
 	var i GetTranslationByIDRow
 	err := row.Scan(
 		&i.ID,
-		&i.TenantID,
-		&i.EntityKey,
+		&i.Code,
 		&i.Lang,
 		&i.Value,
 	)
 	return i, err
 }
 
+const hideTranslationCode = `-- name: HideTranslationCode :exec
+INSERT INTO sys_translation_hidden_code (code)
+VALUES ($1)
+ON CONFLICT (code) DO NOTHING
+`
+
+// Deleting a code hides it from the management list without touching the
+// preset entity the Chinese source comes from. Repeated deletes are harmless.
+func (q *Queries) HideTranslationCode(ctx context.Context, code string) error {
+	_, err := q.db.ExecContext(ctx, hideTranslationCode, code)
+	return err
+}
+
+const listAllVisibleTranslations = `-- name: ListAllVisibleTranslations :many
+SELECT code::text AS code, value
+FROM sys_translation
+WHERE lang = $1
+  AND NOT EXISTS (
+    SELECT 1 FROM sys_translation_hidden_code h WHERE h.code = sys_translation.code
+  )
+`
+
+type ListAllVisibleTranslationsRow struct {
+	Code  string `json:"code"`
+	Value string `json:"value"`
+}
+
+// The whole set for one language, for the in-process translation cache
+// (store.translationCache). localizePreset reads a few hundred keys per
+// request; serving them from one cached map beats a keyed query each time.
+func (q *Queries) ListAllVisibleTranslations(ctx context.Context, lang string) ([]ListAllVisibleTranslationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAllVisibleTranslations, lang)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAllVisibleTranslationsRow{}
+	for rows.Next() {
+		var i ListAllVisibleTranslationsRow
+		if err := rows.Scan(&i.Code, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSourceEntities = `-- name: ListSourceEntities :many
-SELECT e.entity_key::text AS entity_key,
+SELECT e.code::text AS code,
        e.source::text AS source,
        e.source::text AS value,
        'zh'::text AS lang,
        e.updated_at,
-       (1000000000000000 + ROW_NUMBER() OVER (ORDER BY e.entity_key))::bigint AS id,
+       (1000000000000000 + ROW_NUMBER() OVER (ORDER BY e.code))::bigint AS id,
        COUNT(*) OVER ()::bigint AS total
 FROM v_preset_entity e
-WHERE ($1::text = ''
-       OR e.entity_key ILIKE $1::text
+WHERE NOT EXISTS (
+    SELECT 1 FROM sys_translation_hidden_code h WHERE h.code = e.code
+  )
+  AND ($1::text = ''
+       OR e.code ILIKE $1::text
        OR e.source ILIKE $1::text)
   AND ($2::text = ''
-       OR e.entity_key LIKE $2::text || '.%')
-ORDER BY e.entity_key
-LIMIT $4 OFFSET $3
+       OR e.code LIKE $2::text || '.%')
+  AND (
+    $3::text = 'all'
+    OR (
+      $3::text = 'translated'
+      AND EXISTS (
+        SELECT 1 FROM sys_translation t
+        WHERE t.code = e.code AND t.lang = $4::text
+          AND btrim(t.value) <> ''
+      )
+    )
+    OR (
+      $3::text = 'untranslated'
+      AND NOT EXISTS (
+        SELECT 1 FROM sys_translation t
+        WHERE t.code = e.code AND t.lang = $4::text
+          AND btrim(t.value) <> ''
+      )
+    )
+  )
+ORDER BY e.code
+LIMIT $6 OFFSET $5
 `
 
 type ListSourceEntitiesParams struct {
 	Keyword    string `json:"keyword"`
 	Namespace  string `json:"namespace"`
+	Status     string `json:"status"`
+	Lang       string `json:"lang"`
 	PageOffset int32  `json:"page_offset"`
 	PageSize   int32  `json:"page_size"`
 }
 
 type ListSourceEntitiesRow struct {
-	EntityKey string    `json:"entity_key"`
+	Code      string    `json:"code"`
 	Source    string    `json:"source"`
 	Value     string    `json:"value"`
 	Lang      string    `json:"lang"`
@@ -199,18 +339,19 @@ type ListSourceEntitiesRow struct {
 	Total     uint64    `json:"total"`
 }
 
-// The source-language side of the translation page: every preset entity with
-// the text its owning table holds, so Chinese is editable from the same page
-// instead of being read-only. The value column is the source text itself.
-// `id` is a display key only — a source edit is addressed by entity_key — so it
-// starts above anything sys_translation's sequence can reach, and an id that
-// leaks into a record delete hits no row at all. The window count lets one
-// query serve both the page and its total.
-// namespace filters by entity_key prefix (menu/perm/role/...); empty means all.
+// The translation page lists one row per preset entity: the Chinese text its
+// owning table holds plus a translation value per target language (joined in
+// store). `id` is a display key only — a source edit is addressed by entity
+// key. The window count serves both the page and its total, including the
+// status filter below. namespace filters by code prefix; empty means
+// all. status is all / translated / untranslated, evaluated against lang (the
+// primary target), so the total stays consistent with the visible page.
 func (q *Queries) ListSourceEntities(ctx context.Context, arg ListSourceEntitiesParams) ([]ListSourceEntitiesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listSourceEntities,
 		arg.Keyword,
 		arg.Namespace,
+		arg.Status,
+		arg.Lang,
 		arg.PageOffset,
 		arg.PageSize,
 	)
@@ -222,7 +363,7 @@ func (q *Queries) ListSourceEntities(ctx context.Context, arg ListSourceEntities
 	for rows.Next() {
 		var i ListSourceEntitiesRow
 		if err := rows.Scan(
-			&i.EntityKey,
+			&i.Code,
 			&i.Source,
 			&i.Value,
 			&i.Lang,
@@ -243,26 +384,66 @@ func (q *Queries) ListSourceEntities(ctx context.Context, arg ListSourceEntities
 	return items, nil
 }
 
+const listTranslationDetails = `-- name: ListTranslationDetails :many
+
+SELECT code::text AS code, value
+FROM sys_translation
+WHERE lang = $1 AND code = ANY($2::text[])
+`
+
+type ListTranslationDetailsParams struct {
+	Lang    string   `json:"lang"`
+	Column2 []string `json:"column_2"`
+}
+
+type ListTranslationDetailsRow struct {
+	Code  string `json:"code"`
+	Value string `json:"value"`
+}
+
+// ---- stats, orphan cleanup and caches (migrations 041, 043) ----------------
+// The stored value for one language, used for staleness-free lookups. There is
+// no source hash any more: the list shows the owning table's current Chinese
+// text next to the translation.
+func (q *Queries) ListTranslationDetails(ctx context.Context, arg ListTranslationDetailsParams) ([]ListTranslationDetailsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTranslationDetails, arg.Lang, pq.Array(arg.Column2))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTranslationDetailsRow{}
+	for rows.Next() {
+		var i ListTranslationDetailsRow
+		if err := rows.Scan(&i.Code, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTranslationRows = `-- name: ListTranslationRows :many
-WITH visible AS (
-  SELECT DISTINCT ON (entity_key, lang)
-         id, tenant_id, entity_key, lang, value, updated_at
-  FROM sys_translation
-  WHERE tenant_id IN (0, COALESCE(app_current_tenant_id(), 0))
-  ORDER BY entity_key, lang, tenant_id DESC
-)
-SELECT v.id, v.tenant_id, v.entity_key::text AS entity_key,
-       e.source::text AS source, v.value, v.lang, v.updated_at
-FROM visible v
-JOIN v_preset_entity e ON e.entity_key = v.entity_key
-WHERE ($1::text = '' OR v.lang = $1)
+SELECT t.id, t.code::text AS code,
+       e.source::text AS source, t.value, t.lang, t.updated_at
+FROM sys_translation t
+JOIN v_preset_entity e ON e.code = t.code
+WHERE NOT EXISTS (
+    SELECT 1 FROM sys_translation_hidden_code h WHERE h.code = t.code
+  )
+  AND ($1::text = '' OR t.lang = $1)
   AND (
     $2::text = ''
-    OR v.entity_key ILIKE $2::text
+    OR t.code ILIKE $2::text
     OR e.source ILIKE $2::text
-    OR v.value ILIKE $2::text
+    OR t.value ILIKE $2::text
   )
-ORDER BY v.entity_key, v.lang
+ORDER BY t.code, t.lang
 LIMIT $4 OFFSET $3
 `
 
@@ -275,23 +456,15 @@ type ListTranslationRowsParams struct {
 
 type ListTranslationRowsRow struct {
 	ID        int64     `json:"id"`
-	TenantID  uint64    `json:"tenant_id"`
-	EntityKey string    `json:"entity_key"`
+	Code      string    `json:"code"`
 	Source    string    `json:"source"`
 	Value     string    `json:"value"`
 	Lang      string    `json:"lang"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// Paged translation records with their Chinese source text, for the
-// translation management page. Only rows that exist are listed; entities
-// without a translation show up in ListUntranslatedEntities instead.
-// Every row is validated against v_preset_entity, the single catalog of
-// translatable preset entities (see schema/tables.sql).
-// visible collapses the two scopes: the caller's row wins over the platform
-// default for the same (entity_key, lang). tenant_id is returned so the page
-// can mark inherited rows and refuse to delete a platform default from a
-// tenant session.
+// Translation records joined to their Chinese source, for clients that still
+// read one language at a time. Every row is validated against v_preset_entity.
 func (q *Queries) ListTranslationRows(ctx context.Context, arg ListTranslationRowsParams) ([]ListTranslationRowsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTranslationRows,
 		arg.Lang,
@@ -308,8 +481,7 @@ func (q *Queries) ListTranslationRows(ctx context.Context, arg ListTranslationRo
 		var i ListTranslationRowsRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.TenantID,
-			&i.EntityKey,
+			&i.Code,
 			&i.Source,
 			&i.Value,
 			&i.Lang,
@@ -329,11 +501,9 @@ func (q *Queries) ListTranslationRows(ctx context.Context, arg ListTranslationRo
 }
 
 const listTranslationsByKey = `-- name: ListTranslationsByKey :many
-SELECT DISTINCT ON (entity_key) entity_key, value
+SELECT code::text AS code, value
 FROM sys_translation
-WHERE lang = $1 AND entity_key = ANY($2::text[])
-  AND tenant_id IN (0, COALESCE(app_current_tenant_id(), 0))
-ORDER BY entity_key, tenant_id DESC
+WHERE lang = $1 AND code = ANY($2::text[])
 `
 
 type ListTranslationsByKeyParams struct {
@@ -342,16 +512,12 @@ type ListTranslationsByKeyParams struct {
 }
 
 type ListTranslationsByKeyRow struct {
-	EntityKey string `json:"entity_key"`
-	Value     string `json:"value"`
+	Code  string `json:"code"`
+	Value string `json:"value"`
 }
 
-// A tenant row overrides the platform default (tenant_id 0) for the same
-// (entity_key, lang). DISTINCT ON keeps the highest tenant_id, which is the
-// caller's own row whenever one exists.
-// The scope predicate repeats what the RLS policy enforces. It is deliberate:
-// a connection made as a SUPERUSER or BYPASSRLS role silently disables the
-// policy, and then "highest tenant_id" would hand one tenant another's label.
+// Runtime lookups: one row per (code, lang). Translations are global —
+// there is no scope or inherited copy to collapse.
 func (q *Queries) ListTranslationsByKey(ctx context.Context, arg ListTranslationsByKeyParams) ([]ListTranslationsByKeyRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTranslationsByKey, arg.Lang, pq.Array(arg.Column2))
 	if err != nil {
@@ -361,7 +527,7 @@ func (q *Queries) ListTranslationsByKey(ctx context.Context, arg ListTranslation
 	items := []ListTranslationsByKeyRow{}
 	for rows.Next() {
 		var i ListTranslationsByKeyRow
-		if err := rows.Scan(&i.EntityKey, &i.Value); err != nil {
+		if err := rows.Scan(&i.Code, &i.Value); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -376,15 +542,17 @@ func (q *Queries) ListTranslationsByKey(ctx context.Context, arg ListTranslation
 }
 
 const listUntranslatedEntities = `-- name: ListUntranslatedEntities :many
-SELECT e.entity_key::text AS entity_key, e.source::text AS source
+SELECT e.code::text AS code,
+       CASE WHEN EXISTS (
+         SELECT 1 FROM sys_translation_hidden_code h WHERE h.code = e.code
+       ) THEN ''::text ELSE e.source::text END AS source
 FROM v_preset_entity e
 WHERE NOT EXISTS (
     SELECT 1 FROM sys_translation t
-    WHERE t.entity_key = e.entity_key AND t.lang = $1
-      AND t.tenant_id IN (0, COALESCE(app_current_tenant_id(), 0))
+    WHERE t.code = e.code AND t.lang = $1
   )
-  AND ($2::text = '' OR e.entity_key ILIKE $2::text OR e.source ILIKE $2::text)
-ORDER BY e.entity_key
+  AND ($2::text = '' OR e.code ILIKE $2::text OR e.source ILIKE $2::text)
+ORDER BY e.code
 LIMIT 200
 `
 
@@ -394,13 +562,16 @@ type ListUntranslatedEntitiesParams struct {
 }
 
 type ListUntranslatedEntitiesRow struct {
-	EntityKey string `json:"entity_key"`
-	Source    string `json:"source"`
+	Code   string `json:"code"`
+	Source string `json:"source"`
 }
 
 // Preset entities that have no translation in the given language; these are
-// the choices offered by the "new translation" form. A platform default counts
-// as translated — RLS has already narrowed the scan to the visible scopes.
+// the choices offered by the "new translation" form. A code deleted from the
+// page stays here on purpose: saving it again is how the operator restores
+// it to the list. Its old source text, however, is deliberately not offered:
+// deleting the row means the operator starts with a blank Chinese field
+// instead of silently carrying the pre-delete wording into the new record.
 func (q *Queries) ListUntranslatedEntities(ctx context.Context, arg ListUntranslatedEntitiesParams) ([]ListUntranslatedEntitiesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listUntranslatedEntities, arg.Lang, arg.Column2)
 	if err != nil {
@@ -410,7 +581,7 @@ func (q *Queries) ListUntranslatedEntities(ctx context.Context, arg ListUntransl
 	items := []ListUntranslatedEntitiesRow{}
 	for rows.Next() {
 		var i ListUntranslatedEntitiesRow
-		if err := rows.Scan(&i.EntityKey, &i.Source); err != nil {
+		if err := rows.Scan(&i.Code, &i.Source); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -424,35 +595,117 @@ func (q *Queries) ListUntranslatedEntities(ctx context.Context, arg ListUntransl
 	return items, nil
 }
 
-const platformTranslationExists = `-- name: PlatformTranslationExists :one
-SELECT id FROM sys_translation
-WHERE entity_key = $1 AND lang = $2 AND tenant_id = 0
+const presetTranslationStats = `-- name: PresetTranslationStats :many
+SELECT t.lang,
+       count(*)::bigint AS translated,
+       0::bigint AS stale
+FROM sys_translation t
+JOIN v_preset_entity e ON e.code = t.code
+WHERE NOT EXISTS (
+  SELECT 1 FROM sys_translation_hidden_code h WHERE h.code = t.code
+)
+GROUP BY t.lang
 `
 
-type PlatformTranslationExistsParams struct {
-	EntityKey string `json:"entity_key"`
-	Lang      string `json:"lang"`
+type PresetTranslationStatsRow struct {
+	Lang       string `json:"lang"`
+	Translated uint64 `json:"translated"`
+	Stale      uint64 `json:"stale"`
 }
 
-// Used after a delete matched no row: it tells "already gone" apart from
-// "inherited platform default", which the caller may not remove. The read
-// policy makes tenant 0 rows visible everywhere, so this answers for a tenant
-// session too.
-func (q *Queries) PlatformTranslationExists(ctx context.Context, arg PlatformTranslationExistsParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, platformTranslationExists, arg.EntityKey, arg.Lang)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
+// Per-language completion: how many preset entities have a translation. The
+// stale column stays at zero for API compatibility; source_hash is gone.
+func (q *Queries) PresetTranslationStats(ctx context.Context) ([]PresetTranslationStatsRow, error) {
+	rows, err := q.db.QueryContext(ctx, presetTranslationStats)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PresetTranslationStatsRow{}
+	for rows.Next() {
+		var i PresetTranslationStatsRow
+		if err := rows.Scan(&i.Lang, &i.Translated, &i.Stale); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pruneTranslateCache = `-- name: PruneTranslateCache :execrows
+DELETE FROM sys_translate_cache WHERE expires_at < NOW()
+`
+
+func (q *Queries) PruneTranslateCache(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneTranslateCache)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const purgeOrphanTranslations = `-- name: PurgeOrphanTranslations :execrows
+DELETE FROM sys_translation
+WHERE NOT EXISTS (
+  SELECT 1 FROM v_preset_entity e WHERE e.code = sys_translation.code
+)
+`
+
+// Orphans are invisible everywhere (every list joins v_preset_entity) but keep
+// occupying (code, lang) slots and the unique key. Translations are global,
+// so a purge clears them for the whole installation.
+func (q *Queries) PurgeOrphanTranslations(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, purgeOrphanTranslations)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const putTranslateCache = `-- name: PutTranslateCache :exec
+INSERT INTO sys_translate_cache
+  (cache_key, source_lang, target_lang, source_text, result_text, provider, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (cache_key) DO UPDATE
+SET result_text = EXCLUDED.result_text, provider = EXCLUDED.provider,
+    expires_at = EXCLUDED.expires_at
+`
+
+type PutTranslateCacheParams struct {
+	CacheKey   string    `json:"cache_key"`
+	SourceLang string    `json:"source_lang"`
+	TargetLang string    `json:"target_lang"`
+	SourceText string    `json:"source_text"`
+	ResultText string    `json:"result_text"`
+	Provider   string    `json:"provider"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
+func (q *Queries) PutTranslateCache(ctx context.Context, arg PutTranslateCacheParams) error {
+	_, err := q.db.ExecContext(ctx, putTranslateCache,
+		arg.CacheKey,
+		arg.SourceLang,
+		arg.TargetLang,
+		arg.SourceText,
+		arg.ResultText,
+		arg.Provider,
+		arg.ExpiresAt,
+	)
+	return err
 }
 
 const rekeyDictTranslationsByPrefix = `-- name: RekeyDictTranslationsByPrefix :execrows
-UPDATE sys_translation AS tr SET entity_key = $1 || substring(tr.entity_key from length($2)::int + 1), updated_at = NOW(), updated_by = $3
-WHERE left(tr.entity_key, length($2)::int) = $2
-  AND tr.tenant_id IN (0, COALESCE(app_current_tenant_id(), 0))
+UPDATE sys_translation AS tr SET code = $1 || substring(tr.code from length($2)::int + 1), updated_at = NOW(), updated_by = $3
+WHERE left(tr.code, length($2)::int) = $2
   AND NOT EXISTS (
     SELECT 1 FROM sys_translation occupied
-    WHERE occupied.tenant_id = tr.tenant_id
-      AND occupied.entity_key = $1 || substring(tr.entity_key from length($2)::int + 1)
+    WHERE occupied.code = $1 || substring(tr.code from length($2)::int + 1)
       AND occupied.lang = tr.lang
   )
 `
@@ -477,16 +730,14 @@ func (q *Queries) RekeyDictTranslationsByPrefix(ctx context.Context, arg RekeyDi
 }
 
 const rekeyTranslations = `-- name: RekeyTranslations :many
-UPDATE sys_translation AS tr SET entity_key = $1, updated_at = NOW(), updated_by = $2
-WHERE tr.entity_key = $3
-  AND tr.tenant_id IN (0, COALESCE(app_current_tenant_id(), 0))
+UPDATE sys_translation AS tr SET code = $1, updated_at = NOW(), updated_by = $2
+WHERE tr.code = $3
   AND NOT EXISTS (
     SELECT 1 FROM sys_translation occupied
-    WHERE occupied.tenant_id = tr.tenant_id
-      AND occupied.entity_key = $1
+    WHERE occupied.code = $1
       AND occupied.lang = tr.lang
   )
-RETURNING tr.entity_key
+RETURNING tr.code::text AS code
 `
 
 type RekeyTranslationsParams struct {
@@ -498,9 +749,8 @@ type RekeyTranslationsParams struct {
 // A translation record belongs to the entity, not to its code, so editing a
 // code carries the records over instead of orphaning them (an orphaned key is
 // invisible: every list joins v_preset_entity). Rows whose destination is
-// already taken are left alone rather than violating the tenant-scoped unique
-// key. The scope is part of the conflict test: the platform default and a
-// tenant override are separate rows that happen to share a key.
+// already taken are left alone rather than violating the unique (code,
+// lang) key.
 func (q *Queries) RekeyTranslations(ctx context.Context, arg RekeyTranslationsParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, rekeyTranslations, arg.NewKey, arg.Actor, arg.OldKey)
 	if err != nil {
@@ -509,11 +759,11 @@ func (q *Queries) RekeyTranslations(ctx context.Context, arg RekeyTranslationsPa
 	defer rows.Close()
 	items := []string{}
 	for rows.Next() {
-		var entity_key string
-		if err := rows.Scan(&entity_key); err != nil {
+		var code string
+		if err := rows.Scan(&code); err != nil {
 			return nil, err
 		}
-		items = append(items, entity_key)
+		items = append(items, code)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -632,7 +882,7 @@ type SetMenuSourceTextParams struct {
 // The source language lives in the owning table, so editing it on the
 // translation page updates that column. One query per namespace is what
 // store.(*AuthRepository).writeSourceText dispatches to; adding a translatable
-// entity means a UNION in v_preset_entity plus one of these and one case there.
+// entity means a UNION in v_preset_entity plus one case there.
 // Covers both menu.<code> and perm.<code>: sys_menu.code is unique across
 // pages and buttons, so one key addresses exactly one row.
 func (q *Queries) SetMenuSourceText(ctx context.Context, arg SetMenuSourceTextParams) (int64, error) {
@@ -746,30 +996,39 @@ func (q *Queries) SetStorageSourceText(ctx context.Context, arg SetStorageSource
 
 const translationExists = `-- name: TranslationExists :one
 SELECT id FROM sys_translation
-WHERE entity_key = $1 AND lang = $2
-  AND tenant_id = COALESCE(app_current_tenant_id(), 0)
+WHERE code = $1 AND lang = $2
 `
 
 type TranslationExistsParams struct {
-	EntityKey string `json:"entity_key"`
-	Lang      string `json:"lang"`
+	Code string `json:"code"`
+	Lang string `json:"lang"`
 }
 
-// Reports the id already occupying (entity_key, lang) in the caller's scope,
-// so an edit can explain the collision instead of hitting the unique
-// constraint.
+// Reports the id already occupying (code, lang), so an edit can explain the
+// collision instead of hitting the unique constraint.
 func (q *Queries) TranslationExists(ctx context.Context, arg TranslationExistsParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, translationExists, arg.EntityKey, arg.Lang)
+	row := q.db.QueryRowContext(ctx, translationExists, arg.Code, arg.Lang)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const unhideTranslationCode = `-- name: UnhideTranslationCode :exec
+DELETE FROM sys_translation_hidden_code
+WHERE code = $1
+`
+
+// Saving a translation for a hidden code is an explicit restore: the code
+// returns to the list at the moment it has a translation again.
+func (q *Queries) UnhideTranslationCode(ctx context.Context, code string) error {
+	_, err := q.db.ExecContext(ctx, unhideTranslationCode, code)
+	return err
 }
 
 const updateTranslation = `-- name: UpdateTranslation :execrows
 UPDATE sys_translation
 SET lang = $2, value = $3, updated_at = NOW(), updated_by = $4
 WHERE id = $1
-  AND tenant_id = COALESCE(app_current_tenant_id(), 0)
 `
 
 type UpdateTranslationParams struct {
@@ -779,13 +1038,9 @@ type UpdateTranslationParams struct {
 	UpdatedBy uint64 `json:"updated_by"`
 }
 
-// Edits write straight through to sys_translation: every reader (sidebar,
-// role grants, menu management, ...) picks the new value up immediately. The
-// language can change too, so a record filed under the wrong language is a
-// simple edit; the caller checks (entity_key, lang) is still free first.
-// A platform default (tenant 0) is never rewritten from a tenant session: the
-// store copies it into a tenant override instead, and this predicate is the
-// second line of defence.
+// Edits write straight through to sys_translation: every reader picks the new
+// value up immediately. The language can change too; the caller checks that
+// (code, lang) is still free first.
 func (q *Queries) UpdateTranslation(ctx context.Context, arg UpdateTranslationParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateTranslation,
 		arg.ID,
@@ -800,21 +1055,20 @@ func (q *Queries) UpdateTranslation(ctx context.Context, arg UpdateTranslationPa
 }
 
 const upsertTranslationIfAbsent = `-- name: UpsertTranslationIfAbsent :exec
-INSERT INTO sys_translation (tenant_id, entity_key, lang, value)
-VALUES (COALESCE(app_current_tenant_id(), 0), $1, $2, $3)
-ON CONFLICT (tenant_id, entity_key, lang) DO NOTHING
+INSERT INTO sys_translation (code, lang, value)
+VALUES ($1, $2, $3)
+ON CONFLICT (code, lang) DO NOTHING
 `
 
 type UpsertTranslationIfAbsentParams struct {
-	EntityKey string `json:"entity_key"`
-	Lang      string `json:"lang"`
-	Value     string `json:"value"`
+	Code  string `json:"code"`
+	Lang  string `json:"lang"`
+	Value string `json:"value"`
 }
 
-// Seed-time insert only: an administrator-edited translation (or one written
-// by a previous run) must never be clobbered by the compiled-in default.
-// Bootstrap runs without a session tenant, so the platform row (0) is written.
+// Seed-time insert only: an administrator-edited translation must never be
+// clobbered by the compiled-in default.
 func (q *Queries) UpsertTranslationIfAbsent(ctx context.Context, arg UpsertTranslationIfAbsentParams) error {
-	_, err := q.db.ExecContext(ctx, upsertTranslationIfAbsent, arg.EntityKey, arg.Lang, arg.Value)
+	_, err := q.db.ExecContext(ctx, upsertTranslationIfAbsent, arg.Code, arg.Lang, arg.Value)
 	return err
 }

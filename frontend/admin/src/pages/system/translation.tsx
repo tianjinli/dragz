@@ -1,195 +1,214 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { TranslationOutlined } from "@ant-design/icons";
-import { Button, Tag, Tooltip, Typography, message } from "antd";
-import { useTranslation } from "react-i18next";
-import { ResourceCrudPage } from "@/components/ResourceCrudPage";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import {
-  deleteTranslationApi,
+  ClearOutlined,
+  DownloadOutlined,
+  TranslationOutlined,
+  UploadOutlined,
+} from "@ant-design/icons";
+import {
+  Button,
+  Popconfirm,
+  Space,
+  Tabs,
+  Tag,
+  Tooltip,
+  Typography,
+  Upload,
+  message,
+} from "antd";
+import { useTranslation } from "react-i18next";
+import {
+  ResourceCrudPage,
+  type ColumnConfig,
+  type FieldConfig,
+} from "@/components/ResourceCrudPage";
+import { hasAccessByCodes } from "@/stores/access";
+import {
+  deleteTranslationByCodeApi,
+  exportTranslationsApi,
+  importTranslationsApi,
   listTranslationCandidatesApi,
+  purgeOrphansApi,
   translatePresetTextApi,
 } from "@/api/system";
 
 /**
- * Translation management: one row per preset entity, Chinese source and the
- * primary target language side by side, both editable in the same save.
+ * Translation management: one row per preset entity, identified by its code,
+ * with the Chinese source from the owning table and the English value from
+ * sys_translation alongside it.
  *
- * Scope is preset data only — menu / permission names and built-in dictionary
- * item labels. Dictionary types and other namespaces (roles, departments, …)
- * are not offered here. Interface copy is deliberately absent: buttons and
- * labels ship with the code as message packs, so changing them is a release,
- * not an admin action.
+ * The list API returns exactly code / zhCN / en. Rows are addressed by code —
+ * there is no synthetic numeric id — so both the edit form and the delete
+ * action use the business code. Deleting a row drops every translation filed
+ * under that code; the preset entity itself is never removed here.
  *
- * The page is deliberately independent of the interface language. It used to
- * list whichever language the operator was working in, which meant an English
- * UI showed the Chinese source as a read-only column and editing it required
- * switching the whole interface. Both halves are now always present: Chinese is
- * written back to the owning table, the target language to sys_translation, and
- * clearing the target deletes its record so the entity falls back to Chinese.
- *
- * Create and delete operate on translations, never on the preset data:
- *   - create picks an entity that has no translation yet (the form's list comes
- *     from the candidates endpoint) and then behaves exactly like an edit: the
- *     entity's Chinese text is filled in from the pick and both columns are
- *     saved in one request, so a new translation can also fix a source text
- *     that reads badly;
- *   - delete drops that English text, which is the same thing as clearing the
- *     field — the entity keeps its Chinese source and is never removed here.
- * That is why delete is greyed out on a row that has no translation to drop.
- *
- * The target column is machine-translated from the source while it is typed, so
- * an operator only writes the Chinese text. The result lands in the editable
- * column and can still be corrected; a hand-written value is never overwritten
- * by an answer that arrives afterwards. Saving before the translation returns is
- * safe too — the create endpoint fills a blank target itself — so a quick save
- * cannot store an empty translation by accident.
+ * Each text field carries a translate button that fills the other language.
+ * Translation is explicit only: typing never triggers a request, and results
+ * land in editable fields so the operator can correct them.
  */
-/**
- * Reads the text out of an onChange argument.
- * `FieldConfig.onChange` is called with whatever the wrapped control passes:
- * a Select hands over the picked value, an Input hands over the DOM event. The
- * source field is an Input, so the event is the common case here — reading it as
- * a string would translate "[object Object]".
- */
-function sourceTextOf(value: unknown): string {
-  if (typeof value === "string") return value;
-  const event = value as { target?: { value?: unknown } } | null | undefined;
-  const raw = event?.target?.value;
-  return typeof raw === "string" ? raw : "";
-}
+const ALL_LANGS = ["zhCN", "en"] as const;
 
-// Preset data is authored in Chinese and the page edits one target language next
-// to it; the endpoints resolve the same pair when a request leaves them out.
-const SOURCE_LANG = "zh";
-const TARGET_LANG = "en";
+/**
+ * Form fields use the list's column names (`zhCN`, `en`). The translate API
+ * speaks language codes (`zh`, `en`); `zhCN` is not one of them and the
+ * endpoint answers "unsupported language".
+ */
+const apiLang = (field: string) => (field === "zhCN" ? "zh" : field);
+
+const fieldKeyOf = (lang: string) => lang;
+
+const languageLabel = (lang: string, t: (key: string) => string) => {
+  const shortKey = `system.settings.translation.languages.${lang}`;
+  const short = t(shortKey);
+  if (short !== shortKey) return short;
+  const localeKey = `locale.${lang}-${lang.toUpperCase()}`;
+  const label = t(localeKey);
+  return label === localeKey ? lang : label;
+};
+
+type SetFieldValue = (name: string, value: unknown) => void;
+type GetFieldValue = (name: string) => unknown;
 
 export function TranslationPage() {
   const { t } = useTranslation();
-  // Chinese texts of the entities the create form is offering, so picking one
-  // can fill the source column without a second round trip.
+  // Chinese texts of the entities the create form offers, so picking one can
+  // fill the source column without a second round trip.
   const candidateSources = useRef(new Map<string, string>());
-  // Debounce handle for the automatic translation of the source text.
-  const translateTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Monotonic id: only the newest request may write the target column, so a
-  // slow answer for an earlier keystroke cannot overwrite a newer one.
+  // Monotonic id: only the newest answer may write the fields, so a slow reply
+  // to an earlier click cannot overwrite a newer one.
   const translateSeq = useRef(0);
-  // Set once the operator edits the target column by hand, so a translation
-  // that lands afterwards does not throw their wording away.
-  const manualTarget = useRef(false);
   // One warning per form session: a blocked service must not toast on every key.
   const warned = useRef(false);
-  // Which column's translate button is in flight, so only that button spins.
-  const [translating, setTranslating] = useState<"source" | "value" | null>(
-    null,
-  );
+  const [translatingField, setTranslatingField] = useState<string | null>(null);
+  // Bumped after import/purge so the list reloads without touching filters.
+  const [reloadToken, setReloadToken] = useState(0);
+  const canManage = hasAccessByCodes(["system:translation:manage"]);
 
-  useEffect(
-    () => () => {
-      if (translateTimer.current) clearTimeout(translateTimer.current);
-    },
-    [],
-  );
+  const namespaces = ["menu", "perm", "dict"] as const;
+  // 标识分组改为列表上方的 tab 切换，不再作为搜索条件
+  const [namespace, setNamespace] = useState("");
+
+  const handleExport = useCallback(() => {
+    // Keep the export scoped to the same group the list is showing.
+    void exportTranslationsApi(namespace ? { namespace } : undefined).catch(() => {
+      void message.error(t("system.settings.translation.exportFailed"));
+    });
+  }, [namespace, t]);
 
   /**
-   * Fills the target column from the Chinese source, so typing the source is the
-   * only input the operator has to give.
-   *
-   * Debounced because it runs per keystroke, and silent on failure: the column
-   * stays editable and saving reports a blank target on its own, which is a
-   * better prompt than a toast per character.
+   * Uploads the exported workbook. Returning false from `beforeUpload` keeps
+   * antd from doing its own POST — the request goes through the api client,
+   * which carries the auth token and unwraps the result.
    */
-  const scheduleTranslate = useCallback(
-    (text: string, setFieldValue: (name: string, value: unknown) => void) => {
-      if (translateTimer.current) clearTimeout(translateTimer.current);
+  const handleImport = useCallback(
+    (file: File) => {
+      void importTranslationsApi(file)
+        .then((result) => {
+          void message.success(
+            t("system.settings.translation.importResult", {
+              imported: result?.imported ?? 0,
+              skipped: result?.skipped ?? 0,
+            }),
+          );
+          setReloadToken((token) => token + 1);
+        })
+        .catch(() => {
+          void message.error(t("system.settings.translation.importFailed"));
+        });
+      return false;
+    },
+    [t],
+  );
+
+  const handlePurge = useCallback(() => {
+    void purgeOrphansApi()
+      .then((result) => {
+        void message.success(
+          t("system.settings.translation.purgeResult", {
+            removed: result?.removed ?? 0,
+          }),
+        );
+        setReloadToken((token) => token + 1);
+      })
+      .catch(() => {
+        void message.error(t("system.settings.translation.purgeFailed"));
+      });
+  }, [t]);
+
+  /** Translates one text into the other language, explicitly. */
+  const translateIntoFields = useCallback(
+    async (
+      fromLang: string,
+      text: string,
+      setFieldValue: SetFieldValue,
+      seq = ++translateSeq.current,
+    ) => {
       const trimmed = text.trim();
       if (!trimmed) return;
-      const seq = ++translateSeq.current;
-      translateTimer.current = setTimeout(() => {
-        void translatePresetTextApi({ text: trimmed })
-          .then((result) => {
-            if (seq !== translateSeq.current || manualTarget.current) return;
-            if (result?.text) setFieldValue("value", result.text);
-          })
-          .catch(() => {
+      const destinations = ALL_LANGS.filter((code) => code !== fromLang);
+      await Promise.all(
+        destinations.map(async (to) => {
+          try {
+            const result = await translatePresetTextApi({
+              text: trimmed,
+              source: apiLang(fromLang),
+              target: apiLang(to),
+            });
+            if (seq !== translateSeq.current) return;
+            if (!result?.text) return;
+            setFieldValue(fieldKeyOf(to), result.text);
+          } catch {
             if (seq !== translateSeq.current || warned.current) return;
             warned.current = true;
             void message.warning(
               t("system.settings.translation.autoTranslateFailed"),
             );
-          });
-      }, 400);
+          }
+        }),
+      );
     },
     [t],
   );
 
   /**
-   * The translate button each language column carries: it takes that column as
-   * the source and replaces the other one.
-   *
-   * The silent pass above only fills an empty target, which is right while
-   * typing but does nothing on an entity that already has a translation — the
-   * case an operator comes here to fix. A press is therefore explicit and always
-   * overwrites: it is the only way to ask "translate this again".
-   */
-  const translateInto = useCallback(
-    async (
-      from: "source" | "value",
-      getFieldValue: (name: string) => unknown,
-      setFieldValue: (name: string, value: unknown) => void,
-    ) => {
-      const text = String(getFieldValue(from) ?? "").trim();
-      if (!text) {
-        void message.warning(t("system.settings.translation.translateEmpty"));
-        return;
-      }
-      const into = from === "source" ? "value" : "source";
-      setTranslating(from);
-      try {
-        const result = await translatePresetTextApi({
-          text,
-          source: from === "source" ? SOURCE_LANG : TARGET_LANG,
-          target: from === "source" ? TARGET_LANG : SOURCE_LANG,
-        });
-        if (!result?.text) return;
-        setFieldValue(into, result.text);
-        if (into === "value") {
-          // A press counts as the operator's own wording: the debounced pass
-          // that runs after the next source edit must not undo it silently.
-          manualTarget.current = true;
-        }
-      } catch {
-        void message.error(t("system.settings.translation.autoTranslateFailed"));
-      } finally {
-        setTranslating(null);
-      }
-    },
-    [t],
-  );
-
-  /**
-   * The trailing control both language columns share: same button, same place,
-   * same behaviour. Only the tooltip differs, because the direction does — an
-   * operator who already has the English text can translate back into Chinese.
+   * The trailing control each language field carries: same icon and place in
+   * each field, with the direction in the tooltip (and the accessible name).
    */
   const translateButton = (
-    from: "source" | "value",
-    getFieldValue: (name: string) => unknown,
-    setFieldValue: (name: string, value: unknown) => void,
+    fromLang: string,
+    getFieldValue: GetFieldValue,
+    setFieldValue: SetFieldValue,
   ) => {
-    // Icon only: the field already says what it holds, and a label would eat
-    // the width the text itself needs. The direction moves into the tooltip,
-    // which doubles as the accessible name.
-    const label =
-      from === "source"
-        ? t("system.settings.translation.translateToTarget")
-        : t("system.settings.translation.translateToSource");
+    const label = t("system.settings.translation.translateAll", {
+      language: languageLabel(fromLang, t),
+    });
+    const field = fieldKeyOf(fromLang);
     return (
       <Tooltip title={label}>
         <Button
           aria-label={label}
           htmlType="button"
           icon={<TranslationOutlined />}
-          loading={translating === from}
-          onClick={() => void translateInto(from, getFieldValue, setFieldValue)}
+          loading={translatingField === field}
+          onClick={() => {
+            const text = String(getFieldValue(field) ?? "").trim();
+            if (!text) {
+              void message.warning(
+                t("system.settings.translation.translateEmpty"),
+              );
+              return;
+            }
+            warned.current = false;
+            setTranslatingField(field);
+            const seq = ++translateSeq.current;
+            void translateIntoFields(fromLang, text, setFieldValue, seq).finally(
+              () => {
+                // Only the newest click may clear the spinner; an earlier
+                // request finishing must not hide a later one still in flight.
+                if (seq === translateSeq.current) setTranslatingField(null);
+              },
+            );
+          }}
           size="small"
           type="text"
         />
@@ -197,169 +216,195 @@ export function TranslationPage() {
     );
   };
 
-  const namespaces = ["menu", "perm", "dict"] as const;
+  const iconAction = (
+    key: "export" | "import" | "purge",
+    icon: ReactNode,
+    onClick?: () => void,
+  ) => {
+    const label = t(`system.settings.translation.${key}`);
+    return (
+      <Tooltip title={label}>
+        <Button
+          aria-label={label}
+          htmlType="button"
+          icon={icon}
+          onClick={onClick}
+          type="text"
+        />
+      </Tooltip>
+    );
+  };
+
+  const namespaceTabs = (
+    <Tabs
+      activeKey={namespace || "all"}
+      items={[
+        { key: "all", label: t("system.settings.translation.allNamespaces") },
+        ...namespaces.map((value) => ({
+          key: value,
+          label: t(`system.settings.translation.namespaces.${value}`),
+        })),
+      ]}
+      onChange={(key) => setNamespace(key === "all" ? "" : key)}
+      size="small"
+      tabBarStyle={{ marginBottom: 0 }}
+    />
+  );
+
+  const columns: ColumnConfig[] = [
+    {
+      title: t("system.settings.translation.key"),
+      dataIndex: "code",
+      align: "left",
+      width: 320,
+      render: (value) => {
+        const code = String(value ?? "");
+        const dot = code.indexOf(".");
+        // A key without a namespace prefix is still shown; slicing at -1 would
+        // just chop the last character and invent a tag.
+        const prefix = dot > 0 ? code.slice(0, dot) : code;
+        return (
+          <>
+            {prefix ? <Tag>{prefix}</Tag> : null}
+            <Typography.Text type="secondary" style={{ fontSize: "0.75rem" }}>
+              {code}
+            </Typography.Text>
+          </>
+        );
+      },
+    },
+    {
+      title: t("system.settings.translation.languages.zhCN"),
+      dataIndex: "zhCN",
+      align: "left",
+      width: 320,
+      wrap: true,
+    },
+    {
+      title: languageLabel("en", t),
+      dataIndex: "en",
+      align: "left",
+      width: 320,
+      wrap: true,
+      render: (value) =>
+        value ? (
+          String(value)
+        ) : (
+          <Typography.Text type="secondary">
+            {t("system.settings.translation.untranslated")}
+          </Typography.Text>
+        ),
+    },
+  ];
+
+  const fields: FieldConfig[] = [
+    {
+      key: "code",
+      label: t("system.settings.translation.key"),
+      type: "input",
+      // On create the entity is picked from the ones still untranslated;
+      // afterwards the code identifies the row and is locked.
+      typeOnCreate: "select",
+      required: true,
+      remoteSearch: true,
+      disabledOnEdit: true,
+      placeholder: t("system.settings.translation.selectEntity"),
+      optionLoader: ({ editing, keyword }) => {
+        if (editing) return Promise.resolve([]);
+        return listTranslationCandidatesApi({ keyword }).then((items) => {
+          candidateSources.current = new Map(
+            items.map((item) => [item.code, item.source]),
+          );
+          return items.map((item) => ({
+            label: item.code,
+            value: item.code,
+          }));
+        });
+      },
+      // Picking an entity brings its Chinese text along; the English column is
+      // filled only when the operator presses a translate button.
+      onChange: (value, { setFieldValue }) => {
+        const source = candidateSources.current.get(String(value ?? ""));
+        if (source === undefined) return;
+        setFieldValue("zhCN", source);
+      },
+    },
+    {
+      key: "zhCN",
+      label: languageLabel("zhCN", t),
+      type: "input",
+      required: true,
+      suffix: ({ getFieldValue, setFieldValue }) =>
+        translateButton("zhCN", getFieldValue, setFieldValue),
+    },
+    {
+      key: "en",
+      label: languageLabel("en", t),
+      type: "input",
+      // Empty English clears the translation on save (entity falls back to
+      // Chinese). Requiring it would block editing Chinese alone, and would
+      // make "clear this translation" impossible from the drawer.
+      required: false,
+      suffix: ({ getFieldValue, setFieldValue }) =>
+        translateButton("en", getFieldValue, setFieldValue),
+    },
+  ];
 
   return (
     <ResourceCrudPage
       title={t("system.settings.translation.title")}
+      createTitle={t("system.settings.translation.createTitle")}
+      editTitle={t("system.settings.translation.editTitle")}
       endpoint="/system/translations"
       paged
       createCode="system:translation:manage"
       updateCode="system:translation:manage"
       deleteCode="system:translation:manage"
-      searchPlaceholder={t("system.settings.translation.searchPlaceholder")}
-      extraSearchFilters={[
-        {
-          key: "namespace",
-          label: t("system.settings.translation.namespace"),
-          placeholder: t("system.settings.translation.allNamespaces"),
-          options: namespaces.map((value) => ({
-            label: t(`system.settings.translation.namespaces.${value}`),
-            value,
-          })),
-        },
-      ]}
-      columns={[
-        {
-          title: t("system.settings.translation.key"),
-          dataIndex: "entityKey",
-          align: "left",
-          // Narrow enough to leave the text columns room; the key itself still
-          // truncates, the sentence columns are the ones that need the width.
-          width: 260,
-          render: (value) => {
-            const key = String(value ?? "");
-            const prefix = key.slice(0, key.indexOf("."));
-            return (
-              <>
-                <Tag>{prefix}</Tag>
-                <Typography.Text type="secondary" style={{ fontSize: '0.75rem' }}>
-                  {key}
-                </Typography.Text>
-              </>
-            );
-          },
-        },
-        {
-          title: t("system.settings.translation.source"),
-          dataIndex: "source",
-          align: "left",
-          // Both columns carry whole sentences; wrapping shows them in full
-          // instead of leaving a “…” that the reviewer has to hover to read.
-          wrap: true,
-        },
-        {
-          title: t("system.settings.translation.translation"),
-          dataIndex: "value",
-          align: "left",
-          wrap: true,
-          render: (value) =>
-            String(value ?? "") ? (
-              value as string
-            ) : (
-              <Typography.Text type="secondary">
-                {t("system.settings.translation.untranslated")}
-              </Typography.Text>
-            ),
-        },
-      ]}
-      fields={[
-        {
-          key: "entityKey",
-          label: t("system.settings.translation.key"),
-          type: "input",
-          // On create the entity is picked from the ones still untranslated;
-          // afterwards the key identifies the row and is locked.
-          typeOnCreate: "select",
-          required: true,
-          remoteSearch: true,
-          disabledOnEdit: true,
-          placeholder: t("system.settings.translation.selectEntity"),
-          optionLoader: ({ editing, keyword }) => {
-            if (editing) return Promise.resolve([]);
-            return listTranslationCandidatesApi({ keyword }).then((items) => {
-              candidateSources.current = new Map(
-                items.map((item) => [item.entityKey, item.source]),
-              );
-              // Only the key is listed: the source text has a column of its own
-              // in the form, and repeating it in the option made the list hard
-              // to scan for the identifier an operator came here with.
-              return items.map((item) => ({
-                label: item.entityKey,
-                value: item.entityKey,
-              }));
-            });
-          },
-          // Picking an entity brings its Chinese text along and translates it,
-          // so the create form submits both columns without the operator typing
-          // the target language.
-          onChange: (value, { setFieldValue }) => {
-            const source = candidateSources.current.get(String(value ?? ""));
-            if (source === undefined) return;
-            setFieldValue("source", source);
-            manualTarget.current = false;
-            scheduleTranslate(source, setFieldValue);
-          },
-        },
-        {
-          key: "source",
-          label: t("system.settings.translation.source"),
-          type: "input",
-          required: true,
-          placeholder: t("system.settings.translation.valuePlaceholderSource"),
-          // The button sits in the Chinese column and fills the English one, so a
-          // text that is already translated can be re-translated on demand.
-          suffix: ({ getFieldValue, setFieldValue }) =>
-            translateButton("source", getFieldValue, setFieldValue),
-          // Every edit of the source re-translates, which also resets the
-          // "operator typed the target" guard: a new source means the old
-          // translation belongs to text that no longer exists.
-          onChange: (value, { setFieldValue }) => {
-            manualTarget.current = false;
-            warned.current = false;
-            scheduleTranslate(sourceTextOf(value), setFieldValue);
-          },
-        },
-        {
-          key: "value",
-          label: t("system.settings.translation.translation"),
-          type: "input",
-          placeholder: t("system.settings.translation.valuePlaceholder"),
-          // Same control as the Chinese column, mirrored: an operator who has the
-          // English text can translate it back into Chinese.
-          suffix: ({ getFieldValue, setFieldValue }) =>
-            translateButton("value", getFieldValue, setFieldValue),
-          // Typing here wins over the automatic translation.
-          onChange: () => {
-            manualTarget.current = true;
-          },
-          // Required when adding a translation; on edit an empty value is
-          // meaningful — it deletes the record and falls back to Chinese.
-          rules: ({ editing }) =>
-            editing
-              ? []
-              : [
-                  {
-                    required: true,
-                    whitespace: true,
-                    message: t("crud.requiredField", {
-                      label: t("system.settings.translation.translation"),
-                    }),
-                  },
-                ],
-        },
-      ]}
-      // Create and edit submit the same shape: both columns, one save. `source`
-      // being present is what tells the backend this is a two-column save.
-      mapSubmitValues={(values) => ({
-        entityKey: values.entityKey,
-        source: values.source ?? "",
-        value: values.value ?? "",
-      })}
-      deleteDisabled={(record) => !String(record.value ?? "").trim()}
-      onDelete={(record) =>
-        deleteTranslationApi(record.id, String(record.entityKey))
+      searchMode="none"
+      extraQuery={namespace ? { namespace } : undefined}
+      headerTabs={namespaceTabs}
+      reloadToken={reloadToken}
+      rowKey="code"
+      toolbarExtra={
+        <Space size={8} wrap>
+          {iconAction("export", <DownloadOutlined />, handleExport)}
+          {canManage ? (
+            <Upload
+              accept=".xlsx"
+              showUploadList={false}
+              beforeUpload={handleImport}
+            >
+              {iconAction("import", <UploadOutlined />)}
+            </Upload>
+          ) : null}
+          {canManage ? (
+            <Popconfirm
+              title={t("system.settings.translation.purgeConfirm")}
+              okText={t("common.confirm")}
+              cancelText={t("common.cancel")}
+              onConfirm={handlePurge}
+            >
+              {iconAction("purge", <ClearOutlined />)}
+            </Popconfirm>
+          ) : null}
+        </Space>
       }
+      columns={columns}
+      fields={fields}
+      mapRecordValues={(values, record) => ({
+        ...values,
+        code: String(record.code ?? ""),
+        zhCN: String(record.zhCN ?? ""),
+        en: String(record.en ?? ""),
+      })}
+      // The save API speaks code/source/values, matching the list response.
+      mapSubmitValues={(values) => ({
+        code: values.code,
+        source: values.zhCN ?? "",
+        values: { en: String(values.en ?? "") },
+      })}
+      rowLabel={(record) => String(record.code ?? "")}
+      onDelete={(record) => deleteTranslationByCodeApi(String(record.code ?? ""))}
     />
   );
 }

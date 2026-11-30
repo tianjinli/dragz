@@ -81,10 +81,10 @@ func TestSyncPermissionMenusRevivesRetiredButtonsAgainstPostgres(t *testing.T) {
 		   PRIMARY KEY (role_id, menu_id)
 		 )`,
 		`CREATE TABLE sys_translation (
-		   entity_key VARCHAR(191) NOT NULL,
+		   code VARCHAR(191) NOT NULL,
 		   lang VARCHAR(16) NOT NULL,
 		   value TEXT NOT NULL,
-		   PRIMARY KEY (entity_key, lang)
+		   PRIMARY KEY (code, lang)
 		 )`,
 		`INSERT INTO sys_menu (parent_id, type, name, code) VALUES (0, 'page', '用户管理', 'system_user')`,
 	} {

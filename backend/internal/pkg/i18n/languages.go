@@ -31,13 +31,40 @@ func TargetLanguage() string {
 	return targetLanguages[0]
 }
 
+// TargetLanguages lists every language preset data can be translated into, in
+// registration order. A copy: callers (the translation page's language picker)
+// must not be able to rewrite the registry.
+func TargetLanguages() []string {
+	out := make([]string, len(targetLanguages))
+	copy(out, targetLanguages)
+	return out
+}
+
 // baseTag lowercases a BCP-47 tag and keeps the primary subtag: "en-US" -> "en".
+//
+// The translation page's Chinese column is named zhCN (the list field), which
+// has no hyphen. A lower-to-upper boundary is the same split as "-" / "_", so
+// zhCN and enUS resolve to zh and en instead of being rejected as unknown.
 func baseTag(tag string) string {
-	tag = strings.ToLower(strings.TrimSpace(tag))
-	if index := strings.IndexAny(tag, "-_"); index >= 0 {
-		tag = tag[:index]
+	raw := strings.TrimSpace(tag)
+	lower := strings.ToLower(raw)
+	if index := strings.IndexAny(lower, "-_"); index >= 0 {
+		return lower[:index]
 	}
-	return tag
+	for i := 1; i < len(raw); i++ {
+		prev, cur := raw[i-1], raw[i]
+		if prev >= 'a' && prev <= 'z' && cur >= 'A' && cur <= 'Z' {
+			return strings.ToLower(raw[:i])
+		}
+	}
+	// The same tags with the capital boundary already lost (zhcn, enus).
+	switch lower {
+	case "zhcn", "zhhans", "zhtw", "zhhant":
+		return SourceLanguage
+	case "enus", "engb":
+		return "en"
+	}
+	return lower
 }
 
 // IsTarget reports whether code is a language preset data can be translated

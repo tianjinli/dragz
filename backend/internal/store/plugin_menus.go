@@ -279,9 +279,9 @@ func revivePluginMenu(ctx context.Context, tx *Tx, id uint64, node menuperm.Menu
 	// seed it again, still absent-on-conflict.
 	if node.NameEn != "" && node.NameEn != node.Name {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO sys_translation (entity_key, lang, value)
+			`INSERT INTO sys_translation (code, lang, value)
 			 VALUES ($1, 'en', $2)
-			 ON CONFLICT (tenant_id, entity_key, lang) DO NOTHING`,
+			 ON CONFLICT (code, lang) DO NOTHING`,
 			"menu."+node.Code, node.NameEn,
 		); err != nil {
 			return fmt.Errorf("seed translation %q: %w", node.Code, err)
@@ -325,9 +325,9 @@ func insertPluginMenu(ctx context.Context, tx *Tx, node menuperm.MenuNode) (uint
 	// so an administrator-edited translation is never clobbered.
 	if node.NameEn != "" && node.NameEn != node.Name {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO sys_translation (entity_key, lang, value)
+			`INSERT INTO sys_translation (code, lang, value)
 			 VALUES ($1, 'en', $2)
-			 ON CONFLICT (tenant_id, entity_key, lang) DO NOTHING`,
+			 ON CONFLICT (code, lang) DO NOTHING`,
 			"menu."+node.Code, node.NameEn,
 		); err != nil {
 			return 0, fmt.Errorf("seed translation %q: %w", node.Code, err)

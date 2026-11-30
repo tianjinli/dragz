@@ -19,6 +19,8 @@ package translate
 
 import (
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -78,11 +80,23 @@ type Result struct {
 	Cached bool
 }
 
+// Persistent is the durable half of the cache: sys_translate_cache behind
+// store.(*AuthRepository). The store owns the row lifetime (TTL, pruning);
+// this package only asks and offers. Errors are the caller's to swallow —
+// a cache that is briefly unreachable must not fail a translation.
+type Persistent interface {
+	// LookupTranslateCache returns the stored result for key, if unexpired.
+	LookupTranslateCache(ctx context.Context, key string) (string, bool)
+	// SaveTranslateCache stores one result under key for later reuse.
+	SaveTranslateCache(ctx context.Context, key, from, to, text, provider, result string) error
+}
+
 // Client tries providers in order and caches what they return.
 type Client struct {
-	providers []Provider
-	timeout   time.Duration
-	transport *http.Client
+	providers  []Provider
+	timeout    time.Duration
+	transport  *http.Client
+	persistent Persistent
 
 	mu    sync.Mutex
 	cache map[string]string
@@ -150,6 +164,38 @@ func (c *Client) Providers() []string {
 	return names
 }
 
+// SetPersistent installs the durable cache (sys_translate_cache). It is wired
+// once at startup; the accessor below keeps the race detector happy anyway.
+func (c *Client) SetPersistent(p Persistent) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.persistent = p
+}
+
+func (c *Client) persistentStore() Persistent {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.persistent
+}
+
+// persistentKey is the durable row's primary key: the md5 of the same
+// from|to|text triple the in-process cache keys on, so both halves agree on
+// identity and the column stays a fixed 32 chars regardless of text length.
+func persistentKey(from, to, text string) string {
+	sum := md5.Sum([]byte(from + "|" + to + "|" + text))
+	return hex.EncodeToString(sum[:])
+}
+
+// persistTranslation writes one result to the durable cache off the request
+// path. The request context is detached — it is canceled the moment the
+// handler returns — and bounded; failures are dropped, since a cache that is
+// briefly unreachable must not affect translations.
+func persistTranslation(reqCtx context.Context, p Persistent, from, to, text, provider, result string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(reqCtx), 5*time.Second)
+	defer cancel()
+	_ = p.SaveTranslateCache(ctx, persistentKey(from, to, text), from, to, text, provider, result)
+}
+
 // Translate returns text rendered in the target language.
 //
 // The returned error wraps ErrEmptyText, ErrTooLong or ErrUnavailable so the
@@ -166,6 +212,13 @@ func (c *Client) Translate(ctx context.Context, text, from, to string) (Result, 
 	key := from + "|" + to + "|" + trimmed
 	if cached, ok := c.cached(key); ok {
 		return Result{Provider: "cache", Text: cached, Cached: true}, nil
+	}
+	persistent := c.persistentStore()
+	if persistent != nil {
+		if stored, ok := persistent.LookupTranslateCache(ctx, persistentKey(from, to, trimmed)); ok {
+			c.store(key, stored)
+			return Result{Provider: "cache", Text: stored, Cached: true}, nil
+		}
 	}
 	if len(c.providers) == 0 {
 		return Result{}, ErrUnavailable
@@ -186,6 +239,9 @@ func (c *Client) Translate(ctx context.Context, text, from, to string) (Result, 
 			continue
 		}
 		c.store(key, out)
+		if persistent != nil {
+			go persistTranslation(ctx, persistent, from, to, trimmed, provider.Name(), out)
+		}
 		return Result{Provider: provider.Name(), Text: out}, nil
 	}
 	if lastErr == nil {

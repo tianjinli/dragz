@@ -45,10 +45,6 @@ UPDATE sys_menu
 SET route_path = '/operations/jobs', updated_at = NOW()
 WHERE code = 'system_job' AND deleted_at IS NULL AND route_path <> '/operations/jobs';
 
-UPDATE sys_menu
-SET route_path = '/operations/cache', updated_at = NOW()
-WHERE code = 'system_cache' AND deleted_at IS NULL AND route_path <> '/operations/cache';
-
 -- Move the English translation to the new key and refresh its text.
 UPDATE sys_translation
 SET entity_key = 'menu.operations', updated_at = NOW()
@@ -56,7 +52,6 @@ WHERE entity_key = 'menu.ops'
   AND NOT EXISTS (
     SELECT 1 FROM sys_translation t
     WHERE t.entity_key = 'menu.operations' AND t.lang = sys_translation.lang
-      AND t.tenant_id = sys_translation.tenant_id
   );
 
 UPDATE sys_translation

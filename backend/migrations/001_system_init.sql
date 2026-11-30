@@ -691,8 +691,7 @@ VALUES
   (51, 50, 'page', '在线用户', 'system_online', 'SystemOnline', '/operations/online-users', '/system/security/online-user', 'lucide:monitor-smartphone', 51, 1, 1, 1, 0, ''),
   (53, 50, 'page', '登录日志', 'system_login_log', 'SystemLoginLog', '/operations/login-logs', '/system/log/login', 'lucide:log-in', 52, 1, 1, 1, 0, ''),
   (54, 50, 'page', '操作日志', 'system_operation_log', 'SystemOperationLog', '/operations/operation-logs', '/system/log/operation', 'lucide:history', 53, 1, 1, 1, 0, ''),
-  (61, 50, 'page', '定时任务', 'system_job', 'SystemJob', '/operations/jobs', '/system/job/index', 'lucide:clock-3', 54, 1, 1, 1, 0, ''),
-  (63, 50, 'page', '缓存管理', 'system_cache', 'SystemCache', '/operations/cache', '/system/cache/index', 'lucide:database-zap', 55, 1, 1, 1, 0, '');
+  (61, 50, 'page', '定时任务', 'system_job', 'SystemJob', '/operations/jobs', '/system/job/index', 'lucide:clock-3', 54, 1, 1, 1, 0, '');
 
 -- Grant every menu to the built-in super_admin role. Permission buttons are
 -- created and granted by the startup sync (see store.SyncPermissionMenus).
@@ -721,7 +720,6 @@ INSERT INTO sys_translation (entity_key, lang, value) VALUES
   ('menu.system_login_log', 'en', 'Login Logs'),
   ('menu.system_operation_log', 'en', 'Operation Logs'),
   ('menu.system_job', 'en', 'Scheduled Jobs'),
-  ('menu.system_cache', 'en', 'Cache'),
   ('role.super_admin', 'en', 'Super Administrator'),
   ('role.super_admin.remark', 'en', 'Built-in role and cannot be deleted'),
   ('dept.root', 'en', 'Headquarters'),

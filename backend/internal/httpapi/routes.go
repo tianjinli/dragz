@@ -86,15 +86,25 @@ func Routes() []plugin.Route {
 		// ---- translations (preset-data localization) ----
 		{Method: http.MethodGet, Path: "/api/system/translations", Permission: "system:translation:query", Handler: listTranslationsHandler},
 		{Method: http.MethodGet, Path: "/api/system/translations/candidates", Permission: "system:translation:query", Handler: listUntranslatedEntitiesHandler},
+		// Language picker and completion bar for the translation page.
+		{Method: http.MethodGet, Path: "/api/system/translations/languages", Permission: "system:translation:query", Handler: translationLanguagesHandler},
+		{Method: http.MethodGet, Path: "/api/system/translations/export", Permission: "system:translation:query", Handler: exportTranslationsHandler},
 		{Method: http.MethodPost, Path: "/api/system/translations", Permission: "system:translation:manage", Handler: createTranslationHandler},
 		{Method: http.MethodPut, Path: "/api/system/translations/:id", Permission: "system:translation:manage", Handler: updateTranslationHandler},
 		{Method: http.MethodDelete, Path: "/api/system/translations/:id", Permission: "system:translation:manage", Handler: deleteTranslationHandler},
+		// Code-addressed delete for the management page: one row is one preset
+		// entity, so the whole translation set goes in one request.
+		{Method: http.MethodDelete, Path: "/api/system/translations/code/:code", Permission: "system:translation:manage", Handler: deleteTranslationByCodeHandler},
 		// Machine translation for the target column: the page calls it while the
 		// operator types. It is declared after the CRUD routes on purpose — the
 		// permission button for system:translation:manage takes its method and
 		// path from the first route that claims the code, and "POST
 		// /api/system/translations" is what that button stands for.
 		{Method: http.MethodPost, Path: "/api/system/translations/translate", Permission: "system:translation:manage", Handler: translateTextHandler},
+		// Batch import and orphan cleanup, likewise after the manage button's
+		// first declaration so the button keeps pointing at the create route.
+		{Method: http.MethodPost, Path: "/api/system/translations/import", Permission: "system:translation:manage", Handler: importTranslationsHandler},
+		{Method: http.MethodPost, Path: "/api/system/translations/purge-orphans", Permission: "system:translation:manage", Handler: purgeOrphansHandler},
 
 		// ---- configs / providers / storage ----
 		{Method: http.MethodGet, Path: "/api/system/configs", Permission: "system:config:query", Handler: listConfigsHandler},

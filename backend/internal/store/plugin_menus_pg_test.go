@@ -270,10 +270,10 @@ func setupMenuProbe(t *testing.T, ctx context.Context, tx *Tx, schema string) {
 		 )`,
 		`CREATE UNIQUE INDEX uk_menu_code ON sys_menu (code) WHERE deleted_at IS NULL`,
 		`CREATE TABLE sys_translation (
-		   entity_key VARCHAR(255) NOT NULL,
+		   code VARCHAR(255) NOT NULL,
 		   lang VARCHAR(16) NOT NULL,
 		   value TEXT NOT NULL,
-		   PRIMARY KEY (entity_key, lang)
+		   PRIMARY KEY (code, lang)
 		 )`,
 		`CREATE TABLE sys_role_menu (
 		   role_id BIGINT NOT NULL,

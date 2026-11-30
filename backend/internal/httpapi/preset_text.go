@@ -26,17 +26,17 @@ import (
 type presetTextStore interface {
 	PresetSourceRow(ctx context.Context, namespace string, id uint64) (store.PresetSourceRow, error)
 	RekeyEntityTranslations(ctx context.Context, oldKey, newKey string) error
-	CreateTranslation(ctx context.Context, entityKey, lang, value string) error
+	CreateTranslation(ctx context.Context, code, lang, value string) error
 	// DeleteTranslationForEntity reports whether a record was removed. A save
 	// ignores the flag: clearing a language that has no text is a normal save.
-	DeleteTranslationForEntity(ctx context.Context, entityKey, lang string) (bool, error)
+	DeleteTranslationForEntity(ctx context.Context, code, lang string) (bool, error)
 }
 
 // presetTextEdit describes the translatable texts of one preset save.
 type presetTextEdit struct {
 	// Namespace names the owning table, as v_preset_source_row does.
 	Namespace string
-	// Prefix is the entity_key namespace: menu and perm share sys_menu.
+	// Prefix is the code namespace: menu and perm share sys_menu.
 	Prefix string
 	// ID is the row being rewritten; 0 means this save creates it.
 	ID uint64
@@ -98,7 +98,7 @@ func (s *presetSave) sourceText(typed, stored string) string {
 	return stored
 }
 
-// keys names the entity_keys of the save's texts under one code, in the same
+// keys names the codes of the save's texts under one code, in the same
 // order as their values.
 func (s *presetSave) keys(code string) []string {
 	prefix := s.edit.Prefix + "." + code

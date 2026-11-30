@@ -21,7 +21,7 @@ type translationLoader interface {
 // owning tables, so it short-circuits to a no-op; missing translations fall
 // back to the stored text by simply not being applied.
 //
-// keysOf returns every entity_key an item may have (e.g. a role contributes
+// keysOf returns every code an item may have (e.g. a role contributes
 // both "role.<code>" and "role.<code>.remark"); apply writes the looked-up
 // values back onto the item.
 func localizePreset[T any](r *http.Request, loader translationLoader, items []T, keysOf func(T) []string, apply func(item *T, values map[string]string)) []T {

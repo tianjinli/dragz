@@ -100,9 +100,9 @@ func syncPermissionMenus(ctx context.Context, tx *Tx, buttons []menuperm.Button)
 		// MenuName overrides, where the plugin seeds its own).
 		if en := button.NameEn; en != "" && en != button.Name && en != button.Code {
 			if err := q.UpsertTranslationIfAbsent(ctx, sqlcstore.UpsertTranslationIfAbsentParams{
-				EntityKey: "perm." + button.Code,
-				Lang:      "en",
-				Value:     en,
+				Code:  "perm." + button.Code,
+				Lang:  "en",
+				Value: en,
 			}); err != nil {
 				return fmt.Errorf("seed translation %q: %w", button.Code, err)
 			}

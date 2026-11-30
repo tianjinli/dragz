@@ -246,6 +246,8 @@ function resolveFieldPlaceholder(
 export interface ColumnConfig {
   align?: "center" | "left" | "right";
   dataIndex: string;
+  /** Stable React/antd column key; required when several columns share a dataIndex. */
+  key?: string;
   title: string;
   width?: number;
   render?: (value: unknown, record: ResourceRecord) => ReactNode;
@@ -307,6 +309,11 @@ interface Props {
   description?: ReactNode;
   endpoint: string;
   extraSearchFilters?: SearchFilterConfig[];
+  /**
+   * Fixed query params merged into every list request, beside the search
+   * filters (e.g. a language the page itself controls from its toolbar).
+   */
+  extraQuery?: Record<string, unknown>;
   fields: FieldConfig[];
   /** Hide the "add" button even when the account may create (e.g. a list that
    *  already contains every possible row, so there is nothing left to add). */
@@ -341,6 +348,12 @@ interface Props {
   onDelete?: (record: ResourceRecord) => Promise<void>;
   paged?: boolean;
   parentKey?: string;
+  /**
+   * Field that addresses a row. Defaults to `id`; key-addressed pages (e.g.
+   * translations) pass their business key so the table and edit/save actions
+   * do not depend on a synthetic numeric id.
+   */
+  rowKey?: string;
   protectedField?: string;
   rowActions?: RowAction[];
   /**
@@ -373,25 +386,38 @@ interface Props {
   statusFilterAfterExtra?: boolean;
   /** Extra guard for the status Switch (e.g. block self-disable). */
   statusSwitchDisabled?: (record: ResourceRecord) => boolean;
+  /** Bump to make the list reload without touching page/filter state. */
+  reloadToken?: number;
   title: string;
+  /** Override the drawer title when creating (defaults to crud.createTitle). */
+  createTitle?: ReactNode;
+  /** Override the drawer title when editing (defaults to crud.editTitle). */
+  editTitle?: ReactNode;
+  /** Extra controls rendered next to the create button in the list toolbar. */
+  toolbarExtra?: ReactNode;
+  /** Tabs (or similar) rendered flush atop the list panel, e.g. a group switch. */
+  headerTabs?: ReactNode;
   tree?: boolean;
   updateCode: string;
   /** Per-row guard that greys out the built-in edit button (e.g. published rows are read-only). */
   updateDisabled?: (row: ResourceRecord) => boolean;
   /** Skip the built-in enabled/disabled status filter (string-status lists filter via extraSearchFilters). */
   hideStatusFilter?: boolean;
+  /** Hide the generic keyword box when the page searches only via named filters. */
+  hideKeyword?: boolean;
   /** Render every row action as an icon instead of collapsing extras into 「更多」. Defaults on. */
   actionsShowAll?: boolean;
 }
 
 function mapStatusInPlace(
   items: ResourceRecord[],
-  id: number,
+  id: string | number,
   status: number,
   cascade: boolean,
+  rowKey: string,
 ): ResourceRecord[] {
   return items.map((item) => {
-    if (item.id === id) {
+    if (item[rowKey] === id) {
       const next: ResourceRecord = { ...item, status };
       if (cascade && status === 0 && Array.isArray(item.children)) {
         next.children = disableStatusTree(item.children as ResourceRecord[]);
@@ -406,6 +432,7 @@ function mapStatusInPlace(
             id,
             status,
             cascade,
+            rowKey,
           ),
         }
       : item;
@@ -414,11 +441,12 @@ function mapStatusInPlace(
 
 function mapRecordInPlace(
   items: ResourceRecord[],
-  id: number,
+  id: string | number,
   values: Record<string, unknown>,
+  rowKey: string,
 ): ResourceRecord[] {
   return items.map((item) => {
-    if (item.id === id) return { ...item, ...values };
+    if (item[rowKey] === id) return { ...item, ...values };
     return Array.isArray(item.children)
       ? {
           ...item,
@@ -426,6 +454,7 @@ function mapRecordInPlace(
             item.children as ResourceRecord[],
             id,
             values,
+            rowKey,
           ),
         }
       : item;
@@ -627,6 +656,7 @@ export function ResourceCrudPage({
   description,
   endpoint,
   extraSearchFilters = EMPTY_SEARCH_FILTERS,
+  extraQuery,
   fields,
   hideCreate = false,
   hideDelete = false,
@@ -638,6 +668,7 @@ export function ResourceCrudPage({
   onDelete,
   paged = false,
   parentKey = "parentId",
+  rowKey = "id",
   protectedField = "isSystem",
   rowActions = EMPTY_ROW_ACTIONS,
   rowLabel,
@@ -647,11 +678,17 @@ export function ResourceCrudPage({
   sidePanel,
   statusFilterAfterExtra = false,
   statusSwitchDisabled,
+  reloadToken,
   title,
+  createTitle,
+  editTitle,
+  toolbarExtra,
+  headerTabs,
   tree = false,
   updateCode,
   updateDisabled,
   hideStatusFilter = false,
+  hideKeyword = false,
   actionsShowAll = true,
 }: Props) {
   const { t } = useTranslation();
@@ -694,7 +731,7 @@ export function ResourceCrudPage({
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<ResourceRecord | null>(null);
   const [open, setOpen] = useState(false);
-  const [statusUpdatingId, setStatusUpdatingId] = useState<number | null>(null);
+  const [statusUpdatingId, setStatusUpdatingId] = useState<string | number | null>(null);
   const [createOverrides, setCreateOverrides] = useState<
     Record<string, unknown>
   >({});
@@ -750,6 +787,26 @@ export function ResourceCrudPage({
       isLocalSearch || searchMode === "none" ? EMPTY_FILTERS : activeFilters,
     [activeFilters, isLocalSearch, searchMode],
   );
+  // Pages pass `extraQuery` inline, so its identity changes on every render;
+  // the serialized form is the stable dependency that reloads the list only
+  // when a param actually changes.
+  const extraQueryKey = JSON.stringify(extraQuery ?? null);
+  const stableExtraQuery = useMemo(
+    () =>
+      extraQuery
+        ? (JSON.parse(extraQueryKey) as Record<string, unknown>)
+        : EMPTY_FILTERS,
+    [extraQueryKey],
+  );
+  // 外部固定参数变化（如分组 tab 切换）时回到第一页再加载
+  const extraQueryFirstRun = useRef(true);
+  useEffect(() => {
+    if (extraQueryFirstRun.current) {
+      extraQueryFirstRun.current = false;
+      return;
+    }
+    setPage(1);
+  }, [extraQueryKey]);
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -761,6 +818,7 @@ export function ResourceCrudPage({
         pageSize,
         status: remoteStatus,
         ...remoteFilters,
+        ...stableExtraQuery,
       });
       const next = Array.isArray(result) ? result : result.items;
       setSourceItems(next);
@@ -783,6 +841,8 @@ export function ResourceCrudPage({
     remoteFilters,
     remoteKeyword,
     remoteStatus,
+    stableExtraQuery,
+    reloadToken,
     tree,
   ]);
   useEffect(() => {
@@ -988,6 +1048,15 @@ export function ResourceCrudPage({
     (record: ResourceRecord) => normalizeFormValues(record),
     [normalizeFormValues],
   );
+  // Most pages are addressed by a numeric id; key-addressed ones pass rowKey
+  // so edit/save/delete use the same field the table uses for its row key.
+  const identityOf = useCallback(
+    (record: ResourceRecord): string | number => {
+      const value = record[rowKey];
+      return typeof value === "number" || typeof value === "string" ? value : "";
+    },
+    [rowKey],
+  );
   const openCreateWith = (overrides: Record<string, unknown>) => {
     const values = fillMinFromNowDefaults({ ...defaults, ...overrides });
     setCreateOverrides(overrides);
@@ -1016,7 +1085,7 @@ export function ResourceCrudPage({
       }
       if (loadDetailOnEdit) {
         detail = await getResourceApi<ResourceRecord>(
-          `${endpoint}/${record.id}`,
+          `${endpoint}/${identityOf(record)}`,
         );
       }
       setEditing(detail);
@@ -1048,19 +1117,22 @@ export function ResourceCrudPage({
     try {
       let savedValues: Record<string, unknown> | null = null;
       if (editing) {
-        await updateResourceApi(endpoint, editing.id, payload);
+        const id = identityOf(editing);
+        await updateResourceApi(endpoint, id, payload);
         savedValues = payload;
         setEditing((current) =>
-          current && current.id === editing.id ? { ...current, ...payload } : current,
+          current && identityOf(current) === id
+            ? { ...current, ...payload }
+            : current,
         );
-        setItems((previous) => mapRecordInPlace(previous, editing.id, payload));
+        setItems((previous) => mapRecordInPlace(previous, id, payload, rowKey));
       } else await createResourceApi(endpoint, payload);
       void message.success(t("common.saveSuccess"));
       setOpen(false);
       await load();
       if (editing && savedValues)
         setItems((previous) =>
-          mapRecordInPlace(previous, editing.id, savedValues),
+          mapRecordInPlace(previous, identityOf(editing), savedValues, rowKey),
         );
     } finally {
       setSaving(false);
@@ -1070,14 +1142,17 @@ export function ResourceCrudPage({
   // rows supply rowLabel; the rest fall back to the first identifying column.
   const labelOf = useCallback(
     (record: ResourceRecord) => {
-      if (rowLabel) return rowLabel(record);
-      for (const key of ["name", "title", "username", "code"]) {
+      if (rowLabel) {
+        const labeled = rowLabel(record).trim();
+        if (labeled) return labeled;
+      }
+      for (const key of ["name", "title", "username", "code", "key"]) {
         const value = record[key];
         if (value != null && String(value).trim() !== "") return String(value);
       }
-      return `#${record.id}`;
+      return `#${identityOf(record)}`;
     },
-    [rowLabel],
+    [identityOf, rowLabel],
   );
   const isFieldLocked = (field: FieldConfig) =>    typeof field.disabledOnEdit === "function"
       ? field.disabledOnEdit(editing)
@@ -1086,7 +1161,7 @@ export function ResourceCrudPage({
     async (record: ResourceRecord) => {
       try {
         if (onDelete) await onDelete(record);
-        else await deleteResourceApi(endpoint, record.id);
+        else await deleteResourceApi(endpoint, identityOf(record));
       } catch {
         // The request layer already reported the failure; keep the row.
         return;
@@ -1094,7 +1169,7 @@ export function ResourceCrudPage({
       void message.success(t("common.deleteSuccess"));
       await load();
     },
-    [endpoint, load, onDelete, t],
+    [endpoint, identityOf, load, onDelete, t],
   );
   const statusSwitchEnabled = fields.some(
     (field) =>
@@ -1102,14 +1177,15 @@ export function ResourceCrudPage({
   );
   const changeStatus = useCallback(
     async (record: ResourceRecord, checked: boolean) => {
-      setStatusUpdatingId(record.id);
+      const id = identityOf(record);
+      setStatusUpdatingId(id);
       try {
-        await updateResourceStatusApi(endpoint, record.id, checked ? 1 : 0);
+        await updateResourceStatusApi(endpoint, id, checked ? 1 : 0);
         void message.success(
           t(checked ? "crud.enabledStatus" : "crud.disabledStatus"),
         );
         setItems((previous) =>
-          mapStatusInPlace(previous, record.id, checked ? 1 : 0, cascadeStatus),
+          mapStatusInPlace(previous, id, checked ? 1 : 0, cascadeStatus, rowKey),
         );
       } catch {
         void message.error(t("crud.statusUpdateFailed"));
@@ -1117,7 +1193,7 @@ export function ResourceCrudPage({
         setStatusUpdatingId(null);
       }
     },
-    [cascadeStatus, endpoint, t],
+    [cascadeStatus, endpoint, identityOf, rowKey, t],
   );
   const tableColumns = useMemo<TableColumnsType<ResourceRecord>>(
     () =>
@@ -1165,11 +1241,12 @@ export function ResourceCrudPage({
                   <Switch
                     checked={isChecked}
                     disabled={
-                      statusUpdatingId === record.id ||
+                      (statusUpdatingId !== null &&
+                        statusUpdatingId === identityOf(record)) ||
                       !!record[protectedField] ||
                       !!statusSwitchDisabled?.(record)
                     }
-                    loading={statusUpdatingId === record.id}
+                    loading={statusUpdatingId === identityOf(record)}
                     onChange={(checked) => void changeStatus(record, checked)}
                   />
                 ) : (
@@ -1430,20 +1507,22 @@ export function ResourceCrudPage({
   const search =
     searchMode === "none" ? undefined : (
       <Space wrap>
-        <Input
-          allowClear
-          placeholder={resolvedSearchPlaceholder}
-          prefix={<Search size={16} />}
-          value={isStagedSearch ? searchKeyword : keyword}
-          onChange={(event) => {
-            if (isStagedSearch) setSearchKeyword(event.target.value);
-            else setKeyword(event.target.value);
-          }}
-          onPressEnter={() => {
-            if (isStagedSearch) applyStagedSearch();
-            else void load();
-          }}
-        />
+        {hideKeyword ? null : (
+          <Input
+            allowClear
+            placeholder={resolvedSearchPlaceholder}
+            prefix={<Search size={16} />}
+            value={isStagedSearch ? searchKeyword : keyword}
+            onChange={(event) => {
+              if (isStagedSearch) setSearchKeyword(event.target.value);
+              else setKeyword(event.target.value);
+            }}
+            onPressEnter={() => {
+              if (isStagedSearch) applyStagedSearch();
+              else void load();
+            }}
+          />
+        )}
         {statusFilterAfterExtra ? extraFilterNodes : hideStatusFilter ? null : statusFilterNode}
         {statusFilterAfterExtra ? (hideStatusFilter ? null : statusFilterNode) : extraFilterNodes}
         {searchMode === "local" ? null : (
@@ -1481,16 +1560,22 @@ export function ResourceCrudPage({
     );
   const listToolbar = {
     search,
-    actions: !hideCreate && hasAccessByCodes([createCode]) ? (
-      <Tooltip title={t("common.add")}>
-        <Button
-          aria-label={t("common.add")}
-          type="primary"
-          icon={<Plus size={16} />}
-          onClick={openCreate}
-        />
-      </Tooltip>
-    ) : undefined,
+    actions:
+      !hideCreate && hasAccessByCodes([createCode]) ? (
+        <Space size={8} wrap>
+          <Tooltip title={t("common.add")}>
+            <Button
+              aria-label={t("common.add")}
+              type="primary"
+              icon={<Plus size={16} />}
+              onClick={openCreate}
+            />
+          </Tooltip>
+          {toolbarExtra ?? null}
+        </Space>
+      ) : (
+        toolbarExtra
+      ),
     onRefresh: () => void load(),
   };
   const listPagination = paged
@@ -1512,6 +1597,7 @@ export function ResourceCrudPage({
     >
     <ListPagePanel
       title={t("common.listTitle", { title })}
+      headerTabs={headerTabs}
       toolbar={listToolbar}
     >
       <TablePanel<ResourceRecord>
@@ -1525,7 +1611,7 @@ export function ResourceCrudPage({
         columns={tableColumns}
         dataSource={items}
         loading={loading}
-        rowKey="id"
+        rowKey={rowKey}
         pagination={listPagination}
       />
     </ListPagePanel>
@@ -1634,7 +1720,9 @@ export function ResourceCrudPage({
               </button>
             </Tooltip>
           </div>
-          <div className="user-list-main">{tableCard}</div>
+          <div className="user-list-main">
+            {tableCard}
+          </div>
         </div>
       ) : (
         tableCard
@@ -1648,12 +1736,16 @@ export function ResourceCrudPage({
         onClose={() => setOpen(false)}
         onOk={save}
         open={open}
-        title={t(editing ? "crud.editTitle" : "crud.createTitle", { title })}
+        title={
+          editing
+            ? (editTitle ?? t("crud.editTitle", { title }))
+            : (createTitle ?? t("crud.createTitle", { title }))
+        }
       >
         <Form
           key={
             editing
-              ? `edit-${editing.id}`
+              ? `edit-${identityOf(editing)}`
               : `create-${JSON.stringify(createOverrides)}`
           }
           form={form}
