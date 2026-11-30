@@ -320,11 +320,32 @@ function ValidatedControl({
       ? errorMessage
       : resting;
 
-  return cloneElement(children as ReactElement<any>, {
+  // Form.Item injects its store-writing handler into this wrapper (its direct
+  // child), and we forward it through `fieldProps`. A linked control (e.g. the
+  // translation page, whose fields drive a sibling) also carries its own
+  // onChange. Spreading children.props over fieldProps used to drop antd's
+  // handler, so typing never reached the form store: the input looked read-only
+  // and only the linked field (written via setFieldValue) changed. Keep both,
+  // in the same order antd itself uses (store first, then the original handler;
+  // see antd/es/form/FormItem/index.js).
+  const childOnChange = (
+    children as ReactElement<{ onChange?: (...args: unknown[]) => void }>
+  ).props.onChange;
+  const storeOnChange = (
+    fieldProps as { onChange?: (...args: unknown[]) => void }
+  ).onChange;
+  const mergedProps: Record<string, unknown> = {
     ...fieldProps,
     ...(children as ReactElement<{ placeholder?: string }>).props,
     placeholder: placeholder ?? existing,
-  });
+  };
+  if (childOnChange && storeOnChange) {
+    mergedProps.onChange = (...args: unknown[]) => {
+      storeOnChange(...args);
+      childOnChange(...args);
+    };
+  }
+  return cloneElement(children as ReactElement<any>, mergedProps);
 }
 
 /**

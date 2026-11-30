@@ -3,17 +3,22 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Button,
   Card,
+  Checkbox,
+  Empty,
   Form,
   Input,
   InputNumber,
+  Modal,
   Segmented,
   Select,
+  Spin,
   Switch,
   Tabs,
   Tag,
+  Tooltip,
   message,
 } from "antd";
-import { Pencil, PlugZap, Plus, Trash2 } from "lucide-react";
+import { Check, Eye, Pencil, PlugZap, Plus, Search, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import i18n from "@/i18n";
 import {
@@ -43,6 +48,7 @@ import {
   type TableAction,
 } from "@/components/TableActionGroup";
 import { TablePanel } from "@/components/TablePanel";
+import { formatDateTime } from "@/utils/format-time";
 
 /** Config groups shown under each 配置管理 tab. */
 const CONFIG_TAB_GROUPS = {
@@ -87,10 +93,61 @@ function dictionaryDisplayTypeOptions() {
   }));
 }
 
-function dictionaryDisplayTypeLabel(value: unknown) {
-  const key = String(value || "segmented");
-  const labelKey = dictionaryDisplayTypeKeys[key];
-  return labelKey ? i18n.t(labelKey) : key;
+const dictionaryColorOptions = [
+  { value: "", color: "transparent", labelKey: "system.settings.dict.colorNone" },
+  { value: "blue", color: "#1677ff", labelKey: "system.settings.dict.colorPrimary" },
+  { value: "green", color: "#52c41a", labelKey: "system.settings.dict.colorSuccess" },
+  { value: "orange", color: "#faad14", labelKey: "system.settings.dict.colorWarning" },
+  { value: "red", color: "#ff4d4f", labelKey: "system.settings.dict.colorError" },
+  { value: "default", color: "#8c8c8c", labelKey: "system.settings.dict.colorDefault" },
+] as const;
+
+function dictionaryColor(value: unknown) {
+  const raw = String(value ?? "").toLowerCase();
+  const aliases: Record<string, string> = {
+    primary: "blue",
+    processing: "blue",
+    success: "green",
+    warning: "orange",
+    error: "red",
+  };
+  const normalized = aliases[raw] ?? raw;
+  return dictionaryColorOptions.find((option) => option.value === normalized)
+    ?? dictionaryColorOptions[0];
+}
+
+function dictionaryColorLabel(value: unknown) {
+  return i18n.t(dictionaryColor(value).labelKey);
+}
+
+function DictionaryColorOption({ value }: { value: string }) {
+  const option = dictionaryColor(value);
+  return (
+    <span className="dictionary-color-option">
+      {option.value ? (
+        <span
+          className="dictionary-color-dot"
+          style={{ backgroundColor: option.color }}
+        />
+      ) : null}
+      <span>{i18n.t(option.labelKey)}</span>
+    </span>
+  );
+}
+
+/** Colored items keep a Tag; no-color items stay plain text (no gray box). */
+function DictionaryItemLabel({
+  label,
+  color,
+}: {
+  label: string;
+  color?: unknown;
+}) {
+  const option = dictionaryColor(color);
+  if (!option.value) {
+    return <span className="dictionary-label-plain">{label}</span>;
+  }
+  return <Tag color={option.value}>{label}</Tag>;
 }
 
 const dictionaryFormLayout = {
@@ -107,14 +164,16 @@ export function DictionaryPage() {
   const [itemOpen, setItemOpen] = useState(false);
   const [typeSaving, setTypeSaving] = useState(false);
   const [itemSaving, setItemSaving] = useState(false);
+  const [statusUpdatingId, setStatusUpdatingId] = useState<number | null>(null);
   const [editingType, setEditingType] = useState<ResourceRecord | null>(null);
   const [editingItem, setEditingItem] = useState<ResourceRecord | null>(null);
+  const [typeKeyword, setTypeKeyword] = useState("");
+  const [previewingType, setPreviewingType] = useState<ResourceRecord | null>(null);
+  const [previewItems, setPreviewItems] = useState<ResourceRecord[]>([]);
+  const [previewValue, setPreviewValue] = useState<string[] | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [typeForm] = Form.useForm();
   const [itemForm] = Form.useForm();
-  const [typeStatusChangingId, setTypeStatusChangingId] = useState<
-    number | null
-  >(null);
-  const [statusChangingId, setStatusChangingId] = useState<number | null>(null);
 
   const loadTypes = useCallback(async () => {
     const data = await listDictionaryTypesApi({ page: 1, pageSize: 500 });
@@ -138,6 +197,39 @@ export function DictionaryPage() {
   useEffect(() => {
     void loadItems();
   }, [loadItems]);
+  useEffect(() => {
+    if (!previewingType) {
+      setPreviewItems([]);
+      return;
+    }
+    if (previewingType.id === selected?.id) {
+      setPreviewItems(items);
+      return;
+    }
+    let cancelled = false;
+    setPreviewLoading(true);
+    void listDictionaryItemsApi(previewingType.id)
+      .then((data) => {
+        if (!cancelled) setPreviewItems(data);
+      })
+      .finally(() => {
+        if (!cancelled) setPreviewLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewingType, selected?.id, items]);
+  useEffect(() => {
+    setPreviewValue(null);
+  }, [previewingType?.id, previewItems]);
+
+  const keyword = typeKeyword.trim().toLowerCase();
+  const filteredTypes = types.filter((row) =>
+    `${row.name ?? ""} ${row.code ?? ""}`.toLowerCase().includes(keyword),
+  );
+  const enabledPreviewItems = previewItems.filter(
+    (row) => Number(row.status ?? 1) === 1,
+  );
 
   const openTypeEditor = (row: ResourceRecord | null) => {
     setEditingType(row);
@@ -180,6 +272,7 @@ export function DictionaryPage() {
     }
     const payload = {
       ...values,
+      color: dictionaryColor(values.color).value,
       sort: Number(values.sort ?? 0),
       status: values.status ? 1 : 0,
       isDefault: !!values.isDefault,
@@ -197,41 +290,6 @@ export function DictionaryPage() {
       setItemSaving(false);
     }
   };
-  const changeTypeStatus = async (row: ResourceRecord, checked: boolean) => {
-    setTypeStatusChangingId(row.id);
-    try {
-      await updateDictionaryTypeApi(row.id, {
-        code: row.code,
-        name: row.name,
-        displayType: row.displayType ?? "segmented",
-        status: checked ? 1 : 0,
-        remark: row.remark ?? "",
-      });
-      void message.success(
-        checked
-          ? t("system.settings.dict.enabledToast")
-          : t("system.settings.dict.disabledToast"),
-      );
-      await loadTypes();
-    } finally {
-      setTypeStatusChangingId(null);
-    }
-  };
-  const changeItemStatus = async (row: ResourceRecord, checked: boolean) => {
-    setStatusChangingId(row.id);
-    try {
-      await updateDictionaryItemApi(row.id, {
-        ...row,
-        status: checked ? 1 : 0,
-        sort: Number(row.sort ?? 0),
-        isDefault: !!row.isDefault,
-      });
-      void message.success(t("system.settings.dict.itemStatusUpdated"));
-      await loadItems();
-    } finally {
-      setStatusChangingId(null);
-    }
-  };
   // The backend refuses to delete a system dictionary or one that still has
   // items (409 + errors.dict.protected); the toast explains why.
   const removeType = async (row: ResourceRecord) => {
@@ -239,116 +297,199 @@ export function DictionaryPage() {
     void message.success(t("common.deleteSuccess"));
     await loadTypes();
   };
+  const changeItemStatus = async (row: ResourceRecord, checked: boolean) => {
+    const next = checked ? 1 : 0;
+    setStatusUpdatingId(Number(row.id));
+    try {
+      await updateDictionaryItemApi(row.id, {
+        label: row.label ?? "",
+        value: row.value ?? "",
+        color: dictionaryColor(row.color).value,
+        cssClass: row.cssClass ?? "",
+        sort: Number(row.sort ?? 0),
+        status: next,
+        isDefault: !!row.isDefault,
+        remark: row.remark ?? "",
+      });
+      setItems((current) =>
+        current.map((item) => (item.id === row.id ? { ...item, status: next } : item)),
+      );
+      void message.success(t(checked ? "crud.enabledStatus" : "crud.disabledStatus"));
+    } catch {
+      // The request layer already reported the failure; the switch stays on the saved value.
+    } finally {
+      setStatusUpdatingId(null);
+    }
+  };
   const removeItem = async (row: ResourceRecord) => {
+    if (selected?.isSystem) {
+      void message.warning(t("system.settings.dict.systemItemProtected"));
+      return;
+    }
     await deleteDictionaryItemApi(row.id);
     void message.success(t("common.deleteSuccess"));
     await loadItems();
     await loadTypes();
   };
 
+  const previewOptions = enabledPreviewItems.map((row) => {
+    const label = String(row.label ?? row.value ?? "");
+    return {
+      label: <DictionaryItemLabel label={label} color={row.color} />,
+      title: label,
+      value: String(row.value ?? ""),
+    };
+  });
+  const defaultPreviewValue = enabledPreviewItems.find((row) => row.isDefault)?.value;
+  const selectedPreviewValue = previewValue ?? (
+    defaultPreviewValue == null ? [] : [String(defaultPreviewValue)]
+  );
+
+  const previewControl = (() => {
+    switch (String(previewingType?.displayType || "segmented")) {
+      case "dropdown":
+        return (
+          <Select
+            className="full-width"
+            value={selectedPreviewValue[0]}
+            onChange={(value) => setPreviewValue(value == null ? [] : [value])}
+            options={previewOptions}
+            optionRender={(option) => option.data.label}
+            placeholder={t("common.select")}
+          />
+        );
+      case "checkbox":
+        return (
+          <Checkbox.Group
+            value={selectedPreviewValue}
+            onChange={(values) => setPreviewValue(values.map(String))}
+            options={previewOptions}
+          />
+        );
+      default:
+        return (
+          <Segmented
+            className="dictionary-preview-segmented"
+            value={selectedPreviewValue[0]}
+            onChange={(value) => setPreviewValue(value == null ? [] : [String(value)])}
+            options={previewOptions}
+          />
+        );
+    }
+  })();
+
   return (
     <Page title={t("system.settings.dict.title")}>
       <div className="split-page dictionary-split-page">
-        <Card className="split-master table-card dictionary-table-card fit-list">
-          <ListPagePanel
-            title={t("system.settings.dict.typeList")}
-            toolbar={{
-              actions: (
-                <Button
-                  aria-label={t("common.add")}
-                  title={t("common.add")}
-                  type="primary"
-                  icon={<Plus size={16} />}
-                  onClick={() => openTypeEditor(null)}
-                />
-              ),
-              onRefresh: () => void loadTypes(),
-            }}
-          >
-            <TablePanel
-              className="list-page-table"
-              bordered
-              sticky
-              scroll={{ x: "max-content" }}
-              rowKey="id"
-              dataSource={types}
-              pagination={false}
-              rowClassName={(row) =>
-                row.id === selected?.id ? "ant-table-row-selected" : ""
-              }
-              onRow={(row) => ({ onClick: () => setSelected(row) })}
-              columns={normalizeListColumns<ResourceRecord>([
-                {
-                  title: t("system.settings.dict.typeName"),
-                  dataIndex: "name",
-                },
-                {
-                  title: t("system.settings.dict.typeCode"),
-                  dataIndex: "code",
-                },
-                {
-                  title: t("system.settings.dict.displayType"),
-                  dataIndex: "displayType",
-                  render: (v) => dictionaryDisplayTypeLabel(v),
-                },
-                {
-                  title: t("common.status"),
-                  dataIndex: "status",
-                  render: (v, row) => (
-                    <span onClick={(event) => event.stopPropagation()}>
-                      <Switch
-                        checked={v === 1}
-                        loading={typeStatusChangingId === row.id}
-                        onChange={(checked) =>
-                          void changeTypeStatus(row, checked)
-                        }
-                      />
-                    </span>
-                  ),
-                },
-                {
-                  title: t("common.actions"),
-                  key: "actions",
-                  width: actionColumnWidth([{}, {}]),
-                  render: (_, row) => {
-                    const actions: TableAction[] = [
-                      {
-                        icon: <Pencil size={16} />,
-                        label: t("common.edit"),
-                        onClick: () => openTypeEditor(row),
-                      },
-                      {
-                        danger: true,
-                        disabled: !!row.isSystem,
-                        icon: <Trash2 size={16} />,
-                        label: t("common.delete"),
-                        onClick: () => removeType(row),
-                      },
-                    ];
-                    return (
-                      <span onClick={(event) => event.stopPropagation()}>
-                        <TableActionGroup actions={actions} />
-                      </span>
-                    );
-                  },
-                },
-              ])}
+        <Card className="split-master table-card dictionary-table-card fit-list dictionary-master-card">
+          <div className="dictionary-type-toolbar">
+            <Input
+              allowClear
+              aria-label={t("common.keyword")}
+              prefix={<Search size={16} />}
+              placeholder={t("system.settings.dict.typeSearchPlaceholder")}
+              value={typeKeyword}
+              onChange={(event) => setTypeKeyword(event.target.value)}
             />
-          </ListPagePanel>
+            <Button
+              aria-label={t("common.add")}
+              title={t("common.add")}
+              type="primary"
+              icon={<Plus size={16} />}
+              onClick={() => openTypeEditor(null)}
+            />
+          </div>
+          <div className="dictionary-type-list">
+            {filteredTypes.length === 0 ? (
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />
+            ) : (
+              filteredTypes.map((row) => {
+                const actions: TableAction[] = [
+                  {
+                    icon: <Pencil size={16} />,
+                    label: t("common.edit"),
+                    onClick: () => openTypeEditor(row),
+                  },
+                  {
+                    icon: <Eye size={16} />,
+                    label: t("common.preview"),
+                    onClick: () => setPreviewingType(row),
+                  },
+                  {
+                    danger: true,
+                    disabled: !!row.isSystem,
+                    confirmName: String(row.name ?? row.code ?? ""),
+                    icon: <Trash2 size={16} />,
+                    label: t("common.delete"),
+                    onClick: () => removeType(row),
+                  },
+                ];
+                return (
+                  <div
+                    key={row.id}
+                    className={`dictionary-type-row${row.id === selected?.id ? " is-selected" : ""}`}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setSelected(row)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setSelected(row);
+                      }
+                    }}
+                  >
+                    <div className="dictionary-type-main">
+                      <div className="dictionary-type-name-line">
+                        <Tooltip title={row.remark ? String(row.remark) : undefined}>
+                          <span className="dictionary-type-name">{String(row.name ?? "")}</span>
+                        </Tooltip>
+                        {row.isSystem ? (
+                          <Tag className="dictionary-system-tag" color="blue">
+                            {t("system.settings.dict.builtin")}
+                          </Tag>
+                        ) : null}
+                      </div>
+                      <span className="dictionary-type-code">{String(row.code ?? "")}</span>
+                    </div>
+                    <span
+                      className="dictionary-type-actions"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <TableActionGroup actions={actions} showAll />
+                    </span>
+                  </div>
+                );
+              })
+            )}
+          </div>
         </Card>
         <Card className="split-detail table-card dictionary-table-card fit-list">
           <ListPagePanel
-            title={t("system.settings.dict.itemList")}
+            title={
+              selected ? (
+                <div className="dictionary-detail-title">
+                  <div className="dictionary-detail-name-line">
+                    <span className="dictionary-detail-name">{String(selected.name ?? "")}</span>
+                    <span className="dictionary-detail-code">({String(selected.code ?? "")})</span>
+                    {selected.isSystem ? (
+                      <Tag color="blue">{t("system.settings.dict.builtin")}</Tag>
+                    ) : null}
+                  </div>
+                </div>
+              ) : (
+                t("system.settings.dict.itemList")
+              )
+            }
             toolbar={{
-              actions: selected && (
+              actions: selected && !selected.isSystem ? (
                 <Button
-                  aria-label={t("common.add")}
-                  title={t("common.add")}
+                  aria-label={t("system.settings.dict.createItem")}
+                  title={t("system.settings.dict.createItem")}
                   type="primary"
                   icon={<Plus size={16} />}
                   onClick={() => openItemEditor(null)}
                 />
-              ),
+              ) : undefined,
               onRefresh: () => void loadItems(),
             }}
           >
@@ -359,35 +500,89 @@ export function DictionaryPage() {
               scroll={{ x: "max-content" }}
               rowKey="id"
               dataSource={items}
-              pagination={false}
+              pagination={{
+                pageSize: 10,
+                showSizeChanger: false,
+                showTotal: (total) => t("common.total", { count: total }),
+              }}
               columns={normalizeListColumns<ResourceRecord>([
-                { title: t("system.settings.dict.tag"), dataIndex: "label" },
-                { title: t("system.settings.dict.value"), dataIndex: "value" },
-                { title: t("common.sort"), dataIndex: "sort" },
                 {
-                  title: t("system.settings.dict.isDefault"),
+                  title: t("system.settings.dict.tag"),
+                  dataIndex: "label",
+                  width: 150,
+                  render: (value, row) => (
+                    <span className="dictionary-label-cell">
+                      <DictionaryItemLabel
+                        label={String(value ?? "")}
+                        color={row.color}
+                      />
+                    </span>
+                  ),
+                },
+                {
+                  title: t("system.settings.dict.value"),
+                  dataIndex: "value",
+                  width: 140,
+                },
+                {
+                  title: t("system.settings.dict.color"),
+                  dataIndex: "color",
+                  width: 110,
+                  render: (value) => (
+                    <span className="dictionary-color-cell">
+                      {dictionaryColor(value).value ? (
+                        <span
+                          className="dictionary-color-dot"
+                          style={{ backgroundColor: dictionaryColor(value).color }}
+                        />
+                      ) : null}
+                      {dictionaryColorLabel(value)}
+                    </span>
+                  ),
+                },
+                {
+                  title: t("system.settings.common.default"),
                   dataIndex: "isDefault",
-                  render: (v) =>
-                    v ? (
-                      <Tag color="blue">
-                        {t("system.settings.common.default")}
-                      </Tag>
-                    ) : (
-                      t("common.no")
-                    ),
+                  width: 70,
+                  ellipsis: false,
+                  render: (value) =>
+                    value ? (
+                      <Check
+                        aria-label={t("system.settings.common.default")}
+                        size={16}
+                      />
+                    ) : null,
                 },
                 {
                   title: t("common.status"),
                   dataIndex: "status",
-                  render: (v, row) => (
+                  width: 80,
+                  render: (value, row) => (
                     <Switch
-                      checked={v === 1}
-                      loading={statusChangingId === row.id}
-                      onChange={(checked) =>
-                        void changeItemStatus(row, checked)
-                      }
+                      aria-label={t("common.status")}
+                      checked={Number(value) === 1}
+                      loading={statusUpdatingId === Number(row.id)}
+                      onChange={(checked) => void changeItemStatus(row, checked)}
                     />
                   ),
+                },
+                {
+                  title: t("common.sort"),
+                  dataIndex: "sort",
+                  width: 90,
+                },
+                {
+                  title: t("common.remark"),
+                  dataIndex: "remark",
+                  width: 180,
+                  render: (value) =>
+                    value == null || String(value).trim() === "" ? null : String(value),
+                },
+                {
+                  title: t("common.createdAt"),
+                  dataIndex: "createdAt",
+                  width: 180,
+                  render: (value) => value ? formatDateTime(value as string) : "—",
                 },
                 {
                   title: t("common.actions"),
@@ -402,6 +597,8 @@ export function DictionaryPage() {
                       },
                       {
                         danger: true,
+                        disabled: !!selected?.isSystem,
+                        confirmName: String(row.label ?? row.value ?? ""),
                         icon: <Trash2 size={16} />,
                         label: t("common.delete"),
                         onClick: () => removeItem(row),
@@ -472,7 +669,7 @@ export function DictionaryPage() {
             label={t("system.settings.dict.typeCode")}
             rules={[{ required: true, whitespace: true }]}
           >
-            <Input />
+            <Input disabled={!!editingType?.isSystem} />
           </ValidatedFormItem>
           <ValidatedFormItem
             name="displayType"
@@ -507,9 +704,10 @@ export function DictionaryPage() {
           editingItem
             ? {
                 ...editingItem,
+                color: dictionaryColor(editingItem.color).value,
                 status: Number(editingItem.status ?? 1) === 1,
               }
-            : { status: true, sort: 0, isDefault: false }
+            : { color: "", status: true, sort: 0, isDefault: false }
         }
         onClose={() => setItemOpen(false)}
         onOk={saveItem}
@@ -538,9 +736,10 @@ export function DictionaryPage() {
             editingItem
               ? {
                   ...editingItem,
+                  color: dictionaryColor(editingItem.color).value,
                   status: Number(editingItem.status ?? 1) === 1,
                 }
-              : { status: true, sort: 0, isDefault: false }
+              : { color: "", status: true, sort: 0, isDefault: false }
           }
         >
           <ValidatedFormItem
@@ -555,8 +754,32 @@ export function DictionaryPage() {
             label={t("system.settings.dict.value")}
             rules={[{ required: true, whitespace: true }]}
           >
-            <Input />
+            <Input disabled={!!editingItem} />
           </ValidatedFormItem>
+          <Form.Item name="color" label={t("system.settings.dict.color")}>
+            <Select
+              classNames={{ popup: { root: "dictionary-color-popup" } }}
+              popupMatchSelectWidth={360}
+              options={dictionaryColorOptions.map((option) => ({
+                value: option.value,
+                label: i18n.t(option.labelKey),
+              }))}
+              optionRender={(option) => (
+                <DictionaryColorOption value={String(option.value)} />
+              )}
+              labelRender={({ value }) => (
+                <span className="dictionary-color-cell">
+                  {dictionaryColor(value).value ? (
+                    <span
+                      className="dictionary-color-dot"
+                      style={{ backgroundColor: dictionaryColor(value).color }}
+                    />
+                  ) : null}
+                  {dictionaryColorLabel(value)}
+                </span>
+              )}
+            />
+          </Form.Item>
           <Form.Item name="sort" label={t("common.sort")}>
             <InputNumber className="full-width" min={0} precision={0} />
           </Form.Item>
@@ -584,6 +807,24 @@ export function DictionaryPage() {
           </Form.Item>
         </Form>
       </FormDrawer>
+      <Modal
+        open={!!previewingType}
+        footer={null}
+        title={
+          previewingType
+            ? `${previewingType.name} · ${t("system.settings.dict.preview")}`
+            : undefined
+        }
+        onCancel={() => setPreviewingType(null)}
+      >
+        <Spin spinning={previewLoading}>
+          {enabledPreviewItems.length > 0 ? (
+            <div className="dictionary-preview-content">{previewControl}</div>
+          ) : (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />
+          )}
+        </Spin>
+      </Modal>
     </Page>
   );
 }

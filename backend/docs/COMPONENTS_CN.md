@@ -80,4 +80,4 @@ flowchart LR
 
 ## 业务能力面（HTTP 侧）
 
-从 `internal/httpapi` 可见：认证/验证码、用户与 RBAC、组织、字典、通知、审计、设置、OAuth、文件、任务、Dashboard、Feature flag、登录锁定、缓存。
+从 `internal/httpapi` 可见：认证/验证码、用户与 RBAC、组织、字典、通知、审计、设置、OAuth、文件、任务、Dashboard、Feature flag、登录锁定。

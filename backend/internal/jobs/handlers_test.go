@@ -8,6 +8,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 
+	jobasynq "dragz-admin/backend/internal/jobs/asynq"
 	"dragz-admin/backend/internal/store"
 	"dragz-admin/backend/platform/eventbus"
 )
@@ -27,6 +28,22 @@ func TestHandlerAllowlist(t *testing.T) {
 	}
 	if HandlerAllowed("shell.exec") {
 		t.Fatal("arbitrary handler must not be allowed")
+	}
+}
+
+func TestQueueForSplitsPlatformHandlers(t *testing.T) {
+	for _, handler := range []string{
+		"notice.notify_due",
+		"outbox.publish",
+		"billing.reconcile_subscriptions",
+		"tenant.purge_due",
+	} {
+		if !IsPlatformHandler(handler) || QueueFor(handler) != jobasynq.PlatformQueue {
+			t.Fatalf("%s must use the platform queue", handler)
+		}
+	}
+	if IsPlatformHandler("maintenance.cleanup_audit_logs") || QueueFor("maintenance.cleanup_audit_logs") != jobasynq.DefaultQueue {
+		t.Fatal("tenant maintenance must stay on the default queue")
 	}
 }
 

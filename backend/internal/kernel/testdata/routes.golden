@@ -1,4 +1,6 @@
-# routes.golden - P0 路由基线（155 条 = 18 公开 + 137 受保护）
+# routes.golden - P0 路由基线（156 条 = 18 公开 + 138 受保护）
+# 2026-11-30: 新增 DELETE /api/system/translations/code/:code（按 code 删除该实体的全部翻译，+1 受保护）。
+# 2026-11-29: 删除缓存管理 3 条 /api/system/cache* 路由（-3 受保护）。
 # 2026-11-29: 在线用户批量撤销增加 2 条 POST /api/system/sessions/revoke-batch、
 #            /api/system/sessions/by-user/:id/revoke（+2 受保护）。
 # 2026-11-28: 删除 API 令牌管理 3 条、网络钩子 6 条、开放 API 3 条（-12 受保护）；
@@ -40,6 +42,9 @@
 #       注册表落地后由 AuditPermission 回退到 Permission 补上（预期修复，已写入本文件）。
 # 2026-11-23: 外部通知通道插件（notify）。通道/模板 CRUD + 测试/日志/发送共 13 条，均受保护；
 #            权限码挂 notify_page（插件页），按钮由 startup sync 生成。
+# 2026-11-29: 翻译管理补齐主流差距：新增 GET /languages、GET /export（query）、
+#            POST /import、POST /purge-orphans（manage），均复用既有权限码，
+#            不产生新的权限按钮；manage 按钮仍取首个声明该码的 POST /api/system/translations。
 POST|/api/auth/login|-|-|-|public
 GET|/api/auth/captcha|-|-|-|public
 GET|/api/auth/login-challenge|-|-|-|public
@@ -92,10 +97,15 @@ PUT|/api/system/menus/:id/status|system:menu:manage|-|system:menu:manage|protect
 DELETE|/api/system/menus/:id|system:menu:manage|-|system:menu:manage|protected
 GET|/api/system/translations|system:translation:query|-|-|protected
 GET|/api/system/translations/candidates|system:translation:query|-|-|protected
+GET|/api/system/translations/languages|system:translation:query|-|-|protected
+GET|/api/system/translations/export|system:translation:query|-|-|protected
 POST|/api/system/translations|system:translation:manage|-|system:translation:manage|protected
 PUT|/api/system/translations/:id|system:translation:manage|-|system:translation:manage|protected
 DELETE|/api/system/translations/:id|system:translation:manage|-|system:translation:manage|protected
+DELETE|/api/system/translations/code/:code|system:translation:manage|-|system:translation:manage|protected
 POST|/api/system/translations/translate|system:translation:manage|-|system:translation:manage|protected
+POST|/api/system/translations/import|system:translation:manage|-|system:translation:manage|protected
+POST|/api/system/translations/purge-orphans|system:translation:manage|-|system:translation:manage|protected
 GET|/api/system/configs|system:config:query|-|-|protected
 PUT|/api/system/configs/:key|system:config:update|-|system:config:update|protected
 GET|/api/system/auth-providers|system:config:auth-provider|-|-|protected
@@ -143,14 +153,12 @@ POST|/api/system/sessions/:id/revoke|system:session:manage|-|system:session:mana
 GET|/api/system/logs/login|system:login-log:query|-|-|protected
 GET|/api/system/logs/operation|system:operation-log:query|-|-|protected
 GET|/api/system/jobs|system:job:manage|-|-|protected
+GET|/api/system/jobs/status|system:job:manage|-|-|protected
 POST|/api/system/jobs|system:job:manage|-|system:job:manage|protected
 PUT|/api/system/jobs/:id|system:job:manage|-|system:job:manage|protected
 DELETE|/api/system/jobs/:id|system:job:manage|-|system:job:manage|protected
 POST|/api/system/jobs/:id/run|system:job:manage|feature.scheduler.enabled|system:job:manage|protected
 GET|/api/system/jobs/:id/logs|system:job:manage|-|-|protected
-GET|/api/system/cache|system:cache:manage|-|-|protected
-DELETE|/api/system/cache/:key|system:cache:manage|-|system:cache:manage|protected
-POST|/api/system/cache/clear|system:cache:manage|-|system:cache:manage|protected
 GET|/api/system/plugins|system:plugin:query|-|-|protected
 PUT|/api/system/plugins/:id/status|system:plugin:manage|-|system:plugin:manage|protected
 DELETE|/api/system/plugins/:id|system:plugin:manage|-|system:plugin:manage|protected

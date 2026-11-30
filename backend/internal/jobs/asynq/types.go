@@ -2,6 +2,17 @@
 // by both the API process and jobs-runner.
 package jobasynq
 
+import (
+	"fmt"
+	"time"
+)
+
+// ScheduledTaskID identifies one cron occurrence, so competing schedulers and
+// failover around the same minute can enqueue only one copy.
+func ScheduledTaskID(jobID uint64, scheduledAt time.Time) string {
+	return fmt.Sprintf("scheduled:%d:%s", jobID, scheduledAt.UTC().Truncate(time.Minute).Format("20060102T150405Z"))
+}
+
 const (
 	// TaskScheduledJob is the task type that executes one job.
 	TaskScheduledJob = "scheduled:job"
@@ -11,8 +22,18 @@ const (
 	// scheduled handler outbox.publish (see internal/jobs), which is registered
 	// on TaskScheduledJob like every other maintenance job.
 	TaskOutboxRelay = "outbox.relay"
-	// DefaultQueue is the queue every task is enqueued on unless configuration says otherwise.
+	// PlatformQueue carries cross-tenant maintenance. It is not subject to the
+	// per-tenant fairness gate.
+	PlatformQueue = "platform"
+	// DefaultQueue carries tenant-scoped jobs.
 	DefaultQueue = "default"
+	// SchedulerEpochKey is incremented by the API after a job CRUD change.
+	// The scheduler leader watches it so a new cron does not wait for the
+	// full reconcile interval.
+	SchedulerEpochKey = "jobs:scheduler:epoch"
+	// SchedulerSyncTaskID is the stable id of a reconcile task that a
+	// non-leader handed back. One delayed copy is enough.
+	SchedulerSyncTaskID = "scheduler:reconcile"
 )
 
 // JobPayload is the body of a scheduled job task.

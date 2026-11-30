@@ -1,6 +1,12 @@
 import { ListPagePanel } from "@/components/ListPagePanel";
 import { resolveSearchDateRangeValue } from "@/components/searchDateRange";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Button,
   Card,
@@ -52,6 +58,8 @@ export type DataTableQuery = {
   filters: Record<string, unknown>;
 };
 
+const EMPTY_FILTER_VALUES: Record<string, unknown> = {};
+
 export function DataTablePage({
   actions = [],
   columns,
@@ -61,6 +69,7 @@ export function DataTablePage({
   extra,
   searchFilters = [],
   hideKeyword = false,
+  initialFilterValues = EMPTY_FILTER_VALUES,
 }: {
   actions?: RowAction[];
   columns: TableColumnsType<ResourceRecord>;
@@ -73,21 +82,43 @@ export function DataTablePage({
   searchFilters?: DataTableSearchFilter[];
   /** Hide the generic keyword box when the page uses named search fields. */
   hideKeyword?: boolean;
+  /** Seed staged filter values (and apply them on the first load). When the
+   *  prop identity changes afterwards (e.g. a deep-link re-click), the filters
+   *  are re-applied and the table reloads. Must be a stable/memoized value. */
+  initialFilterValues?: Record<string, unknown>;
 }) {
   const { t } = useTranslation();
   const staged = searchFilters.length > 0;
   const [keyword, setKeyword] = useState("");
   const [searchKeyword, setSearchKeyword] = useState("");
-  const [filterValues, setFilterValues] = useState<Record<string, unknown>>({});
+  const [filterValues, setFilterValues] = useState<Record<string, unknown>>(
+    initialFilterValues,
+  );
   const [searchFilterValues, setSearchFilterValues] = useState<
     Record<string, unknown>
-  >({});
+  >(initialFilterValues);
   const [searchFilterEpoch, setSearchFilterEpoch] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [items, setItems] = useState<ResourceRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
+  const seedMountedRef = useRef(false);
+
+  // 外部种子变化（如小铃铛深链重复点击）时重新套用筛选并回到第一页触发加载
+  useEffect(() => {
+    if (!seedMountedRef.current) {
+      seedMountedRef.current = true;
+      return;
+    }
+    if (Object.keys(initialFilterValues).length === 0) return;
+    setSearchFilterValues((previous) => ({
+      ...previous,
+      ...initialFilterValues,
+    }));
+    setFilterValues((previous) => ({ ...previous, ...initialFilterValues }));
+    setPage(1);
+  }, [initialFilterValues]);
 
   const load = useCallback(async () => {
     setLoading(true);

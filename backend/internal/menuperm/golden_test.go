@@ -26,7 +26,7 @@ var seedMenuIDs = map[string]uint64{
 	"system_translation": 24, "system_file": 41, "system_notice": 31,
 	"operations": 50, "system_online": 51,
 	"system_login_log": 53, "system_operation_log": 54,
-	"system_job": 61, "system_cache": 63,
+	"system_job": 61,
 	"system_plugin": 87,
 	// Pages created by bootstrapStatements rather than by 001_system_init.sql.
 	// Their real ids come from the serial, so any unique value works here.

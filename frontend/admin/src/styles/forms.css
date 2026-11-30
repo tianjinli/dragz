@@ -238,15 +238,190 @@
 .profile-settings .ant-form { max-width: 520px; }
 .split-page { display: grid; grid-template-columns: minmax(330px, .8fr) minmax(500px, 1.4fr); gap: 16px; }
 .dictionary-split-page {
-  grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
-  gap: 8px;
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
 }
 .dictionary-table-card.ant-card {
-  border-radius: 0;
+  border-radius: var(--radius);
   background: var(--surface);
 }
-.page-shell:has(.dictionary-split-page) .dictionary-table-card > .ant-card-body {
-  padding: 8px 10px 8px;
+.page-shell:has(.dictionary-split-page) .split-detail.dictionary-table-card > .ant-card-body:has(> .list-table-render-wrapper) {
+  padding: 10px 10px 10px 0 !important;
+}
+.page-shell:has(.dictionary-split-page) .dictionary-master-card.table-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 10px 0 10px 10px;
+  border: 0;
+  border-inline-end: 1px solid var(--border);
+}
+.dictionary-master-card > .ant-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 16px !important;
+}
+.dictionary-type-toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 12px;
+}
+.dictionary-type-toolbar .ant-input-affix-wrapper {
+  flex: 1;
+  min-width: 0;
+}
+.dictionary-type-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.dictionary-type-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 58px;
+  margin-bottom: 4px;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background .18s, border-color .18s;
+}
+.dictionary-type-row:hover {
+  background: var(--surface-soft);
+}
+.dictionary-type-row.is-selected {
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface));
+}
+.dictionary-type-main {
+  flex: 1;
+  min-width: 0;
+}
+.dictionary-type-name-line,
+.dictionary-detail-name-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.dictionary-type-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dictionary-type-name-line .ant-tag,
+.dictionary-detail-name-line .ant-tag {
+  flex: 0 0 auto;
+  margin-inline-end: 0;
+}
+.dictionary-type-code,
+.dictionary-detail-code {
+  display: block;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dictionary-type-actions {
+  flex: 0 0 auto;
+  opacity: 0;
+  transition: opacity .18s;
+}
+.dictionary-type-row:hover .dictionary-type-actions,
+.dictionary-type-actions:focus-within {
+  opacity: 1;
+}
+.dictionary-detail-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 22px;
+}
+.dictionary-detail-name-line {
+  font-size: 15px;
+  font-weight: 600;
+}
+.dictionary-detail-code {
+  display: inline;
+  margin-inline-start: 2px;
+  font-weight: 400;
+  line-height: 18px;
+}
+.dictionary-label-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  overflow: hidden;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.dictionary-label-plain {
+  color: var(--text);
+}
+.dictionary-label-cell .ant-tag,
+.dictionary-default-tag {
+  flex: 0 0 auto;
+  margin-inline-end: 0;
+  border-radius: var(--radius);
+}
+.dictionary-color-cell,
+.dictionary-color-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.dictionary-color-option {
+  width: 100%;
+}
+.dictionary-color-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.dictionary-color-popup .ant-select-item-option {
+  min-height: 36px;
+}
+.dictionary-preview-content {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 12px 0;
+  overflow-x: auto;
+}
+.dictionary-preview-content .ant-segmented,
+.dictionary-preview-content .ant-select,
+.dictionary-preview-content .ant-checkbox-group {
+  max-width: 100%;
+}
+.dictionary-preview-content .ant-tag {
+  margin-inline-end: 0;
+  border-radius: var(--radius);
+}
+.dictionary-preview-content .dictionary-label-plain {
+  color: inherit;
+}
+.dictionary-preview-segmented {
+  max-width: 100%;
+  border-radius: var(--radius);
+}
+.dictionary-preview-segmented .ant-segmented-item {
+  min-width: 88px;
+  border-radius: var(--radius);
 }
 /* Keep header and data rows the same height across every admin list.
    The dictionary page uses these values; apply them to all table cards so

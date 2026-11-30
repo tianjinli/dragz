@@ -7,6 +7,7 @@ import (
 
 	"github.com/hibiken/asynq"
 
+	jobasynq "dragz-admin/backend/internal/jobs/asynq"
 	"dragz-admin/backend/internal/store"
 )
 
@@ -32,16 +33,27 @@ type fakeClient struct {
 	trigger    string
 	maxRetry   int
 	timeout    int
+	queue      string
+	probed     string
 }
 
-func (f *fakeClient) EnqueueJob(_ context.Context, jobID uint64, triggerType string, maxRetry, timeoutSeconds int) (*asynq.TaskInfo, error) {
-	f.enqueued, f.jobID, f.trigger, f.maxRetry, f.timeout = true, jobID, triggerType, maxRetry, timeoutSeconds
+func (f *fakeClient) EnqueueJob(_ context.Context, jobID uint64, triggerType string, maxRetry, timeoutSeconds int, queue string) (*asynq.TaskInfo, error) {
+	f.enqueued, f.jobID, f.trigger, f.maxRetry, f.timeout, f.queue = true, jobID, triggerType, maxRetry, timeoutSeconds, queue
 	return &asynq.TaskInfo{ID: "task-1"}, nil
 }
 
 func (f *fakeClient) RequestReconcile(context.Context) (*asynq.TaskInfo, error) { return nil, nil }
-func (f *fakeClient) ActiveWorkers(string) (int, error)                         { return f.workers, f.workersErr }
-func (f *fakeClient) Close() error                                              { return nil }
+func (f *fakeClient) ActiveWorkers(queue string) (int, error) {
+	f.probed = queue
+	return f.workers, f.workersErr
+}
+func (f *fakeClient) QueueStats(name string) (*asynq.QueueInfo, error) {
+	if name == jobasynq.PlatformQueue {
+		return &asynq.QueueInfo{Queue: name, Pending: 1, Active: 2}, nil
+	}
+	return &asynq.QueueInfo{Queue: name, Pending: 3, Active: 1, Retry: 2}, nil
+}
+func (f *fakeClient) Close() error { return nil }
 
 func TestCanRun(t *testing.T) {
 	enabled := store.ScheduledJob{Status: 1}
@@ -67,6 +79,29 @@ func TestCanRun(t *testing.T) {
 
 func newTestService(repo fakeRepo, client *fakeClient) *Service {
 	return &Service{repo: repo, client: client}
+}
+
+func TestStatusReportsWorkersAndQueueBacklog(t *testing.T) {
+	service := newTestService(fakeRepo{}, &fakeClient{workers: 2})
+	status := service.Status(context.Background())
+	if !status.Available || status.Workers != 2 || len(status.Queues) != 2 {
+		t.Fatalf("unexpected runtime status: %+v", status)
+	}
+	platform, tenant := status.Queues[0], status.Queues[1]
+	if platform.Name != jobasynq.PlatformQueue || platform.Pending != 1 || platform.Active != 2 {
+		t.Fatalf("unexpected platform queue: %+v", platform)
+	}
+	if tenant.Name != jobasynq.DefaultQueue || tenant.Pending != 3 || tenant.Active != 1 || tenant.Retry != 2 {
+		t.Fatalf("unexpected tenant queue: %+v", tenant)
+	}
+}
+
+func TestStatusFailsSoftWhenRedisIsUnavailable(t *testing.T) {
+	service := newTestService(fakeRepo{}, &fakeClient{workersErr: errors.New("redis down")})
+	status := service.Status(context.Background())
+	if status.Available || status.Workers != 0 || len(status.Queues) != 0 {
+		t.Fatalf("unexpected offline status: %+v", status)
+	}
 }
 
 func TestRunNowFailsWhenFeatureDisabled(t *testing.T) {
@@ -106,6 +141,21 @@ func TestRunNowEnqueuesManualTask(t *testing.T) {
 	}
 	if !client.enqueued || client.jobID != 9 || client.trigger != "manual" || client.maxRetry != 3 || client.timeout != 120 {
 		t.Fatalf("unexpected enqueue args: %+v", client)
+	}
+	if client.queue != jobasynq.DefaultQueue || client.probed != jobasynq.DefaultQueue {
+		t.Fatalf("manual tenant job must use the default queue, probed %q enqueued %q", client.probed, client.queue)
+	}
+}
+
+func TestRunNowUsesPlatformQueue(t *testing.T) {
+	client := &fakeClient{workers: 1}
+	job := store.ScheduledJob{ID: 4, Status: 1, Handler: "outbox.publish", MaxRetries: 1, TimeoutSeconds: 60}
+	service := newTestService(fakeRepo{enabled: true, job: job}, client)
+	if _, err := service.RunNow(context.Background(), 4); err != nil {
+		t.Fatalf("RunNow returned error: %v", err)
+	}
+	if client.queue != jobasynq.PlatformQueue || client.probed != jobasynq.PlatformQueue {
+		t.Fatalf("platform job queue = probed %q enqueued %q", client.probed, client.queue)
 	}
 }
 

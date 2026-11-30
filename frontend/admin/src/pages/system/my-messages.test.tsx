@@ -35,9 +35,11 @@ vi.mock('@/components/DataTablePage', () => ({
     actions = [],
     columns = [],
     extra,
+    searchFilters = [],
   }: {
     extra?: React.ReactNode;
     columns?: Array<{ title?: string; dataIndex?: string }>;
+    searchFilters?: Array<{ label?: string; placeholder?: string }>;
     actions?: Array<{
       label: string;
       onClick: (row: Record<string, unknown>, reload: () => Promise<void>) => unknown;
@@ -69,6 +71,13 @@ vi.mock('@/components/DataTablePage', () => ({
         <div data-testid="my-messages-columns">
           {columns.map((column) => (
             <span key={String(column.dataIndex ?? column.title)}>{column.title}</span>
+          ))}
+        </div>
+        <div data-testid="my-messages-search-filters">
+          {searchFilters.map((filter) => (
+            <span key={`${filter.label}-${filter.placeholder}`}>
+              {filter.placeholder}
+            </span>
           ))}
         </div>
         <div>{extra}</div>
@@ -134,14 +143,11 @@ describe('MyMessagesPage', () => {
     ]);
     expect(columnLabels).not.toContain('内容');
 
-    const positions = ['全部', '通知', '公告'].map((label) => [
-      label,
-      container.textContent?.indexOf(label) ?? -1,
-    ]);
-    expect(positions.every(([, position]) => position >= 0)).toBe(true);
-    expect(positions).toEqual(
-      [...positions].sort((a, b) => Number(a[1]) - Number(b[1])),
-    );
+    const filterLabels = within(screen.getByTestId('my-messages-search-filters'))
+      .getAllByText(/.+/)
+      .map((node) => node.textContent);
+    expect(filterLabels).toEqual(['标题', '全部类型']);
+    expect(container.querySelector('.ant-segmented')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '查看 1' }));
     await waitFor(() => expect(mocks.markNotificationReadApi).toHaveBeenCalledWith(1));

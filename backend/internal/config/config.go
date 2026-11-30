@@ -63,6 +63,8 @@ type TranslateConf struct {
 
 // AsynqConf configures the background job worker pool. Queues maps a queue name
 // to its priority weight; a higher weight means more workers drain that queue.
+// An empty map uses platform=6 and default=3. platform is cross-tenant
+// maintenance; default is per-tenant work.
 type AsynqConf struct {
 	Concurrency int            `json:",default=10"`
 	Queues      map[string]int `json:",optional"`
@@ -70,6 +72,11 @@ type AsynqConf struct {
 	// the same time. It is what keeps one tenant's slow job from occupying
 	// every worker and delaying everyone else's cron. 0 disables the gate.
 	PerTenantConcurrency int `json:",default=2"`
+	// Location is the IANA timezone used to interpret cron expressions.
+	// Empty uses the process timezone for backwards-compatible local installs.
+	Location string `json:",optional"`
+	// ShutdownTimeoutSeconds bounds how long Kubernetes waits for active jobs.
+	ShutdownTimeoutSeconds int `json:",default=60"`
 }
 
 // DatabaseConf selects and locates the SQL store.

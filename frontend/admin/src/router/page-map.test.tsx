@@ -21,7 +21,6 @@ const backendComponents = [
   '/system/log/login',
   '/system/log/operation',
   '/system/job/index',
-  '/system/cache/index',
   '/system/plugin/index',
   '/example/index',
   '/platform/tenants/index',

@@ -6,6 +6,8 @@ import { NoticeRealtimeAlerts } from "@/components/NoticeRealtimeAlerts";
 
 export interface ListPagePanelProps {
   title?: ReactNode;
+  /** Optional group/filter tabs rendered flush atop the list surface. */
+  headerTabs?: ReactNode;
   toolbar?: { actions?: ReactNode; onRefresh?: () => void; search?: ReactNode };
   children: ReactNode;
 }
@@ -13,6 +15,7 @@ export interface ListPagePanelProps {
 /** Page layout and toolbar, independent of the Table API. */
 export function ListPagePanel({
   title: listTitle,
+  headerTabs,
   toolbar,
   children,
 }: ListPagePanelProps): ReactElement {
@@ -32,6 +35,9 @@ export function ListPagePanel({
         </div>
       ) : null}
       <div className="list-table-panel">
+        {headerTabs ? (
+          <div className="list-table-panel-tabs">{headerTabs}</div>
+        ) : null}
         {listTitle || toolbar ? (
           <div className="list-table-panel-header">
             <div className="list-table-panel-title">{listTitle}</div>

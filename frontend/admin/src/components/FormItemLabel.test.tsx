@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Button, Form, Input, Select } from 'antd';
 import {
   FORM_FIELD_HINT_TOOLTIP_CLASS,
@@ -16,7 +16,7 @@ function Fixture() {
         defaultPlaceholder="默认提示"
         label="名称"
         name="name"
-        rules={[{ required: true, message: '请填写名称' }]}
+        rules={[{ required: true, message: '请输入名称' }]}
       >
         <Input id="name" placeholder="默认提示" />
       </ValidatedFormItem>
@@ -121,7 +121,7 @@ describe('ValidatedFormItem', () => {
       // (.form-item-validated) hides the row, and no error text leaks into DOM.
       const explain = document.querySelector('.ant-form-item-explain-error');
       expect(explain?.textContent ?? '').toBe('');
-      expect(document.getElementById('name')).toHaveAttribute('placeholder', '请填写名称');
+      expect(document.getElementById('name')).toHaveAttribute('placeholder', '请输入名称');
     });
   });
 
@@ -132,5 +132,43 @@ describe('ValidatedFormItem', () => {
       '请输入姓名',
     );
     expect(screen.getByText('请选择角色')).toBeInTheDocument();
+  });
+
+  it('keeps both antd store sync and the control onChange when the child has one', async () => {
+    // ResourceCrudPage wraps linked fields (e.g. the translation page's source
+    // column) in a control that carries its own onChange. That handler must not
+    // shadow Form.Item's store-writing handler: typing has to reach both.
+    const onLinkedChange = vi.fn();
+    function LinkedFixture() {
+      const [form] = Form.useForm();
+      return (
+        <Form form={form}>
+          <ValidatedFormItem label="中文原文" name="source">
+            <Input
+              id="source"
+              onChange={(event) => onLinkedChange(event.target.value)}
+            />
+          </ValidatedFormItem>
+          <Button
+            onClick={() => onSaved(form.getFieldValue('source'))}
+            type="button"
+          >
+            保存
+          </Button>
+        </Form>
+      );
+    }
+    const onSaved = vi.fn();
+    render(<LinkedFixture />);
+
+    fireEvent.change(document.getElementById('source')!, {
+      target: { value: '控制台' },
+    });
+
+    // The linked handler still runs.
+    expect(onLinkedChange).toHaveBeenCalledWith('控制台');
+    // And antd's store actually received the value (this is what regressed).
+    fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
+    expect(onSaved).toHaveBeenCalledWith('控制台');
   });
 });

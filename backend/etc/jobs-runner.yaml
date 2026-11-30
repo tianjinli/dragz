@@ -15,7 +15,12 @@ Redis:
 Asynq:
   Concurrency: 10
   Queues:
+    platform: 6
     default: 3
+  ShutdownTimeoutSeconds: 60
+
+Metrics:
+  Enabled: true
 
 Auth:
   AccessSecret: development-only-replace-before-production-123456

@@ -167,16 +167,12 @@ func Routes() []plugin.Route {
 
 		// ---- jobs ----
 		{Method: http.MethodGet, Path: "/api/system/jobs", Permission: "system:job:manage", Handler: listJobsHandler},
+		{Method: http.MethodGet, Path: "/api/system/jobs/status", Permission: "system:job:manage", Handler: jobRuntimeStatusHandler},
 		{Method: http.MethodPost, Path: "/api/system/jobs", Permission: "system:job:manage", Handler: createJobHandler},
 		{Method: http.MethodPut, Path: "/api/system/jobs/:id", Permission: "system:job:manage", Handler: updateJobHandler},
 		{Method: http.MethodDelete, Path: "/api/system/jobs/:id", Permission: "system:job:manage", Handler: deleteJobHandler},
 		{Method: http.MethodPost, Path: "/api/system/jobs/:id/run", Permission: "system:job:manage", FeatureKey: "feature.scheduler.enabled", Handler: runJobHandler},
 		{Method: http.MethodGet, Path: "/api/system/jobs/:id/logs", Permission: "system:job:manage", Handler: listJobLogsHandler},
-
-		// ---- cache ----
-		{Method: http.MethodGet, Path: "/api/system/cache", Permission: "system:cache:manage", Handler: listCacheKeysHandler},
-		{Method: http.MethodDelete, Path: "/api/system/cache/:key", Permission: "system:cache:manage", Handler: deleteCacheKeyHandler},
-		{Method: http.MethodPost, Path: "/api/system/cache/clear", Permission: "system:cache:manage", Handler: clearCacheHandler},
 
 		// ---- plugin center ----
 		// Appended at the end on purpose: routes.golden stays append-only.

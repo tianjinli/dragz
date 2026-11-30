@@ -409,9 +409,8 @@ func (r *AuthRepository) DictionaryItemByID(ctx context.Context, itemID uint64) 
 	}, nil
 }
 
-// DeleteDictionaryItem soft deletes one item. An item whose value is still
-// referenced by business rows is refused with ErrDictItemInUse: the rows would
-// survive without any label to render.
+// DeleteDictionaryItem soft deletes one item. Built-in dictionary items and
+// items whose values are still referenced by business rows are refused.
 func (r *AuthRepository) DeleteDictionaryItem(ctx context.Context, itemID uint64) error {
 	current, err := r.DictionaryItemByID(ctx, itemID)
 	if err != nil {
@@ -420,6 +419,9 @@ func (r *AuthRepository) DeleteDictionaryItem(ctx context.Context, itemID uint64
 	dictType, err := r.DictionaryTypeByID(ctx, current.DictTypeID)
 	if err != nil {
 		return err
+	}
+	if dictType.IsSystem {
+		return ErrDictHasItems
 	}
 	if dictType.Code != "" {
 		inUse, err := r.dictItemInUse(ctx, dictType.Code, current.Value)

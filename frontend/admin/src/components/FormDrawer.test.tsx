@@ -55,6 +55,27 @@ function DrawerWithPrefilledForm({ onClose }: { onClose: () => void }) {
   );
 }
 
+function DrawerWithRecordMetadata({ onClose }: { onClose: () => void }) {
+  const [form] = Form.useForm();
+  const initialValues = { id: 10, name: '原值', createdAt: '2026-11-30 10:00:00' };
+  return (
+    <FormDrawer
+      form={form}
+      initialValues={initialValues}
+      onClose={onClose}
+      onOk={() => undefined}
+      open
+      title="编辑"
+    >
+      <Form form={form} initialValues={initialValues}>
+        <Form.Item label="名称" name="name">
+          <Input />
+        </Form.Item>
+      </Form>
+    </FormDrawer>
+  );
+}
+
 function DrawerWithAsyncDetails({ onClose }: { onClose: () => void }) {
   const [form] = Form.useForm();
   const [values, setValues] = useState({ name: '列表值' });
@@ -288,6 +309,16 @@ describe('FormDrawer', () => {
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
 
     expect(screen.queryByRole('button', { name: /继\s*续\s*编\s*辑/ })).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores record metadata when comparing an untouched form to its baseline', () => {
+    const onClose = vi.fn();
+    render(<DrawerWithRecordMetadata onClose={onClose} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+
+    expect(screen.queryByText('放弃未保存的修改？')).toBeNull();
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

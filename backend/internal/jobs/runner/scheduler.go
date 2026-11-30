@@ -12,6 +12,7 @@ import (
 	"github.com/robfig/cron/v3"
 	"github.com/zeromicro/go-zero/core/logx"
 
+	"dragz-admin/backend/internal/jobs"
 	jobasynq "dragz-admin/backend/internal/jobs/asynq"
 	"dragz-admin/backend/internal/store"
 )
@@ -28,15 +29,17 @@ type scheduledEntry struct {
 type Reconciler struct {
 	repo      *store.AuthRepository
 	scheduler *asynq.Scheduler
+	location  *time.Location
 	mu        sync.Mutex
 	entries   map[string]scheduledEntry // "tenant:code" -> cron + asynq entryID
 }
 
 // NewReconciler builds a reconciler with an empty entry registry.
-func NewReconciler(repo *store.AuthRepository, scheduler *asynq.Scheduler) *Reconciler {
+func NewReconciler(repo *store.AuthRepository, scheduler *asynq.Scheduler, location *time.Location) *Reconciler {
 	return &Reconciler{
 		repo:      repo,
 		scheduler: scheduler,
+		location:  location,
 		entries:   make(map[string]scheduledEntry),
 	}
 }
@@ -117,13 +120,13 @@ func (r *Reconciler) registerLocked(ctx context.Context, job store.ScheduledJob)
 		return err
 	}
 	task := asynq.NewTask(jobasynq.TaskScheduledJob, payload,
-		asynq.Queue(jobasynq.DefaultQueue),
+		asynq.Queue(jobs.QueueFor(job.Handler)),
 		asynq.MaxRetry(job.MaxRetries),
 		asynq.Timeout(time.Duration(job.TimeoutSeconds)*time.Second),
 	)
-	// No fixed TaskID: a task archived after retry exhaustion keeps its ID, and
-	// reusing it would make every later enqueue fail with a silent ID conflict.
-	entryID, err := r.scheduler.Register(job.CronExpression, task)
+	// PreEnqueueFunc can only replace options passed to Register. TaskID stays
+	// first so the occurrence id overwrites that slot and Unique stays put.
+	entryID, err := r.scheduler.Register(job.CronExpression, task, scheduledRegisterOptions(job.TimeoutSeconds)...)
 	if err != nil {
 		return err
 	}
@@ -147,11 +150,27 @@ func (r *Reconciler) unregisterLocked(code string) bool {
 	return true
 }
 
+// scheduledRegisterOptions is the option list passed to Scheduler.Register.
+// The empty task ID must stay first: PreEnqueueFunc replaces opts[0] with the
+// occurrence ID and cannot insert a new option. Unique keeps a scheduled run
+// from being enqueued again while the previous one is still active. The lock
+// is released when that run finishes; the extra minute only covers a crash.
+func scheduledRegisterOptions(timeoutSeconds int) []asynq.Option {
+	window := time.Duration(timeoutSeconds) * time.Second
+	if window < time.Second {
+		window = time.Second
+	}
+	return []asynq.Option{
+		asynq.TaskID(""),
+		asynq.Unique(window + time.Minute),
+	}
+}
+
 func (r *Reconciler) updateNextRunAt(ctx context.Context, job store.ScheduledJob) error {
 	schedule, err := cron.ParseStandard(job.CronExpression)
 	if err != nil {
 		return err
 	}
-	next := schedule.Next(time.Now())
+	next := schedule.Next(time.Now().In(r.location))
 	return r.repo.UpdateJobNextRunAt(ctx, job.ID, next)
 }

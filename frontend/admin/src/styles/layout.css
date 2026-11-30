@@ -1323,16 +1323,16 @@ button.breadcrumb-plain-link:hover {
   overflow: hidden;
 }
 /*
- * 部门树 ↔ 列表分隔（无中间空隙）：
- * - 图标 15px：左缘贴树卡片右缘，右侧 10px 骑跨进列表区域
- * - 分隔条左移 10px 覆盖树卡片右缘，保留拖动热区
+ * 部门树 ↔ 列表分隔（10px 空隙）：
+ * - 图标 15px：左缘贴树卡片右缘，右侧 5px 骑跨进列表区域
+ * - 分隔条左移 5px，15px 热区扣除负边距后正好留下 10px 空隙
  * - 收起：按钮位置不变（仍骑跨列表边框），与左侧菜单 panel 间隙 5px
  */
 .department-side-panel-resizer {
   position: relative;
   width: 15px;
   flex: 0 0 15px;
-  margin: 10px 0 10px -10px;
+  margin: 10px 0 10px -5px;
   cursor: col-resize;
   touch-action: none;
 }
@@ -1340,12 +1340,12 @@ button.breadcrumb-plain-link:hover {
   position: absolute;
   inset: 0;
 }
-/* 拖动提示线位于展开/收起图标中央偏左 3px（图标中心位于分隔条左缘 +17.5px） */
+/* 拖动提示线位于展开/收起图标中央偏左 3px（图标中心位于分隔条左缘 +12.5px） */
 .department-side-panel-resizer::before {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 13.5px;
+  left: 8.5px;
   width: 2px;
   border-radius: 1px;
   background: color-mix(in srgb, var(--primary) 45%, transparent);
@@ -1356,11 +1356,11 @@ button.breadcrumb-plain-link:hover {
 .department-side-panel-resizer:hover::before {
   opacity: 1;
 }
-/* 按钮盒子 = 图标本身（15x15）：左缘贴树卡片右缘，右侧 10px 骑跨列表边框，无底无描边 */
+/* 按钮盒子 = 图标本身（15x15）：左缘贴树卡片右缘，右侧 5px 骑跨列表边框，无底无描边 */
 .department-side-panel-resizer .side-panel-collapse-toggle {
   position: absolute;
   top: 50%;
-  right: -10px;
+  right: -5px;
   z-index: 2;
   display: inline-flex;
   align-items: center;

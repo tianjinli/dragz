@@ -180,12 +180,17 @@
 ## 定时任务（asynq）
 
 - **配置**：PostgreSQL 里的 `sys_scheduled_job` 仍是管理后台的唯一真源
-- **执行**：`cmd/jobs-runner` 跑 asynq Server + Scheduler（Redis 队列）
-- **API 进程**：`admin-api` 只经 asynq Client 入队手动执行和 reconcile 请求；
-  没有 15 秒一次的 DB 轮询
-- **日志**：`sys_job_log` 由 jobs-runner 在每次尝试后写入
-- **同步**：jobs-runner 的 Reconciler 每 60 秒加载一次已启用的任务，
-  CRUD 之后触发的 `scheduler:reconcile` 任务也会触发
+- **执行**：`cmd/jobs-runner` 跑 asynq Server + Scheduler（Redis 队列）。
+  平台任务（outbox、到期通知、订阅对账、租户清理）进 `platform` 队列，不占租户并发；
+  其余任务进 `default` 队列，并受每租户并发限制
+- **API 进程**：`admin-api` 只经 asynq Client 入队手动执行，并递增 Redis 键
+  `jobs:scheduler:epoch`；没有 15 秒一次的 DB 轮询
+- **日志**：`sys_job_log` 由 jobs-runner 在每次尝试后写入。
+  定时触发在上一轮仍活跃时不会再次入队，这种跳过只记日志和指标，不写执行日志。
+  手动执行不加这把锁
+- **同步**：持有调度锁的副本每 2 秒看一次 epoch，有变化就对账；
+  每 60 秒再全量对账一次。旧的 `scheduler:reconcile` 任务若被非 leader 取走，
+  会延迟 1 秒重新入队给 leader
 - **特性开关**：`feature.scheduler.enabled` 关闭注册与执行
 
 ## 配置

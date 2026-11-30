@@ -183,6 +183,9 @@ func NewContext(c config.Config) (*Context, error) {
 	// Built unconditionally: it holds no connection and reaches out only when a
 	// translation is asked for, so a deployment that never uses it pays nothing.
 	translateClient := translate.New(c.Translate.Providers, time.Duration(c.Translate.TimeoutMs)*time.Millisecond)
+	// sys_translate_cache makes results survive restarts and span replicas;
+	// the client treats the store as best-effort and degrades silently.
+	translateClient.SetPersistent(authRepo)
 	enforcer, err := casbinx.NewEnforcer()
 	if err != nil {
 		_ = db.Close()

@@ -303,8 +303,9 @@ export function HeaderWidgets({
   };
   const viewAllInbox = () => {
     setInboxOpen(false);
+    // 附带时间戳，保证页签已打开时重复点击「全部」也能触发类型筛选重载
     navigate(
-      `/messages/mine?tab=${inboxTab === 'notification' ? 'notification' : 'notice'}`,
+      `/messages/mine?tab=${inboxTab === 'notification' ? 'notification' : 'notice'}&v=${Date.now()}`,
     );
   };
   const renderInboxList = (items: InboxItem[]) => (

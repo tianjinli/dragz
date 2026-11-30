@@ -40,7 +40,6 @@ func TestName(t *testing.T) {
 		"system:file:upload":          "上传文件",
 		"system:config:auth-provider": "第三方登录",
 		"system:config:storage":       "存储配置",
-		"system:cache:manage":         "缓存管理",
 		"system:plugin:query":         "查询插件",
 		// Unknown segments fall back to the raw code so the UI never shows
 		// an empty row.
@@ -72,7 +71,6 @@ func TestNameEn(t *testing.T) {
 		"system:file:upload":          "Upload File",
 		"system:config:auth-provider": "Third-party Login",
 		"system:config:storage":       "Storage Config",
-		"system:cache:manage":         "Cache Management",
 		"system:plugin:query":         "Query Plugin",
 		// Unknown segments fall back to the raw code, same as Name.
 		"unknown:thing:create": "unknown:thing:create",

@@ -60,7 +60,8 @@ function changedFromBaseline(
   current: Record<string, unknown>,
   baseline: Record<string, unknown>,
 ): boolean {
-  const keys = new Set([...Object.keys(baseline), ...Object.keys(current)]);
+  // Record metadata may share initialValues but is not registered as an editable field.
+  const keys = Object.keys(current);
   const pick = (source: Record<string, unknown>) =>
     Object.fromEntries([...keys].map((key) => [key, source[key]]));
   const left = valuesSignature(pick(baseline));
@@ -136,8 +137,10 @@ export function FormDrawer({
     if (!form) return false;
     const baseline = baselineRef.current;
     if (baseline === null) return false;
+    // 只比较已注册字段：复用的 form 实例在跨次开关后会残留上一条记录的
+    // 元数据键（id、createdAt 等），它们不是可编辑字段，不应算作未保存修改。
     return changedFromBaseline(
-      form.getFieldsValue(true) as Record<string, unknown>,
+      form.getFieldsValue() as Record<string, unknown>,
       baseline,
     );
   };

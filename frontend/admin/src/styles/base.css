@@ -313,6 +313,18 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
   border: 0px solid var(--border);
   border-radius: var(--radius);
 }
+/* Group tabs sit flush on the list surface — same panel, no outer card gap. */
+.list-table-panel-tabs {
+  flex: 0 0 auto;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.list-table-panel-tabs .ant-tabs-nav {
+  margin: 0;
+}
+.list-table-panel-tabs .ant-tabs-nav::before {
+  border-bottom: none;
+}
 .list-table-panel-actions {
   display: flex;
   flex: 1 1 auto;

@@ -1,5 +1,5 @@
 Name: jobs-runner
-Host: 127.0.0.1
+Host: 0.0.0.0
 Port: 8890
 
 AllowDevSecrets: true
@@ -20,7 +20,12 @@ Redis:
 Asynq:
   Concurrency: 10
   Queues:
+    platform: 6
     default: 3
+  ShutdownTimeoutSeconds: 60
+
+Metrics:
+  Enabled: true
 
 Auth:
   AccessSecret: development-only-replace-before-production-123456

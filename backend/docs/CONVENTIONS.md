@@ -217,10 +217,16 @@ separate permission table and no second grant tree.
 ## Scheduled jobs (asynq)
 
 - **Configuration**: `sys_scheduled_job` in PostgreSQL remains the source of truth for the admin UI
-- **Execution**: `cmd/jobs-runner` runs asynq Server + Scheduler (Redis queue)
-- **API process**: `admin-api` only enqueues manual runs and reconcile requests via asynq Client; no 15s DB polling
-- **Logs**: `sys_job_log` written by the jobs-runner on each attempt
-- **Sync**: jobs-runner Reconciler loads enabled jobs every 60s and on `scheduler:reconcile` tasks triggered after CRUD
+- **Execution**: `cmd/jobs-runner` runs asynq Server + Scheduler (Redis queue).
+  Platform jobs (outbox, due notices, subscription reconcile, tenant purge) use the `platform` queue and skip the per-tenant gate;
+  other jobs use `default` and count against that tenant's concurrency limit
+- **API process**: `admin-api` enqueues manual runs and increments Redis key
+  `jobs:scheduler:epoch`; no 15s DB polling
+- **Logs**: `sys_job_log` written by the jobs-runner on each attempt.
+  A scheduled run is not enqueued again while the previous one is still active; that skip is a log line and a metric, not a job-log row.
+  Manual runs do not take that lock
+- **Sync**: the lock holder reads the epoch every 2s and reconciles when it changes;
+  a full reconcile still runs every 60s. A legacy `scheduler:reconcile` task taken by a non-leader is re-enqueued after 1s for the leader
 - **Feature flag**: `feature.scheduler.enabled` disables registration and execution
 
 ## Config

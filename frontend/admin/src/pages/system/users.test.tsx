@@ -164,9 +164,22 @@ async function flushPendingUi() {
   await new Promise((resolve) => setTimeout(resolve, 50));
 }
 
+function removeAntdPortals() {
+  for (const selector of [
+    '.ant-select-dropdown',
+    '.ant-tooltip',
+    '.ant-modal-root',
+    '.ant-notification',
+    '.ant-message',
+  ]) {
+    document.querySelectorAll(selector).forEach((node) => node.remove());
+  }
+}
+
 describe('UserPage query form', () => {
   afterEach(async () => {
     cleanup();
+    removeAntdPortals();
     await flushPendingUi();
     useSystemConfigStore.setState({ loaded: false, values: {} });
   });
@@ -587,6 +600,7 @@ describe('UserPage query form', () => {
 describe('RolePage system role operations', () => {
   afterEach(async () => {
     cleanup();
+    removeAntdPortals();
     await flushPendingUi();
     useSystemConfigStore.setState({ loaded: false, values: {} });
   });

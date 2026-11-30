@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	jobasynq "dragz-admin/backend/internal/jobs/asynq"
 	"dragz-admin/backend/internal/noticenotify"
 	"dragz-admin/backend/internal/security"
 	"dragz-admin/backend/internal/store"
@@ -43,6 +44,25 @@ func HandlerAllowed(handler string) bool {
 		}
 	}
 	return false
+}
+
+// IsPlatformHandler reports handlers that scan every tenant. They run on the
+// platform queue and do not consume the creating tenant's concurrency slots.
+func IsPlatformHandler(handler string) bool {
+	switch handler {
+	case "notice.notify_due", "outbox.publish", "billing.reconcile_subscriptions", "tenant.purge_due":
+		return true
+	default:
+		return false
+	}
+}
+
+// QueueFor chooses the asynq queue for a handler.
+func QueueFor(handler string) string {
+	if IsPlatformHandler(handler) {
+		return jobasynq.PlatformQueue
+	}
+	return jobasynq.DefaultQueue
 }
 
 // RunHandler dispatches one allowlisted maintenance handler. Every limit in the payload is clamped here rather than in SQL, so a malformed payload cannot delete the whole table in one statement.

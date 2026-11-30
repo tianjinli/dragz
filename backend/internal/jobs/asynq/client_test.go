@@ -1,8 +1,10 @@
 package jobasynq
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/hibiken/asynq"
 )
@@ -14,6 +16,20 @@ type fakeServerLister struct {
 
 func (f fakeServerLister) Servers() ([]*asynq.ServerInfo, error) { return f.servers, f.err }
 func (f fakeServerLister) Close() error                          { return nil }
+func (f fakeServerLister) GetQueueInfo(name string) (*asynq.QueueInfo, error) {
+	return &asynq.QueueInfo{Queue: name, Pending: 4, Active: 2}, nil
+}
+
+func TestQueueStatsUsesInspectorSnapshot(t *testing.T) {
+	client := &Client{inspector: fakeServerLister{}}
+	stats, err := client.QueueStats("default")
+	if err != nil {
+		t.Fatalf("QueueStats: %v", err)
+	}
+	if stats.Pending != 4 || stats.Active != 2 {
+		t.Fatalf("unexpected queue stats: %+v", stats)
+	}
+}
 
 func TestActiveWorkersCountsQueueConsumers(t *testing.T) {
 	client := &Client{inspector: fakeServerLister{servers: []*asynq.ServerInfo{
@@ -51,6 +67,55 @@ func TestActiveWorkersSkipsUnknownQueues(t *testing.T) {
 	}
 	if count != 1 {
 		t.Fatalf("expected 1 known default consumer, got %d", count)
+	}
+}
+
+type recordingEpoch struct {
+	key string
+	err error
+}
+
+func (r *recordingEpoch) IncrCtx(_ context.Context, key string) (int64, error) {
+	r.key = key
+	if r.err != nil {
+		return 0, r.err
+	}
+	return 8, nil
+}
+
+func TestRequestReconcileIncrementsEpoch(t *testing.T) {
+	epoch := &recordingEpoch{}
+	client := &Client{epoch: epoch}
+	if _, err := client.RequestReconcile(context.Background()); err != nil {
+		t.Fatalf("RequestReconcile: %v", err)
+	}
+	if epoch.key != SchedulerEpochKey {
+		t.Fatalf("epoch key = %q", epoch.key)
+	}
+}
+
+func TestRequestReconcileRequiresEpoch(t *testing.T) {
+	client := &Client{}
+	if _, err := client.RequestReconcile(context.Background()); err == nil {
+		t.Fatal("expected an error without an epoch counter")
+	}
+}
+
+func TestManualEnqueueOptionsDoNotUseUnique(t *testing.T) {
+	opts := manualEnqueueOptions(PlatformQueue, 2, 30)
+	if len(opts) != 3 {
+		t.Fatalf("expected queue, retry and timeout, got %d", len(opts))
+	}
+	for _, opt := range opts {
+		if opt.Type() == asynq.UniqueOpt {
+			t.Fatal("manual runs must not take a uniqueness lock")
+		}
+	}
+	if opts[0].Type() != asynq.QueueOpt || opts[0].Value() != PlatformQueue {
+		t.Fatalf("queue option = %s", opts[0])
+	}
+	if opts[2].Value() != 30*time.Second {
+		t.Fatalf("timeout = %v", opts[2].Value())
 	}
 }
 

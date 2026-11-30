@@ -46,6 +46,12 @@ func listJobsHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
+func jobRuntimeStatusHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ok(w, r, ctx.Jobs.Status(r.Context()))
+	}
+}
+
 func createJobHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req saveJobRequest

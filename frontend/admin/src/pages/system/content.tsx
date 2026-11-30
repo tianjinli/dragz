@@ -3,7 +3,6 @@ import { useSearchParams } from "react-router-dom";
 import {
   Button,
   Drawer,
-  Segmented,
   Tag,
   Upload,
   message,
@@ -466,20 +465,20 @@ function parseInboxTab(value: string | null): InboxTab {
 export function MyMessagesPage() {
   const { t } = useTranslation();
   const refreshBell = useMessagesStore((state) => state.refresh);
-  const [searchParams, setSearchParams] = useSearchParams();
-  const tab = parseInboxTab(searchParams.get("tab"));
+  const [searchParams] = useSearchParams();
   const [current, setCurrent] = useState<ResourceRecord | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
-  const setTab = (next: InboxTab) => {
-    const params = new URLSearchParams(searchParams);
-    if (next === "all") params.delete("tab");
-    else params.set("tab", next);
-    setSearchParams(params, { replace: true });
-    setReloadKey((key) => key + 1);
-  };
+  // 兼容小铃铛深链 ?tab=notice / ?tab=notification，映射为类型筛选初始值
+  const initialFilterValues = useMemo(() => {
+    const tab = parseInboxTab(searchParams.get("tab"));
+    if (tab === "notice") return { kind: "announcement" };
+    if (tab === "notification") return { kind: "notification" };
+    return {};
+  }, [searchParams]);
 
   const load = useCallback(
     async (q: DataTableQuery) => {
+      const keyword = String(q.filters.title ?? "");
+      const kind = q.filters.kind as string | undefined;
       const mapNoticeRow = (row: ResourceRecord) => {
         const noticeType = normalizeNoticeType(row.noticeType);
         return {
@@ -492,12 +491,11 @@ export function MyMessagesPage() {
         };
       };
 
-      if (tab === "notice") {
+      if (kind === "announcement") {
         const data = await listMyNoticesApi({
           page: 1,
           pageSize: 100,
-          keyword: q.keyword,
-          reloadKey,
+          keyword,
         } as never);
         const items = (data.items || [])
           .map(mapNoticeRow)
@@ -508,19 +506,17 @@ export function MyMessagesPage() {
           total: items.length,
         };
       }
-      if (tab === "notification") {
+      if (kind === "notification") {
         const [notices, notifications] = await Promise.all([
           listMyNoticesApi({
             page: 1,
             pageSize: 100,
-            keyword: q.keyword,
-            reloadKey,
+            keyword,
           } as never),
           listMyNotificationsApi({
             page: 1,
             pageSize: 50,
-            keyword: q.keyword,
-            reloadKey,
+            keyword,
           } as never),
         ]);
         const merged = [
@@ -541,8 +537,8 @@ export function MyMessagesPage() {
         };
       }
       const [notices, notifications] = await Promise.all([
-        listMyNoticesApi({ page: 1, pageSize: 50, keyword: q.keyword }),
-        listMyNotificationsApi({ page: 1, pageSize: 50, keyword: q.keyword }),
+        listMyNoticesApi({ page: 1, pageSize: 50, keyword }),
+        listMyNotificationsApi({ page: 1, pageSize: 50, keyword }),
       ]);
       const merged = [
         ...(notices.items || []).map(mapNoticeRow),
@@ -559,7 +555,7 @@ export function MyMessagesPage() {
         total: merged.length,
       };
     },
-    [reloadKey, tab],
+    [],
   );
 
   const columns = useMemo(
@@ -634,20 +630,28 @@ export function MyMessagesPage() {
         title={t("system.content.myMessages")}
         loadData={load}
         columns={columns}
-        extra={
-          <Segmented
-            value={tab}
-            onChange={(value) => setTab(value as InboxTab)}
-            options={[
-              { label: t("system.content.inboxAll"), value: "all" },
+        hideKeyword
+        initialFilterValues={initialFilterValues}
+        searchFilters={[
+          {
+            key: "title",
+            label: t("system.content.title"),
+            placeholder: t("system.content.title"),
+          },
+          {
+            key: "kind",
+            label: t("common.type"),
+            type: "select",
+            placeholder: t("system.content.allTypes"),
+            options: [
+              { label: t("system.content.inboxNotices"), value: "announcement" },
               {
                 label: t("system.content.inboxNotifications"),
                 value: "notification",
               },
-              { label: t("system.content.inboxNotices"), value: "notice" },
-            ]}
-          />
-        }
+            ],
+          },
+        ]}
         actions={[
           {
             icon: <Eye size={16} />,

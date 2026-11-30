@@ -57,14 +57,31 @@ func main() {
 		WithWS(hub).
 		WithTenants(tenants).
 		WithBus(eventbus.New())
-	r, err := runner.NewRunner(c, repo, executor)
+	r, err := runner.NewRunner(c, repo, executor, db)
 	logx.Must(err)
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
 
 	logx.Info("starting jobs-runner")
-	if err := r.Run(ctx); err != nil && err != context.Canceled {
+	runnerErr := make(chan error, 1)
+	httpErr := make(chan error, 1)
+	go func() { runnerErr <- r.Run(ctx) }()
+	go func() { httpErr <- r.ServeHTTP(ctx, c.Host, c.Port, c.Metrics.Enabled) }()
+	select {
+	case err := <-runnerErr:
+		cancel()
+		if httpErrValue := <-httpErr; httpErrValue != nil {
+			logx.Must(httpErrValue)
+		}
+		if err != nil && err != context.Canceled {
+			logx.Must(err)
+		}
+	case err := <-httpErr:
+		cancel()
+		if runnerErrValue := <-runnerErr; runnerErrValue != nil && runnerErrValue != context.Canceled {
+			logx.Error(runnerErrValue)
+		}
 		logx.Must(err)
 	}
 	logx.Info("jobs-runner stopped")

@@ -830,60 +830,6 @@
         ]
       }
     },
-    "/api/system/cache": {
-      "get": {
-        "operationId": "get_api_system_cache",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/api/system/cache/:key": {
-      "delete": {
-        "operationId": "delete_api_system_cache__key",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/api/system/cache/clear": {
-      "post": {
-        "operationId": "post_api_system_cache_clear",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "tags": [
-          "system"
-        ]
-      }
-    },
     "/api/system/configs": {
       "get": {
         "operationId": "get_api_system_configs",
@@ -1422,6 +1368,24 @@
     "/api/system/jobs/:id/run": {
       "post": {
         "operationId": "post_api_system_jobs__id_run",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/jobs/status": {
+      "get": {
+        "operationId": "get_api_system_jobs_status",
         "responses": {
           "200": {
             "description": "OK"
@@ -2312,6 +2276,96 @@
     "/api/system/translations/candidates": {
       "get": {
         "operationId": "get_api_system_translations_candidates",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/translations/code/:code": {
+      "delete": {
+        "operationId": "delete_api_system_translations_code__code",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/translations/export": {
+      "get": {
+        "operationId": "get_api_system_translations_export",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/translations/import": {
+      "post": {
+        "operationId": "post_api_system_translations_import",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/translations/languages": {
+      "get": {
+        "operationId": "get_api_system_translations_languages",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/translations/purge-orphans": {
+      "post": {
+        "operationId": "post_api_system_translations_purge-orphans",
         "responses": {
           "200": {
             "description": "OK"

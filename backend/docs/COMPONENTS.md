@@ -80,4 +80,4 @@ Pulled in through go-zero / Asynq, runtime-relevant:
 
 ## Business Capability Surface (HTTP side)
 
-As seen in `internal/httpapi`: auth / captcha, users and RBAC, organizations, dictionary, notifications, audit, settings, OAuth, files, tasks, Dashboard, feature flags, login lockout, cache.
+As seen in `internal/httpapi`: auth / captcha, users and RBAC, organizations, dictionary, notifications, audit, settings, OAuth, files, tasks, Dashboard, feature flags, login lockout.

@@ -1130,7 +1130,7 @@ export function RolePage() {
                 treeNodeLabelProp="label"
                 treeTitleRender={(node) => (
                   <span className="department-tree-title">
-                    <span>{String(node.label ?? node.title ?? "")}</span>
+                    <span>{String(node.label)}</span>
                   </span>
                 )}
               />

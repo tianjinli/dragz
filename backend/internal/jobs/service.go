@@ -28,10 +28,28 @@ type jobRepo interface {
 }
 
 type jobClient interface {
-	EnqueueJob(ctx context.Context, jobID uint64, triggerType string, maxRetry int, timeoutSeconds int) (*asynq.TaskInfo, error)
+	EnqueueJob(ctx context.Context, jobID uint64, triggerType string, maxRetry int, timeoutSeconds int, queue string) (*asynq.TaskInfo, error)
 	RequestReconcile(ctx context.Context) (*asynq.TaskInfo, error)
 	ActiveWorkers(queue string) (int, error)
+	QueueStats(queue string) (*asynq.QueueInfo, error)
 	Close() error
+}
+
+// QueueStatus is the queue snapshot shown in the scheduled-job admin page.
+type QueueStatus struct {
+	Name      string `json:"name"`
+	Pending   int    `json:"pending"`
+	Active    int    `json:"active"`
+	Retry     int    `json:"retry"`
+	Archived  int    `json:"archived"`
+	Scheduled int    `json:"scheduled"`
+}
+
+// RuntimeStatus reports worker availability and backlog without exposing Redis internals.
+type RuntimeStatus struct {
+	Available bool          `json:"available"`
+	Workers   int           `json:"workers"`
+	Queues    []QueueStatus `json:"queues"`
 }
 
 // Service is the API process's view of the scheduler: it only enqueues work and asks for a reconcile. It never executes a job.
@@ -67,13 +85,59 @@ func (s *Service) Close() error {
 	return s.client.Close()
 }
 
-// RequestReconcile asks jobs-runner to re-read the job table. It is fire-and-forget: a nil client is a no-op.
+// RequestReconcile asks the scheduler leader to re-read the job table. It is fire-and-forget: a nil client is a no-op.
 func (s *Service) RequestReconcile(ctx context.Context) error {
 	if s == nil || s.client == nil {
 		return nil
 	}
 	_, err := s.client.RequestReconcile(ctx)
 	return err
+}
+
+// Status returns a best-effort runtime snapshot. An unavailable queue is shown
+// as offline in the admin UI rather than failing the whole jobs page.
+func (s *Service) Status(ctx context.Context) RuntimeStatus {
+	status := RuntimeStatus{Queues: make([]QueueStatus, 0)}
+	if s == nil || s.client == nil {
+		return status
+	}
+	workers, err := s.workerCount()
+	if err != nil {
+		return status
+	}
+	status.Available, status.Workers = workers > 0, workers
+	for _, name := range []string{jobasynq.PlatformQueue, jobasynq.DefaultQueue} {
+		status.Queues = append(status.Queues, s.queueStatus(name))
+	}
+	return status
+}
+
+// workerCount reports how many servers consume either job queue. A probe error
+// on one queue still leaves the other visible.
+func (s *Service) workerCount() (int, error) {
+	defaultWorkers, defaultErr := s.client.ActiveWorkers(jobasynq.DefaultQueue)
+	platformWorkers, platformErr := s.client.ActiveWorkers(jobasynq.PlatformQueue)
+	if defaultErr != nil && platformErr != nil {
+		return 0, defaultErr
+	}
+	if platformWorkers > defaultWorkers {
+		return platformWorkers, nil
+	}
+	return defaultWorkers, nil
+}
+
+func (s *Service) queueStatus(name string) QueueStatus {
+	status := QueueStatus{Name: name}
+	queue, err := s.client.QueueStats(name)
+	if err != nil || queue == nil {
+		return status
+	}
+	status.Pending = queue.Pending
+	status.Active = queue.Active
+	status.Retry = queue.Retry
+	status.Archived = queue.Archived
+	status.Scheduled = queue.Scheduled
+	return status
 }
 
 // RunNow enqueues a manual run and returns immediately. The caller polls the job log for the result, because an HTTP request cannot outlive a job whose timeout is measured in minutes.
@@ -92,7 +156,8 @@ func (s *Service) RunNow(ctx context.Context, jobID uint64) (RunNowResult, error
 	if err != nil {
 		return RunNowResult{}, err
 	}
-	workers, err := s.client.ActiveWorkers(jobasynq.DefaultQueue)
+	queue := QueueFor(job.Handler)
+	workers, err := s.client.ActiveWorkers(queue)
 	if err != nil {
 		return RunNowResult{}, err
 	}
@@ -103,7 +168,7 @@ func (s *Service) RunNow(ctx context.Context, jobID uint64) (RunNowResult, error
 	// timeout_seconds can be 120-300s, so waiting synchronously for the
 	// jobs-runner to finish (or timing out when the runner is down)
 	// surfaces as HTTP 503. The caller polls execution via job logs.
-	info, err := s.client.EnqueueJob(ctx, job.ID, "manual", job.MaxRetries, job.TimeoutSeconds)
+	info, err := s.client.EnqueueJob(ctx, job.ID, "manual", job.MaxRetries, job.TimeoutSeconds, queue)
 	if err != nil {
 		return RunNowResult{}, err
 	}
