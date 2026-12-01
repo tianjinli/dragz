@@ -136,4 +136,34 @@ WHERE rm.role_id = 9 AND m.code = $1`, code).Scan(&n); err != nil {
 		t.Fatalf("grant one role: %v", err)
 	}
 	assertGranted("system_member", true)
+
+	// A disabled page is still part of the allowlist: status only hides a node
+	// from the sidebar, so the boot sync must not revoke its grants.
+	if _, err := tx.ExecContext(ctx, `UPDATE sys_menu SET status = 0 WHERE id = 73`); err != nil {
+		t.Fatalf("disable page: %v", err)
+	}
+	if err := syncTenantAdminRoleMenus(ctx, tx); err != nil {
+		t.Fatalf("sync after disabling a page: %v", err)
+	}
+	assertGranted("system_member", true)
+	assertGranted("system:member:query", true)
+
+	// A freshly provisioned role gets the disabled page too.
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO sys_role (id, tenant_id, code) VALUES (10, 4, 'tenant_admin')`); err != nil {
+		t.Fatalf("insert second role: %v", err)
+	}
+	if err := grantTenantAdminRoleMenus(ctx, tx, 4, 10); err != nil {
+		t.Fatalf("grant the second role: %v", err)
+	}
+	var seeded int
+	if err := tx.QueryRowContext(ctx, `
+SELECT COUNT(*) FROM sys_role_menu rm
+INNER JOIN sys_menu m ON m.id = rm.menu_id
+WHERE rm.role_id = 10 AND m.code = 'system_member'`).Scan(&seeded); err != nil {
+		t.Fatalf("count seeded page: %v", err)
+	}
+	if seeded == 0 {
+		t.Fatal("a disabled page must still be granted to a new tenant_admin role")
+	}
 }

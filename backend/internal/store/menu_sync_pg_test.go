@@ -74,8 +74,11 @@ func TestSyncPermissionMenusRevivesRetiredButtonsAgainstPostgres(t *testing.T) {
 		   code VARCHAR(64) NOT NULL,
 		   deleted_at TIMESTAMPTZ NULL
 		 )`,
+		// The live table fills tenant_id from a BEFORE INSERT trigger; the
+		// scratch copy takes a default so the sync's bare (role_id, menu_id)
+		// insert still works.
 		`CREATE TABLE sys_role_menu (
-		   tenant_id BIGINT NOT NULL,
+		   tenant_id BIGINT NOT NULL DEFAULT 0,
 		   role_id BIGINT NOT NULL,
 		   menu_id BIGINT NOT NULL,
 		   PRIMARY KEY (role_id, menu_id)
@@ -85,6 +88,11 @@ func TestSyncPermissionMenusRevivesRetiredButtonsAgainstPostgres(t *testing.T) {
 		   lang VARCHAR(16) NOT NULL,
 		   value TEXT NOT NULL,
 		   PRIMARY KEY (code, lang)
+		 )`,
+		// The seed-time upsert skips codes an operator deleted, which it reads
+		// from this table.
+		`CREATE TABLE sys_translation_hidden_code (
+		   code VARCHAR(191) PRIMARY KEY
 		 )`,
 		`INSERT INTO sys_menu (parent_id, type, name, code) VALUES (0, 'page', '用户管理', 'system_user')`,
 	} {
@@ -175,6 +183,23 @@ func TestSyncPermissionMenusRevivesRetiredButtonsAgainstPostgres(t *testing.T) {
 	}
 	if grants != 1 {
 		t.Fatalf("revived button lost its grant (count=%d)", grants)
+	}
+
+	// An administrator's on/off choice survives a restart: the sync keeps the
+	// status of a live row, and only a tombstone comes back enabled.
+	if _, err := tx.ExecContext(ctx, `UPDATE sys_menu SET status = 0 WHERE id = $1`, firstID); err != nil {
+		t.Fatalf("disable button: %v", err)
+	}
+	if err := sync([]menuperm.Button{button}); err != nil {
+		t.Fatalf("sync after disabling: %v", err)
+	}
+	var keptStatus int16
+	if err := tx.QueryRowContext(ctx,
+		`SELECT status FROM sys_menu WHERE id = $1`, firstID).Scan(&keptStatus); err != nil {
+		t.Fatalf("read kept status: %v", err)
+	}
+	if keptStatus != 0 {
+		t.Fatalf("live button status = %d after a re-sync, want 0 (the administrator's choice must survive)", keptStatus)
 	}
 
 	// A code a live page owns is never hijacked.

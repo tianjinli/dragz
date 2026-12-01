@@ -1,5 +1,5 @@
 import { ListPagePanel } from "@/components/ListPagePanel";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Button,
   Card,
@@ -829,7 +829,13 @@ export function DictionaryPage() {
   );
 }
 
-function ConfigGroupPanel({ groups }: { groups: readonly string[] }) {
+function ConfigGroupPanel({
+  groups,
+  headerTabs,
+}: {
+  groups: readonly string[];
+  headerTabs?: ReactNode;
+}) {
   const { t } = useTranslation();
   const [items, setItems] = useState<ResourceRecord[]>([]);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -923,9 +929,10 @@ function ConfigGroupPanel({ groups }: { groups: readonly string[] }) {
     return <div className="config-value-cell">{control}</div>;
   };
   return (
-    <Card className="table-card fit-list">
+    <Card className="table-card resource-grid-card fit-list">
       <ListPagePanel
         title={t("system.settings.config.list")}
+        headerTabs={headerTabs}
         toolbar={{ onRefresh: () => void load() }}
       >
         <TablePanel
@@ -955,33 +962,43 @@ function ConfigGroupPanel({ groups }: { groups: readonly string[] }) {
 
 export function ConfigPage() {
   const { t } = useTranslation();
+  const [activeTab, setActiveTab] = useState("website");
+  // Group switch sits flush atop the list card, matching the translation page.
+  const groupTabs = (
+    <Tabs
+      activeKey={activeTab}
+      items={[
+        { key: "website", label: t("system.settings.config.tabs.website") },
+        { key: "security", label: t("system.settings.config.tabs.security") },
+        { key: "mail", label: t("system.settings.config.tabs.mail") },
+        { key: "storage", label: t("system.settings.config.tabs.storage") },
+      ]}
+      onChange={setActiveTab}
+      size="small"
+      tabBarStyle={{ marginBottom: 0 }}
+    />
+  );
   return (
     <Page title={t("system.settings.config.title")}>
-      <Tabs
-        destroyOnHidden
-        items={[
-          {
-            key: "website",
-            label: t("system.settings.config.tabs.website"),
-            children: <ConfigGroupPanel groups={CONFIG_TAB_GROUPS.website} />,
-          },
-          {
-            key: "storage",
-            label: t("system.settings.config.tabs.storage"),
-            children: <StorageConfigPage />,
-          },
-          {
-            key: "mail",
-            label: t("system.settings.config.tabs.mail"),
-            children: <ConfigGroupPanel groups={CONFIG_TAB_GROUPS.mail} />,
-          },
-          {
-            key: "security",
-            label: t("system.settings.config.tabs.security"),
-            children: <ConfigGroupPanel groups={CONFIG_TAB_GROUPS.security} />,
-          },
-        ]}
-      />
+      {activeTab === "website" ? (
+        <ConfigGroupPanel
+          groups={CONFIG_TAB_GROUPS.website}
+          headerTabs={groupTabs}
+        />
+      ) : null}
+      {activeTab === "security" ? (
+        <ConfigGroupPanel
+          groups={CONFIG_TAB_GROUPS.security}
+          headerTabs={groupTabs}
+        />
+      ) : null}
+      {activeTab === "mail" ? (
+        <ConfigGroupPanel
+          groups={CONFIG_TAB_GROUPS.mail}
+          headerTabs={groupTabs}
+        />
+      ) : null}
+      {activeTab === "storage" ? <StorageConfigPage headerTabs={groupTabs} /> : null}
     </Page>
   );
 }
@@ -1062,7 +1079,11 @@ function requireWhenStorageType(type: "local" | "s3", label: string) {
   ];
 }
 
-export function StorageConfigPage() {
+export function StorageConfigPage({
+  headerTabs,
+}: {
+  headerTabs?: ReactNode;
+} = {}) {
   const { t } = useTranslation();
   const storageTypeLabels: Record<string, string> = {
     local: t("system.settings.storage.local"),
@@ -1075,8 +1096,9 @@ export function StorageConfigPage() {
       createCode="system:config:storage"
       updateCode="system:config:storage"
       deleteCode="system:config:storage"
+      headerTabs={headerTabs}
       paged={false}
-      searchPlaceholder={t("system.settings.storage.searchPlaceholder")}
+      searchMode="none"
       mapRecordValues={(values) => ({
         ...values,
         maxFileSize: bytesToMb(values.maxFileSize),

@@ -168,10 +168,12 @@ separate permission table and no second grant tree.
   driven by `internal/menuperm`) upserts one button per code after every plugin
   migration has run. Adding a route therefore makes a permission grantable with
   no seed change.
-- **Owned vs editable.** `parent_id`, `method`, `path`, `plugin_id`, `status`
-  and `code` belong to the sync. An administrator may only
-  change `name` and `sort`; `store.lockManagedMenuFields` overwrites everything
-  else, and `UpdateMenuStatus` / `DeleteMenu` reject those rows outright.
+- **Owned vs editable.** `parent_id`, `method`, `path`, `plugin_id` and `code`
+  belong to the sync. An administrator may change `name`, `sort` and `status`;
+  `store.lockManagedMenuFields` overwrites everything else, and `DeleteMenu`
+  rejects those rows outright. `status` is a display flag: the list switch
+  toggles it on every live row, it hides a node from the sidebar tree, and it
+  never revokes a permission.
 - **`sys_menu.managed` is the ownership flag.** The sync writes `1` for every
   code the route table declares; the admin UI writes `0` (the column default).
   Only `managed = 1` rows are locked and only they are retired, which is what
@@ -189,13 +191,16 @@ separate permission table and no second grant tree.
   migration creates the page (enabling re-runs the sync).
 - **Grants follow the code.** `/api/auth/codes` and the Casbin policy query both
   read `sys_role_menu JOIN sys_menu WHERE type = 'button'`, filtered by
-  `(plugin_id = '' OR plugin enabled)` exactly like the menu tree. A disabled
-  plugin's codes disappear with its pages.
+  `(plugin_id = '' OR plugin enabled)` exactly like the menu tree. `status` is
+  deliberately absent from that filter — it only hides a node from the sidebar,
+  so revocation is expressed by deleting the grant. A disabled plugin's codes
+  disappear with its pages.
 - **Retirement is soft.** A sync-owned button whose route disappears is soft
   deleted and disabled, but its `sys_role_menu` rows stay: re-adding the route
-  restores the grants. The upsert resets both `deleted_at` and `status`, because
-  `ListUserPermissionCodes` filters `status = 1` — without the status reset the
-  grants would come back attached to a dead button.
+  restores the grants. The upsert always clears `deleted_at`, but only a
+  tombstone comes back enabled — a live row keeps whatever status the
+  administrator chose, because status is a display preference the permission
+  queries no longer read.
 - **Legacy upgrade.** `store.migrateLegacyAPIPermissions` copies
   `sys_api_permission` into buttons, `sys_role_api_permission` into
   `sys_role_menu`, then drops the three legacy tables in one transaction. It is

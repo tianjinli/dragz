@@ -195,7 +195,7 @@
   "errors.menu_code_invalid": "Menu code must not contain a colon (reserved for permission codes)",
   "errors.menu_parent_invalid": "A button must hang under a directory or page, not under another button",
   "errors.menu_code_scope_missing": "A permission code must contain a colon, e.g. system:user:create",
-  "errors.menu_button_managed": "This button is owned by the route table: only its name and sort can change. Remove the route to retire it.",
+  "errors.menu_button_managed": "This button is owned by the route table and cannot be deleted. Remove the route to retire it.",
   "errors.menu_status_invalid": "Invalid menu status",
   "errors.notice_list_failed": "Failed to load notices",
   "errors.notice_id_invalid": "Invalid notice id",

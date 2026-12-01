@@ -129,9 +129,9 @@ CREATE TABLE sys_menu (
   method VARCHAR(16) NOT NULL DEFAULT '',
   path VARCHAR(255) NOT NULL DEFAULT '',
   -- 1 = the row is owned by the route-table sync (a declared permission code).
-  -- Those rows may only be renamed and re-sorted, and the sync retires them
-  -- when the route disappears. 0 = an ordinary row, including buttons an
-  -- administrator created by hand, which the sync never touches.
+  -- Those rows may only be renamed, re-sorted and switched on or off, and the
+  -- sync retires them when the route disappears. 0 = an ordinary row, including
+  -- buttons an administrator created by hand, which the sync never touches.
   managed SMALLINT NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_by BIGINT NOT NULL DEFAULT 0,

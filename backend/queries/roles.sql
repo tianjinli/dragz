@@ -106,13 +106,14 @@ DELETE FROM sys_role_menu WHERE menu_id = $1;
 -- name: ListCasbinPolicies :many
 -- Casbin policies are the granted button nodes, mirroring
 -- ListUserPermissionCodes so the enforcer and /auth/codes can never disagree.
+-- Like that query this one ignores sys_menu.status: status only hides a menu
+-- from the sidebar, and revocation is expressed by deleting the grant.
 SELECT rm.role_id, r.tenant_id, m.code
 FROM sys_role_menu rm
 INNER JOIN sys_menu m ON m.id = rm.menu_id
 INNER JOIN sys_role r ON r.id = rm.role_id
 LEFT JOIN sys_plugin p ON p.plugin_id = m.plugin_id
 WHERE m.type = 'button'
-  AND m.status = 1
   AND m.deleted_at IS NULL
   AND r.status = 1
   AND r.deleted_at IS NULL

@@ -195,7 +195,7 @@
   "errors.menu_code_invalid": "菜单编码不能包含冒号（冒号仅用于接口权限码）",
   "errors.menu_parent_invalid": "按钮必须挂在目录或页面下，不能挂在按钮下",
   "errors.menu_code_scope_missing": "接口权限码必须包含冒号，例如 system:user:create",
-  "errors.menu_button_managed": "该按钮由路由表同步维护，只能改名和调整排序；如需下线请删除对应路由",
+  "errors.menu_button_managed": "该按钮由路由表同步维护，不能删除；如需下线请删除对应路由",
   "errors.menu_status_invalid": "菜单状态无效",
   "errors.notice_list_failed": "公告列表加载失败",
   "errors.notice_id_invalid": "公告编号格式错误",

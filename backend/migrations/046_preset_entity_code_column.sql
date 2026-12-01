@@ -19,7 +19,12 @@ BEGIN
       AND table_name = 'v_preset_entity'
       AND column_name = 'entity_key'
   ) THEN
-    CREATE OR REPLACE VIEW v_preset_entity AS
+    -- CREATE OR REPLACE VIEW cannot rename an output column, so the view is
+    -- dropped and rebuilt inside this transaction. Only installs whose view
+    -- still says entity_key take this path; a fresh install that already speaks
+    -- code skips the whole block.
+    DROP VIEW v_preset_entity;
+    CREATE VIEW v_preset_entity WITH (security_invoker = true) AS
       SELECT 'menu.' || code AS code, name AS source, updated_at FROM sys_menu
         WHERE deleted_at IS NULL AND type IN ('page', 'directory')
       UNION ALL

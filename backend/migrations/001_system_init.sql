@@ -98,13 +98,8 @@ CREATE TABLE sys_menu (
   component VARCHAR(255) NOT NULL DEFAULT '',
   redirect VARCHAR(255) NOT NULL DEFAULT '',
   icon VARCHAR(128) NOT NULL DEFAULT '',
-  permission VARCHAR(128) NOT NULL DEFAULT '',
   sort INT NOT NULL DEFAULT 0,
   status SMALLINT NOT NULL DEFAULT 1,
-  visible SMALLINT NOT NULL DEFAULT 1,
-  keep_alive SMALLINT NOT NULL DEFAULT 0,
-  affix_tab SMALLINT NOT NULL DEFAULT 0,
-  external_url VARCHAR(500) NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   deleted_at TIMESTAMPTZ NULL,
@@ -555,6 +550,9 @@ CREATE INDEX idx_job_log_success ON sys_job_log (success, started_at);
 --   post.<position code>      sys_position
 --   job.<job code>            sys_scheduled_job
 --   storage.<storage type>    sys_storage_config
+-- The column keeps its original entity_key name here; 043/044 rename it to
+-- "key" and then to code on their way through, so the fresh-install chain and
+-- the legacy chain converge on the same final shape.
 CREATE TABLE sys_translation (
   id BIGSERIAL,
   entity_key VARCHAR(191) NOT NULL,
@@ -573,6 +571,8 @@ CREATE INDEX idx_translation_lang ON sys_translation (lang);
 -- registered in exactly one place: the translation page's lists, its candidates
 -- and the source-language write-back all read from here. Adding a namespace is
 -- one UNION here plus one case in store.(*AuthRepository).writeSourceText.
+-- 046 renames the first column to code (by drop + recreate: CREATE OR REPLACE
+-- cannot rename an output column).
 CREATE VIEW v_preset_entity WITH (security_invoker = true) AS
   -- Only the first branch carries the column names: a CREATE VIEW column list
   -- is legal SQL but sqlc cannot read it, so the aliases live on the SELECT.
@@ -675,26 +675,26 @@ VALUES
    '0 4 * * *', '{"graceDays": 7, "recycleDays": 30, "maxFiles": 1000}'::jsonb, 300, 1, 1, NOW() + INTERVAL '1 day');
 
 INSERT INTO sys_menu
-  (id, parent_id, type, name, code, route_name, route_path, component, icon, sort, status, visible, keep_alive, affix_tab, redirect)
+  (id, parent_id, type, name, code, route_name, route_path, component, icon, sort, status, redirect)
 VALUES
-  (1, 0, 'page', '工作台', 'dashboard', 'Analytics', '/analytics', '/dashboard/analytics/index', 'lucide:layout-dashboard', 0, 1, 1, 1, 1, ''),
-  (10, 0, 'directory', '组织权限', 'organization', 'Organization', '/organization', '', 'lucide:shield-check', 10, 1, 1, 0, 0, '/organization/users'),
-  (11, 10, 'page', '用户管理', 'system_user', 'SystemUser', '/organization/users', '/system/user/index', 'lucide:users', 11, 1, 1, 1, 0, ''),
-  (12, 10, 'page', '部门管理', 'system_department', 'SystemDepartment', '/organization/departments', '/system/department/index', 'lucide:network', 12, 1, 1, 1, 0, ''),
-  (13, 10, 'page', '岗位管理', 'system_position', 'SystemPosition', '/organization/positions', '/system/position/index', 'lucide:briefcase-business', 13, 1, 1, 1, 0, ''),
-  (14, 10, 'page', '角色管理', 'system_role', 'SystemRole', '/organization/roles', '/system/role/index', 'lucide:user-round-cog', 14, 1, 1, 1, 0, ''),
-  (15, 10, 'page', '菜单管理', 'system_menu', 'SystemMenu', '/organization/menus', '/system/menu/index', 'lucide:list-tree', 15, 1, 1, 1, 0, ''),
-  (20, 0, 'directory', '系统管理', 'settings', 'Settings', '/settings', '', 'lucide:settings', 20, 1, 1, 0, 0, '/settings/dictionaries'),
-  (21, 20, 'page', '字典管理', 'system_dict', 'SystemDict', '/settings/dictionaries', '/system/dict/index', 'lucide:book-key', 21, 1, 1, 1, 0, ''),
-  (24, 20, 'page', '翻译管理', 'system_translation', 'SystemTranslation', '/settings/translations', '/system/translation/index', 'lucide:languages', 22, 1, 1, 1, 0, ''),
-  (41, 20, 'page', '文件管理', 'system_file', 'SystemFile', '/settings/files', '/system/file/index', 'lucide:files', 23, 1, 1, 1, 0, ''),
-  (22, 20, 'page', '配置管理', 'system_config', 'SystemConfig', '/settings/config', '/system/config/index', 'lucide:sliders-horizontal', 24, 1, 1, 1, 0, ''),
-  (31, 20, 'page', '通知公告', 'system_notice', 'SystemNotice', '/settings/notices', '/system/notice/index', 'lucide:megaphone', 25, 1, 1, 1, 0, ''),
-  (50, 0, 'directory', '运维审计', 'operations', 'Operations', '/operations', '', 'lucide:shield', 50, 1, 1, 0, 0, '/operations/online-users'),
-  (51, 50, 'page', '在线用户', 'system_online', 'SystemOnline', '/operations/online-users', '/system/security/online-user', 'lucide:monitor-smartphone', 51, 1, 1, 1, 0, ''),
-  (53, 50, 'page', '登录日志', 'system_login_log', 'SystemLoginLog', '/operations/login-logs', '/system/log/login', 'lucide:log-in', 52, 1, 1, 1, 0, ''),
-  (54, 50, 'page', '操作日志', 'system_operation_log', 'SystemOperationLog', '/operations/operation-logs', '/system/log/operation', 'lucide:history', 53, 1, 1, 1, 0, ''),
-  (61, 50, 'page', '定时任务', 'system_job', 'SystemJob', '/operations/jobs', '/system/job/index', 'lucide:clock-3', 54, 1, 1, 1, 0, '');
+  (1, 0, 'page', '工作台', 'dashboard', 'Analytics', '/analytics', '/dashboard/analytics/index', 'lucide:layout-dashboard', 0, 1, ''),
+  (10, 0, 'directory', '组织权限', 'organization', 'Organization', '/organization', '', 'lucide:shield-check', 10, 1, '/organization/users'),
+  (11, 10, 'page', '用户管理', 'system_user', 'SystemUser', '/organization/users', '/system/user/index', 'lucide:users', 11, 1, ''),
+  (12, 10, 'page', '部门管理', 'system_department', 'SystemDepartment', '/organization/departments', '/system/department/index', 'lucide:network', 12, 1, ''),
+  (13, 10, 'page', '岗位管理', 'system_position', 'SystemPosition', '/organization/positions', '/system/position/index', 'lucide:briefcase-business', 13, 1, ''),
+  (14, 10, 'page', '角色管理', 'system_role', 'SystemRole', '/organization/roles', '/system/role/index', 'lucide:user-round-cog', 14, 1, ''),
+  (15, 10, 'page', '菜单管理', 'system_menu', 'SystemMenu', '/organization/menus', '/system/menu/index', 'lucide:list-tree', 15, 1, ''),
+  (20, 0, 'directory', '系统管理', 'settings', 'Settings', '/settings', '', 'lucide:settings', 20, 1, '/settings/dictionaries'),
+  (21, 20, 'page', '字典管理', 'system_dict', 'SystemDict', '/settings/dictionaries', '/system/dict/index', 'lucide:book-key', 21, 1, ''),
+  (24, 20, 'page', '翻译管理', 'system_translation', 'SystemTranslation', '/settings/translations', '/system/translation/index', 'lucide:languages', 22, 1, ''),
+  (41, 20, 'page', '文件管理', 'system_file', 'SystemFile', '/settings/files', '/system/file/index', 'lucide:files', 23, 1, ''),
+  (22, 20, 'page', '配置管理', 'system_config', 'SystemConfig', '/settings/config', '/system/config/index', 'lucide:sliders-horizontal', 24, 1, ''),
+  (31, 20, 'page', '通知公告', 'system_notice', 'SystemNotice', '/settings/notices', '/system/notice/index', 'lucide:megaphone', 25, 1, ''),
+  (50, 0, 'directory', '运维审计', 'operations', 'Operations', '/operations', '', 'lucide:shield', 50, 1, '/operations/online-users'),
+  (51, 50, 'page', '在线用户', 'system_online', 'SystemOnline', '/operations/online-users', '/system/security/online-user', 'lucide:monitor-smartphone', 51, 1, ''),
+  (53, 50, 'page', '登录日志', 'system_login_log', 'SystemLoginLog', '/operations/login-logs', '/system/log/login', 'lucide:log-in', 52, 1, ''),
+  (54, 50, 'page', '操作日志', 'system_operation_log', 'SystemOperationLog', '/operations/operation-logs', '/system/log/operation', 'lucide:history', 53, 1, ''),
+  (61, 50, 'page', '定时任务', 'system_job', 'SystemJob', '/operations/jobs', '/system/job/index', 'lucide:clock-3', 54, 1, '');
 
 -- Grant every menu to the built-in super_admin role. Permission buttons are
 -- created and granted by the startup sync (see store.SyncPermissionMenus).

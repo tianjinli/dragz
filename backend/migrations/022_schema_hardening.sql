@@ -134,9 +134,11 @@ BEGIN
     ('sys_user','must_change_password'),
     ('sys_role','status'),
     ('sys_menu','status'),
-    ('sys_menu','visible'),
-    ('sys_menu','keep_alive'),
-    ('sys_menu','affix_tab'),
+    -- visible / keep_alive / affix_tab were dropped from this list (and from
+    -- sys_menu itself, see 030): fresh installs never create the columns, and
+    -- on existing ones the CHECK constraints vanished together with the
+    -- columns the drop carried away. Listing them here would fail a
+    -- migrations-only database.
     ('sys_menu','managed'),
     ('sys_dict_type','status'),
     ('sys_dict_item','status'),

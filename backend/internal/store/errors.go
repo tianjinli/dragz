@@ -57,8 +57,9 @@ var (
 	// ErrMenuParentMissing means a declared menu points at a parent code that
 	// does not exist, which is almost always a typo.
 	ErrMenuParentMissing = errors.New("declared menu parent does not exist")
-	// ErrMenuButtonManaged means the caller tried to change a field the
-	// startup sync owns.
+	// ErrMenuButtonManaged means the caller tried to delete a row the startup
+	// sync owns. Its status is no longer refused: status is a display flag the
+	// administrator may toggle.
 	ErrMenuButtonManaged = errors.New("permission buttons are managed by the route table")
 	// ErrMenuParentInvalid means a button was given a parent that cannot own
 	// one (a button, or a menu that does not exist).

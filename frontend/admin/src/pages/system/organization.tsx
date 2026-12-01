@@ -393,6 +393,9 @@ const menuTypeField = (): FieldConfig => ({
 // Route-shaped fields only make sense for directories and pages.
 const routeOnly = (getFieldValue: (name: string) => unknown) =>
   getFieldValue("type") !== "button";
+// Only a page renders a component; a directory groups routes and mounts nothing.
+const pageOnly = (getFieldValue: (name: string) => unknown) =>
+  getFieldValue("type") === "page";
 export const MenuPage = resource(() => ({
   title: i18n.t("system.org.menu"),
   endpoint: "/system/menus",
@@ -488,7 +491,7 @@ export const MenuPage = resource(() => ({
       key: "component",
       label: i18n.t("system.org.componentPath"),
       dependencies: ["type"],
-      visibleWhen: routeOnly,
+      visibleWhen: pageOnly,
     },
     {
       key: "icon",
@@ -498,7 +501,9 @@ export const MenuPage = resource(() => ({
       visibleWhen: routeOnly,
     },
     sort(),
-    status(),
+    // A sync-owned button's status is read-only here: the list switch is its
+    // single status entry point, and the backend keeps its own copy anyway.
+    { ...status(), disabledOnEdit: isManagedButton },
   ],
   options: {
     deleteDisabled: isManagedButton,
@@ -530,6 +535,5 @@ export const MenuPage = resource(() => ({
         width: 200,
       },
     ],
-    statusSwitchDisabled: isManagedButton,
   },
 }));

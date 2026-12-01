@@ -141,10 +141,11 @@
 - **路由表是唯一真源。** `plugin.Route.Permission` / `AnyOf` 声明权限码；
   启动同步（`store.SyncPermissionMenus`，由 `internal/menuperm` 驱动）在所有插件
   迁移跑完后，为每个码 upsert 一个按钮。所以新增一条路由，权限就可以被授予，不需要改 seed。
-- **归属与可编辑。** `parent_id`、`method`、`path`、`plugin_id`、
-  `status` 和 `code` 归同步所有。管理员只能改 `name` 和 `sort`；
-  `store.lockManagedMenuFields` 会覆盖其余字段，`UpdateMenuStatus` / `DeleteMenu`
-  直接拒绝这些行。
+- **归属与可编辑。** `parent_id`、`method`、`path`、`plugin_id` 和 `code`
+  归同步所有。管理员可以改 `name`、`sort` 和 `status`；
+  `store.lockManagedMenuFields` 会覆盖其余字段，`DeleteMenu` 直接拒绝这些行。
+  `status` 是显示开关：列表开关对所有存活行都可切换，它只把节点从侧边栏树里隐藏，
+  永远不会吊销权限。
 - **`sys_menu.managed` 是归属标记。** 路由表声明的每个码，同步都写 `1`；
   管理后台写入 `0`（列默认值）。只有 `managed = 1` 的行会被锁定，也只有它们会被退役，
   这正是管理员手工建一个权限按钮、下次启动不会被删掉的原因。手工按钮的码后来出现在
@@ -157,11 +158,13 @@
   插件路由会跳过，直到它的迁移建出页面（启用时会重跑同步）。
 - **授权跟着码走。** `/api/auth/codes` 和 Casbin 策略查询都读
   `sys_role_menu JOIN sys_menu WHERE type = 'button'`，并按
-  `(plugin_id = '' OR 插件已启用)` 过滤，和菜单树完全一致。停用插件的码随页面一起消失。
+  `(plugin_id = '' OR 插件已启用)` 过滤，和菜单树完全一致。这个过滤条件里
+  故意不含 `status` —— 它只负责把节点从侧边栏隐藏，撤销权限要通过删除授权来表达。
+  停用插件的码随页面一起消失。
 - **退役是软删除。** 同步所有的按钮，路由消失时会被软删除并停用，但它的
-  `sys_role_menu` 行保留：加回路由就能恢复授权。upsert 会同时重置 `deleted_at`
-  和 `status`，因为 `ListUserPermissionCodes` 过滤 `status = 1` ——
-  不重置状态的话，授权回来时挂的是一个已死的按钮。
+  `sys_role_menu` 行保留：加回路由就能恢复授权。upsert 总会清掉 `deleted_at`，
+  但只有墓碑会以启用状态复活 —— 存活行保留管理员设置的状态，因为 status 只是显示偏好，
+  权限查询已经不再读它。
 - **历史升级。** `store.migrateLegacyAPIPermissions` 把 `sys_api_permission`
   拷成按钮、把 `sys_role_api_permission` 拷进 `sys_role_menu`，然后在一个事务里
   drop 掉三张旧表。它由 `to_regclass('public.sys_api_permission')` 守卫，

@@ -2,7 +2,7 @@
 --
 -- These statements belong to the startup sync (see store.SyncPermissionMenus),
 -- never to the admin UI: method/path/parent_id/plugin_id are owned by the route
--- table, and only name and sort may be edited by an administrator.
+-- table, and only name, sort and status may be edited by an administrator.
 
 -- name: ListMenuCodeIDs :many
 -- Buttons are excluded: a button may never become the parent of another node.
@@ -29,9 +29,12 @@ ORDER BY id;
 -- keeps the grants: sys_role_menu points at this id, so a fresh INSERT would
 -- leave them attached to a tombstone nobody can see any more.
 -- name and sort are deliberately NOT touched: an administrator's rename and
--- ordering survive every restart. managed is forced to 1: a hand-made button
--- whose code later appears in the route table is adopted by the sync, because
--- the route table owns the code.
+-- ordering survive every restart. status is preserved for a live row for the
+-- same reason — an administrator's on/off choice is a display preference, not
+-- something the route table owns — while a tombstone comes back enabled,
+-- because a revived button starts a new life. managed is forced to 1: a
+-- hand-made button whose code later appears in the route table is adopted by
+-- the sync, because the route table owns the code.
 -- A page or directory holding the code is never taken over: type = 'button'
 -- makes this match no row, and the caller falls back to an INSERT, which the
 -- partial unique index rejects with a duplicate the caller reports as
@@ -46,7 +49,7 @@ SET parent_id = $1,
     path = $3,
     plugin_id = $4,
     managed = 1,
-    status = 1,
+    status = CASE WHEN sys_menu.deleted_at IS NULL THEN sys_menu.status ELSE 1 END,
     deleted_at = NULL,
     updated_at = NOW()
 WHERE id = (

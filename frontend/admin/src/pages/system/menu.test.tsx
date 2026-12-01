@@ -24,6 +24,7 @@ vi.mock('@/api/system', () => ({
   deleteResourceApi: vi.fn(),
   listResourceApi: apiMocks.listResourceApi,
   updateResourceApi: vi.fn(),
+  updateResourceStatusApi: vi.fn(),
   listDepartmentsApi: apiMocks.listDepartmentsApi,
   listMenusApi: apiMocks.listMenusApi,
   listUsersApi: apiMocks.listUsersApi,
@@ -77,7 +78,7 @@ const menus = [
   { id: 2, parentId: 1, type: 'page', name: '用户管理', code: 'system_user', icon: 'lucide:users', routePath: '/organization/users', sort: 1, status: 1 },
   // managed: 1 = the route table owns it (declared permission code).
   { id: 3, parentId: 2, type: 'button', name: '新增用户', code: 'system:user:create', icon: '', routePath: '', method: 'POST', path: '/api/system/users', sort: 1, status: 1, managed: 1 },
-  { id: 4, parentId: 0, type: 'page', name: '工作台', code: 'dashboard', icon: 'lucide:layout-dashboard', routePath: '/analytics', sort: 0, status: 1 },
+  { id: 4, parentId: 0, type: 'page', name: '工作台', code: 'dashboard', icon: 'lucide:layout-dashboard', routePath: '/analytics', component: '/dashboard/analytics/index', sort: 0, status: 1 },
   // managed: 0 = created by an administrator, fully editable.
   { id: 5, parentId: 2, type: 'button', name: '导出用户', code: 'system:user:export', icon: '', routePath: '', method: 'GET', path: '/api/system/users/export', sort: 2, status: 1, managed: 0 },
   // An off-site target (status 0, so the status filter has something to keep).
@@ -332,6 +333,8 @@ describe('MenuPage permission buttons', () => {
     expect(screen.getByLabelText('接口路径')).toBeEnabled();
     expect(screen.getByLabelText('权限码')).toBeEnabled();
     expect(screen.getByLabelText('权限码')).toHaveValue('system:user:export');
+    // An administrator owns this row, so the drawer's status switch works too.
+    expect(within(screen.getByRole('dialog')).getByLabelText('状态')).toBeEnabled();
   });
 
   it('labels a button row with its source in the type column', async () => {
@@ -347,6 +350,102 @@ describe('MenuPage permission buttons', () => {
     const manualRow = rowOf(await screen.findByText('导出用户'));
     expect(within(manualRow!).getByText('手工')).toBeInTheDocument();
   });
+});
+
+describe('MenuPage status and component field', () => {
+  it('lets the list switch toggle a route-synced button', async () => {
+    const { updateResourceApi, updateResourceStatusApi } = await import('@/api/system');
+    const statusMock = updateResourceStatusApi as ReturnType<typeof vi.fn>;
+    const updateMock = updateResourceApi as ReturnType<typeof vi.fn>;
+    statusMock.mockClear();
+    updateMock.mockClear();
+    mockMenus();
+    const { container } = render(<StrictMode><MenuPage /></StrictMode>);
+    await expand(container, '组织权限');
+    await expand(container, '用户管理');
+
+    const row = rowOf(await screen.findByText('新增用户'));
+    const toggle = row!.querySelector<HTMLElement>('.ant-switch');
+    expect(toggle).not.toBeNull();
+    // status is a display flag now, so even a route-synced button may be toggled.
+    expect(toggle).toBeEnabled();
+
+    fireEvent.click(toggle!);
+
+    await waitFor(() =>
+      expect(statusMock).toHaveBeenCalledWith('/system/menus', 3, 0),
+    );
+    expect(updateMock).not.toHaveBeenCalled();
+  }, 120000);
+
+  it('hides the component path on a directory', async () => {
+    mockMenus();
+    render(<StrictMode><MenuPage /></StrictMode>);
+
+    const row = rowOf(await screen.findByText('组织权限'));
+    fireEvent.click(within(row!).getByRole('button', { name: '修改' }));
+
+    // 路由路径 carries a hint, so its label text matches twice; 菜单名称 is a
+    // unique positive signal that the drawer is populated.
+    await waitFor(() => expect(screen.getByLabelText('菜单名称')).toHaveValue('组织权限'));
+    expect(screen.queryByLabelText('组件路径')).toBeNull();
+  }, 120000);
+
+  it('shows the component path on a page', async () => {
+    mockMenus();
+    render(<StrictMode><MenuPage /></StrictMode>);
+
+    const row = rowOf(await screen.findByText('工作台'));
+    fireEvent.click(within(row!).getByRole('button', { name: '修改' }));
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('组件路径')).toHaveValue('/dashboard/analytics/index'),
+    );
+  }, 120000);
+
+  it('drops the component path when a page becomes a directory', async () => {
+    const { updateResourceApi } = await import('@/api/system');
+    const updateMock = updateResourceApi as ReturnType<typeof vi.fn>;
+    updateMock.mockClear();
+    mockMenus();
+    render(<StrictMode><MenuPage /></StrictMode>);
+
+    const row = rowOf(await screen.findByText('工作台'));
+    fireEvent.click(within(row!).getByRole('button', { name: '修改' }));
+    await waitFor(() =>
+      expect(screen.getByLabelText('组件路径')).toHaveValue('/dashboard/analytics/index'),
+    );
+
+    const dialog = screen.getByRole('dialog');
+    const directoryOption = Array.from(
+      dialog.querySelectorAll<HTMLInputElement>('.ant-segmented-item-input'),
+    ).find((input) => input.closest('.ant-segmented-item')?.textContent === '目录');
+    expect(directoryOption).not.toBeUndefined();
+    fireEvent.click(directoryOption!);
+
+    await waitFor(() => expect(within(dialog).queryByLabelText('组件路径')).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() => expect(updateMock).toHaveBeenCalled());
+    const payload = updateMock.mock.calls[0]?.[2] as Record<string, unknown>;
+    expect(payload).toMatchObject({ type: 'directory' });
+    // A hidden field is unmounted, so antd never puts it in the payload.
+    expect(payload).not.toHaveProperty('component');
+  }, 120000);
+
+  it('keeps the drawer status switch read-only for a route-synced button', async () => {
+    mockMenus();
+    const { container } = render(<StrictMode><MenuPage /></StrictMode>);
+    await expand(container, '组织权限');
+    await expand(container, '用户管理');
+
+    const row = rowOf(await screen.findByText('新增用户'));
+    fireEvent.click(within(row!).getByRole('button', { name: '修改' }));
+
+    await waitFor(() => expect(screen.getByLabelText('接口路径')).toHaveValue('/api/system/users'));
+    expect(within(screen.getByRole('dialog')).getByLabelText('状态')).toBeDisabled();
+  }, 120000);
 });
 
 describe('MenuPage search and path links', () => {

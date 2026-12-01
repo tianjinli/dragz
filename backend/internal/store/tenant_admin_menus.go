@@ -33,27 +33,30 @@ func tenantAdminPageCodes() []string {
 // allowlist: revoke grants outside it, then insert any missing page/button/
 // ancestor directory rows. Used on boot so upgrades do not leave old tenants
 // with platform or menu-management rights.
+//
+// The walk deliberately ignores sys_menu.status: status only hides a node from
+// the sidebar, so filtering it here would let a display toggle revoke grants.
 func syncTenantAdminRoleMenus(ctx context.Context, tx *Tx) error {
 	codes := tenantAdminPageCodes()
 	if _, err := tx.ExecContext(ctx, `
 WITH RECURSIVE
 roots AS (
   SELECT id, parent_id FROM sys_menu
-  WHERE deleted_at IS NULL AND status = 1 AND code = ANY($1)
+  WHERE deleted_at IS NULL AND code = ANY($1)
 ),
 descendants AS (
   SELECT id, parent_id FROM roots
   UNION
   SELECT m.id, m.parent_id FROM sys_menu m
   INNER JOIN descendants d ON m.parent_id = d.id
-  WHERE m.deleted_at IS NULL AND m.status = 1
+  WHERE m.deleted_at IS NULL
 ),
 ancestors AS (
   SELECT id, parent_id FROM roots
   UNION
   SELECT m.id, m.parent_id FROM sys_menu m
   INNER JOIN ancestors a ON m.id = a.parent_id
-  WHERE m.deleted_at IS NULL AND m.status = 1 AND a.parent_id <> 0
+  WHERE m.deleted_at IS NULL AND a.parent_id <> 0
 ),
 allowed AS (
   SELECT id FROM descendants
@@ -72,21 +75,21 @@ WHERE r.code = 'tenant_admin'
 WITH RECURSIVE
 roots AS (
   SELECT id, parent_id FROM sys_menu
-  WHERE deleted_at IS NULL AND status = 1 AND code = ANY($1)
+  WHERE deleted_at IS NULL AND code = ANY($1)
 ),
 descendants AS (
   SELECT id, parent_id FROM roots
   UNION
   SELECT m.id, m.parent_id FROM sys_menu m
   INNER JOIN descendants d ON m.parent_id = d.id
-  WHERE m.deleted_at IS NULL AND m.status = 1
+  WHERE m.deleted_at IS NULL
 ),
 ancestors AS (
   SELECT id, parent_id FROM roots
   UNION
   SELECT m.id, m.parent_id FROM sys_menu m
   INNER JOIN ancestors a ON m.id = a.parent_id
-  WHERE m.deleted_at IS NULL AND m.status = 1 AND a.parent_id <> 0
+  WHERE m.deleted_at IS NULL AND a.parent_id <> 0
 ),
 allowed AS (
   SELECT id FROM descendants
@@ -107,28 +110,29 @@ ON CONFLICT (role_id, menu_id) DO NOTHING`, pq.Array(codes)); err != nil {
 
 // grantTenantAdminRoleMenus seeds one freshly provisioned tenant_admin role
 // with the allowlist. Prefer this over syncTenantAdminRoleMenus during signup
-// so other tenants are not rewritten mid-transaction.
+// so other tenants are not rewritten mid-transaction. Like the sync, it does
+// not look at sys_menu.status — a disabled page is still granted.
 func grantTenantAdminRoleMenus(ctx context.Context, tx *Tx, tenantID, roleID uint64) error {
 	codes := tenantAdminPageCodes()
 	if _, err := tx.ExecContext(ctx, `
 WITH RECURSIVE
 roots AS (
   SELECT id, parent_id FROM sys_menu
-  WHERE deleted_at IS NULL AND status = 1 AND code = ANY($1)
+  WHERE deleted_at IS NULL AND code = ANY($1)
 ),
 descendants AS (
   SELECT id, parent_id FROM roots
   UNION
   SELECT m.id, m.parent_id FROM sys_menu m
   INNER JOIN descendants d ON m.parent_id = d.id
-  WHERE m.deleted_at IS NULL AND m.status = 1
+  WHERE m.deleted_at IS NULL
 ),
 ancestors AS (
   SELECT id, parent_id FROM roots
   UNION
   SELECT m.id, m.parent_id FROM sys_menu m
   INNER JOIN ancestors a ON m.id = a.parent_id
-  WHERE m.deleted_at IS NULL AND m.status = 1 AND a.parent_id <> 0
+  WHERE m.deleted_at IS NULL AND a.parent_id <> 0
 ),
 allowed AS (
   SELECT id FROM descendants

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sort"
 	"time"
 
 	"dragz-admin/backend/internal/pkg/ctxkey"
@@ -234,6 +235,48 @@ func (r *AuthRepository) GetRoleGrants(ctx context.Context, roleID uint64) (Role
 	return grants, err
 }
 
+// resolveGrantMenuIDs filters the submitted menu ids down to live rows and
+// completes every ancestor chain. The admin UI already cascades its checks, so
+// this guards the API boundary: a granted button whose parent page is missing
+// would carry a working permission code (the enforcer reads button rows only)
+// while the sidebar query — which aggregates parents from granted non-button
+// rows — would never show the page. Unknown or deleted ids are dropped
+// silently; a dirty parent_id cycle is cut by the granted set.
+func resolveGrantMenuIDs(menus []sqlcstore.ListMenuResourcesRow, requested []uint64) []uint64 {
+	parentByID := make(map[uint64]uint64, len(menus))
+	for _, menu := range menus {
+		parentByID[uint64(menu.ID)] = menu.ParentID
+	}
+	granted := make(map[uint64]struct{}, len(requested))
+	for _, id := range distinctIDs(requested) {
+		if _, live := parentByID[id]; !live {
+			continue
+		}
+		for cur := id; cur != 0; {
+			if _, seen := granted[cur]; seen {
+				// Already collected by an earlier walk — which also ends a
+				// dirty parent_id cycle before it can spin forever.
+				break
+			}
+			granted[cur] = struct{}{}
+			parent, live := parentByID[cur]
+			if !live || parent == 0 {
+				break // dangling parent pointer: keep what was collected
+			}
+			if _, parentLive := parentByID[parent]; !parentLive {
+				break // the parent is itself deleted or unknown: never grant it
+			}
+			cur = parent
+		}
+	}
+	ids := make([]uint64, 0, len(granted))
+	for id := range granted {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	return ids
+}
+
 // SaveRoleGrants replaces the whole grant set in one transaction. The built-in super administrator is refused with ErrProtected.
 func (r *AuthRepository) SaveRoleGrants(ctx context.Context, grants RoleGrants) error {
 	isSystem, err := r.queries.GetRoleIsSystem(ctx, int64(grants.RoleID))
@@ -257,7 +300,11 @@ func (r *AuthRepository) SaveRoleGrants(ctx context.Context, grants RoleGrants) 
 	if err := q.DeleteRoleMenus(ctx, grants.RoleID); err != nil {
 		return err
 	}
-	for _, menuID := range distinctIDs(grants.MenuIDs) {
+	menus, err := q.ListMenuResources(ctx)
+	if err != nil {
+		return err
+	}
+	for _, menuID := range resolveGrantMenuIDs(menus, grants.MenuIDs) {
 		if err := q.InsertRoleMenu(ctx, sqlcstore.InsertRoleMenuParams{RoleID: grants.RoleID, MenuID: menuID}); err != nil {
 			return err
 		}
@@ -354,8 +401,21 @@ func (r *AuthRepository) validateButtonParent(ctx context.Context, input SaveMen
 	return nil
 }
 
+// dropNonPageComponent enforces the invariant that only a page carries a
+// component path. buildRouteTree passes component through verbatim, so a
+// directory or button holding one would be mounted as a component route; the
+// admin form hides the field for those types, and this keeps API callers
+// honest too.
+func dropNonPageComponent(input SaveMenuInput) SaveMenuInput {
+	if input.Type != "page" {
+		input.Component = ""
+	}
+	return input
+}
+
 // CreateMenu inserts a menu row. A hand-made row always gets managed = 0, so the route-table sync never claims it.
 func (r *AuthRepository) CreateMenu(ctx context.Context, input SaveMenuInput) (uint64, error) {
+	input = dropNonPageComponent(input)
 	if err := r.validateButtonParent(ctx, input); err != nil {
 		return 0, err
 	}
@@ -385,6 +445,7 @@ func (r *AuthRepository) UpdateMenu(ctx context.Context, menuID uint64, input Sa
 	if err != nil {
 		return err
 	}
+	input = dropNonPageComponent(input)
 	if err := r.validateButtonParent(ctx, input); err != nil {
 		return err
 	}
@@ -424,8 +485,8 @@ func (r *AuthRepository) UpdateMenu(ctx context.Context, menuID uint64, input Sa
 }
 
 // menuOwnedBySync reports whether the row's fields belong to the route-table
-// sync. Only sync-owned rows reject status changes and deletion; a button the
-// administrator created is theirs to manage.
+// sync. Only deletion is refused for those rows; a button the administrator
+// created is theirs to manage.
 func (r *AuthRepository) menuOwnedBySync(ctx context.Context, menuID uint64) (bool, error) {
 	owned, err := r.queries.GetMenuManagedFields(ctx, int64(menuID))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -437,17 +498,11 @@ func (r *AuthRepository) menuOwnedBySync(ctx context.Context, menuID uint64) (bo
 	return smallIntBool(owned.Managed), nil
 }
 
-// UpdateMenuStatus enables or disables a menu. A sync-owned button is refused with ErrMenuButtonManaged.
+// UpdateMenuStatus enables or disables a menu. status is a display flag: it
+// hides a node from the sidebar tree and never revokes a permission, so every
+// live row may be toggled — a sync-owned button included. Revocation is
+// expressed through role grants, not here.
 func (r *AuthRepository) UpdateMenuStatus(ctx context.Context, menuID uint64, status int8) error {
-	owned, err := r.menuOwnedBySync(ctx, menuID)
-	if err != nil {
-		return err
-	}
-	if owned {
-		// A sync-owned button's status follows its route: it exists because a
-		// route exists, so "disabling" it would be undone on the next boot.
-		return ErrMenuButtonManaged
-	}
 	affected, err := r.queries.UpdateMenuStatus(ctx, sqlcstore.UpdateMenuStatusParams{
 		Status: int16(status), ID: int64(menuID), UpdatedBy: actorID(ctx),
 	})

@@ -223,7 +223,6 @@ INNER JOIN sys_role r ON r.id = ur.role_id
 LEFT JOIN sys_plugin p ON p.plugin_id = m.plugin_id
 WHERE ur.user_id = $1
   AND m.type = 'button'
-  AND m.status = 1
   AND m.deleted_at IS NULL
   AND r.status = 1
   AND r.deleted_at IS NULL
@@ -239,8 +238,11 @@ type ListUserPermissionCodesParams struct {
 
 // Permission codes are the button nodes of the menu tree. A code is granted
 // exactly when its menu row is granted, so this is the same grant table the
-// sidebar reads. The plugin filter matches the menu queries: a disabled
-// plugin's codes disappear together with its pages.
+// sidebar reads. sys_menu.status is a display flag only: it hides a node from
+// the sidebar tree and never revokes a grant, so it is deliberately not
+// filtered here. Revocation is expressed by deleting the grant. The plugin
+// filter matches the menu queries: a disabled plugin's codes disappear
+// together with its pages.
 func (q *Queries) ListUserPermissionCodes(ctx context.Context, arg ListUserPermissionCodesParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listUserPermissionCodes, arg.UserID, arg.TenantID)
 	if err != nil {
