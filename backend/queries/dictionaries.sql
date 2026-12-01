@@ -59,7 +59,7 @@ WHERE id = $10 AND deleted_at IS NULL;
 -- Step one of the two-step default switch (see uk_dict_item_default): drop
 -- every default flag in the type before the new one is written, so the
 -- immediate partial unique index is never tripped mid-statement. Runs in the
--- caller's transaction; row-level security scopes it to the caller's tenant.
+-- caller's transaction; dictionaries are global, so no tenant filter applies.
 UPDATE sys_dict_item SET is_default = FALSE, updated_at = NOW()
 WHERE dict_type_id = $1 AND is_default = TRUE AND deleted_at IS NULL;
 

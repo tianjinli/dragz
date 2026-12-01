@@ -29,8 +29,8 @@ type JobRegistry struct {
 	leader        bool
 	reconciles    uint64
 	reconcileFail uint64
-	deferred      uint64
 	overlapSkip   uint64
+	registerFail  uint64
 }
 
 func NewJobRegistry() *JobRegistry {
@@ -87,15 +87,6 @@ func (r *JobRegistry) ObserveReconcile(success bool) {
 	r.mu.Unlock()
 }
 
-func (r *JobRegistry) ObserveDeferred() {
-	if r == nil {
-		return
-	}
-	r.mu.Lock()
-	r.deferred++
-	r.mu.Unlock()
-}
-
 // ObserveOverlapSkip counts a scheduled enqueue that asynq rejected because the previous run still holds the uniqueness lock.
 func (r *JobRegistry) ObserveOverlapSkip() {
 	if r == nil {
@@ -103,6 +94,18 @@ func (r *JobRegistry) ObserveOverlapSkip() {
 	}
 	r.mu.Lock()
 	r.overlapSkip++
+	r.mu.Unlock()
+}
+
+// ObserveRegisterFailure counts a job the reconciler could not register with
+// the asynq scheduler. A failed registration means the cron silently stops
+// firing until the next successful sync, so the counter is the alert signal.
+func (r *JobRegistry) ObserveRegisterFailure() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.registerFail++
 	r.mu.Unlock()
 }
 
@@ -118,8 +121,9 @@ func (r *JobRegistry) WriteTo(w io.Writer) (int64, error) {
 		snapshot[key] = *item
 	}
 	active, leader := r.active, r.leader
-	reconciles, reconcileFail, deferred := r.reconciles, r.reconcileFail, r.deferred
+	reconciles, reconcileFail := r.reconciles, r.reconcileFail
 	overlapSkip := r.overlapSkip
+	registerFail := r.registerFail
 	r.mu.Unlock()
 	sort.Slice(keys, func(i, j int) bool {
 		if keys[i].handler != keys[j].handler {
@@ -144,8 +148,8 @@ func (r *JobRegistry) WriteTo(w io.Writer) (int64, error) {
 	fmt.Fprintf(&b, "# HELP dragz_job_scheduler_leader Whether this instance owns cron scheduling.\n# TYPE dragz_job_scheduler_leader gauge\ndragz_job_scheduler_leader %d\n", boolInt(leader))
 	fmt.Fprintf(&b, "# HELP dragz_job_scheduler_reconciles_total Scheduler reconciliation attempts.\n# TYPE dragz_job_scheduler_reconciles_total counter\ndragz_job_scheduler_reconciles_total %d\n", reconciles)
 	fmt.Fprintf(&b, "# HELP dragz_job_scheduler_reconcile_failures_total Failed scheduler reconciliations.\n# TYPE dragz_job_scheduler_reconcile_failures_total counter\ndragz_job_scheduler_reconcile_failures_total %d\n", reconcileFail)
-	fmt.Fprintf(&b, "# HELP dragz_job_deferred_total Runs deferred by tenant concurrency control.\n# TYPE dragz_job_deferred_total counter\ndragz_job_deferred_total %d\n", deferred)
 	fmt.Fprintf(&b, "# HELP dragz_job_overlap_skipped_total Scheduled enqueues skipped because the previous run is still active.\n# TYPE dragz_job_overlap_skipped_total counter\ndragz_job_overlap_skipped_total %d\n", overlapSkip)
+	fmt.Fprintf(&b, "# HELP dragz_job_scheduler_register_failures_total Scheduled jobs that failed to register with the asynq scheduler.\n# TYPE dragz_job_scheduler_register_failures_total counter\ndragz_job_scheduler_register_failures_total %d\n", registerFail)
 	written, err := io.WriteString(w, b.String())
 	return int64(written), err
 }

@@ -221,13 +221,11 @@ separate permission table and no second grant tree.
 
 ## Scheduled jobs (asynq)
 
-- **Configuration**: `sys_scheduled_job` in PostgreSQL remains the source of truth for the admin UI
-- **Execution**: `cmd/jobs-runner` runs asynq Server + Scheduler (Redis queue).
-  Platform jobs (outbox, due notices, subscription reconcile, tenant purge) use the `platform` queue and skip the per-tenant gate;
-  other jobs use `default` and count against that tenant's concurrency limit
+- **Configuration**: `sys_scheduled_job` is a **platform catalog** (no `tenant_id`, no RLS). PostgreSQL remains the source of truth for the admin UI
+- **Execution**: `cmd/jobs-runner` runs asynq Server + Scheduler (Redis). Every handler uses the `platform` queue. Maintenance that touches tenant tables runs with RLS bypass and cleans all tenants in one pass
 - **API process**: `admin-api` enqueues manual runs and increments Redis key
   `jobs:scheduler:epoch`; no 15s DB polling
-- **Logs**: `sys_job_log` written by the jobs-runner on each attempt.
+- **Logs**: `sys_job_log` is platform-scoped (no `tenant_id`), written by jobs-runner on each attempt.
   A scheduled run is not enqueued again while the previous one is still active; that skip is a log line and a metric, not a job-log row.
   Manual runs do not take that lock
 - **Sync**: the lock holder reads the epoch every 2s and reconciles when it changes;

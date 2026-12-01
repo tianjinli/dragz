@@ -114,8 +114,8 @@ func TestManualEnqueueOptionsDoNotUseUnique(t *testing.T) {
 	if opts[0].Type() != asynq.QueueOpt || opts[0].Value() != PlatformQueue {
 		t.Fatalf("queue option = %s", opts[0])
 	}
-	if opts[2].Value() != 30*time.Second {
-		t.Fatalf("timeout = %v", opts[2].Value())
+	if opts[2].Value() != 30*time.Second+LeaseBuffer {
+		t.Fatalf("timeout = %v, want handler deadline + lease buffer", opts[2].Value())
 	}
 }
 

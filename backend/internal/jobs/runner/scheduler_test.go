@@ -12,7 +12,7 @@ import (
 
 func TestScheduledTaskIDUsesJobAndOccurrence(t *testing.T) {
 	now := time.Date(2026, 11, 29, 3, 30, 0, 0, time.FixedZone("CST", 8*60*60))
-	payload, err := json.Marshal(jobasynq.JobPayload{JobID: 42, TriggerType: "scheduled", TenantID: 7})
+	payload, err := json.Marshal(jobasynq.JobPayload{JobID: 42, TriggerType: "scheduled"})
 	if err != nil {
 		t.Fatal(err)
 	}

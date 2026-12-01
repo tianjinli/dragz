@@ -17,11 +17,9 @@ import (
 	redisstore "github.com/zeromicro/go-zero/core/stores/redis"
 
 	"dragz-admin/backend/internal/config"
-	"dragz-admin/backend/internal/fairgate"
 	"dragz-admin/backend/internal/jobs"
 	jobasynq "dragz-admin/backend/internal/jobs/asynq"
 	"dragz-admin/backend/internal/metrics"
-	"dragz-admin/backend/internal/pkg/ctxkey"
 	"dragz-admin/backend/internal/store"
 )
 
@@ -33,13 +31,7 @@ type Runner struct {
 	mux        *asynq.ServeMux
 	executor   *jobs.Executor
 	repo       *store.AuthRepository
-	// gate bounds one tenant's concurrent scheduled runs. It is what makes the
-	// scheduler fair across tenants: a tenant that enqueues a slow job at :00
-	// cannot occupy every worker and delay everyone else.
-	gate tenantGate
-	// client re-enqueues a job that the gate turned away. The original task
-	// completes successfully, so asynq's retry budget is untouched.
-	client taskEnqueuer
+	client     taskEnqueuer
 
 	db          *store.DB
 	cache       *redisstore.Redis
@@ -53,12 +45,7 @@ type Runner struct {
 	leader      atomic.Bool
 }
 
-// tenantGate is the per-tenant admission check. *fairgate.Gate implements it.
-type tenantGate interface {
-	Acquire(ctx context.Context, tenantID uint64) (release func(), ok bool)
-}
-
-// taskEnqueuer is the subset of *asynq.Client the runner uses to put a task back.
+// taskEnqueuer is the subset of *asynq.Client the runner uses to requeue sync work.
 type taskEnqueuer interface {
 	Enqueue(task *asynq.Task, opts ...asynq.Option) (*asynq.TaskInfo, error)
 	Close() error
@@ -71,8 +58,7 @@ type schedulerEpoch interface {
 
 func defaultQueues() map[string]int {
 	return map[string]int{
-		jobasynq.PlatformQueue: 6,
-		jobasynq.DefaultQueue:  3,
+		jobasynq.PlatformQueue: 10,
 	}
 }
 
@@ -99,13 +85,9 @@ func NewRunner(c config.Config, repo *store.AuthRepository, executor *jobs.Execu
 		Queues:          queues,
 		ShutdownTimeout: shutdown,
 	})
-	location := time.Local
-	if name := strings.TrimSpace(c.Asynq.Location); name != "" {
-		loaded, err := time.LoadLocation(name)
-		if err != nil {
-			return nil, fmt.Errorf("load scheduler timezone %q: %w", name, err)
-		}
-		location = loaded
+	location, err := c.SchedulerLocation()
+	if err != nil {
+		return nil, err
 	}
 	jobMetrics := metrics.NewJobRegistry()
 	scheduler := asynq.NewScheduler(redisOpt, &asynq.SchedulerOpts{
@@ -122,22 +104,17 @@ func NewRunner(c config.Config, repo *store.AuthRepository, executor *jobs.Execu
 			noteSchedulerEnqueueError(jobMetrics, task, err)
 		},
 	})
-	// The gate shares the Redis instance asynq already uses. A second pool is
-	// cheap compared with the cost of a tenant starving the queue, and keeping
-	// it here means the runner owns its own lifecycle.
 	cache, err := redisstore.NewRedis(c.Redis)
 	if err != nil {
-		return nil, fmt.Errorf("connect redis for the fairness gate: %w", err)
+		return nil, fmt.Errorf("connect redis for scheduler epoch: %w", err)
 	}
-	gate := fairgate.New(cache, c.Asynq.PerTenantConcurrency, time.Hour)
 	r := &Runner{
 		server:      server,
 		scheduler:   scheduler,
-		reconciler:  NewReconciler(repo, scheduler, location),
+		reconciler:  NewReconciler(repo, scheduler, location, jobMetrics),
 		mux:         asynq.NewServeMux(),
 		executor:    executor,
 		repo:        repo,
-		gate:        gate,
 		client:      asynq.NewClient(redisOpt),
 		db:          db,
 		cache:       cache,
@@ -275,6 +252,26 @@ func (r *Runner) reconcileScheduler(ctx context.Context) error {
 	return err
 }
 
+// staleRunGrace is the extra window past a job's own timeout before the
+// reaper marks an unfinished attempt row as failed. A worker that died
+// mid-run can no longer be writing the row by then; the same grace covers
+// the lease buffer asynq gets for its own timeout.
+const staleRunGrace = time.Minute
+
+// reapStaleJobLogs closes the attempt rows a crashed worker left open, so
+// they stop showing as "running" and stop blocking future manual runs.
+// ReapStaleJobLogs scopes its own session; the runner context carries no tenant.
+func (r *Runner) reapStaleJobLogs(ctx context.Context) {
+	affected, err := r.repo.ReapStaleJobLogs(ctx, staleRunGrace)
+	if err != nil {
+		logx.Errorw("reap stale job logs failed", logx.Field("error", err.Error()))
+		return
+	}
+	if affected > 0 {
+		logx.Infow("reaped stale job logs", logx.Field("count", affected))
+	}
+}
+
 func (r *Runner) reconcileLoop(ctx context.Context, seen int64, failed chan<- error) {
 	epochTick := time.NewTicker(2 * time.Second)
 	fullTick := time.NewTicker(60 * time.Second)
@@ -307,6 +304,7 @@ func (r *Runner) reconcileLoop(ctx context.Context, seen int64, failed chan<- er
 			if current, err := r.readSchedulerEpoch(ctx); err == nil {
 				seen = current
 			}
+			r.reapStaleJobLogs(ctx)
 		}
 	}
 }
@@ -326,7 +324,7 @@ func (r *Runner) requeueSchedulerSync() error {
 	}
 	_, err := r.client.Enqueue(
 		asynq.NewTask(jobasynq.TaskSchedulerSync, nil),
-		asynq.Queue(jobasynq.DefaultQueue),
+		asynq.Queue(jobasynq.PlatformQueue),
 		asynq.ProcessIn(time.Second),
 		asynq.TaskID(jobasynq.SchedulerSyncTaskID),
 		asynq.MaxRetry(0),
@@ -335,24 +333,6 @@ func (r *Runner) requeueSchedulerSync() error {
 		return nil
 	}
 	return err
-}
-
-// maxDeferrals bounds how long a job may keep waiting for a tenant slot.
-// Fifteen deferrals at ~30s is roughly eight minutes; a tenant that is still
-// saturated after that is better served by a logged skip than by an unbounded
-// re-enqueue loop.
-const maxDeferrals = 15
-
-// deferralDelay spreads retries so N deferred jobs do not all wake at once.
-func deferralDelay(attempt int) time.Duration {
-	base := 20 * time.Second
-	if attempt > 1 {
-		base += time.Duration(attempt) * 5 * time.Second
-	}
-	if base > 2*time.Minute {
-		base = 2 * time.Minute
-	}
-	return base
 }
 
 func (r *Runner) handleScheduledJob(ctx context.Context, task *asynq.Task) error {
@@ -370,71 +350,34 @@ func (r *Runner) handleScheduledJob(ctx context.Context, task *asynq.Task) error
 	if !enabled {
 		return nil
 	}
-	// The runner is not inside one tenant. Bypass is required to load the job
-	// row; the handler sets the tenant itself when a row carries one.
-	job, err := r.repo.JobByID(ctxkey.WithRLSBypass(ctx, true), payload.JobID)
+	job, err := r.repo.JobByID(ctx, payload.JobID)
 	if err != nil {
 		return err
 	}
 	if !jobs.CanRun(job, payload.TriggerType) {
 		return nil
 	}
-	// Admission control per tenant. Platform handlers scan every tenant, so
-	// they do not take a slot. A tenant run that cannot take a slot is put
-	// back with a delay: the alternative is that one tenant's long job delays
-	// every other tenant's cron for as long as it runs.
-	release, admitted := r.admit(ctx, job, payload.TenantID)
-	if !admitted {
-		r.jobMetrics.ObserveDeferred()
-		if payload.Deferred >= maxDeferrals {
-			logx.Errorw("scheduled job skipped: tenant is at its concurrency limit",
-				logx.Field("jobId", payload.JobID), logx.Field("tenantId", payload.TenantID))
-			return nil
-		}
-		payload.Deferred++
-		body, err := json.Marshal(payload)
-		if err != nil {
-			return err
-		}
-		opts := []asynq.Option{
-			asynq.Queue(jobs.QueueFor(job.Handler)),
-			asynq.ProcessIn(deferralDelay(payload.Deferred)),
-			asynq.MaxRetry(job.MaxRetries),
-			asynq.Timeout(time.Duration(job.TimeoutSeconds) * time.Second),
-		}
-		if taskID, ok := asynq.GetTaskID(ctx); ok {
-			opts = append(opts, asynq.TaskID(fmt.Sprintf("%s:defer:%d", taskID, payload.Deferred)))
-		}
-		_, err = r.client.Enqueue(asynq.NewTask(jobasynq.TaskScheduledJob, body), opts...)
-		return err
+	// L jobs are registered as a 28-31 window because asynq's scheduler cannot
+	// parse L; drop the probe days so only the real last day executes. A manual
+	// run deliberately bypasses this and always executes.
+	if payload.TriggerType == "scheduled" &&
+		jobs.RequiresLastDay(job.CronExpression) &&
+		!jobs.IsLastDayOfMonth(time.Now().In(r.location)) {
+		return nil
 	}
-	defer release()
 	attempt := 1
 	if retryCount, ok := asynq.GetRetryCount(ctx); ok {
 		attempt = retryCount + 1
 	}
-	runCtx := ctx
-	if payload.TenantID != 0 {
-		runCtx = ctxkey.WithTenantID(ctx, payload.TenantID)
-	}
 	started := time.Now()
 	r.jobMetrics.JobInFlight(1)
 	defer r.jobMetrics.JobInFlight(-1)
-	result, runErr := r.executor.ExecuteOnce(runCtx, job, payload.TriggerType, attempt)
+	result, runErr := r.executor.ExecuteOnce(ctx, job, payload.TriggerType, attempt)
 	r.jobMetrics.ObserveJob(job.Handler, payload.TriggerType, runErr == nil, time.Since(started))
 	if runErr != nil {
 		return errors.New(result.Error)
 	}
 	return nil
-}
-
-// admit takes one tenant slot. Platform handlers skip the gate so a busy
-// tenant cannot postpone outbox delivery, billing, or purge.
-func (r *Runner) admit(ctx context.Context, job store.ScheduledJob, tenantID uint64) (func(), bool) {
-	if jobs.IsPlatformHandler(job.Handler) || r == nil || r.gate == nil {
-		return func() {}, true
-	}
-	return r.gate.Acquire(ctx, tenantID)
 }
 
 func noteSchedulerEnqueueError(registry *metrics.JobRegistry, task *asynq.Task, err error) {
@@ -448,7 +391,6 @@ func noteSchedulerEnqueueError(registry *metrics.JobRegistry, task *asynq.Task, 
 		}
 		logx.Infow("scheduled job skipped: previous run still active",
 			logx.Field("jobId", payload.JobID),
-			logx.Field("tenantId", payload.TenantID),
 		)
 		registry.ObserveOverlapSkip()
 		return

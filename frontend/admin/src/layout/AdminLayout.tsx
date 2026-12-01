@@ -490,7 +490,9 @@ export function AdminLayout() {
       {
         icon: currentMenu?.meta?.icon || (location.pathname === '/profile'
           ? 'lucide:user-round'
-          : location.pathname === '/messages/mine' ? 'lucide:bell' : undefined),
+          : location.pathname === '/messages/mine'
+            ? 'lucide:bell'
+            : location.pathname === '/operations/job-logs' ? 'lucide:scroll-text' : undefined),
         key: location.pathname,
         path: fullPath,
         title,

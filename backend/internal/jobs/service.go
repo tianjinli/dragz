@@ -22,9 +22,14 @@ var ErrNotInitialized = errors.New("job service is not initialized")
 // ErrSchedulerDisabled is returned when feature.scheduler.enabled is off.
 var ErrSchedulerDisabled = errors.New("scheduler feature is disabled")
 
+// ErrJobRunning is returned when a manual run is refused because the job
+// still has an attempt row without a finished_at.
+var ErrJobRunning = errors.New("a previous run of this job has not finished")
+
 type jobRepo interface {
 	FeatureEnabled(ctx context.Context, key string, defaultValue bool) (bool, error)
 	JobByID(ctx context.Context, jobID uint64) (store.ScheduledJob, error)
+	HasRunningJobLog(ctx context.Context, jobID uint64) (bool, error)
 }
 
 type jobClient interface {
@@ -106,24 +111,13 @@ func (s *Service) Status(ctx context.Context) RuntimeStatus {
 		return status
 	}
 	status.Available, status.Workers = workers > 0, workers
-	for _, name := range []string{jobasynq.PlatformQueue, jobasynq.DefaultQueue} {
-		status.Queues = append(status.Queues, s.queueStatus(name))
-	}
+	status.Queues = append(status.Queues, s.queueStatus(jobasynq.PlatformQueue))
 	return status
 }
 
-// workerCount reports how many servers consume either job queue. A probe error
-// on one queue still leaves the other visible.
+// workerCount reports how many servers consume the platform job queue.
 func (s *Service) workerCount() (int, error) {
-	defaultWorkers, defaultErr := s.client.ActiveWorkers(jobasynq.DefaultQueue)
-	platformWorkers, platformErr := s.client.ActiveWorkers(jobasynq.PlatformQueue)
-	if defaultErr != nil && platformErr != nil {
-		return 0, defaultErr
-	}
-	if platformWorkers > defaultWorkers {
-		return platformWorkers, nil
-	}
-	return defaultWorkers, nil
+	return s.client.ActiveWorkers(jobasynq.PlatformQueue)
 }
 
 func (s *Service) queueStatus(name string) QueueStatus {
@@ -155,6 +149,17 @@ func (s *Service) RunNow(ctx context.Context, jobID uint64) (RunNowResult, error
 	job, err := s.repo.JobByID(ctx, jobID)
 	if err != nil {
 		return RunNowResult{}, err
+	}
+	// One unfinished attempt row blocks a second concurrent run. The check
+	// races with simultaneous clicks, which is accepted for an operator
+	// action; the stale-run reaper keeps a crashed worker from blocking
+	// future manual runs forever.
+	running, err := s.repo.HasRunningJobLog(ctx, jobID)
+	if err != nil {
+		return RunNowResult{}, err
+	}
+	if running {
+		return RunNowResult{}, ErrJobRunning
 	}
 	queue := QueueFor(job.Handler)
 	workers, err := s.client.ActiveWorkers(queue)

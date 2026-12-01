@@ -849,17 +849,18 @@ func (q *Queries) SetDictTypeSourceText(ctx context.Context, arg SetDictTypeSour
 
 const setJobSourceText = `-- name: SetJobSourceText :execrows
 UPDATE sys_scheduled_job SET name = $1, updated_at = NOW(), updated_by = $2
-WHERE code = $3 AND deleted_at IS NULL
+WHERE id = $3::bigint AND deleted_at IS NULL
 `
 
 type SetJobSourceTextParams struct {
 	Value string `json:"value"`
 	Actor uint64 `json:"actor"`
-	Code  string `json:"code"`
+	ID    uint64 `json:"id"`
 }
 
+// A job's translation key is job.<row id>; the row id is its only identity.
 func (q *Queries) SetJobSourceText(ctx context.Context, arg SetJobSourceTextParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setJobSourceText, arg.Value, arg.Actor, arg.Code)
+	result, err := q.db.ExecContext(ctx, setJobSourceText, arg.Value, arg.Actor, arg.ID)
 	if err != nil {
 		return 0, err
 	}

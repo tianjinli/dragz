@@ -18,12 +18,16 @@ func TestListDueNoticesForNotifyIncludesTargetType(t *testing.T) {
 	defer db.Close()
 
 	publishAt := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT set_config\('app\.tenant_id'`).WithArgs("0").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).WithArgs("false").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery(`SELECT n.id, n.tenant_id, n.title, n.notice_type, n.priority, n.content, n.target_type`).
 		WithArgs(int32(50)).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "tenant_id", "title", "notice_type", "priority", "content", "target_type", "publish_at", "published_by",
 			"publisher_name", "publisher_avatar_file_id",
 		}).AddRow(int64(9), uint64(7), "everyone", "announcement", "normal", "body", "all", publishAt, nil, "发布者", uint64(3)))
+	mock.ExpectCommit()
 
 	repo := NewAuthRepository(&DB{DB: db})
 	items, err := repo.ListDueNoticesForNotify(context.Background(), 0)
@@ -48,8 +52,12 @@ func TestBackfillLegacyNoticeNotified(t *testing.T) {
 	}
 	defer db.Close()
 
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT set_config\('app\.tenant_id'`).WithArgs("0").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).WithArgs("true").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`UPDATE sys_notice SET notified_at`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	repo := NewAuthRepository(&DB{DB: db})
 	if err := repo.BackfillLegacyNoticeNotified(context.Background()); err != nil {

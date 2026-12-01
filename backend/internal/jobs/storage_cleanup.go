@@ -44,16 +44,22 @@ func cleanupStorageTestFiles(ctx context.Context, db *store.DB, repo *store.Auth
 	}
 	// Purge the file-management rows so expired tests disappear from the list.
 	// Object deletion above lists storage directly by prefix, so rows and
-	// objects converge even if one side lags a run behind.
+	// objects converge even if one side lags a run behind. sys_file is under
+	// FORCE RLS, so the update runs with platform bypass across every tenant.
 	var purged int64
 	if db != nil {
-		res, err := db.ExecContext(ctx, `UPDATE sys_file SET deleted_at = NOW(), status = 'purged'
+		if err := runPlatformScope(ctx, db, func(tx *store.Tx) error {
+			res, err := tx.ExecContext(ctx, `UPDATE sys_file SET deleted_at = NOW(), status = 'purged'
 			WHERE deleted_at IS NULL AND status IN ('ready', 'failed')
 			  AND object_key LIKE '_storage-test/%' AND created_at < $1`, before)
-		if err != nil {
-			return "", fmt.Errorf("purge storage test file records failed: %w", err)
+			if err != nil {
+				return fmt.Errorf("purge storage test file records failed: %w", err)
+			}
+			purged, _ = res.RowsAffected()
+			return nil
+		}); err != nil {
+			return "", err
 		}
-		purged, _ = res.RowsAffected()
 	}
 	return fmt.Sprintf("deleted %d storage test files, purged %d file records", total, purged), nil
 }

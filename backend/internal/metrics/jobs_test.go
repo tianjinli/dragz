@@ -13,8 +13,8 @@ func TestJobRegistryRunsAndSchedulerHealth(t *testing.T) {
 	registry.SetLeader(true)
 	registry.ObserveReconcile(true)
 	registry.ObserveReconcile(false)
-	registry.ObserveDeferred()
 	registry.ObserveOverlapSkip()
+	registry.ObserveRegisterFailure()
 
 	var output strings.Builder
 	if _, err := registry.WriteTo(&output); err != nil {
@@ -27,8 +27,8 @@ func TestJobRegistryRunsAndSchedulerHealth(t *testing.T) {
 		"dragz_job_scheduler_leader 1",
 		"dragz_job_scheduler_reconciles_total 2",
 		"dragz_job_scheduler_reconcile_failures_total 1",
-		"dragz_job_deferred_total 1",
 		"dragz_job_overlap_skipped_total 1",
+		"dragz_job_scheduler_register_failures_total 1",
 	} {
 		if !strings.Contains(output.String(), want) {
 			t.Errorf("metrics output missing %q:\n%s", want, output.String())

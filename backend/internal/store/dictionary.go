@@ -2,11 +2,9 @@ package store
 
 import (
 	"context"
-	"strconv"
 	"sync"
 	"time"
 
-	"dragz-admin/backend/internal/pkg/ctxkey"
 	sqlcstore "dragz-admin/backend/internal/store/sqlc"
 )
 
@@ -60,11 +58,11 @@ type SaveDictionaryItemInput struct {
 }
 
 // dictCache is the single-process cache behind DictionaryItemsByCode, the
-// endpoint every generated business page reads on each render. Entries are
-// keyed by tenant and type code (row-level security scopes each query, so the
-// key must too) and hold the enabled items in sort order. Every dictionary
-// write clears the whole map: admin-scale write frequency makes selective
-// invalidation pointless, and a full clear can never leave a stale entry.
+// endpoint every generated business page reads on each render. Dictionaries
+// are platform-wide, so entries are keyed by type code alone and hold the
+// enabled items in sort order. Every dictionary write clears the whole map:
+// admin-scale write frequency makes selective invalidation pointless, and a
+// full clear can never leave a stale entry.
 //
 // The cache is per-process by design. Multi-replica deployments trade at most
 // one stale render per replica after a write — the same trade yudao makes with
@@ -74,24 +72,20 @@ type dictCache struct {
 	items map[string][]DictionaryItem
 }
 
-func (c *dictCache) key(tenantID uint64, code string) string {
-	return strconv.FormatUint(tenantID, 10) + "\x00" + code
-}
-
-func (c *dictCache) get(tenantID uint64, code string) ([]DictionaryItem, bool) {
+func (c *dictCache) get(code string) ([]DictionaryItem, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	items, ok := c.items[c.key(tenantID, code)]
+	items, ok := c.items[code]
 	return items, ok
 }
 
-func (c *dictCache) put(tenantID uint64, code string, items []DictionaryItem) {
+func (c *dictCache) put(code string, items []DictionaryItem) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.items == nil {
 		c.items = make(map[string][]DictionaryItem)
 	}
-	c.items[c.key(tenantID, code)] = items
+	c.items[code] = items
 }
 
 func (c *dictCache) clear() {
@@ -160,7 +154,7 @@ func (r *AuthRepository) CreateDictionaryType(ctx context.Context, input SaveDic
 // UpdateDictionaryType rewrites a type and reports a code clash as ErrDuplicateEntry.
 //
 // A system dictionary's code is locked: item translation keys
-// (dict.<code>.<value>) and the tenant-provisioning template both key off it.
+// (dict.<code>.<value>) and every business page key off it.
 // Renaming a non-system type carries its translation records over — the type's
 // own name and, in one prefix move, every item's key — so no translation is
 // orphaned by the rename.
@@ -263,12 +257,11 @@ func mapDictItemsEnabled(rows []sqlcstore.ListEnabledDictionaryItemsRow) []Dicti
 // DictionaryItemsByCode resolves a type by its code and returns its enabled items, which is how business pages read a dictionary.
 //
 // This is the hot path (every generated page, every render), so it goes
-// through the per-tenant cache. The cached slice is copied before returning:
+// through the process cache. The cached slice is copied before returning:
 // the HTTP layer localizes labels in place per request, and a shared slice
 // would let one request's language leak into the next.
 func (r *AuthRepository) DictionaryItemsByCode(ctx context.Context, code string) ([]DictionaryItem, error) {
-	tenantID, _ := ctxkey.TenantIDFrom(ctx)
-	if items, ok := r.dictCache.get(tenantID, code); ok {
+	if items, ok := r.dictCache.get(code); ok {
 		return append([]DictionaryItem(nil), items...), nil
 	}
 	dictTypeID, err := r.queries.GetDictionaryTypeIDByCode(ctx, code)
@@ -279,7 +272,7 @@ func (r *AuthRepository) DictionaryItemsByCode(ctx context.Context, code string)
 	if err != nil {
 		return nil, err
 	}
-	r.dictCache.put(tenantID, code, items)
+	r.dictCache.put(code, items)
 	return append([]DictionaryItem(nil), items...), nil
 }
 

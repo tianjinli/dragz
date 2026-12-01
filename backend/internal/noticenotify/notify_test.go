@@ -7,6 +7,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 
+	"dragz-admin/backend/internal/pkg/ctxkey"
 	"dragz-admin/backend/internal/store"
 )
 
@@ -54,13 +55,17 @@ func TestDeliverOneBroadcastsAllAudience(t *testing.T) {
 		t.Fatalf("sqlmock: %v", err)
 	}
 	defer db.Close()
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT set_config\('app\.tenant_id'`).WithArgs("3").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).WithArgs("false").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`UPDATE sys_notice SET notified_at`).
 		WithArgs(int64(9)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	repo := store.NewAuthRepository(&store.DB{DB: db})
 	pusher := &fakePusher{}
-	ok, err := DeliverOne(context.Background(), repo, pusher, store.Notice{
+	ok, err := DeliverOne(ctxkey.WithTenantID(context.Background(), 3), repo, pusher, store.Notice{
 		ID: 9, TenantID: 3, Title: "everyone", TargetType: "all",
 	})
 	if err != nil {

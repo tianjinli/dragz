@@ -182,13 +182,11 @@
 
 ## 定时任务（asynq）
 
-- **配置**：PostgreSQL 里的 `sys_scheduled_job` 仍是管理后台的唯一真源
-- **执行**：`cmd/jobs-runner` 跑 asynq Server + Scheduler（Redis 队列）。
-  平台任务（outbox、到期通知、订阅对账、租户清理）进 `platform` 队列，不占租户并发；
-  其余任务进 `default` 队列，并受每租户并发限制
+- **配置**：`sys_scheduled_job` 是**平台级目录**（无 `tenant_id`、无 RLS），仍是管理后台的唯一真源
+- **执行**：`cmd/jobs-runner` 跑 asynq Server + Scheduler（Redis）。所有 handler 进 `platform` 队列；触达租户表的维护任务用 RLS bypass，一次清理全部租户
 - **API 进程**：`admin-api` 只经 asynq Client 入队手动执行，并递增 Redis 键
   `jobs:scheduler:epoch`；没有 15 秒一次的 DB 轮询
-- **日志**：`sys_job_log` 由 jobs-runner 在每次尝试后写入。
+- **日志**：`sys_job_log` 亦为平台级（无 `tenant_id`），由 jobs-runner 在每次尝试后写入。
   定时触发在上一轮仍活跃时不会再次入队，这种跳过只记日志和指标，不写执行日志。
   手动执行不加这把锁
 - **同步**：持有调度锁的副本每 2 秒看一次 epoch，有变化就对账；

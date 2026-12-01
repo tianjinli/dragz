@@ -151,8 +151,9 @@ UPDATE sys_position SET remark = sqlc.arg(value), updated_at = NOW(), updated_by
 WHERE code = sqlc.arg(code) AND deleted_at IS NULL;
 
 -- name: SetJobSourceText :execrows
+-- A job's translation key is job.<row id>; the row id is its only identity.
 UPDATE sys_scheduled_job SET name = sqlc.arg(value), updated_at = NOW(), updated_by = sqlc.arg(actor)
-WHERE code = sqlc.arg(code) AND deleted_at IS NULL;
+WHERE id = sqlc.arg(id)::bigint AND deleted_at IS NULL;
 
 -- name: SetStorageSourceText :execrows
 -- storage_type carries no UNIQUE constraint, so the storage.<type> key

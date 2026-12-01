@@ -176,6 +176,7 @@ export function menuTitlesByPath(menus: MenuRoute[]): Record<string, string> {
 export function fallbackRouteTitle(pathname: string, t: (key: string) => string) {
   if (pathname === '/profile') return t('profile');
   if (pathname === '/messages/mine') return t('system.content.myMessages');
+  if (pathname === '/operations/job-logs') return t('system.tools.logs');
   return t('shell.page');
 }
 

@@ -221,11 +221,11 @@ SELECT n.id, n.tenant_id, n.title, n.notice_type, n.priority, n.content, n.targe
 FROM sys_notice n
 LEFT JOIN sys_user p ON p.id = n.published_by
 WHERE n.deleted_at IS NULL
-  AND status = 'published'
-  AND publish_at IS NOT NULL
-  AND publish_at <= NOW()
-  AND notified_at IS NULL
-ORDER BY publish_at ASC
+  AND n.status = 'published'
+  AND n.publish_at IS NOT NULL
+  AND n.publish_at <= NOW()
+  AND n.notified_at IS NULL
+ORDER BY n.publish_at ASC
 LIMIT $1
 `
 

@@ -8,8 +8,6 @@ import (
 
 	"github.com/hibiken/asynq"
 	"github.com/zeromicro/go-zero/core/stores/redis"
-
-	"dragz-admin/backend/internal/pkg/ctxkey"
 )
 
 // serverLister is the subset of *asynq.Inspector used for worker discovery.
@@ -106,14 +104,14 @@ func (c *Client) QueueStats(queue string) (*asynq.QueueInfo, error) {
 // operator can start a job while its scheduled occurrence is still running.
 func manualEnqueueOptions(queue string, maxRetry, timeoutSeconds int) []asynq.Option {
 	if queue == "" {
-		queue = DefaultQueue
+		queue = PlatformQueue
 	}
 	opts := []asynq.Option{
 		asynq.Queue(queue),
 		asynq.MaxRetry(maxRetry),
 	}
 	if timeoutSeconds > 0 {
-		opts = append(opts, asynq.Timeout(time.Duration(timeoutSeconds)*time.Second))
+		opts = append(opts, asynq.Timeout(time.Duration(timeoutSeconds)*time.Second+LeaseBuffer))
 	}
 	return opts
 }
@@ -123,8 +121,7 @@ func (c *Client) EnqueueJob(ctx context.Context, jobID uint64, triggerType strin
 	if c == nil || c.inner == nil {
 		return nil, fmt.Errorf("asynq client is not initialized")
 	}
-	tenantID, _ := ctxkey.TenantIDFrom(ctx)
-	payload, err := json.Marshal(JobPayload{JobID: jobID, TriggerType: triggerType, TenantID: tenantID})
+	payload, err := json.Marshal(JobPayload{JobID: jobID, TriggerType: triggerType})
 	if err != nil {
 		return nil, err
 	}

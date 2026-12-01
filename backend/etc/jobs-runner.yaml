@@ -15,8 +15,7 @@ Redis:
 Asynq:
   Concurrency: 10
   Queues:
-    platform: 6
-    default: 3
+    platform: 10
   ShutdownTimeoutSeconds: 60
 
 Metrics:

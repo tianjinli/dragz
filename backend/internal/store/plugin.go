@@ -220,11 +220,10 @@ DECLARE
 BEGIN
   FOREACH target IN ARRAY ARRAY[
     'sys_department', 'sys_position', 'sys_user_position', 'sys_role',
-    'sys_user_role', 'sys_role_department', 'sys_role_menu', 'sys_dict_type',
-    'sys_dict_item', 'sys_file', 'sys_file_reference', 'sys_notice',
+    'sys_user_role', 'sys_role_department', 'sys_role_menu',
+    'sys_file', 'sys_file_reference', 'sys_notice',
     'sys_notice_read', 'sys_notification',
-    'sys_operation_log', 'sys_scheduled_job',
-    'sys_job_log', 'sys_outbox'
+    'sys_operation_log', 'sys_outbox'
   ]
   LOOP
     IF EXISTS (
@@ -324,16 +323,180 @@ END $$`,
 	// new records. Both halves are no-ops on a database built from the current
 	// migrations, so this block can stay forever.
 	//
-	// Department, position, role, dictionary and job codes are unique per
-	// tenant. Username and menu code stay global. tenant_id has to exist
-	// before the index is rebuilt; a database created before the multi-tenant
-	// migration does not have the column yet.
+	// Migration 049: dictionaries become one global catalog. Run before the
+	// unique indexes below are rebuilt — an old database holds one row per
+	// (tenant, code), which cannot satisfy a global unique index. Existing
+	// items are merged into the surviving type (live rows, highest tenant id),
+	// so no tenant's labels are lost. Idempotent: fresh installs have no
+	// tenant_id column and skip the whole block.
+	`DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'sys_dict_type'
+      AND column_name = 'tenant_id'
+  ) THEN
+    ALTER TABLE sys_dict_item DROP CONSTRAINT IF EXISTS fk_dict_item_type_tenant;
+    -- These keys exist as constraints on databases built from the old
+    -- migrations and as partial indexes on ones built from schema/tables.sql.
+    ALTER TABLE sys_dict_type DROP CONSTRAINT IF EXISTS uk_dict_type_code;
+    ALTER TABLE sys_dict_item DROP CONSTRAINT IF EXISTS uk_dict_item_value;
+    ALTER TABLE sys_dict_item DROP CONSTRAINT IF EXISTS uk_dict_item_default;
+    ALTER TABLE sys_dict_type DROP CONSTRAINT IF EXISTS uk_dict_type_tenant_id;
+    DROP INDEX IF EXISTS uk_dict_type_code;
+    DROP INDEX IF EXISTS uk_dict_item_value;
+    DROP INDEX IF EXISTS uk_dict_item_default;
+    DROP INDEX IF EXISTS uk_dict_type_tenant_id;
+
+    WITH keep AS (
+      SELECT id,
+        FIRST_VALUE(id) OVER (
+          PARTITION BY code
+          ORDER BY (deleted_at IS NULL) DESC, tenant_id DESC, id
+        ) AS keep_id
+      FROM sys_dict_type
+    )
+    UPDATE sys_dict_item di
+       SET dict_type_id = k.keep_id
+      FROM keep k
+     WHERE di.dict_type_id = k.id
+       AND di.dict_type_id <> k.keep_id;
+
+    DELETE FROM sys_dict_item di
+     USING sys_dict_item live
+     WHERE live.dict_type_id = di.dict_type_id
+       AND live.value = di.value
+       AND live.deleted_at IS NULL
+       AND di.deleted_at IS NOT NULL;
+
+    DELETE FROM sys_dict_item di
+     USING sys_dict_item older
+     WHERE older.dict_type_id = di.dict_type_id
+       AND older.value = di.value
+       AND older.id < di.id;
+
+    DELETE FROM sys_dict_type d
+     USING (
+       SELECT id,
+         FIRST_VALUE(id) OVER (
+           PARTITION BY code
+           ORDER BY (deleted_at IS NULL) DESC, tenant_id DESC, id
+         ) AS keep_id
+       FROM sys_dict_type
+     ) k
+     WHERE d.id = k.id
+       AND d.id <> k.keep_id;
+
+    UPDATE sys_dict_item di
+       SET is_default = FALSE
+     WHERE di.is_default
+       AND di.deleted_at IS NULL
+       AND di.id <> (
+         SELECT keep.id FROM sys_dict_item keep
+          WHERE keep.dict_type_id = di.dict_type_id
+            AND keep.is_default
+            AND keep.deleted_at IS NULL
+          ORDER BY keep.sort, keep.id
+          LIMIT 1
+       );
+
+    DROP TRIGGER IF EXISTS trg_fill_tenant_id ON sys_dict_type;
+    DROP TRIGGER IF EXISTS trg_fill_tenant_id ON sys_dict_item;
+    DROP POLICY IF EXISTS tenant_isolation ON sys_dict_type;
+    DROP POLICY IF EXISTS tenant_isolation ON sys_dict_item;
+    ALTER TABLE sys_dict_type NO FORCE ROW LEVEL SECURITY;
+    ALTER TABLE sys_dict_type DISABLE ROW LEVEL SECURITY;
+    ALTER TABLE sys_dict_item NO FORCE ROW LEVEL SECURITY;
+    ALTER TABLE sys_dict_item DISABLE ROW LEVEL SECURITY;
+
+    ALTER TABLE sys_dict_type DROP COLUMN tenant_id;
+    ALTER TABLE sys_dict_item DROP COLUMN tenant_id;
+
+    CREATE UNIQUE INDEX uk_dict_type_code
+      ON sys_dict_type (code) WHERE deleted_at IS NULL;
+    CREATE UNIQUE INDEX uk_dict_item_value
+      ON sys_dict_item (dict_type_id, value) WHERE deleted_at IS NULL;
+    CREATE UNIQUE INDEX uk_dict_item_default
+      ON sys_dict_item (dict_type_id) WHERE is_default = TRUE AND deleted_at IS NULL;
+    ALTER TABLE sys_dict_item ADD CONSTRAINT fk_dict_item_type
+      FOREIGN KEY (dict_type_id) REFERENCES sys_dict_type (id) ON DELETE CASCADE;
+  END IF;
+END $$`,
+
+	// Migration 050: scheduled jobs become one global catalog. Same pattern as
+	// dictionaries: merge duplicate codes, drop tenant_id / RLS, rebuild keys.
+	`DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'sys_scheduled_job'
+      AND column_name = 'tenant_id'
+  ) THEN
+    ALTER TABLE sys_job_log DROP CONSTRAINT IF EXISTS fk_job_log_job_tenant;
+    ALTER TABLE sys_scheduled_job DROP CONSTRAINT IF EXISTS uk_scheduled_job_code;
+    ALTER TABLE sys_scheduled_job DROP CONSTRAINT IF EXISTS uk_scheduled_job_tenant_id;
+    DROP INDEX IF EXISTS uk_scheduled_job_code;
+    DROP INDEX IF EXISTS uk_scheduled_job_tenant_id;
+    DROP INDEX IF EXISTS idx_job_log_tenant_job;
+
+    WITH keep AS (
+      SELECT id,
+        FIRST_VALUE(id) OVER (
+          PARTITION BY code
+          ORDER BY (deleted_at IS NULL) DESC, tenant_id DESC, id
+        ) AS keep_id
+      FROM sys_scheduled_job
+    )
+    UPDATE sys_job_log jl
+       SET job_id = k.keep_id,
+           tenant_id = j.tenant_id
+      FROM keep k
+      JOIN sys_scheduled_job j ON j.id = k.keep_id
+     WHERE jl.job_id = k.id
+       AND jl.job_id <> k.keep_id;
+
+    DELETE FROM sys_scheduled_job j
+     USING (
+       SELECT id,
+         FIRST_VALUE(id) OVER (
+           PARTITION BY code
+           ORDER BY (deleted_at IS NULL) DESC, tenant_id DESC, id
+         ) AS keep_id
+       FROM sys_scheduled_job
+     ) k
+     WHERE j.id = k.id
+       AND j.id <> k.keep_id;
+
+    DROP TRIGGER IF EXISTS trg_fill_tenant_id ON sys_scheduled_job;
+    DROP TRIGGER IF EXISTS trg_fill_tenant_id ON sys_job_log;
+    DROP POLICY IF EXISTS tenant_isolation ON sys_scheduled_job;
+    DROP POLICY IF EXISTS tenant_isolation ON sys_job_log;
+    ALTER TABLE sys_scheduled_job NO FORCE ROW LEVEL SECURITY;
+    ALTER TABLE sys_scheduled_job DISABLE ROW LEVEL SECURITY;
+    ALTER TABLE sys_job_log NO FORCE ROW LEVEL SECURITY;
+    ALTER TABLE sys_job_log DISABLE ROW LEVEL SECURITY;
+
+    ALTER TABLE sys_scheduled_job DROP COLUMN tenant_id;
+    ALTER TABLE sys_job_log DROP COLUMN tenant_id;
+
+    CREATE UNIQUE INDEX uk_scheduled_job_code
+      ON sys_scheduled_job (code) WHERE deleted_at IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_job_log_job
+      ON sys_job_log (job_id, started_at);
+    ALTER TABLE sys_job_log DROP CONSTRAINT IF EXISTS fk_job_log_job;
+    ALTER TABLE sys_job_log ADD CONSTRAINT fk_job_log_job
+      FOREIGN KEY (job_id) REFERENCES sys_scheduled_job (id) ON DELETE CASCADE;
+  END IF;
+END $$`,
+
+	// Department, position and role codes are unique per tenant.
+	// Username, menu, dictionary and job codes stay global. tenant_id has to
+	// exist before the tenant-scoped indexes are rebuilt.
 	`ALTER TABLE sys_department ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
 	`ALTER TABLE sys_position ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
 	`ALTER TABLE sys_role ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
-	`ALTER TABLE sys_dict_type ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
-	`ALTER TABLE sys_dict_item ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
-	`ALTER TABLE sys_scheduled_job ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
 	`ALTER TABLE sys_department DROP CONSTRAINT IF EXISTS uk_department_code`,
 	`DROP INDEX IF EXISTS uk_department_code`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_department_code ON sys_department (tenant_id, code) WHERE deleted_at IS NULL`,
@@ -349,10 +512,10 @@ END $$`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_menu_code ON sys_menu (code) WHERE deleted_at IS NULL`,
 	`ALTER TABLE sys_dict_type DROP CONSTRAINT IF EXISTS uk_dict_type_code`,
 	`DROP INDEX IF EXISTS uk_dict_type_code`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS uk_dict_type_code ON sys_dict_type (tenant_id, code) WHERE deleted_at IS NULL`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS uk_dict_type_code ON sys_dict_type (code) WHERE deleted_at IS NULL`,
 	`ALTER TABLE sys_dict_item DROP CONSTRAINT IF EXISTS uk_dict_item_value`,
 	`DROP INDEX IF EXISTS uk_dict_item_value`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS uk_dict_item_value ON sys_dict_item (tenant_id, dict_type_id, value) WHERE deleted_at IS NULL`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS uk_dict_item_value ON sys_dict_item (dict_type_id, value) WHERE deleted_at IS NULL`,
 	// A dictionary type keeps at most one default item among LIVE rows. The
 	// dedupe must run before the index: a database written by older builds may
 	// hold several is_default=TRUE rows in one type, and the unique index would
@@ -363,17 +526,13 @@ END $$`,
 WHERE is_default = TRUE AND deleted_at IS NULL
   AND id <> (
     SELECT keep.id FROM sys_dict_item keep
-    WHERE keep.tenant_id = sys_dict_item.tenant_id
-      AND keep.dict_type_id = sys_dict_item.dict_type_id
+    WHERE keep.dict_type_id = sys_dict_item.dict_type_id
       AND keep.is_default = TRUE AND keep.deleted_at IS NULL
     ORDER BY keep.sort, keep.id
     LIMIT 1
   )`,
 	`ALTER TABLE sys_dict_item DROP CONSTRAINT IF EXISTS uk_dict_item_default`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS uk_dict_item_default ON sys_dict_item (tenant_id, dict_type_id) WHERE is_default = TRUE AND deleted_at IS NULL`,
-	`ALTER TABLE sys_scheduled_job DROP CONSTRAINT IF EXISTS uk_scheduled_job_code`,
-	`DROP INDEX IF EXISTS uk_scheduled_job_code`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS uk_scheduled_job_code ON sys_scheduled_job (tenant_id, code) WHERE deleted_at IS NULL`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS uk_dict_item_default ON sys_dict_item (dict_type_id) WHERE is_default = TRUE AND deleted_at IS NULL`,
 	// Global datetime display pattern used by the admin UI.
 	`INSERT INTO sys_config
   (config_group, config_key, name, value_type, config_value, default_value, remark)
@@ -410,45 +569,109 @@ BEGIN
     ALTER TABLE sys_notice DROP COLUMN scheduled_at;
   END IF;
 END $$`,
+	// Job identity is the row id. Move the translation anchor from job.<code>
+	// to job.<id> before dropping the column; the view must stop selecting the
+	// column first or Postgres refuses the DROP with a dependency error.
+	`DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'sys_scheduled_job'
+      AND column_name = 'code'
+  ) THEN
+    DELETE FROM sys_translation target
+     USING sys_translation source
+      JOIN sys_scheduled_job j ON source.code = 'job.' || j.code
+     WHERE target.code = 'job.' || j.id::text
+       AND target.lang = source.lang;
+
+    UPDATE sys_translation t
+       SET code = 'job.' || j.id::text
+      FROM sys_scheduled_job j
+     WHERE t.code = 'job.' || j.code;
+
+    DELETE FROM sys_translation_hidden_code target
+     USING sys_translation_hidden_code source
+      JOIN sys_scheduled_job j ON source.code = 'job.' || j.code
+     WHERE target.code = 'job.' || j.id::text;
+
+    UPDATE sys_translation_hidden_code h
+       SET code = 'job.' || j.id::text
+      FROM sys_scheduled_job j
+     WHERE h.code = 'job.' || j.code;
+
+    CREATE OR REPLACE VIEW v_preset_source_row AS
+      SELECT 'menu'::text AS namespace, id, code AS code, name AS source,
+             ''::text AS remark
+      FROM sys_menu WHERE deleted_at IS NULL
+      UNION ALL
+      SELECT 'role', id, code, name, remark FROM sys_role WHERE deleted_at IS NULL
+      UNION ALL
+      SELECT 'dept', id, code, name, '' FROM sys_department WHERE deleted_at IS NULL
+      UNION ALL
+      SELECT 'post', id, code, name, remark FROM sys_position WHERE deleted_at IS NULL
+      UNION ALL
+      SELECT 'job', id, id::text, name, '' FROM sys_scheduled_job WHERE deleted_at IS NULL
+      UNION ALL
+      SELECT 'storage', id, storage_type, name, '' FROM sys_storage_config
+        WHERE deleted_at IS NULL;
+
+    ALTER TABLE sys_scheduled_job DROP CONSTRAINT IF EXISTS uk_scheduled_job_code;
+    DROP INDEX IF EXISTS uk_scheduled_job_code;
+    ALTER TABLE sys_scheduled_job DROP COLUMN code;
+  END IF;
+END $$`,
 	`INSERT INTO sys_scheduled_job
-  (tenant_id, name, code, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at)
+  (name, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at)
 SELECT
-  1,   '推送到期通知公告', 'notice.notify_due', 'notice.notify_due',
+  '推送到期通知公告', 'notice.notify_due',
   '* * * * *', '{}'::jsonb, 60, 1, 1, NOW() + INTERVAL '1 minute'
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_scheduled_job
-  WHERE code = 'notice.notify_due' AND deleted_at IS NULL
+  WHERE handler = 'notice.notify_due' AND deleted_at IS NULL
 )`,
 	// Outbox relay: publish pending sys_outbox rows once a minute.
 	`INSERT INTO sys_scheduled_job
-  (tenant_id, name, code, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at)
+  (name, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at)
 SELECT
-  1,   '投递事务外盒', 'outbox.publish', 'outbox.publish',
+  '投递事务外盒', 'outbox.publish',
   '* * * * *', '{}'::jsonb, 60, 1, 1, NOW() + INTERVAL '1 minute'
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_scheduled_job
-  WHERE code = 'outbox.publish' AND deleted_at IS NULL
+  WHERE handler = 'outbox.publish' AND deleted_at IS NULL
 )`,
 	// Hourly: trial/active past their end move to overdue, then overdue past
 	// grace is cancelled and the tenant is suspended.
 	`INSERT INTO sys_scheduled_job
-  (tenant_id, name, code, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at)
+  (name, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at)
 SELECT
-  1,   '对账订阅状态', 'billing.reconcile_subscriptions', 'billing.reconcile_subscriptions',
+  '对账订阅状态', 'billing.reconcile_subscriptions',
   '0 * * * *', '{}'::jsonb, 120, 1, 1, NOW() + INTERVAL '1 hour'
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_scheduled_job
-  WHERE code = 'billing.reconcile_subscriptions' AND deleted_at IS NULL
+  WHERE handler = 'billing.reconcile_subscriptions' AND deleted_at IS NULL
 )`,
 	// Daily: tenants whose purge_after has arrived are wiped. Tenant 1 is skipped.
 	`INSERT INTO sys_scheduled_job
-  (tenant_id, name, code, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at)
+  (name, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at)
 SELECT
-  1,   '清理到期租户', 'tenant.purge_due', 'tenant.purge_due',
+  '清理到期租户', 'tenant.purge_due',
   '0 3 * * *', '{}'::jsonb, 300, 1, 1, NOW() + INTERVAL '1 day'
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_scheduled_job
-  WHERE code = 'tenant.purge_due' AND deleted_at IS NULL
+  WHERE handler = 'tenant.purge_due' AND deleted_at IS NULL
+)`,
+	// Daily: job attempt logs older than 30 days. sys_job_log has one row per
+	// attempt and no other retention path, so without this job it grows forever.
+	`INSERT INTO sys_scheduled_job
+  (name, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at)
+SELECT
+  '清理任务执行日志', 'maintenance.cleanup_job_logs',
+  '40 3 * * *', '{"retentionDays": 30}'::jsonb, 120, 1, 1, NOW() + INTERVAL '1 day'
+WHERE NOT EXISTS (
+  SELECT 1 FROM sys_scheduled_job
+  WHERE handler = 'maintenance.cleanup_job_logs' AND deleted_at IS NULL
 )`,
 	// The translation page reads every preset text through these two views.
 	// They live in migrations/001_system_init.sql, which the Postgres image only
@@ -478,7 +701,7 @@ BEGIN
     DROP VIEW IF EXISTS v_preset_entity;
   END IF;
 END $$`,
-	`CREATE OR REPLACE VIEW v_preset_entity WITH (security_invoker = true) AS
+	`CREATE OR REPLACE VIEW v_preset_entity AS
   SELECT 'menu.' || code AS code, name AS source, updated_at FROM sys_menu
     WHERE deleted_at IS NULL AND type IN ('page', 'directory')
   UNION ALL
@@ -491,6 +714,10 @@ END $$`,
   SELECT 'dict.' || dt.code || '.' || di.value, di.label, di.updated_at
     FROM sys_dict_item di JOIN sys_dict_type dt ON dt.id = di.dict_type_id
     WHERE di.deleted_at IS NULL AND dt.deleted_at IS NULL AND dt.is_system = TRUE`,
+	// 047 added security_invoker only so the platform identity could read the
+	// RLS-protected dictionary tables. Both joined tables are global now, and
+	// CREATE OR REPLACE VIEW keeps the old reloption, so reset it explicitly.
+	`ALTER VIEW v_preset_entity RESET (security_invoker)`,
 	`CREATE OR REPLACE VIEW v_preset_source_row AS
   SELECT 'menu'::text AS namespace, id, code AS code, name AS source,
          ''::text AS remark
@@ -502,7 +729,7 @@ END $$`,
   UNION ALL
   SELECT 'post', id, code, name, remark FROM sys_position WHERE deleted_at IS NULL
   UNION ALL
-  SELECT 'job', id, code, name, '' FROM sys_scheduled_job WHERE deleted_at IS NULL
+  SELECT 'job', id, id::text, name, '' FROM sys_scheduled_job WHERE deleted_at IS NULL
   UNION ALL
   SELECT 'storage', id, storage_type, name, '' FROM sys_storage_config
     WHERE deleted_at IS NULL`,
@@ -719,7 +946,6 @@ $$`,
 	`ALTER TABLE sys_notice_read ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
 	`ALTER TABLE sys_notification ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
 	`ALTER TABLE sys_operation_log ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
-	`ALTER TABLE sys_job_log ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
 	`ALTER TABLE sys_config ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 0`,
 	`DO $$
 DECLARE
@@ -727,10 +953,10 @@ DECLARE
 BEGIN
   FOREACH target IN ARRAY ARRAY[
     'sys_department', 'sys_position', 'sys_role', 'sys_user_role', 'sys_user_position',
-    'sys_role_department', 'sys_role_menu', 'sys_dict_type', 'sys_dict_item',
+    'sys_role_department', 'sys_role_menu',
     'sys_file', 'sys_file_reference', 'sys_notice', 'sys_notice_read',
     'sys_notification',
-    'sys_operation_log', 'sys_scheduled_job', 'sys_job_log'
+    'sys_operation_log'
   ]
   LOOP
     EXECUTE format('UPDATE %I SET tenant_id = 1 WHERE tenant_id = 0', target);
@@ -829,6 +1055,10 @@ $$`,
 )`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_tenant_domain_host ON sys_tenant_domain (host)`,
 	`CREATE INDEX IF NOT EXISTS idx_tenant_domain_tenant ON sys_tenant_domain (tenant_id)`,
+	// Running rows are the only ones the stale-run reaper touches, and there
+	// are only a handful of them at any moment, so this partial index stays
+	// nearly empty while keeping the full-tick sweep off the main log index.
+	`CREATE INDEX IF NOT EXISTS idx_job_log_unfinished ON sys_job_log (started_at) WHERE finished_at IS NULL`,
 	`INSERT INTO sys_tenant_subscription (tenant_id, plan_id, status)
 SELECT t.id, p.id, 'active'
 FROM sys_tenant t
@@ -993,10 +1223,10 @@ DECLARE
 BEGIN
   FOREACH target IN ARRAY ARRAY[
     'sys_department', 'sys_position', 'sys_role', 'sys_user_role', 'sys_user_position',
-    'sys_role_department', 'sys_role_menu', 'sys_dict_type', 'sys_dict_item',
+    'sys_role_department', 'sys_role_menu',
     'sys_file', 'sys_file_reference', 'sys_notice', 'sys_notice_read',
     'sys_notification',
-    'sys_operation_log', 'sys_scheduled_job', 'sys_job_log',
+    'sys_operation_log',
     'sys_tenant_member', 'sys_tenant_subscription', 'sys_usage_counter',
     'sys_tenant_quota', 'sys_outbox', 'sys_tenant_impersonation',
     'sys_tenant_invite'
@@ -1109,10 +1339,8 @@ WHERE NOT EXISTS (
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_department_tenant_id ON sys_department (tenant_id, id)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_position_tenant_id ON sys_position (tenant_id, id)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_role_tenant_id ON sys_role (tenant_id, id)`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS uk_dict_type_tenant_id ON sys_dict_type (tenant_id, id)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_file_tenant_id ON sys_file (tenant_id, id)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_notice_tenant_id ON sys_notice (tenant_id, id)`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS uk_scheduled_job_tenant_id ON sys_scheduled_job (tenant_id, id)`,
 	// A child row that already points outside its tenant cannot satisfy the FK.
 	// The reference is already invisible under RLS, so removing it loses
 	// nothing; leaving it would block the constraint forever.
@@ -1122,14 +1350,12 @@ WHERE NOT EXISTS (SELECT 1 FROM sys_role r WHERE r.id = ur.role_id AND r.tenant_
 WHERE NOT EXISTS (SELECT 1 FROM sys_position p WHERE p.id = up.position_id AND p.tenant_id = up.tenant_id)`,
 	`DELETE FROM sys_role_department rd
 WHERE NOT EXISTS (SELECT 1 FROM sys_department d WHERE d.id = rd.department_id AND d.tenant_id = rd.tenant_id)`,
-	`DELETE FROM sys_dict_item di
-WHERE NOT EXISTS (SELECT 1 FROM sys_dict_type dt WHERE dt.id = di.dict_type_id AND dt.tenant_id = di.tenant_id)`,
 	`DELETE FROM sys_file_reference fr
 WHERE NOT EXISTS (SELECT 1 FROM sys_file f WHERE f.id = fr.file_id AND f.tenant_id = fr.tenant_id)`,
 	`DELETE FROM sys_notice_read nr
 WHERE NOT EXISTS (SELECT 1 FROM sys_notice n WHERE n.id = nr.notice_id AND n.tenant_id = nr.tenant_id)`,
 	`DELETE FROM sys_job_log jl
-WHERE NOT EXISTS (SELECT 1 FROM sys_scheduled_job j WHERE j.id = jl.job_id AND j.tenant_id = jl.tenant_id)`,
+WHERE NOT EXISTS (SELECT 1 FROM sys_scheduled_job j WHERE j.id = jl.job_id)`,
 	`DO $$
 BEGIN
   ALTER TABLE sys_user_role ADD CONSTRAINT fk_user_role_role_tenant
@@ -1147,8 +1373,8 @@ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
 	`DO $$
 BEGIN
-  ALTER TABLE sys_dict_item ADD CONSTRAINT fk_dict_item_type_tenant
-    FOREIGN KEY (tenant_id, dict_type_id) REFERENCES sys_dict_type (tenant_id, id) ON DELETE CASCADE;
+  ALTER TABLE sys_dict_item ADD CONSTRAINT fk_dict_item_type
+    FOREIGN KEY (dict_type_id) REFERENCES sys_dict_type (id) ON DELETE CASCADE;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
 	`DO $$
 BEGIN
@@ -1162,8 +1388,9 @@ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
 	`DO $$
 BEGIN
-  ALTER TABLE sys_job_log ADD CONSTRAINT fk_job_log_job_tenant
-    FOREIGN KEY (tenant_id, job_id) REFERENCES sys_scheduled_job (tenant_id, id) ON DELETE CASCADE;
+  ALTER TABLE sys_job_log DROP CONSTRAINT IF EXISTS fk_job_log_job_tenant;
+  ALTER TABLE sys_job_log ADD CONSTRAINT fk_job_log_job
+    FOREIGN KEY (job_id) REFERENCES sys_scheduled_job (id) ON DELETE CASCADE;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
 	// Contact addresses are login/invite identities: a duplicate would make
 	// `WHERE email = $1 LIMIT 1` bind an invite to an arbitrary account.
@@ -1238,7 +1465,8 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
 	`CREATE INDEX IF NOT EXISTS idx_operation_log_tenant_created ON sys_operation_log (tenant_id, created_at DESC)`,
 	`CREATE INDEX IF NOT EXISTS idx_notice_tenant_status ON sys_notice (tenant_id, status, publish_at)`,
 	`CREATE INDEX IF NOT EXISTS idx_file_tenant_created ON sys_file (tenant_id, created_at DESC)`,
-	`CREATE INDEX IF NOT EXISTS idx_job_log_tenant_job ON sys_job_log (tenant_id, job_id, started_at DESC)`,
+	`DROP INDEX IF EXISTS idx_job_log_tenant_job`,
+	`CREATE INDEX IF NOT EXISTS idx_job_log_job ON sys_job_log (job_id, started_at)`,
 	`CREATE INDEX IF NOT EXISTS idx_file_reference_tenant_business ON sys_file_reference (tenant_id, business_type, business_id)`,
 	`DROP INDEX IF EXISTS idx_notification_user_created`,
 	`DROP INDEX IF EXISTS idx_file_reference_business`,
@@ -1658,21 +1886,20 @@ WHERE code = 'organization'
 	// rows with explicit ids on a fresh data directory; databases initialised
 	// before the seed existed get them here instead). Explicit ids are avoided
 	// in this path on purpose: a database that predates the seed may already
-	// hold admin-created dictionary rows at those ids. The bootstrap step has
-	// added tenant_id by now, so the rows land in tenant 1, the template tenant
-	// every new tenant copies its system dictionaries from (see provisionTenant).
-	`INSERT INTO sys_dict_type (tenant_id, code, name, display_type, status, is_system, remark)
-SELECT 1, v.code, v.name, v.display_type, 1, TRUE, v.remark
+	// hold admin-created dictionary rows at those ids. The catalog is global,
+	// so there is one type per code for every tenant.
+	`INSERT INTO sys_dict_type (code, name, display_type, status, is_system, remark)
+SELECT v.code, v.name, v.display_type, 1, TRUE, v.remark
 FROM (VALUES
   ('user_sex', '性别', 'segmented', '通用性别选项'),
   ('priority', '优先级', 'segmented', '通用优先级选项')
 ) AS v(code, name, display_type, remark)
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_dict_type t
-  WHERE t.tenant_id = 1 AND t.code = v.code AND t.deleted_at IS NULL
+  WHERE t.code = v.code AND t.deleted_at IS NULL
 )`,
-	`INSERT INTO sys_dict_item (tenant_id, dict_type_id, label, value, color, css_class, sort, status, is_default, remark)
-SELECT 1, t.id, v.label, v.value, v.color, v.css_class, v.sort, 1, v.is_default, ''
+	`INSERT INTO sys_dict_item (dict_type_id, label, value, color, css_class, sort, status, is_default, remark)
+SELECT t.id, v.label, v.value, v.color, v.css_class, v.sort, 1, v.is_default, ''
 FROM (VALUES
   ('user_sex', '男', 'male', 'blue', '', 1, TRUE),
   ('user_sex', '女', 'female', 'pink', '', 2, FALSE),
@@ -1681,10 +1908,10 @@ FROM (VALUES
   ('priority', '中', 'middle', 'blue', '', 2, TRUE),
   ('priority', '高', 'high', 'red', '', 3, FALSE)
 ) AS v(type_code, label, value, color, css_class, sort, is_default)
-JOIN sys_dict_type t ON t.tenant_id = 1 AND t.code = v.type_code AND t.deleted_at IS NULL
+JOIN sys_dict_type t ON t.code = v.type_code AND t.deleted_at IS NULL
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_dict_item i
-  WHERE i.tenant_id = 1 AND i.dict_type_id = t.id AND i.value = v.value AND i.deleted_at IS NULL
+  WHERE i.dict_type_id = t.id AND i.value = v.value AND i.deleted_at IS NULL
 )`,
 	`INSERT INTO sys_translation (code, lang, value)
 SELECT v.code, 'en', v.value
@@ -1811,10 +2038,10 @@ var requiredConstraints = []string{
 	"fk_user_role_role_tenant",
 	"fk_user_position_position_tenant",
 	"fk_role_department_department_tenant",
-	"fk_dict_item_type_tenant",
+	"fk_dict_item_type",
 	"fk_file_reference_file_tenant",
 	"fk_notice_read_notice_tenant",
-	"fk_job_log_job_tenant",
+	"fk_job_log_job",
 }
 
 func assertSchemaConstraints(ctx context.Context, conn *sql.Conn) error {

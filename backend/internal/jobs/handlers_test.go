@@ -17,6 +17,9 @@ func TestHandlerAllowlist(t *testing.T) {
 	if !HandlerAllowed("maintenance.cleanup_audit_logs") {
 		t.Fatal("expected built-in handler to be allowed")
 	}
+	if !HandlerAllowed("maintenance.cleanup_job_logs") {
+		t.Fatal("expected job log retention handler to be allowed")
+	}
 	if !HandlerAllowed("outbox.publish") {
 		t.Fatal("expected outbox relay handler to be allowed")
 	}
@@ -31,19 +34,11 @@ func TestHandlerAllowlist(t *testing.T) {
 	}
 }
 
-func TestQueueForSplitsPlatformHandlers(t *testing.T) {
-	for _, handler := range []string{
-		"notice.notify_due",
-		"outbox.publish",
-		"billing.reconcile_subscriptions",
-		"tenant.purge_due",
-	} {
-		if !IsPlatformHandler(handler) || QueueFor(handler) != jobasynq.PlatformQueue {
+func TestQueueForUsesPlatformQueue(t *testing.T) {
+	for _, handler := range AllowedHandlers {
+		if QueueFor(handler) != jobasynq.PlatformQueue {
 			t.Fatalf("%s must use the platform queue", handler)
 		}
-	}
-	if IsPlatformHandler("maintenance.cleanup_audit_logs") || QueueFor("maintenance.cleanup_audit_logs") != jobasynq.DefaultQueue {
-		t.Fatal("tenant maintenance must stay on the default queue")
 	}
 }
 
@@ -78,6 +73,35 @@ func TestRunHandlerRejectsLargeRetention(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected error for excessive retentionDays")
+	}
+}
+
+func TestRunHandlerCleanupJobLogsRunsWithBypass(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+	wrapped := &store.DB{DB: db}
+
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT set_config\('app\.tenant_id'`).WithArgs("0").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).WithArgs("true").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`DELETE FROM sys_job_log`).WillReturnResult(sqlmock.NewResult(0, 5))
+	mock.ExpectCommit()
+
+	output, err := RunHandler(context.Background(), HandlerEnv{DB: wrapped}, store.ScheduledJob{
+		Handler: "maintenance.cleanup_job_logs",
+		Payload: json.RawMessage(`{"retentionDays":30}`),
+	})
+	if err != nil {
+		t.Fatalf("cleanup job logs: %v", err)
+	}
+	if output != "affected 5 records" {
+		t.Fatalf("output = %q", output)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
 	}
 }
 

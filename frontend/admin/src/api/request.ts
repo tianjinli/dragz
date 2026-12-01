@@ -23,7 +23,7 @@ type RetriableConfig = InternalAxiosRequestConfig & {
   _retried?: boolean;
   /**
    * Suppress the global error toast for this request. Used by optional reads
-   * (e.g. a dictionary that may not exist in a tenant) whose caller already
+   * (e.g. an optional resource that may not exist) whose caller already
    * has a fallback and must not nag the operator.
    */
   silent?: boolean;

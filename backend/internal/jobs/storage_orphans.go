@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"dragz-admin/backend/internal/filestore"
+	"dragz-admin/backend/internal/pkg/ctxkey"
 	"dragz-admin/backend/internal/store"
 )
 
@@ -183,20 +184,36 @@ func cleanupOrphanFiles(ctx context.Context, db *store.DB, repo *store.AuthRepos
 		return "", err
 	}
 	recycleSQL := buildRecycleOrphanFilesSQL(textSources, idSources)
-	res, err := db.ExecContext(ctx, recycleSQL, graceDays, maxFiles, recycleDays)
+	// sys_file 与 sys_file_reference 都在 FORCE RLS 下，裸连接一律 0 行；
+	// 平台任务用 bypass 一次清理全部租户。
+	tx, err := db.BeginTx(ctxkey.WithRLSBypass(ctx, true), nil)
 	if err != nil {
-		return "", fmt.Errorf("recycle orphan files failed: %w", err)
+		return "", err
 	}
-	recycled, _ := res.RowsAffected()
-	purged, skipped, err := purgeExpiredFiles(ctx, db, repo, tenants, secrets, maxFiles)
-	if err != nil {
+	recycled, purged, skipped, runErr := func() (int64, int, int, error) {
+		res, err := tx.ExecContext(ctx, recycleSQL, graceDays, maxFiles, recycleDays)
+		if err != nil {
+			return 0, 0, 0, fmt.Errorf("recycle orphan files failed: %w", err)
+		}
+		recycled, _ := res.RowsAffected()
+		purged, skipped, err := purgeExpiredFiles(ctx, tx, repo, tenants, secrets, maxFiles)
+		if err != nil {
+			return 0, 0, 0, err
+		}
+		return recycled, purged, skipped, nil
+	}()
+	if runErr != nil {
+		_ = tx.Rollback()
+		return "", runErr
+	}
+	if err := tx.Commit(); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("recycled %d orphan files, purged %d, kept %d undeletable", recycled, purged, skipped), nil
 }
 
-func purgeExpiredFiles(ctx context.Context, db *store.DB, repo *store.AuthRepository, tenants *store.TenantRepository, secrets secretDecryptor, limit int) (purged, skipped int, err error) {
-	rows, err := db.QueryContext(ctx, duePurgedFilesSQL, limit)
+func purgeExpiredFiles(ctx context.Context, tx *store.Tx, repo *store.AuthRepository, tenants *store.TenantRepository, secrets secretDecryptor, limit int) (purged, skipped int, err error) {
+	rows, err := tx.QueryContext(ctx, duePurgedFilesSQL, limit)
 	if err != nil {
 		return 0, 0, fmt.Errorf("list expired recycled files failed: %w", err)
 	}
@@ -240,7 +257,7 @@ func purgeExpiredFiles(ctx context.Context, db *store.DB, repo *store.AuthReposi
 			skipped++
 			continue
 		}
-		if err := purgeFileRow(ctx, db, item.id); err != nil {
+		if err := purgeFileRow(ctx, tx, item.id); err != nil {
 			return purged, skipped, err
 		}
 		if tenants != nil && item.tenantID != 0 && item.size > 0 {
@@ -251,12 +268,7 @@ func purgeExpiredFiles(ctx context.Context, db *store.DB, repo *store.AuthReposi
 	return purged, skipped, nil
 }
 
-func purgeFileRow(ctx context.Context, db *store.DB, fileID uint64) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
+func purgeFileRow(ctx context.Context, tx *store.Tx, fileID uint64) error {
 	if _, err := tx.ExecContext(ctx, deleteFileReferencesSQL, fileID); err != nil {
 		return fmt.Errorf("drop references of file %d failed: %w", fileID, err)
 	}
@@ -271,5 +283,5 @@ func purgeFileRow(ctx context.Context, db *store.DB, fileID uint64) error {
 	if affected != 1 {
 		return fmt.Errorf("file %d is no longer recyclable", fileID)
 	}
-	return tx.Commit()
+	return nil
 }

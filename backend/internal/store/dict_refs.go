@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"sync"
+
+	"dragz-admin/backend/internal/pkg/ctxkey"
 )
 
 // DictRef declares that one column of one business table stores the values of
@@ -66,8 +68,8 @@ func dictTypeReferences(dictTypeCode string) []DictRef {
 	return out
 }
 
-// DictReference is a declared reference together with how many live rows of
-// the caller's tenant still carry the checked value.
+// DictReference is a declared reference together with how many live rows
+// across all tenants still carry the checked value.
 type DictReference struct {
 	Table  string `json:"table"`
 	Column string `json:"column"`
@@ -75,10 +77,10 @@ type DictReference struct {
 }
 
 // CountDictItemReferences counts live rows referencing one dictionary value,
-// across every registered table of the value's type. Row-level security
-// scopes each count to the caller's tenant, so a value used only by another
-// tenant does not block this one. An unregistered type (all of them, until a
-// module declares its columns) reports no references.
+// across every registered table of the value's type. Dictionaries are now
+// platform-wide, so a value used by any tenant blocks the change — the count
+// runs with RLS bypassed. An unregistered type (all of them, until a module
+// declares its columns) reports no references.
 func (r *AuthRepository) CountDictItemReferences(ctx context.Context, dictTypeCode, value string) ([]DictReference, error) {
 	refs := dictTypeReferences(dictTypeCode)
 	if len(refs) == 0 {
@@ -86,10 +88,10 @@ func (r *AuthRepository) CountDictItemReferences(ctx context.Context, dictTypeCo
 	}
 	out := make([]DictReference, 0, len(refs))
 	for _, ref := range refs {
-		// BeginTx installs the tenant session variables from ctx; the
+		// BeginTx with RLS bypassed reads every tenant's rows; the
 		// identifiers were validated at registration time, so interpolating
 		// them is safe and sqlc cannot express this query (dynamic table).
-		tx, err := r.db.BeginTx(ctx, nil)
+		tx, err := r.db.BeginTx(ctxkey.WithRLSBypass(ctx, true), nil)
 		if err != nil {
 			return nil, err
 		}

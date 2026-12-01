@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -144,7 +145,13 @@ func (r *AuthRepository) writeSourceText(ctx context.Context, namespace, code, v
 		}
 		return r.queries.SetPositionSourceText(ctx, sqlcstore.SetPositionSourceTextParams{Value: value, Code: code, Actor: actorID(ctx)})
 	case "job":
-		return r.queries.SetJobSourceText(ctx, sqlcstore.SetJobSourceTextParams{Value: value, Code: code, Actor: actorID(ctx)})
+		// Jobs are keyed by row id now: job.<id>. A legacy job.<code> key
+		// that survived the migration has no row to write and is ignored.
+		jobID, err := strconv.ParseUint(code, 10, 64)
+		if err != nil || jobID == 0 {
+			return 0, ErrUnknownCode
+		}
+		return r.queries.SetJobSourceText(ctx, sqlcstore.SetJobSourceTextParams{Value: value, ID: jobID, Actor: actorID(ctx)})
 	case "storage":
 		return r.queries.SetStorageSourceText(ctx, sqlcstore.SetStorageSourceTextParams{Value: value, Code: code, Actor: actorID(ctx)})
 	case "dicttype":

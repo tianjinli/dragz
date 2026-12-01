@@ -3,17 +3,15 @@ package runner
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"strconv"
 	"sync"
 	"time"
 
 	"github.com/hibiken/asynq"
-	"github.com/robfig/cron/v3"
 	"github.com/zeromicro/go-zero/core/logx"
 
 	"dragz-admin/backend/internal/jobs"
 	jobasynq "dragz-admin/backend/internal/jobs/asynq"
+	"dragz-admin/backend/internal/metrics"
 	"dragz-admin/backend/internal/store"
 )
 
@@ -24,23 +22,27 @@ type scheduledEntry struct {
 
 // Reconciler keeps the asynq scheduler in step with the job table. The table is the source of truth; the scheduler is a derived view, rebuilt from scratch on every sync.
 //
-// Entries are keyed by tenant + code: job codes are only unique inside a
-// tenant, and an entry registered for one tenant must never fire for another.
+// Entries are keyed by job id: it is the primary key and the only identity a
+// job has. Renaming a job therefore leaves its schedule untouched.
 type Reconciler struct {
-	repo      *store.AuthRepository
-	scheduler *asynq.Scheduler
-	location  *time.Location
-	mu        sync.Mutex
-	entries   map[string]scheduledEntry // "tenant:code" -> cron + asynq entryID
+	repo       *store.AuthRepository
+	scheduler  *asynq.Scheduler
+	location   *time.Location
+	jobMetrics *metrics.JobRegistry
+	mu         sync.Mutex
+	entries    map[uint64]scheduledEntry // job id -> cron + asynq entryID
 }
 
-// NewReconciler builds a reconciler with an empty entry registry.
-func NewReconciler(repo *store.AuthRepository, scheduler *asynq.Scheduler, location *time.Location) *Reconciler {
+// NewReconciler builds a reconciler with an empty entry registry. jobMetrics
+// may be nil (tests); a failed registration is the signal that a cron stops
+// firing, so non-nil production registries should wire it in.
+func NewReconciler(repo *store.AuthRepository, scheduler *asynq.Scheduler, location *time.Location, jobMetrics *metrics.JobRegistry) *Reconciler {
 	return &Reconciler{
-		repo:      repo,
-		scheduler: scheduler,
-		location:  location,
-		entries:   make(map[string]scheduledEntry),
+		repo:       repo,
+		scheduler:  scheduler,
+		location:   location,
+		jobMetrics: jobMetrics,
+		entries:    make(map[uint64]scheduledEntry),
 	}
 }
 
@@ -60,9 +62,9 @@ func (r *Reconciler) SyncAll(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	desired := make(map[string]store.ScheduledJob, len(jobs))
+	desired := make(map[uint64]store.ScheduledJob, len(jobs))
 	for _, job := range jobs {
-		desired[scheduleKey(job)] = job
+		desired[job.ID] = job
 	}
 
 	if !enabled {
@@ -87,10 +89,9 @@ func (r *Reconciler) SyncAll(ctx context.Context) error {
 		if err := r.registerLocked(ctx, job); err != nil {
 			logx.Errorw("register scheduled job failed",
 				logx.Field("jobId", job.ID),
-				logx.Field("tenantId", job.TenantID),
-				logx.Field("code", job.Code),
 				logx.Field("error", err.Error()),
 			)
+			r.jobMetrics.ObserveRegisterFailure()
 		}
 	}
 
@@ -102,51 +103,45 @@ func (r *Reconciler) SyncAll(ctx context.Context) error {
 	return nil
 }
 
-// scheduleKey scopes a job code to its tenant. The same code may exist in two
-// tenants, and the scheduler table is process-wide.
-func scheduleKey(job store.ScheduledJob) string {
-	return strconv.FormatUint(job.TenantID, 10) + ":" + job.Code
-}
-
 func (r *Reconciler) registerLocked(ctx context.Context, job store.ScheduledJob) error {
-	// The tenant comes from the job row, not from the caller's context: the
-	// reconciler runs once for the whole process and its context carries no
-	// tenant, so a context lookup would enqueue every tenant's job as tenant 0.
-	if job.TenantID == 0 {
-		return fmt.Errorf("scheduled job %d (%s) has no tenant", job.ID, job.Code)
-	}
-	payload, err := json.Marshal(jobasynq.JobPayload{JobID: job.ID, TriggerType: "scheduled", TenantID: job.TenantID})
+	payload, err := json.Marshal(jobasynq.JobPayload{JobID: job.ID, TriggerType: "scheduled"})
 	if err != nil {
 		return err
 	}
 	task := asynq.NewTask(jobasynq.TaskScheduledJob, payload,
 		asynq.Queue(jobs.QueueFor(job.Handler)),
 		asynq.MaxRetry(job.MaxRetries),
-		asynq.Timeout(time.Duration(job.TimeoutSeconds)*time.Second),
+		asynq.Timeout(time.Duration(job.TimeoutSeconds)*time.Second+jobasynq.LeaseBuffer),
 	)
 	// PreEnqueueFunc can only replace options passed to Register. TaskID stays
 	// first so the occurrence id overwrites that slot and Unique stays put.
-	entryID, err := r.scheduler.Register(job.CronExpression, task, scheduledRegisterOptions(job.TimeoutSeconds)...)
+	// asynq's scheduler only accepts standard cron specs, so an L job is
+	// registered as the days 28-31 window and filtered at execution time.
+	spec, err := jobs.SchedulerCron(job.CronExpression)
 	if err != nil {
 		return err
 	}
-	r.entries[scheduleKey(job)] = scheduledEntry{
+	entryID, err := r.scheduler.Register(spec, task, scheduledRegisterOptions(job.TimeoutSeconds)...)
+	if err != nil {
+		return err
+	}
+	r.entries[job.ID] = scheduledEntry{
 		cron:    job.CronExpression,
 		entryID: entryID,
 	}
 	return r.updateNextRunAt(ctx, job)
 }
 
-func (r *Reconciler) unregisterLocked(code string) bool {
-	entry, ok := r.entries[code]
+func (r *Reconciler) unregisterLocked(jobID uint64) bool {
+	entry, ok := r.entries[jobID]
 	if !ok {
 		return true
 	}
 	if err := r.scheduler.Unregister(entry.entryID); err != nil {
-		logx.Errorw("unregister scheduled job failed", logx.Field("code", code), logx.Field("error", err.Error()))
+		logx.Errorw("unregister scheduled job failed", logx.Field("jobId", jobID), logx.Field("error", err.Error()))
 		return false
 	}
-	delete(r.entries, code)
+	delete(r.entries, jobID)
 	return true
 }
 
@@ -167,7 +162,7 @@ func scheduledRegisterOptions(timeoutSeconds int) []asynq.Option {
 }
 
 func (r *Reconciler) updateNextRunAt(ctx context.Context, job store.ScheduledJob) error {
-	schedule, err := cron.ParseStandard(job.CronExpression)
+	schedule, err := jobs.ParseSchedule(job.CronExpression)
 	if err != nil {
 		return err
 	}

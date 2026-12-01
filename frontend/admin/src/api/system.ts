@@ -64,8 +64,8 @@ export const deleteDictionaryItemApi = (id: number) =>
 export const listDictionaryValuesApi = (code: string) =>
   apiGet<DictionaryValuesResponse>(
     `/system/dictionary-values/${encodeURIComponent(code)}`,
-    // Optional read: a tenant that does not define the dictionary gets the
-    // caller's fallback instead of a global error toast.
+    // Optional read: a missing dictionary falls back to the caller's default
+    // instead of raising a global error toast.
     { silent: true },
   );
 export const listConfigsApi = (group?: string) =>

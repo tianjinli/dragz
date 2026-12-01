@@ -150,7 +150,6 @@ CREATE TABLE sys_role_menu (
 
 CREATE TABLE sys_dict_type (
   id BIGSERIAL,
-  tenant_id BIGINT NOT NULL,
   code VARCHAR(128) NOT NULL,
   name VARCHAR(128) NOT NULL,
   display_type VARCHAR(32) NOT NULL DEFAULT 'segmented',
@@ -168,7 +167,6 @@ CREATE TABLE sys_dict_type (
 
 CREATE TABLE sys_dict_item (
   id BIGSERIAL,
-  tenant_id BIGINT NOT NULL,
   dict_type_id BIGINT NOT NULL,
   label VARCHAR(128) NOT NULL,
   value VARCHAR(255) NOT NULL,
@@ -455,9 +453,7 @@ CREATE TABLE sys_config_log (
 
 CREATE TABLE sys_scheduled_job (
   id BIGSERIAL,
-  tenant_id BIGINT NOT NULL,
   name VARCHAR(128) NOT NULL,
-  code VARCHAR(128) NOT NULL,
   handler VARCHAR(128) NOT NULL,
   cron_expression VARCHAR(128) NOT NULL,
   payload JSONB NULL,
@@ -476,7 +472,6 @@ CREATE TABLE sys_scheduled_job (
 
 CREATE TABLE sys_job_log (
   id BIGSERIAL,
-  tenant_id BIGINT NOT NULL,
   job_id BIGINT NOT NULL,
   trigger_type VARCHAR(32) NOT NULL,
   started_at TIMESTAMPTZ NOT NULL,
@@ -500,8 +495,8 @@ CREATE TABLE sys_job_log (
 -- table constraint, so these live next to the other indexes — and
 -- store.bootstrapStatements carries the same DDL for databases that were
 -- created before the constraints were dropped.
--- Department, position, role, dictionary and job codes are unique per tenant.
--- Username and menu code stay global.
+-- Department, position and role codes are unique per tenant.
+-- Username, menu, dictionary and job codes stay global.
 CREATE UNIQUE INDEX uk_department_code ON sys_department (tenant_id, code) WHERE deleted_at IS NULL;
 
 CREATE UNIQUE INDEX uk_position_code ON sys_position (tenant_id, code) WHERE deleted_at IS NULL;
@@ -512,17 +507,16 @@ CREATE UNIQUE INDEX uk_role_code ON sys_role (tenant_id, code) WHERE deleted_at 
 
 CREATE UNIQUE INDEX uk_menu_code ON sys_menu (code) WHERE deleted_at IS NULL;
 
-CREATE UNIQUE INDEX uk_dict_type_code ON sys_dict_type (tenant_id, code) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX uk_dict_type_code ON sys_dict_type (code) WHERE deleted_at IS NULL;
 
-CREATE UNIQUE INDEX uk_dict_item_value ON sys_dict_item (tenant_id, dict_type_id, value) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX uk_dict_item_value ON sys_dict_item (dict_type_id, value) WHERE deleted_at IS NULL;
 
 -- A dictionary type has at most one default item among LIVE rows. The write
 -- path enforces the same rule with a two-step save (clear the type's other
 -- defaults first, then set the new one), so the immediate constraint is never
 -- tripped in normal operation; it stands as the concurrency guard.
-CREATE UNIQUE INDEX uk_dict_item_default ON sys_dict_item (tenant_id, dict_type_id) WHERE is_default = TRUE AND deleted_at IS NULL;
+CREATE UNIQUE INDEX uk_dict_item_default ON sys_dict_item (dict_type_id) WHERE is_default = TRUE AND deleted_at IS NULL;
 
-CREATE UNIQUE INDEX uk_scheduled_job_code ON sys_scheduled_job (tenant_id, code) WHERE deleted_at IS NULL;
 
 CREATE INDEX idx_department_parent ON sys_department (parent_id);
 
@@ -595,7 +589,6 @@ CREATE INDEX idx_job_log_job ON sys_job_log (job_id, started_at);
 
 CREATE INDEX idx_job_log_success ON sys_job_log (success, started_at);
 
-CREATE INDEX idx_job_log_tenant_job ON sys_job_log (tenant_id, job_id, started_at DESC);
 
 -- Notification history is read per tenant+user in reverse time order.
 CREATE INDEX idx_notification_tenant_user ON sys_notification (tenant_id, user_id, created_at DESC);
@@ -747,7 +740,7 @@ CREATE VIEW v_preset_source_row AS
   UNION ALL
   SELECT 'post', id, code, name, remark FROM sys_position WHERE deleted_at IS NULL
   UNION ALL
-  SELECT 'job', id, code, name, '' FROM sys_scheduled_job WHERE deleted_at IS NULL
+  SELECT 'job', id, id::text, name, '' FROM sys_scheduled_job WHERE deleted_at IS NULL
   UNION ALL
   SELECT 'storage', id, storage_type, name, '' FROM sys_storage_config
     WHERE deleted_at IS NULL;
@@ -1001,10 +994,8 @@ CREATE INDEX idx_tenant_impersonation_open ON sys_tenant_impersonation (tenant_i
 CREATE UNIQUE INDEX uk_department_tenant_id ON sys_department (tenant_id, id);
 CREATE UNIQUE INDEX uk_position_tenant_id ON sys_position (tenant_id, id);
 CREATE UNIQUE INDEX uk_role_tenant_id ON sys_role (tenant_id, id);
-CREATE UNIQUE INDEX uk_dict_type_tenant_id ON sys_dict_type (tenant_id, id);
 CREATE UNIQUE INDEX uk_file_tenant_id ON sys_file (tenant_id, id);
 CREATE UNIQUE INDEX uk_notice_tenant_id ON sys_notice (tenant_id, id);
-CREATE UNIQUE INDEX uk_scheduled_job_tenant_id ON sys_scheduled_job (tenant_id, id);
 
 ALTER TABLE sys_user_role ADD CONSTRAINT fk_user_role_role_tenant
   FOREIGN KEY (tenant_id, role_id) REFERENCES sys_role (tenant_id, id) ON DELETE CASCADE;
@@ -1015,8 +1006,8 @@ ALTER TABLE sys_user_position ADD CONSTRAINT fk_user_position_position_tenant
 ALTER TABLE sys_role_department ADD CONSTRAINT fk_role_department_department_tenant
   FOREIGN KEY (tenant_id, department_id) REFERENCES sys_department (tenant_id, id) ON DELETE CASCADE;
 
-ALTER TABLE sys_dict_item ADD CONSTRAINT fk_dict_item_type_tenant
-  FOREIGN KEY (tenant_id, dict_type_id) REFERENCES sys_dict_type (tenant_id, id) ON DELETE CASCADE;
+ALTER TABLE sys_dict_item ADD CONSTRAINT fk_dict_item_type
+  FOREIGN KEY (dict_type_id) REFERENCES sys_dict_type (id) ON DELETE CASCADE;
 
 ALTER TABLE sys_file_reference ADD CONSTRAINT fk_file_reference_file_tenant
   FOREIGN KEY (tenant_id, file_id) REFERENCES sys_file (tenant_id, id) ON DELETE CASCADE;
@@ -1024,8 +1015,8 @@ ALTER TABLE sys_file_reference ADD CONSTRAINT fk_file_reference_file_tenant
 ALTER TABLE sys_notice_read ADD CONSTRAINT fk_notice_read_notice_tenant
   FOREIGN KEY (tenant_id, notice_id) REFERENCES sys_notice (tenant_id, id) ON DELETE CASCADE;
 
-ALTER TABLE sys_job_log ADD CONSTRAINT fk_job_log_job_tenant
-  FOREIGN KEY (tenant_id, job_id) REFERENCES sys_scheduled_job (tenant_id, id) ON DELETE CASCADE;
+ALTER TABLE sys_job_log ADD CONSTRAINT fk_job_log_job
+  FOREIGN KEY (job_id) REFERENCES sys_scheduled_job (id) ON DELETE CASCADE;
 
 -- 0/1 flag CHECK constraints (ck_<table>_<column>) are declared in
 -- migrations/022_schema_hardening.sql and store.bootstrapStatements. They are

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	"dragz-admin/backend/internal/pkg/ctxkey"
 	jobasynq "dragz-admin/backend/internal/jobs/asynq"
 	"dragz-admin/backend/internal/noticenotify"
 	"dragz-admin/backend/internal/security"
@@ -30,6 +31,7 @@ var AllowedHandlers = []string{
 	"maintenance.cleanup_failed_uploads",
 	"maintenance.cleanup_storage_test_files",
 	"maintenance.cleanup_orphan_files",
+	"maintenance.cleanup_job_logs",
 	"notice.notify_due",
 	"outbox.publish",
 	"billing.reconcile_subscriptions",
@@ -46,23 +48,26 @@ func HandlerAllowed(handler string) bool {
 	return false
 }
 
-// IsPlatformHandler reports handlers that scan every tenant. They run on the
-// platform queue and do not consume the creating tenant's concurrency slots.
-func IsPlatformHandler(handler string) bool {
-	switch handler {
-	case "notice.notify_due", "outbox.publish", "billing.reconcile_subscriptions", "tenant.purge_due":
-		return true
-	default:
-		return false
-	}
+// QueueFor chooses the asynq queue for a handler. All scheduled jobs are
+// platform-owned, so every handler lands on the platform queue.
+func QueueFor(handler string) string {
+	_ = handler
+	return jobasynq.PlatformQueue
 }
 
-// QueueFor chooses the asynq queue for a handler.
-func QueueFor(handler string) string {
-	if IsPlatformHandler(handler) {
-		return jobasynq.PlatformQueue
+// runPlatformScope runs fn in a transaction with RLS bypass so a single
+// platform job can clean every tenant's rows. Tenant tables use FORCE RLS;
+// without bypass a pooled connection matches zero rows.
+func runPlatformScope(ctx context.Context, db *store.DB, fn func(tx *store.Tx) error) error {
+	tx, err := db.BeginTx(ctxkey.WithRLSBypass(ctx, true), nil)
+	if err != nil {
+		return err
 	}
-	return jobasynq.DefaultQueue
+	if err := fn(tx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	return tx.Commit()
 }
 
 // RunHandler dispatches one allowlisted maintenance handler. Every limit in the payload is clamped here rather than in SQL, so a malformed payload cannot delete the whole table in one statement.
@@ -86,45 +91,50 @@ func RunHandler(ctx context.Context, env HandlerEnv, job store.ScheduledJob) (st
 	var err error
 	switch job.Handler {
 	case "maintenance.cleanup_refresh_tokens":
-		result, err = env.DB.ExecContext(ctx, `DELETE FROM sys_refresh_token
+		err = runPlatformScope(ctx, env.DB, func(tx *store.Tx) error {
+			var txErr error
+			result, txErr = tx.ExecContext(ctx, `DELETE FROM sys_refresh_token
       WHERE id IN (
         SELECT id FROM sys_refresh_token
         WHERE expires_at < `+cutoff+`
            OR (revoked_at IS NOT NULL AND revoked_at < `+cutoff+`)
         LIMIT 10000
       )`)
+			return txErr
+		})
 	case "maintenance.cleanup_audit_logs":
-		tx, txErr := env.DB.BeginTx(ctx, nil)
-		if txErr != nil {
-			return "", txErr
-		}
-		defer func() { _ = tx.Rollback() }()
 		total := int64(0)
-		for _, query := range []string{
-			`DELETE FROM sys_login_log WHERE id IN (
+		if err := runPlatformScope(ctx, env.DB, func(tx *store.Tx) error {
+			for _, query := range []string{
+				`DELETE FROM sys_login_log WHERE id IN (
         SELECT id FROM sys_login_log WHERE created_at < ` + cutoff + ` LIMIT 10000)`,
-			`DELETE FROM sys_operation_log WHERE id IN (
+				`DELETE FROM sys_operation_log WHERE id IN (
         SELECT id FROM sys_operation_log WHERE created_at < ` + cutoff + ` LIMIT 10000)`,
-		} {
-			deleted, deleteErr := tx.ExecContext(ctx, query)
-			if deleteErr != nil {
-				return "", deleteErr
+			} {
+				deleted, deleteErr := tx.ExecContext(ctx, query)
+				if deleteErr != nil {
+					return deleteErr
+				}
+				count, _ := deleted.RowsAffected()
+				total += count
 			}
-			count, _ := deleted.RowsAffected()
-			total += count
-		}
-		if err := tx.Commit(); err != nil {
+			return nil
+		}); err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("deleted %d audit records", total), nil
 	case "maintenance.cleanup_failed_uploads":
-		result, err = env.DB.ExecContext(ctx, `UPDATE sys_file SET deleted_at = NOW(), status = 'purged'
+		err = runPlatformScope(ctx, env.DB, func(tx *store.Tx) error {
+			var txErr error
+			result, txErr = tx.ExecContext(ctx, `UPDATE sys_file SET deleted_at = NOW(), status = 'purged'
       WHERE id IN (
         SELECT id FROM sys_file
         WHERE status = 'failed' AND deleted_at IS NULL
           AND created_at < `+cutoff+`
         LIMIT 10000
       )`)
+			return txErr
+		})
 	case "maintenance.cleanup_storage_test_files":
 		retentionHours := payload.RetentionHours
 		if retentionHours <= 0 {
@@ -139,6 +149,19 @@ func RunHandler(ctx context.Context, env HandlerEnv, job store.ScheduledJob) (st
 			return "", errors.New("maxFiles cannot exceed 5000")
 		}
 		return cleanupOrphanFiles(ctx, env.DB, env.Repo, env.Tenants, env.Secrets, payload.GraceDays, payload.MaxFiles, payload.RecycleDays)
+	case "maintenance.cleanup_job_logs":
+		// sys_job_log keeps one row per attempt and has no other retention
+		// path, so without this handler the table only ever grows.
+		err = runPlatformScope(ctx, env.DB, func(tx *store.Tx) error {
+			var txErr error
+			result, txErr = tx.ExecContext(ctx, `DELETE FROM sys_job_log
+      WHERE id IN (
+        SELECT id FROM sys_job_log
+        WHERE started_at < `+cutoff+`
+        LIMIT 10000
+      )`)
+			return txErr
+		})
 	case "notice.notify_due":
 		delivered, deliverErr := noticenotify.DeliverDue(ctx, env.Repo, env.WS, 50)
 		if deliverErr != nil {

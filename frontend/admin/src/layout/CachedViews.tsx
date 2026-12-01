@@ -16,6 +16,7 @@ function componentFor(path: string, menus: MenuRoute[]) {
   // Inbox stays reachable from the header bell after 我的消息 left the sidebar.
   if (pathname === '/profile') return pageMap['/profile/index'];
   if (pathname === '/messages/mine') return pageMap['/system/message/index'];
+  if (pathname === '/operations/job-logs') return pageMap['/system/job/log/index'];
   const menu = findMenu(menus, pathname);
   return menu?.component ? pageMap[menu.component] : undefined;
 }
@@ -34,7 +35,9 @@ function PageNode({
   const pathname = tab.path.split('?')[0]!;
   const Component = componentFor(tab.path, menus);
   const menu = findMenu(menus, pathname);
-  const isFixedRoute = pathname === '/profile' || pathname === '/messages/mine';
+  const isFixedRoute = pathname === '/profile'
+    || pathname === '/messages/mine'
+    || pathname === '/operations/job-logs';
 
   return (
     <div className={transition.enable ? `transition-${transition.name}` : undefined} key={refreshKey}>

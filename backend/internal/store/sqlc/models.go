@@ -87,7 +87,6 @@ type SysDepartment struct {
 
 type SysDictItem struct {
 	ID         int64        `json:"id"`
-	TenantID   uint64       `json:"tenant_id"`
 	DictTypeID uint64       `json:"dict_type_id"`
 	Label      string       `json:"label"`
 	Value      string       `json:"value"`
@@ -106,7 +105,6 @@ type SysDictItem struct {
 
 type SysDictType struct {
 	ID          int64        `json:"id"`
-	TenantID    uint64       `json:"tenant_id"`
 	Code        string       `json:"code"`
 	Name        string       `json:"name"`
 	DisplayType string       `json:"display_type"`
@@ -157,7 +155,6 @@ type SysFileReference struct {
 
 type SysJobLog struct {
 	ID           int64          `json:"id"`
-	TenantID     uint64         `json:"tenant_id"`
 	JobID        uint64         `json:"job_id"`
 	TriggerType  string         `json:"trigger_type"`
 	StartedAt    time.Time      `json:"started_at"`
@@ -430,9 +427,7 @@ type SysRoleMenu struct {
 
 type SysScheduledJob struct {
 	ID             int64                 `json:"id"`
-	TenantID       uint64                `json:"tenant_id"`
 	Name           string                `json:"name"`
-	Code           string                `json:"code"`
 	Handler        string                `json:"handler"`
 	CronExpression string                `json:"cron_expression"`
 	Payload        pqtype.NullRawMessage `json:"payload"`

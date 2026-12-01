@@ -21,7 +21,7 @@ func TestScheduledTaskIDIsStablePerCronMinute(t *testing.T) {
 }
 
 func TestJobPayloadRoundTrip(t *testing.T) {
-	payload, err := json.Marshal(JobPayload{JobID: 42, TriggerType: "manual", TenantID: 7})
+	payload, err := json.Marshal(JobPayload{JobID: 42, TriggerType: "manual"})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
@@ -29,7 +29,7 @@ func TestJobPayloadRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(payload, &decoded); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if decoded.JobID != 42 || decoded.TriggerType != "manual" || decoded.TenantID != 7 {
+	if decoded.JobID != 42 || decoded.TriggerType != "manual" {
 		t.Fatalf("unexpected payload: %+v", decoded)
 	}
 }

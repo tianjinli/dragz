@@ -15,6 +15,7 @@ type fakeRepo struct {
 	enabled bool
 	job     store.ScheduledJob
 	err     error
+	running bool
 }
 
 func (f fakeRepo) FeatureEnabled(context.Context, string, bool) (bool, error) {
@@ -23,6 +24,10 @@ func (f fakeRepo) FeatureEnabled(context.Context, string, bool) (bool, error) {
 
 func (f fakeRepo) JobByID(context.Context, uint64) (store.ScheduledJob, error) {
 	return f.job, f.err
+}
+
+func (f fakeRepo) HasRunningJobLog(context.Context, uint64) (bool, error) {
+	return f.running, nil
 }
 
 type fakeClient struct {
@@ -48,10 +53,7 @@ func (f *fakeClient) ActiveWorkers(queue string) (int, error) {
 	return f.workers, f.workersErr
 }
 func (f *fakeClient) QueueStats(name string) (*asynq.QueueInfo, error) {
-	if name == jobasynq.PlatformQueue {
-		return &asynq.QueueInfo{Queue: name, Pending: 1, Active: 2}, nil
-	}
-	return &asynq.QueueInfo{Queue: name, Pending: 3, Active: 1, Retry: 2}, nil
+	return &asynq.QueueInfo{Queue: name, Pending: 1, Active: 2, Retry: 0}, nil
 }
 func (f *fakeClient) Close() error { return nil }
 
@@ -84,15 +86,12 @@ func newTestService(repo fakeRepo, client *fakeClient) *Service {
 func TestStatusReportsWorkersAndQueueBacklog(t *testing.T) {
 	service := newTestService(fakeRepo{}, &fakeClient{workers: 2})
 	status := service.Status(context.Background())
-	if !status.Available || status.Workers != 2 || len(status.Queues) != 2 {
+	if !status.Available || status.Workers != 2 || len(status.Queues) != 1 {
 		t.Fatalf("unexpected runtime status: %+v", status)
 	}
-	platform, tenant := status.Queues[0], status.Queues[1]
+	platform := status.Queues[0]
 	if platform.Name != jobasynq.PlatformQueue || platform.Pending != 1 || platform.Active != 2 {
 		t.Fatalf("unexpected platform queue: %+v", platform)
-	}
-	if tenant.Name != jobasynq.DefaultQueue || tenant.Pending != 3 || tenant.Active != 1 || tenant.Retry != 2 {
-		t.Fatalf("unexpected tenant queue: %+v", tenant)
 	}
 }
 
@@ -142,8 +141,8 @@ func TestRunNowEnqueuesManualTask(t *testing.T) {
 	if !client.enqueued || client.jobID != 9 || client.trigger != "manual" || client.maxRetry != 3 || client.timeout != 120 {
 		t.Fatalf("unexpected enqueue args: %+v", client)
 	}
-	if client.queue != jobasynq.DefaultQueue || client.probed != jobasynq.DefaultQueue {
-		t.Fatalf("manual tenant job must use the default queue, probed %q enqueued %q", client.probed, client.queue)
+	if client.queue != jobasynq.PlatformQueue || client.probed != jobasynq.PlatformQueue {
+		t.Fatalf("manual job must use the platform queue, probed %q enqueued %q", client.probed, client.queue)
 	}
 }
 
@@ -159,10 +158,24 @@ func TestRunNowUsesPlatformQueue(t *testing.T) {
 	}
 }
 
+func TestRunNowRejectsWhenAlreadyRunning(t *testing.T) {
+	client := &fakeClient{workers: 1}
+	service := newTestService(fakeRepo{
+		enabled: true, job: store.ScheduledJob{ID: 1, Status: 1}, running: true,
+	}, client)
+	_, err := service.RunNow(context.Background(), 1)
+	if !errors.Is(err, ErrJobRunning) {
+		t.Fatalf("expected ErrJobRunning, got %v", err)
+	}
+	if client.enqueued {
+		t.Fatal("task must not be enqueued while a previous run is unfinished")
+	}
+}
+
 func TestRunNowPropagatesWorkerProbeError(t *testing.T) {
-	client := &fakeClient{workersErr: errors.New("redis down")}
+	client := &fakeClient{workersErr: errors.New("probe failed")}
 	service := newTestService(fakeRepo{enabled: true, job: store.ScheduledJob{ID: 1, Status: 1}}, client)
 	if _, err := service.RunNow(context.Background(), 1); err == nil {
-		t.Fatal("expected worker probe error to propagate")
+		t.Fatal("expected probe error")
 	}
 }

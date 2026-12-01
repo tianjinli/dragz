@@ -123,7 +123,7 @@ Shared database, row-level isolation on `tenant_id`, enforced by PostgreSQL RLS 
 - **Invitations and members**: the invite token is only stored as SHA-256 and the link is shown once; accepting checks the mailbox and consumes a seat, and accepting twice is idempotent. Accounts and memberships are separate: `sys_user` is global, `sys_tenant_member` is the in-tenant identity.
 - **Plan snapshots**: `sys_plan.version` + `sys_plan_version.snapshot`, with `plan_snapshot` written onto the subscription. Editing the catalogue later does not retroactively change what a subscriber bought.
 - **Quotas and metering**: `sys_tenant_quota` / `sys_usage_counter`. Storage is metered in bytes, API calls per day; exceeding them answers 409 / 429 respectively.
-- **Fair scheduling across tenants**: jobs take a per-tenant concurrency slot and are re-queued with a delay when over the limit, so one tenant cannot fill the queue.
+- **Platform scheduled jobs**: `sys_scheduled_job` / `sys_job_log` are a shared catalog (no `tenant_id`); maintenance handlers that touch tenant tables run with RLS bypass across all tenants.
 - **Code generation**: `go run ./cmd/gen-module` emits migrations and stores that already carry `tenant_id`, the fill trigger and FORCE RLS — a new module is tenant-safe by default.
 
 Platform staff are modelled separately (`sys_platform_operator`) rather than as a flag on a membership row: leaving a

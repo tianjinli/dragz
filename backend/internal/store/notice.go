@@ -196,42 +196,52 @@ func (r *AuthRepository) PublishNoticeWithOutbox(ctx context.Context, noticeID, 
 }
 
 // ListDueNoticesForNotify returns published notices whose publish_at has arrived
-// but have not been pushed to their audience yet.
+// but have not been pushed to their audience yet. Callers that scan every
+// tenant (the scheduled notifier) must pass ctxkey.WithRLSBypass.
 func (r *AuthRepository) ListDueNoticesForNotify(ctx context.Context, limit int) ([]Notice, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	rows, err := r.queries.ListDueNoticesForNotify(ctx, int32(limit))
-	if err != nil {
-		return nil, err
-	}
-	items := make([]Notice, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, Notice{
-			ID: uint64(row.ID), TenantID: row.TenantID,
-			Title: row.Title, NoticeType: row.NoticeType, Priority: row.Priority,
-			Content: row.Content, TargetType: row.TargetType, PublishAt: nullTimePtr(row.PublishAt),
-			PublishedBy: nullInt64Ptr(row.PublishedBy), Status: "published",
-			PublisherName: row.PublisherName, PublisherAvatarFileID: row.PublisherAvatarFileID,
-		})
-	}
-	return items, nil
+	var items []Notice
+	err := r.withSession(ctx, func(q *sqlcstore.Queries) error {
+		rows, err := q.ListDueNoticesForNotify(ctx, int32(limit))
+		if err != nil {
+			return err
+		}
+		items = make([]Notice, 0, len(rows))
+		for _, row := range rows {
+			items = append(items, Notice{
+				ID: uint64(row.ID), TenantID: row.TenantID,
+				Title: row.Title, NoticeType: row.NoticeType, Priority: row.Priority,
+				Content: row.Content, TargetType: row.TargetType, PublishAt: nullTimePtr(row.PublishAt),
+				PublishedBy: nullInt64Ptr(row.PublishedBy), Status: "published",
+				PublisherName: row.PublisherName, PublisherAvatarFileID: row.PublisherAvatarFileID,
+			})
+		}
+		return nil
+	})
+	return items, err
 }
 
 // MarkNoticeNotified records that realtime delivery has been attempted for a notice.
+// The caller must carry the notice's tenant (or RLS bypass) in ctx.
 func (r *AuthRepository) MarkNoticeNotified(ctx context.Context, noticeID uint64) (bool, error) {
-	affected, err := r.queries.MarkNoticeNotified(ctx, int64(noticeID))
-	if err != nil {
-		return false, err
-	}
-	return affected == 1, nil
+	var affected int64
+	err := r.withSession(ctx, func(q *sqlcstore.Queries) error {
+		n, err := q.MarkNoticeNotified(ctx, int64(noticeID))
+		affected = n
+		return err
+	})
+	return affected == 1, err
 }
 
 // BackfillLegacyNoticeNotified marks older already-visible published notices as
 // notified without pushing, so enabling scheduled delivery does not re-blast them.
 func (r *AuthRepository) BackfillLegacyNoticeNotified(ctx context.Context) error {
-	_, err := r.queries.BackfillLegacyNoticeNotified(ctx)
-	return err
+	return r.withSession(ctxkey.WithRLSBypass(ctx, true), func(q *sqlcstore.Queries) error {
+		_, err := q.BackfillLegacyNoticeNotified(ctx)
+		return err
+	})
 }
 
 // RevokeNotice moves a published notice back to draft.

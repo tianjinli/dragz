@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// LeaseBuffer extends the asynq task lease beyond the handler's own deadline.
+// The executor opens its timeout context slightly after asynq starts the lease
+// timer (a job log insert happens in between), so with identical durations the
+// lease can expire first and asynq would retry a task whose handler is still
+// finishing. The buffer makes the handler context the sole authority.
+const LeaseBuffer = 30 * time.Second
+
 // ScheduledTaskID identifies one cron occurrence, so competing schedulers and
 // failover around the same minute can enqueue only one copy.
 func ScheduledTaskID(jobID uint64, scheduledAt time.Time) string {
@@ -22,10 +29,10 @@ const (
 	// scheduled handler outbox.publish (see internal/jobs), which is registered
 	// on TaskScheduledJob like every other maintenance job.
 	TaskOutboxRelay = "outbox.relay"
-	// PlatformQueue carries cross-tenant maintenance. It is not subject to the
-	// per-tenant fairness gate.
+	// PlatformQueue carries every scheduled job. Jobs are a platform catalog.
 	PlatformQueue = "platform"
-	// DefaultQueue carries tenant-scoped jobs.
+	// DefaultQueue is retained for older deployments that still declare it in
+	// asynq config; new work is enqueued on PlatformQueue.
 	DefaultQueue = "default"
 	// SchedulerEpochKey is incremented by the API after a job CRUD change.
 	// The scheduler leader watches it so a new cron does not wait for the
@@ -37,14 +44,7 @@ const (
 )
 
 // JobPayload is the body of a scheduled job task.
-// TenantID is set when the enqueueing request is inside a tenant. Zero means
-// the task is not scoped; the outbox handler still sets the tenant per row.
 type JobPayload struct {
 	JobID       uint64 `json:"jobId"`
 	TriggerType string `json:"triggerType"`
-	TenantID    uint64 `json:"tenantId,omitempty"`
-	// Deferred counts how many times the runner postponed this job because the
-	// tenant was already at its concurrency limit. It bounds the deferral loop
-	// so a permanently saturated tenant cannot enqueue copies forever.
-	Deferred int `json:"deferred,omitempty"`
 }

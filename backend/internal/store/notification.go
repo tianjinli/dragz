@@ -137,17 +137,21 @@ func (r *AuthRepository) UnreadMessageCounts(ctx context.Context, userID uint64)
 
 // ListNoticeAudienceUserIDs returns the active users a published notice targets.
 func (r *AuthRepository) ListNoticeAudienceUserIDs(ctx context.Context, noticeID uint64) ([]uint64, error) {
-	rows, err := r.queries.ListNoticeAudienceUserIDs(ctx, int64(noticeID))
-	if err != nil {
-		return nil, err
-	}
-	ids := make([]uint64, 0, len(rows))
-	for _, id := range rows {
-		if id > 0 {
-			ids = append(ids, uint64(id))
+	var ids []uint64
+	err := r.withSession(ctx, func(q *sqlcstore.Queries) error {
+		rows, err := q.ListNoticeAudienceUserIDs(ctx, int64(noticeID))
+		if err != nil {
+			return err
 		}
-	}
-	return ids, nil
+		ids = make([]uint64, 0, len(rows))
+		for _, id := range rows {
+			if id > 0 {
+				ids = append(ids, uint64(id))
+			}
+		}
+		return nil
+	})
+	return ids, err
 }
 
 func notificationFromRow(id int64, userID uint64, channel, title, content, bizType, bizID string, readAt sql.NullTime, createdAt time.Time) Notification {

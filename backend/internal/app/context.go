@@ -93,6 +93,9 @@ type ConfigView struct {
 	// PlatformHosts are exact hosts that do not force a tenant. localhost,
 	// 127.0.0.1, and every raw IP are platform hosts even when this is empty.
 	PlatformHosts []string
+	// SchedulerLocation is the timezone cron expressions are interpreted in.
+	// The API and jobs-runner must agree, so both resolve it from config.
+	SchedulerLocation *time.Location
 }
 
 // NewContext wires the application together: database, Redis, secret box, bootstrap administrator, job client, translator and enforcer. Authorization is deliberately not loaded here; see the comment at the end of the function.
@@ -175,6 +178,12 @@ func NewContext(c config.Config) (*Context, error) {
 	jobClient := jobasynq.NewClient(c.Redis)
 	jobService := jobs.NewService(authRepo, jobClient)
 
+	schedulerLocation, err := c.SchedulerLocation()
+	if err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("resolve scheduler timezone: %w", err)
+	}
+
 	translator, err := pkgi18n.NewTranslator()
 	if err != nil {
 		_ = db.Close()
@@ -207,6 +216,7 @@ func NewContext(c config.Config) (*Context, error) {
 			CookieDomain:      c.Auth.CookieDomain,
 			TenantBaseDomain:  baseDomain,
 			PlatformHosts:     platformHosts,
+			SchedulerLocation: schedulerLocation,
 		},
 		AllowDevSecrets: c.AllowDevSecrets,
 		DB:              db,

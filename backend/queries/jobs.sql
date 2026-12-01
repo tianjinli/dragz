@@ -1,5 +1,5 @@
 -- name: ListJobs :many
-SELECT id, name, code, handler, cron_expression,
+SELECT id, name, handler, cron_expression,
   COALESCE(payload, '{}'::jsonb) AS payload, timeout_seconds, max_retries, status, last_run_at,
   next_run_at, created_at, updated_at
 FROM sys_scheduled_job
@@ -7,7 +7,7 @@ WHERE deleted_at IS NULL
 ORDER BY id DESC;
 
 -- name: GetJobByID :one
-SELECT id, name, code, handler, cron_expression,
+SELECT id, name, handler, cron_expression,
   COALESCE(payload, '{}'::jsonb) AS payload, timeout_seconds, max_retries, status, last_run_at,
   next_run_at, created_at, updated_at
 FROM sys_scheduled_job
@@ -15,25 +15,24 @@ WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: CreateJob :one
 INSERT INTO sys_scheduled_job
-  (name, code, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at,
+  (name, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at,
    created_by, updated_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
 RETURNING id;
 
 -- name: UpdateJob :execrows
-UPDATE sys_scheduled_job SET name = $1, code = $2,
-  handler = $3, cron_expression = $4, payload = $5, timeout_seconds = $6, max_retries = $7,
-  status = $8, next_run_at = $9, updated_by = $10
-WHERE id = $11 AND deleted_at IS NULL;
+UPDATE sys_scheduled_job SET name = $1,
+  handler = $2, cron_expression = $3, payload = $4, timeout_seconds = $5, max_retries = $6,
+  status = $7, next_run_at = $8, updated_by = $9
+WHERE id = $10 AND deleted_at IS NULL;
 
 -- name: SoftDeleteJob :execrows
 UPDATE sys_scheduled_job SET deleted_at = NOW(), status = 0, next_run_at = NULL, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ListEnabledJobs :many
--- tenant_id travels with the row: the scheduler is process-wide, and each
--- registered entry must fire inside the tenant that owns the job.
-SELECT id, tenant_id, name, code, handler, cron_expression,
+-- Jobs are a platform catalog; the scheduler registers every enabled row once.
+SELECT id, name, handler, cron_expression,
   COALESCE(payload, '{}'::jsonb) AS payload, timeout_seconds, max_retries, status, last_run_at,
   next_run_at, created_at, updated_at
 FROM sys_scheduled_job
@@ -67,13 +66,53 @@ UPDATE sys_job_log SET finished_at = NOW(), success = $1,
 WHERE id = $4 AND job_id = $5;
 
 -- name: CountJobLogs :one
-SELECT COUNT(*) FROM sys_job_log WHERE job_id = $1;
+SELECT COUNT(*) FROM sys_job_log
+WHERE job_id = sqlc.arg(job_id)
+  AND (
+    sqlc.arg(success_filter)::text = ''
+    OR (sqlc.arg(success_filter)::text = 'running' AND success IS NULL)
+    OR (sqlc.arg(success_filter)::text = 'true' AND success = 1)
+    OR (sqlc.arg(success_filter)::text = 'false' AND success = 0)
+  )
+  AND (sqlc.narg(from_at)::timestamptz IS NULL OR started_at >= sqlc.narg(from_at)::timestamptz)
+  AND (sqlc.narg(to_at)::timestamptz IS NULL OR started_at <= sqlc.narg(to_at)::timestamptz);
 
 -- name: ListJobLogs :many
 SELECT id, job_id, trigger_type, started_at,
   finished_at, success, attempt, COALESCE(output, '') AS output,
   COALESCE(error_message, '') AS error_message, created_at
 FROM sys_job_log
-WHERE job_id = $1
+WHERE job_id = sqlc.arg(job_id)
+  AND (
+    sqlc.arg(success_filter)::text = ''
+    OR (sqlc.arg(success_filter)::text = 'running' AND success IS NULL)
+    OR (sqlc.arg(success_filter)::text = 'true' AND success = 1)
+    OR (sqlc.arg(success_filter)::text = 'false' AND success = 0)
+  )
+  AND (sqlc.narg(from_at)::timestamptz IS NULL OR started_at >= sqlc.narg(from_at)::timestamptz)
+  AND (sqlc.narg(to_at)::timestamptz IS NULL OR started_at <= sqlc.narg(to_at)::timestamptz)
 ORDER BY id DESC
-LIMIT $2 OFFSET $3;
+LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
+
+-- name: HasRunningJobLog :one
+SELECT EXISTS(
+  SELECT 1 FROM sys_job_log WHERE job_id = $1 AND finished_at IS NULL
+) AS running;
+
+-- name: ReapStaleJobLogs :execrows
+-- A worker that died mid-run left its attempt row open forever. Once the
+-- job's own timeout plus a grace period has passed, nothing can still be
+-- writing that row, so mark it failed the way the executor would have.
+UPDATE sys_job_log jl
+SET finished_at = NOW(), success = 0,
+  error_message = 'skipped: reaped stale run (worker lost before completion)'
+FROM sys_scheduled_job j
+WHERE jl.job_id = j.id
+  AND jl.finished_at IS NULL
+  AND jl.started_at < NOW() - ((GREATEST(j.timeout_seconds, 1) + sqlc.arg(grace_seconds)::int) * INTERVAL '1 second');
+
+-- name: RecordSkippedJobLog :exec
+-- A run the runner refused before it started (deferral exhausted) still has
+-- to show up in the job log, or the admin UI reports a silently clean record.
+INSERT INTO sys_job_log (job_id, trigger_type, started_at, finished_at, success, attempt, error_message)
+VALUES ($1, $2, NOW(), NOW(), 0, $3, $4);

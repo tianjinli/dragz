@@ -103,17 +103,6 @@ var softDeleteKeyCases = []softDeleteKeyCase{
 		insert:     `INSERT INTO sys_dict_item (dict_type_id, value) VALUES ($1, $2)`,
 		softDelete: `UPDATE sys_dict_item SET deleted_at = NOW() WHERE dict_type_id = $1 AND value = $2`,
 	},
-	{
-		table: "sys_scheduled_job",
-		legacyDDL: `CREATE TABLE sys_scheduled_job (
-		   id BIGSERIAL PRIMARY KEY,
-		   code VARCHAR(128) NOT NULL,
-		   deleted_at TIMESTAMPTZ NULL,
-		   CONSTRAINT uk_scheduled_job_code UNIQUE (code)
-		 )`,
-		insert:     `INSERT INTO sys_scheduled_job (code) VALUES ($1)`,
-		softDelete: `UPDATE sys_scheduled_job SET deleted_at = NOW() WHERE code = $1`,
-	},
 }
 
 // TestSoftDeleteKeysAreReusableAgainstPostgres proves the upgrade a running

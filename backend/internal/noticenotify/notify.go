@@ -8,6 +8,7 @@ import (
 
 	"github.com/zeromicro/go-zero/core/logx"
 
+	"dragz-admin/backend/internal/pkg/ctxkey"
 	"dragz-admin/backend/internal/store"
 )
 
@@ -85,17 +86,19 @@ func DeliverOne(ctx context.Context, repo *store.AuthRepository, push Pusher, no
 }
 
 // DeliverDue finds published notices whose publish_at has arrived and pushes them.
+// The due list is platform-wide (RLS bypass); each push runs in that notice's tenant.
 func DeliverDue(ctx context.Context, repo *store.AuthRepository, push Pusher, limit int) (int, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	items, err := repo.ListDueNoticesForNotify(ctx, limit)
+	items, err := repo.ListDueNoticesForNotify(ctxkey.WithRLSBypass(ctx, true), limit)
 	if err != nil {
 		return 0, err
 	}
 	delivered := 0
 	for _, item := range items {
-		ok, err := DeliverOne(ctx, repo, push, item)
+		tenantCtx := ctxkey.WithTenantID(ctxkey.WithRLSBypass(ctx, false), item.TenantID)
+		ok, err := DeliverOne(tenantCtx, repo, push, item)
 		if err != nil {
 			logx.Errorf("deliver notice %d: %v", item.ID, err)
 			continue

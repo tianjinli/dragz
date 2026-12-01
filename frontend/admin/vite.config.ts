@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execSync } from 'node:child_process';
+import { execSync, spawnSync } from 'node:child_process';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
@@ -11,17 +11,26 @@ const isVitest =
   process.env.npm_lifecycle_event === 'test' ||
   process.argv.some((arg) => arg.includes('vitest'));
 
+function isPortOpen(host: string, port: number): boolean {
+  const script = `const s=require('net').connect({host:${JSON.stringify(host)},port:${port}});`
+    + `s.setTimeout(250);s.once('connect',()=>process.exit(0));`
+    + `s.once('timeout',()=>process.exit(1));s.once('error',()=>process.exit(1));`;
+  const result = spawnSync(process.execPath, ['-e', script], { timeout: 2000 });
+  return result.status === 0;
+}
+
 // Resolve the /api proxy target. VITE_API_TARGET always wins. On Windows the
-// admin-api usually runs inside WSL and Windows→WSL localhost forwarding may be
-// disabled, so the default 127.0.0.1:5280 is dead here — auto-point at the WSL
-// container IP so plain `pnpm dev` works with no extra env var (and adapts when
-// the WSL IP changes). Native-Windows-backend users: set
-// VITE_API_TARGET=http://127.0.0.1:5280. Never commit a remote address.
+// admin-api usually runs inside WSL, and WSL's localhost forwarding is not
+// always present or always absent, so probe loopback first and only fall back
+// to the WSL container IP when Windows cannot reach 127.0.0.1:5280 directly.
+// Native-Windows-backend users and WSL users both work with plain `pnpm dev`.
+// Never commit a remote address.
 function resolveApiTarget(): string {
   if (process.env.VITE_API_TARGET) return process.env.VITE_API_TARGET;
   // Vitest workers each re-evaluate this config; never block them on WSL.
   if (isVitest) return 'http://127.0.0.1:5280';
   if (process.platform === 'win32') {
+    if (isPortOpen('127.0.0.1', 5280)) return 'http://127.0.0.1:5280';
     try {
       const ip = execSync('wsl hostname -I', { encoding: 'utf8', timeout: 5000 })
         .trim()

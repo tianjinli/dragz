@@ -48,11 +48,13 @@ describe('dynamic menus', () => {
     const titles: Record<string, string> = {
       profile: '个人中心',
       'system.content.myMessages': '我的消息',
+      'system.tools.logs': '执行日志',
       'shell.page': '页面',
     };
     const t = (key: string) => titles[key] || key;
     expect(fallbackRouteTitle('/profile', t)).toBe('个人中心');
     expect(fallbackRouteTitle('/messages/mine', t)).toBe('我的消息');
+    expect(fallbackRouteTitle('/operations/job-logs', t)).toBe('执行日志');
     expect(fallbackRouteTitle('/unknown', t)).toBe('页面');
   });
 });

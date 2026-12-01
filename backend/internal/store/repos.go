@@ -55,7 +55,7 @@ type JobStore interface {
 	UpdateJobNextRunAt(ctx context.Context, jobID uint64, next time.Time) error
 	StartJobLog(ctx context.Context, jobID uint64, triggerType string, attempt int) (uint64, error)
 	FinishJobLog(ctx context.Context, jobID, logID uint64, success bool, output, errorMessage string) error
-	ListJobLogs(ctx context.Context, jobID uint64, page, pageSize int) ([]JobLog, int64, error)
+	ListJobLogs(ctx context.Context, jobID uint64, filter JobLogFilter, page, pageSize int) ([]JobLog, int64, error)
 }
 
 // SettingsStore covers system config, auth providers, and storage configs.

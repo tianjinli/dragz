@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/zeromicro/go-zero/core/stores/redis"
 	"github.com/zeromicro/go-zero/rest"
@@ -63,15 +64,10 @@ type TranslateConf struct {
 
 // AsynqConf configures the background job worker pool. Queues maps a queue name
 // to its priority weight; a higher weight means more workers drain that queue.
-// An empty map uses platform=6 and default=3. platform is cross-tenant
-// maintenance; default is per-tenant work.
+// An empty map uses platform=10. Scheduled jobs are a platform catalog.
 type AsynqConf struct {
 	Concurrency int            `json:",default=10"`
 	Queues      map[string]int `json:",optional"`
-	// PerTenantConcurrency caps how many scheduled jobs one tenant may run at
-	// the same time. It is what keeps one tenant's slow job from occupying
-	// every worker and delaying everyone else's cron. 0 disables the gate.
-	PerTenantConcurrency int `json:",default=2"`
 	// Location is the IANA timezone used to interpret cron expressions.
 	// Empty uses the process timezone for backwards-compatible local installs.
 	Location string `json:",optional"`
@@ -129,6 +125,23 @@ var (
 	defaultConfigMaster  = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 	defaultBootstrapPass = "Admin12345!"
 )
+
+// SchedulerLocation resolves the IANA timezone that cron expressions are
+// interpreted in. admin-api and jobs-runner must agree on it: the API writes
+// next_run_at when a job is saved and jobs-runner keeps it in step, so both
+// sides resolve through this one helper instead of each loading their own.
+// An empty Asynq.Location keeps the process timezone for local installs.
+func (c Config) SchedulerLocation() (*time.Location, error) {
+	name := strings.TrimSpace(c.Asynq.Location)
+	if name == "" {
+		return time.Local, nil
+	}
+	location, err := time.LoadLocation(name)
+	if err != nil {
+		return nil, fmt.Errorf("load scheduler timezone %q: %w", name, err)
+	}
+	return location, nil
+}
 
 // Validate checks driver support and rejects known development secrets unless AllowDevSecrets is set.
 func (c Config) Validate() error {
