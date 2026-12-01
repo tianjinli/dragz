@@ -1207,9 +1207,9 @@
         ]
       }
     },
-    "/api/system/files/:id/purge": {
-      "delete": {
-        "operationId": "delete_api_system_files__id_purge",
+    "/api/system/files/:id/name": {
+      "put": {
+        "operationId": "put_api_system_files__id_name",
         "responses": {
           "200": {
             "description": "OK"
@@ -1243,9 +1243,9 @@
         ]
       }
     },
-    "/api/system/files/:id/restore": {
+    "/api/system/files/upload": {
       "post": {
-        "operationId": "post_api_system_files__id_restore",
+        "operationId": "post_api_system_files_upload",
         "responses": {
           "200": {
             "description": "OK"
@@ -1261,9 +1261,9 @@
         ]
       }
     },
-    "/api/system/files/upload": {
+    "/api/system/files/upload-url": {
       "post": {
-        "operationId": "post_api_system_files_upload",
+        "operationId": "post_api_system_files_upload-url",
         "responses": {
           "200": {
             "description": "OK"
