@@ -1,6 +1,20 @@
-import { useCallback, useEffect, useState } from "react";
-import { Button, Card, Form, Input, InputNumber, Space, Switch, Tag, message } from "antd";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Button,
+  Card,
+  Checkbox,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Select,
+  Space,
+  Switch,
+  Tooltip,
+  Tree as AntTree,
+  message,
+} from "antd";
+import { FoldVertical, Pencil, Plus, RotateCcw, Search, UnfoldVertical } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   createPlan,
@@ -8,33 +22,49 @@ import {
   updatePlan,
   updatePlanStatus,
   type PlanEntitlement,
+  type PlanWrite,
   type PlatformPlan,
 } from "@/api/platform";
+import { listMenusApi, type ResourceRecord } from "@/api/system";
 import { FormDrawer } from "@/components/FormDrawer";
 import { ListPagePanel } from "@/components/ListPagePanel";
 import { Page } from "@/components/Page";
+import { STATUS_OPTIONS } from "@/components/ResourceCrudPage";
 import { TableActionGroup, actionColumnWidth } from "@/components/TableActionGroup";
 import { TablePanel } from "@/components/TablePanel";
 import { useAccessStore } from "@/stores/access";
+import {
+  buildMenuTree,
+  menuTreeExpandableKeys,
+  menuTreeNumericKeys,
+  type MenuTreeNode,
+} from "@/utils/menuTree";
+import { formatDateTime } from "@/utils/format-time";
 import { normalizeListColumns } from "@/utils/table-columns";
 import { SuperAdminDenied } from "./super-admin";
 
-interface EntitlementValue {
-  key: string;
-  value: string;
-}
-
-interface PlanFormValues {
+interface PlanFormValues extends Record<string, unknown> {
   code: string;
   name: string;
   remark?: string;
   status: number;
   sort: number;
-  entitlements?: EntitlementValue[];
+  /** 0 means the plan does not cap seats. */
+  seats: number;
+  /** Storage cap shown in GB; 0 means unlimited. */
+  storageGb: number;
+  menus: number[];
 }
 
 const CODE_PATTERN = /^[A-Za-z0-9_-]+$/;
-const ENTITLEMENT_KEY = /^[A-Za-z0-9._-]+$/;
+const GIB = 1024 ** 3;
+
+/** sys_menu.scope is the authority: only "tenant" menus may enter a plan. */
+function tenantSelectable(item: ResourceRecord): boolean {
+  return String(item.scope || "platform") === "tenant";
+}
+
+const RESERVED_QUOTA_KEYS = new Set(["quota.seats", "quota.storage_bytes"]);
 
 export function PlatformPlansPage() {
   const isSuperAdmin = useAccessStore((state) => !!state.userInfo?.isSuperAdmin);
@@ -45,28 +75,74 @@ export function PlatformPlansPage() {
 function PlanCatalog() {
   const { t } = useTranslation();
   const [items, setItems] = useState<PlatformPlan[]>([]);
+  const [menus, setMenus] = useState<ResourceRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<string>();
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<PlatformPlan>();
+  const [keywordDraft, setKeywordDraft] = useState("");
+  const [statusDraft, setStatusDraft] = useState<number>();
+  const [keywordFilter, setKeywordFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState<number>();
   const [createForm] = Form.useForm<PlanFormValues>();
   const [editForm] = Form.useForm<PlanFormValues>();
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setItems(await listPlans());
+      setItems(await listPlans({ keyword: keywordFilter }));
     } catch {
       setItems([]);
     } finally {
       setLoading(false);
     }
+  }, [keywordFilter]);
+
+  const loadMenus = useCallback(async () => {
+    try {
+      setMenus(await listMenusApi());
+    } catch {
+      setMenus([]);
+    }
   }, []);
 
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadMenus();
+  }, [load, loadMenus]);
+
+  /**
+   * The full tenant-scoped catalogue is the picker. Buttons default to
+   * platform scope and never appear here; they travel with their page.
+   */
+  const treeData = useMemo(
+    () => buildMenuTree(menus.filter(tenantSelectable)),
+    [menus],
+  );
+
+  const filteredItems = useMemo(
+    () =>
+      items.filter((item) => {
+        if (statusFilter === 0 || statusFilter === 1) {
+          return item.status === statusFilter;
+        }
+        return true;
+      }),
+    [items, statusFilter],
+  );
+
+  const applySearch = () => {
+    setKeywordFilter(keywordDraft.trim());
+    setStatusFilter(statusDraft);
+  };
+
+  const resetSearch = () => {
+    setKeywordDraft("");
+    setStatusDraft(undefined);
+    setKeywordFilter("");
+    setStatusFilter(undefined);
+  };
 
   const toggleStatus = async (row: PlatformPlan, next: boolean) => {
     const key = `${row.id}:status`;
@@ -91,14 +167,7 @@ function PlanCatalog() {
     }
     setSaving(true);
     try {
-      await createPlan({
-        code: values.code.trim(),
-        name: values.name.trim(),
-        remark: values.remark?.trim() ?? "",
-        status: values.status,
-        sort: values.sort,
-        entitlements: cleanEntitlements(values.entitlements),
-      });
+      await createPlan(toPlanWrite(values, values.code.trim()));
       void message.success(t("platform.planCreated"));
       setCreateOpen(false);
       await load();
@@ -117,16 +186,28 @@ function PlanCatalog() {
     } catch {
       return;
     }
+    const nextMenus = values.menus ?? [];
+    const removed = (editing.menus ?? []).filter((id) => !nextMenus.includes(id));
+    if (removed.length > 0) {
+      const confirmed = await new Promise<boolean>((resolve) => {
+        Modal.confirm({
+          title: t("platform.menuRemovalTitle"),
+          content: t("platform.menuRemovalContent", { count: removed.length }),
+          okText: t("common.confirm"),
+          okButtonProps: { danger: true },
+          cancelText: t("common.cancel"),
+          onOk: () => resolve(true),
+          onCancel: () => resolve(false),
+        });
+      });
+      if (!confirmed) return;
+    }
     setSaving(true);
     try {
-      await updatePlan(editing.id, {
-        code: editing.code,
-        name: values.name.trim(),
-        remark: values.remark?.trim() ?? "",
-        status: values.status,
-        sort: values.sort,
-        entitlements: cleanEntitlements(values.entitlements),
-      });
+      await updatePlan(
+        editing.id,
+        toPlanWrite(values, editing.code, advancedQuotas(editing.entitlements)),
+      );
       void message.success(t("platform.planUpdated"));
       setEditing(undefined);
       await load();
@@ -144,9 +225,49 @@ function PlanCatalog() {
           title={t("platform.plansList")}
           toolbar={{
             actions: (
-              <Button type="primary" icon={<Plus size={16} />} onClick={() => setCreateOpen(true)}>
-                {t("common.add")}
-              </Button>
+              <Tooltip title={t("common.add")}>
+                <Button
+                  aria-label={t("common.add")}
+                  icon={<Plus size={16} />}
+                  type="primary"
+                  onClick={() => setCreateOpen(true)}
+                />
+              </Tooltip>
+            ),
+            search: (
+              <Space wrap>
+                <Input
+                  allowClear
+                  placeholder={t("platform.planKeywordPlaceholder")}
+                  style={{ width: 200 }}
+                  value={keywordDraft}
+                  onChange={(event) => setKeywordDraft(event.target.value)}
+                  onPressEnter={applySearch}
+                />
+                <Select
+                  allowClear
+                  options={STATUS_OPTIONS()}
+                  placeholder={t("common.status")}
+                  style={{ width: 120 }}
+                  value={statusDraft}
+                  onChange={(value) => setStatusDraft(value)}
+                />
+                <Tooltip title={t("crud.query")}>
+                  <Button
+                    aria-label={t("crud.query")}
+                    icon={<Search size={16} />}
+                    type="primary"
+                    onClick={applySearch}
+                  />
+                </Tooltip>
+                <Tooltip title={t("common.reset")}>
+                  <Button
+                    aria-label={t("common.reset")}
+                    icon={<RotateCcw size={16} />}
+                    onClick={resetSearch}
+                  />
+                </Tooltip>
+              </Space>
             ),
           }}
         >
@@ -158,12 +279,25 @@ function PlanCatalog() {
             rowKey="id"
             loading={loading}
             pagination={false}
-            dataSource={items}
+            dataSource={filteredItems}
             columns={normalizeListColumns<PlatformPlan>([
-              { title: t("platform.id"), dataIndex: "id", width: 80 },
-              { title: t("platform.code"), dataIndex: "code", width: 140 },
-              { title: t("common.name"), dataIndex: "name", width: 180 },
-              { title: t("platform.remark"), dataIndex: "remark" },
+              { title: t("platform.planName"), dataIndex: "name", width: 180 },
+              { title: t("platform.planCode"), dataIndex: "code", width: 140 },
+              {
+                title: t("platform.seats"),
+                dataIndex: "seats",
+                width: 120,
+                align: "right",
+                render: (value: number) => limitText(value, t("platform.unlimited")),
+              },
+              {
+                title: t("platform.storage"),
+                dataIndex: "storageBytes",
+                width: 140,
+                align: "right",
+                render: (value: number) => storageText(value, t("platform.unlimited")),
+              },
+              { title: t("platform.sort"), dataIndex: "sort", width: 90 },
               {
                 title: t("common.status"),
                 dataIndex: "status",
@@ -178,19 +312,13 @@ function PlanCatalog() {
                   />
                 ),
               },
-              { title: t("platform.sort"), dataIndex: "sort", width: 90 },
+              { title: t("platform.remark"), dataIndex: "remark" },
               {
-                title: t("platform.entitlements"),
-                dataIndex: "entitlements",
-                render: (value: PlanEntitlement[] | null) => {
-                  const rows = value ?? [];
-                  if (rows.length === 0) return "-";
-                  return rows.map((item) => (
-                    <Tag key={item.key}>
-                      {item.key}={item.value}
-                    </Tag>
-                  ));
-                },
+                title: t("common.createdAt"),
+                dataIndex: "createdAt",
+                width: 180,
+                render: (value: string | undefined) =>
+                  value ? formatDateTime(value) : null,
               },
               {
                 title: t("common.actions"),
@@ -217,75 +345,146 @@ function PlanCatalog() {
       <FormDrawer
         confirmLoading={saving}
         form={createForm}
-        initialValues={{ status: 1, sort: 0, entitlements: [] }}
+        initialValues={EMPTY_PLAN_VALUES}
         open={createOpen}
         title={t("platform.createPlan")}
+        width={720}
         onClose={() => setCreateOpen(false)}
         onOk={() => void submitCreate()}
       >
         <Form
           key={createOpen ? "create-open" : "create-closed"}
           form={createForm}
-          layout="vertical"
+          labelAlign="left"
+          labelCol={{ flex: "0 0 96px" }}
+          layout="horizontal"
           preserve={false}
-          initialValues={{ status: 1, sort: 0, entitlements: [] }}
+          wrapperCol={{ flex: "1 1 auto" }}
+          initialValues={EMPTY_PLAN_VALUES}
         >
-          <PlanFields includeCode />
+          <PlanFields includeCode treeData={treeData} />
         </Form>
       </FormDrawer>
 
       <FormDrawer
         confirmLoading={saving}
         form={editForm}
-        initialValues={{
-          name: editing?.name,
-          remark: editing?.remark ?? "",
-          status: editing?.status ?? 1,
-          sort: editing?.sort ?? 0,
-          entitlements: editing?.entitlements ?? [],
-        }}
+        initialValues={editing ? planFormValues(editing) : EMPTY_PLAN_VALUES}
         open={!!editing}
         title={t("platform.editPlan")}
+        width={720}
         onClose={() => setEditing(undefined)}
         onOk={() => void submitEdit()}
       >
         <Form
           key={editing ? `edit-${editing.id}` : "edit-closed"}
           form={editForm}
-          layout="vertical"
+          labelAlign="left"
+          labelCol={{ flex: "0 0 96px" }}
+          layout="horizontal"
           preserve={false}
-          initialValues={{
-            name: editing?.name,
-            remark: editing?.remark ?? "",
-            status: editing?.status ?? 1,
-            sort: editing?.sort ?? 0,
-            entitlements: editing?.entitlements ?? [],
-          }}
+          wrapperCol={{ flex: "1 1 auto" }}
+          initialValues={editing ? planFormValues(editing) : EMPTY_PLAN_VALUES}
         >
-          <PlanFields />
+          <PlanFields treeData={treeData} />
         </Form>
       </FormDrawer>
     </Page>
   );
 }
 
-function cleanEntitlements(items: EntitlementValue[] | undefined): PlanEntitlement[] {
-  const rows = items ?? [];
-  const seen = new Map<string, string>();
-  const order: string[] = [];
-  for (const item of rows) {
-    const key = item.key.trim();
-    if (!key) continue;
-    if (!seen.has(key)) order.push(key);
-    seen.set(key, (item.value ?? "").trim());
-  }
-  return order.map((key) => ({ key, value: seen.get(key) ?? "" }));
+const EMPTY_PLAN_VALUES: PlanFormValues = {
+  code: "",
+  name: "",
+  remark: "",
+  status: 1,
+  sort: 0,
+  seats: 0,
+  storageGb: 0,
+  menus: [],
+};
+
+/** Existing plan → form values: bytes become GB, reserved quota keys move to their own fields. */
+function planFormValues(plan: PlatformPlan): PlanFormValues {
+  return {
+    code: plan.code,
+    name: plan.name,
+    remark: plan.remark ?? "",
+    status: plan.status ?? 1,
+    sort: plan.sort ?? 0,
+    seats: plan.seats ?? 0,
+    storageGb: plan.storageBytes ? Number((plan.storageBytes / GIB).toFixed(2)) : 0,
+    menus: plan.menus ?? [],
+  };
 }
 
-function PlanFields({ includeCode = false }: { includeCode?: boolean }) {
+function advancedQuotas(entitlements: PlanEntitlement[] | null | undefined): PlanEntitlement[] {
+  return (entitlements ?? [])
+    .filter(
+      (item) =>
+        item.key.startsWith("quota.") && !RESERVED_QUOTA_KEYS.has(item.key),
+    )
+    .map((item) => ({ key: item.key, value: item.value }));
+}
+
+/** Advanced quotas are no longer editable in the drawer; pass them through so
+ * saving seats/storage does not silently drop entitlements from older plans. */
+function toPlanWrite(
+  values: PlanFormValues,
+  code: string,
+  quotas: PlanEntitlement[] = [],
+): PlanWrite {
+  return {
+    code,
+    name: values.name.trim(),
+    remark: values.remark?.trim() ?? "",
+    status: values.status,
+    sort: values.sort,
+    seats: Math.max(0, Math.round(values.seats ?? 0)),
+    storageBytes: Math.max(0, Math.round((values.storageGb ?? 0) * GIB)),
+    menus: values.menus ?? [],
+    quotas,
+  };
+}
+
+function limitText(value: number, unlimited: string): string {
+  return value > 0 ? String(value) : unlimited;
+}
+
+function storageText(bytes: number, unlimited: string): string {
+  if (!bytes) return unlimited;
+  const gb = bytes / GIB;
+  const text = Number.isInteger(gb) ? String(gb) : gb.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+  return `${text} GB`;
+}
+
+/**
+ * Narrowing the menu bound silently prunes tenant role grants on the next
+ * propagation, so the operator confirms the exact number of menus going away.
+ */
+function PlanFields({
+  includeCode = false,
+  treeData,
+}: {
+  includeCode?: boolean;
+  treeData: MenuTreeNode[];
+}) {
   const { t } = useTranslation();
   return (
     <>
+      <Form.Item
+        name="name"
+        label={t("common.name")}
+        rules={[
+          { required: true, whitespace: true, message: t("platform.nameRequired") },
+          { max: 128, message: t("platform.nameRequired") },
+        ]}
+      >
+        <Input
+          maxLength={128}
+          placeholder={t("common.inputPlaceholder", { label: t("common.name") })}
+        />
+      </Form.Item>
       {includeCode ? (
         <Form.Item
           name="code"
@@ -303,17 +502,75 @@ function PlanFields({ includeCode = false }: { includeCode?: boolean }) {
         </Form.Item>
       ) : null}
       <Form.Item
-        name="name"
-        label={t("common.name")}
+        name="seats"
+        label={t("platform.seats")}
+        tooltip={t("platform.seatsHint")}
         rules={[
-          { required: true, whitespace: true, message: t("platform.nameRequired") },
-          { max: 128, message: t("platform.nameRequired") },
+          { required: true, message: t("platform.seatsHint") },
+          { type: "number", min: 0, max: 1000000, message: t("platform.seatsHint") },
         ]}
       >
-        <Input
-          maxLength={128}
-          placeholder={t("common.inputPlaceholder", { label: t("common.name") })}
+        <InputNumber
+          addonAfter={t("platform.seatsUnit")}
+          className="full-width"
+          max={1000000}
+          min={0}
+          precision={0}
         />
+      </Form.Item>
+      <Form.Item
+        name="storageGb"
+        label={t("platform.storage")}
+        tooltip={t("platform.storageHint")}
+        rules={[
+          { required: true, message: t("platform.storageHint") },
+          { type: "number", min: 0, max: 1000000, message: t("platform.storageHint") },
+        ]}
+      >
+        <InputNumber
+          addonAfter={t("platform.storageUnit")}
+          className="full-width"
+          max={1000000}
+          min={0}
+          precision={2}
+        />
+      </Form.Item>
+      <Form.Item
+        name="sort"
+        label={t("platform.sort")}
+        rules={[
+          { required: true, message: t("platform.sortRequired") },
+          { type: "number", min: -1000000, max: 1000000, message: t("platform.sortRequired") },
+        ]}
+      >
+        <InputNumber className="full-width" precision={0} />
+      </Form.Item>
+      <Form.Item
+        name="status"
+        label={t("common.status")}
+        valuePropName="checked"
+        getValueFromEvent={(checked: boolean) => (checked ? 1 : 0)}
+        getValueProps={(value: number) => ({ checked: value === 1 })}
+      >
+        <Switch />
+      </Form.Item>
+      <Form.Item
+        name="menus"
+        label={t("platform.planMenus")}
+        style={{ marginBottom: 24 }}
+        rules={[
+          {
+            // An empty binding falls back to the legacy tenant_admin pages, so
+            // "no menus" is not a state an operator can actually get.
+            validator: async (_, value: number[] | undefined) => {
+              if (!value || value.length === 0) {
+                throw new Error(t("platform.planMenusRequired"));
+              }
+            },
+          },
+        ]}
+      >
+        <PlanMenuTree treeData={treeData} />
       </Form.Item>
       <Form.Item
         name="remark"
@@ -327,81 +584,74 @@ function PlanFields({ includeCode = false }: { includeCode?: boolean }) {
           showCount
         />
       </Form.Item>
-      <Form.Item
-        name="status"
-        label={t("common.status")}
-        valuePropName="checked"
-        getValueFromEvent={(checked: boolean) => (checked ? 1 : 0)}
-        getValueProps={(value: number) => ({ checked: value === 1 })}
-      >
-        <Switch />
-      </Form.Item>
-      <Form.Item
-        name="sort"
-        label={t("platform.sort")}
-        rules={[
-          { required: true, message: t("platform.sortRequired") },
-          { type: "number", min: -1000000, max: 1000000, message: t("platform.sortRequired") },
-        ]}
-      >
-        <InputNumber className="full-width" precision={0} />
-      </Form.Item>
-      <EntitlementFields />
     </>
   );
 }
 
-function EntitlementFields() {
+/**
+ * The plan's menu set is the tenant's upper bound: tenant_admin is granted it
+ * verbatim and tenant-created roles may only pick inside it. Pages and
+ * directories are checked independently (`checkStrictly`) so picking a
+ * directory does not silently drag every page under it into the plan.
+ */
+function PlanMenuTree({
+  treeData,
+  value = [],
+  onChange,
+}: {
+  onChange?: (value: number[]) => void;
+  treeData: MenuTreeNode[];
+  value?: number[];
+}) {
   const { t } = useTranslation();
+  const [expandedKeys, setExpandedKeys] = useState<number[] | null>(null);
+  const expandableKeys = useMemo(() => menuTreeExpandableKeys(treeData), [treeData]);
+  const expanded = expandedKeys ?? expandableKeys;
+  const selectableKeys = useMemo(() => menuTreeNumericKeys(treeData), [treeData]);
+  const allSelected =
+    selectableKeys.length > 0 && selectableKeys.every((key) => value.includes(key));
+  const allExpanded =
+    expandableKeys.length > 0 && expandableKeys.every((key) => expanded.includes(key));
+
   return (
-    <Form.Item label={t("platform.entitlements")} style={{ marginBottom: 0 }}>
-      <Form.List name="entitlements">
-        {(fields, { add, remove }) => (
-          <Space direction="vertical" style={{ width: "100%" }}>
-            {fields.map(({ key, name, ...restField }) => (
-              <Space key={key} align="baseline" style={{ display: "flex" }}>
-                <Form.Item
-                  {...restField}
-                  name={[name, "key"]}
-                  rules={[
-                    { required: true, whitespace: true, message: t("platform.entitlementKeyRequired") },
-                    { max: 128, message: t("platform.entitlementKeyInvalid") },
-                    { pattern: ENTITLEMENT_KEY, message: t("platform.entitlementKeyInvalid") },
-                  ]}
-                >
-                  <Input
-                    maxLength={128}
-                    placeholder={t("common.inputPlaceholder", {
-                      label: t("platform.entitlementKey"),
-                    })}
-                  />
-                </Form.Item>
-                <Form.Item
-                  {...restField}
-                  name={[name, "value"]}
-                  rules={[{ max: 2000, message: t("platform.entitlementValueInvalid") }]}
-                >
-                  <Input
-                    maxLength={2000}
-                    placeholder={t("common.inputPlaceholder", {
-                      label: t("platform.entitlementValue"),
-                    })}
-                  />
-                </Form.Item>
-                <Button
-                  aria-label={t("platform.removeEntitlement")}
-                  icon={<Trash2 size={16} />}
-                  type="text"
-                  onClick={() => remove(name)}
-                />
-              </Space>
-            ))}
-            <Button type="dashed" icon={<Plus size={16} />} onClick={() => add({ key: "", value: "" })}>
-              {t("platform.addEntitlement")}
-            </Button>
-          </Space>
-        )}
-      </Form.List>
-    </Form.Item>
+    <div className="menu-bound-tree-wrapper">
+      <Space className="role-grant-tree-actions" size={16}>
+        <Checkbox
+          checked={allSelected}
+          onChange={(event) => onChange?.(event.target.checked ? selectableKeys : [])}
+        >
+          {t("platform.selectAllMenus")}
+        </Checkbox>
+        <Button
+          type="link"
+          size="small"
+          icon={allExpanded ? <FoldVertical size={14} /> : <UnfoldVertical size={14} />}
+          onClick={() => setExpandedKeys(allExpanded ? [] : expandableKeys)}
+        >
+          {allExpanded ? t("common.collapse") : t("common.expand")}
+        </Button>
+      </Space>
+      <div className="menu-bound-tree">
+        <AntTree
+          blockNode
+          checkable
+          checkStrictly
+          checkedKeys={value}
+          expandedKeys={expanded}
+          selectable={false}
+          treeData={treeData}
+          onCheck={(keys) => {
+            const checked = Array.isArray(keys) ? keys : keys.checked;
+            onChange?.(
+              checked
+                .map((key) => Number(key))
+                .filter((key) => Number.isFinite(key) && key > 0),
+            );
+          }}
+          onExpand={(keys) => setExpandedKeys(keys.map((key) => Number(key)))}
+        />
+      </div>
+    </div>
   );
 }
+

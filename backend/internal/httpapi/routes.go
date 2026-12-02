@@ -248,12 +248,9 @@ func Routes() []plugin.Route {
 		{Method: http.MethodPost, Path: "/api/tenant/invites", Permission: "system:member:invite", MenuCode: "system_member", Handler: createInviteHandler},
 		{Method: http.MethodDelete, Path: "/api/tenant/invites/:id", Permission: "system:member:invite", MenuCode: "system_member", Handler: deleteInviteHandler},
 
-		// ---- platform staff ----
-		// The directory is what replaced the membership flag. Only platform
-		// staff can edit it, and the gate does not create permission buttons.
-		{Method: http.MethodGet, Path: "/api/platform/operators", Platform: true, Handler: listPlatformOperatorsHandler},
-		{Method: http.MethodPost, Path: "/api/platform/operators", Platform: true, AuditPermission: "platform", Handler: grantPlatformOperatorHandler},
-		{Method: http.MethodDelete, Path: "/api/platform/operators/:id", Platform: true, AuditPermission: "platform", Handler: revokePlatformOperatorHandler},
+		// Console edit of the tenant's own fields. Code and slug have their own
+		// endpoints; this one is name and remark.
+		{Method: http.MethodPut, Path: "/api/platform/tenants/:id", Platform: true, AuditPermission: "platform", Handler: updatePlatformTenantHandler},
 	}
 }
 

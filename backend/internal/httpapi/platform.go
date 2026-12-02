@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -24,9 +25,6 @@ func requirePlatform(appCtx *app.Context, next http.HandlerFunc) http.HandlerFun
 }
 
 func platformCaller(r *http.Request, appCtx *app.Context) bool {
-	if ctxkey.PlatformOperatorFrom(r.Context()) {
-		return true
-	}
 	userID, ok := currentUserID(r.Context())
 	if !ok || appCtx == nil || appCtx.Auth == nil {
 		return false
@@ -36,9 +34,20 @@ func platformCaller(r *http.Request, appCtx *app.Context) bool {
 }
 
 type createPlatformTenantRequest struct {
-	Code string `json:"code"`
-	Name string `json:"name"`
-	Slug string `json:"slug"`
+	Code   string `json:"code"`
+	Name   string `json:"name"`
+	Slug   string `json:"slug"`
+	Remark string `json:"remark"`
+	// PlanID is required: an operator that picks no plan would get whichever
+	// plan happens to sort first, which is not a decision they made.
+	PlanID uint64 `json:"planId"`
+	// Trial opens the subscription in the 14-day trial state instead of active.
+	Trial bool `json:"trial"`
+}
+
+type updatePlatformTenantRequest struct {
+	Name   string `json:"name"`
+	Remark string `json:"remark"`
 }
 
 type platformStatusRequest struct {
@@ -61,7 +70,9 @@ func listPlatformTenantsHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
-		items, err := ctx.Tenants.ListPlatformTenants(r.Context())
+		query := r.URL.Query()
+		page, pageSize := queryInt(query.Get("page"), 1), queryInt(query.Get("pageSize"), 20)
+		items, err := ctx.Tenants.ListPlatformTenants(r.Context(), query.Get("keyword"), page, pageSize)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
@@ -78,7 +89,9 @@ func createPlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		req.Code = strings.TrimSpace(req.Code)
 		req.Name = strings.TrimSpace(req.Name)
-		if !validTenantCode(req.Code) || req.Name == "" || utf8.RuneCountInString(req.Name) > 128 {
+		req.Remark = strings.TrimSpace(req.Remark)
+		if !validTenantCode(req.Code) || req.Name == "" || utf8.RuneCountInString(req.Name) > 128 ||
+			utf8.RuneCountInString(req.Remark) > 500 || req.PlanID == 0 {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
 			return
 		}
@@ -93,8 +106,49 @@ func createPlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
-		item, err := ctx.Tenants.CreatePlatformTenant(r.Context(), req.Code, req.Name, slug)
+		item, err := ctx.Tenants.CreatePlatformTenant(r.Context(), store.CreatePlatformTenantInput{
+			Code: req.Code, Name: req.Name, Slug: slug, Remark: req.Remark,
+			PlanID: req.PlanID, Trial: req.Trial,
+		})
+		if errors.Is(err, store.ErrNotFound) {
+			fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.plan_not_found")
+			return
+		}
 		if writeTenantMutationError(w, r, err) {
+			return
+		}
+		ok(w, r, item)
+	}
+}
+
+func updatePlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, valid := pathID(r)
+		if !valid {
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.tenant_invalid")
+			return
+		}
+		var req updatePlatformTenantRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		req.Name = strings.TrimSpace(req.Name)
+		req.Remark = strings.TrimSpace(req.Remark)
+		if req.Name == "" || utf8.RuneCountInString(req.Name) > 128 || utf8.RuneCountInString(req.Remark) > 500 {
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
+			return
+		}
+		if ctx.Tenants == nil {
+			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
+			return
+		}
+		item, err := ctx.Tenants.UpdatePlatformTenant(r.Context(), id, req.Name, req.Remark)
+		if errors.Is(err, store.ErrNotFound) {
+			fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.tenant_not_found")
+			return
+		}
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
 		ok(w, r, item)
@@ -139,7 +193,7 @@ func listPlatformPlansHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
-		items, err := ctx.Tenants.ListPlatformPlans(r.Context())
+		items, err := ctx.Tenants.ListPlatformPlans(r.Context(), r.URL.Query().Get("keyword"))
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
@@ -259,12 +313,19 @@ type planEntitlementBody struct {
 }
 
 type planWriteBody struct {
-	Code         string                 `json:"code"`
-	Name         string                 `json:"name"`
-	Remark       *string                `json:"remark"`
-	Status       *int16                 `json:"status"`
-	Sort         *int                   `json:"sort"`
-	Entitlements *[]planEntitlementBody `json:"entitlements"`
+	Code   string  `json:"code"`
+	Name   string  `json:"name"`
+	Remark *string `json:"remark"`
+	Status *int16  `json:"status"`
+	Sort   *int    `json:"sort"`
+	// Seats and StorageBytes are the two limits the form edits directly. A nil
+	// pointer leaves the stored entitlement alone; 0 means "not limited".
+	Seats        *uint64 `json:"seats"`
+	StorageBytes *uint64 `json:"storageBytes"`
+	// Menus is the plan's menu binding: directories and pages only.
+	Menus *[]uint64 `json:"menus"`
+	// Quotas is the advanced area: extra quota.* keys.
+	Quotas *[]planEntitlementBody `json:"quotas"`
 }
 
 func createPlatformPlanHandler(ctx *app.Context) http.HandlerFunc {
@@ -285,6 +346,10 @@ func createPlatformPlanHandler(ctx *app.Context) http.HandlerFunc {
 		item, err := ctx.Tenants.CreatePlatformPlan(r.Context(), write)
 		if errors.Is(err, store.ErrDuplicateEntry) {
 			fail(w, r, http.StatusConflict, apierrors.CodeDuplicate, "errors.plan_code_taken")
+			return
+		}
+		if errors.Is(err, store.ErrPlanMenuInvalid) {
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.plan_menu_invalid")
 			return
 		}
 		if err != nil {
@@ -322,6 +387,10 @@ func updatePlatformPlanHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		if errors.Is(err, store.ErrDuplicateEntry) {
 			fail(w, r, http.StatusConflict, apierrors.CodeDuplicate, "errors.plan_code_taken")
+			return
+		}
+		if errors.Is(err, store.ErrPlanMenuInvalid) {
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.plan_menu_invalid")
 			return
 		}
 		if err != nil {
@@ -397,18 +466,36 @@ func normalizePlanWrite(body planWriteBody, creating bool) (store.PlanWrite, boo
 		zero := 0
 		sort = &zero
 	}
-	replace := creating || body.Entitlements != nil
+	replace := creating || body.Seats != nil || body.StorageBytes != nil || body.Quotas != nil
 	var entitlements []store.PlanEntitlement
 	if replace {
-		raw := []planEntitlementBody{}
-		if body.Entitlements != nil {
-			raw = *body.Entitlements
+		items := []store.PlanEntitlement{}
+		if body.Seats != nil {
+			items = append(items, store.PlanEntitlement{
+				Key: "quota.seats", Value: strconv.FormatUint(*body.Seats, 10),
+			})
 		}
-		normalized, ok := normalizeEntitlements(raw)
+		if body.StorageBytes != nil {
+			items = append(items, store.PlanEntitlement{
+				Key: "quota.storage_bytes", Value: strconv.FormatUint(*body.StorageBytes, 10),
+			})
+		}
+		if body.Quotas != nil {
+			extra, ok := normalizeQuotas(*body.Quotas)
+			if !ok {
+				return store.PlanWrite{}, false
+			}
+			items = append(items, extra...)
+		}
+		entitlements = items
+	}
+	var menus *[]uint64
+	if body.Menus != nil {
+		ids, ok := normalizePlanMenus(*body.Menus)
 		if !ok {
 			return store.PlanWrite{}, false
 		}
-		entitlements = normalized
+		menus = &ids
 	}
 	return store.PlanWrite{
 		Code:                body.Code,
@@ -418,10 +505,36 @@ func normalizePlanWrite(body planWriteBody, creating bool) (store.PlanWrite, boo
 		Sort:                sort,
 		Entitlements:        entitlements,
 		ReplaceEntitlements: replace,
+		Menus:               menus,
 	}, true
 }
 
-func normalizeEntitlements(items []planEntitlementBody) ([]store.PlanEntitlement, bool) {
+// normalizePlanMenus dedupes the submitted menu ids and caps the list. Whether
+// each id is a live, non-platform, non-button menu is decided in the store,
+// where the same transaction writes the binding.
+func normalizePlanMenus(ids []uint64) ([]uint64, bool) {
+	if len(ids) > 500 {
+		return nil, false
+	}
+	seen := make(map[uint64]struct{}, len(ids))
+	out := make([]uint64, 0, len(ids))
+	for _, id := range ids {
+		if id == 0 {
+			return nil, false
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out, true
+}
+
+// normalizeQuotas validates the advanced area. Keys are quota.* because that is
+// what becomes a sys_tenant_quota row; seats and storage_bytes have their own
+// fields and are refused here so one value cannot be set twice.
+func normalizeQuotas(items []planEntitlementBody) ([]store.PlanEntitlement, bool) {
 	if len(items) > 100 {
 		return nil, false
 	}
@@ -430,7 +543,11 @@ func normalizeEntitlements(items []planEntitlementBody) ([]store.PlanEntitlement
 	for _, item := range items {
 		key := strings.TrimSpace(item.Key)
 		value := strings.TrimSpace(item.Value)
-		if !validEntitlementKey(key) || utf8.RuneCountInString(value) > 2000 {
+		if !validEntitlementKey(key) || !strings.HasPrefix(key, "quota.") ||
+			key == "quota.seats" || key == "quota.storage_bytes" {
+			return nil, false
+		}
+		if _, err := strconv.ParseUint(value, 10, 64); err != nil {
 			return nil, false
 		}
 		if at, ok := index[key]; ok {

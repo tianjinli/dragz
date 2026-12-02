@@ -158,7 +158,7 @@ func loginHandler(ctx *app.Context) http.HandlerFunc {
 			// into the penalty so repeated wrong passwords lock just like a real account.
 			nextCount := bumpUnknownFailCount(ctx, r.Context(), req.Username)
 			until, duration, locked := resolveLoginFailurePenalty(nextCount, securitySettings)
-			_ = ctx.Auth.RecordLoginFailure(r.Context(), req.Username, clientIP(r), r.UserAgent(), "login_log.reason.invalid_credentials", nil)
+			_ = ctx.Auth.RecordLoginFailure(r.Context(), 0, req.Username, clientIP(r), r.UserAgent(), "login_log.reason.invalid_credentials", nil)
 			captchaRequired := shouldRequireCaptcha(securitySettings.CaptchaEnabled)
 			msg, msgData := loginFailureMessageKey(nextCount, locked, securitySettings.MaxAttempts)
 			data := newLoginLockData(until, duration, locked, nextCount, securitySettings.MaxAttempts, captchaRequired)
@@ -174,7 +174,7 @@ func loginHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		if user.Status != 1 {
-			_ = ctx.Auth.RecordLoginFailure(r.Context(), req.Username, clientIP(r), r.UserAgent(), "login_log.reason.account_disabled", nil)
+			_ = ctx.Auth.RecordLoginFailure(r.Context(), loginAttemptTenant(r.Context(), ctx, &user), req.Username, clientIP(r), r.UserAgent(), "login_log.reason.account_disabled", nil)
 			fail(w, r, http.StatusForbidden, 40301, "errors.account_disabled")
 			return
 		}
@@ -196,7 +196,7 @@ func loginHandler(ctx *app.Context) http.HandlerFunc {
 		if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)) != nil {
 			nextCount := user.FailedLoginCount + 1
 			until, duration, locked := resolveLoginFailurePenalty(nextCount, securitySettings)
-			_ = ctx.Auth.RecordLoginFailure(r.Context(), req.Username, clientIP(r), r.UserAgent(), "login_log.reason.invalid_credentials", &until)
+			_ = ctx.Auth.RecordLoginFailure(r.Context(), loginAttemptTenant(r.Context(), ctx, &user), req.Username, clientIP(r), r.UserAgent(), "login_log.reason.invalid_credentials", &until)
 			captchaRequired := shouldRequireCaptcha(securitySettings.CaptchaEnabled)
 			msg, msgData := loginFailureMessageKey(nextCount, locked, securitySettings.MaxAttempts)
 			data := newLoginLockData(until, duration, locked, nextCount, securitySettings.MaxAttempts, captchaRequired)
@@ -228,7 +228,7 @@ func loginHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.token_issue_failed")
 			return
 		}
-		_ = ctx.Auth.RecordLoginSuccess(r.Context(), user.ID, user.Username, clientIP(r), r.UserAgent())
+		_ = ctx.Auth.RecordLoginSuccess(r.Context(), user.ID, tenantID, user.Username, clientIP(r), r.UserAgent())
 		writeRefreshCookie(w, ctx, pair.RefreshToken)
 		ok(w, r, pairResponse(ctx, pair))
 	}
@@ -585,7 +585,7 @@ func verifyPasswordHandler(ctx *app.Context) http.HandlerFunc {
 		if strings.TrimSpace(req.Password) == "" || bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)) != nil {
 			nextCount := user.FailedLoginCount + 1
 			until, duration, locked := resolveLoginFailurePenalty(nextCount, settings)
-			_ = ctx.Auth.RecordLoginFailure(r.Context(), user.Username, clientIP(r), r.UserAgent(), "login_log.reason.invalid_credentials", &until)
+			_ = ctx.Auth.RecordLoginFailure(r.Context(), loginAttemptTenant(r.Context(), ctx, &user), user.Username, clientIP(r), r.UserAgent(), "login_log.reason.invalid_credentials", &until)
 			msg, msgData := unlockFailureMessageKey(nextCount, locked, settings.MaxAttempts)
 			data := newLoginLockData(until, duration, locked, nextCount, settings.MaxAttempts, false)
 			if locked {

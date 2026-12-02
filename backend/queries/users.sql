@@ -28,7 +28,7 @@ INSERT INTO sys_user_role (user_id, role_id, created_by) VALUES ($1, $2, $3);
 -- name: UpdateSelfProfile :execrows
 UPDATE sys_user
 SET display_name = $1, email = $2, mobile = $3, avatar_file_id = $4,
-  gender = COALESCE($7::smallint, gender),
+  gender = COALESCE(sqlc.narg(gender)::smallint, gender),
   updated_at = NOW(), updated_by = $5
 WHERE id = $6 AND deleted_at IS NULL;
 
@@ -54,16 +54,16 @@ UPDATE sys_user SET failed_login_count = 0, locked_until = NULL,
   last_login_at = NOW(), last_login_ip = $1 WHERE id = $2;
 
 -- name: InsertLoginLogFailure :exec
-INSERT INTO sys_login_log (username, login_method, success, failure_reason, ip, user_agent)
-VALUES ($1, 'password', 0, $2, $3, $4);
+INSERT INTO sys_login_log (tenant_id, username, login_method, success, failure_reason, ip, user_agent)
+VALUES ($1, $2, 'password', 0, $3, $4, $5);
 
 -- name: InsertLoginLogSuccess :exec
-INSERT INTO sys_login_log (user_id, username, login_method, success, ip, user_agent, created_by)
-VALUES ($1, $2, 'password', 1, $3, $4, $1);
+INSERT INTO sys_login_log (tenant_id, user_id, username, login_method, success, ip, user_agent, created_by)
+VALUES ($1, $2, $3, 'password', 1, $4, $5, $2);
 
 -- name: InsertLoginLogOAuth :exec
-INSERT INTO sys_login_log (user_id, username, login_method, success, ip, user_agent, created_by)
-VALUES ($1, $2, $3, 1, $4, $5, $1);
+INSERT INTO sys_login_log (tenant_id, user_id, username, login_method, success, ip, user_agent, created_by)
+VALUES ($1, $2, $3, $4, 1, $5, $6, $2);
 
 -- name: GetUserDetail :one
 -- sys_user is global, so the tenant boundary is membership. A non-null

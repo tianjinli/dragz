@@ -22,7 +22,6 @@ export const pageMap: Record<string, LazyPage> = {
   '/example/index': named(() => import('@/pages/example'), 'ExamplePage'),
   '/platform/tenants/index': named(() => import('@/pages/platform/tenants'), 'PlatformTenantsPage'),
   '/platform/plans/index': named(() => import('@/pages/platform/plans'), 'PlatformPlansPage'),
-  '/platform/operators/index': named(() => import('@/pages/platform/operators'), 'PlatformOperatorsPage'),
   '/system/notice/index': named(() => import('@/pages/system/content'), 'NoticePage'),
   // Inbox is opened from the header bell (/messages/mine), not a sidebar menu.
   '/system/message/index': named(() => import('@/pages/system/content'), 'MyMessagesPage'),

@@ -21,7 +21,7 @@ import {
   message,
 } from "antd";
 import dayjs from "dayjs";
-import { Check, Eye, Pencil, PlugZap, Plus, Save, Search, Trash2, CalendarClock } from "lucide-react";
+import { Check, Eye, Pencil, PlugZap, Plus, Save, Trash2, CalendarClock } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import i18n from "@/i18n";
 import {
@@ -460,7 +460,6 @@ export function DictionaryPage() {
             <Input
               allowClear
               aria-label={t("common.keyword")}
-              prefix={<Search size={16} />}
               placeholder={t("system.settings.dict.typeSearchPlaceholder")}
               value={typeKeyword}
               onChange={(event) => setTypeKeyword(event.target.value)}

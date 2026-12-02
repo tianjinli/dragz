@@ -501,11 +501,12 @@ func (q *Queries) IncrementFailedLoginWithLock(ctx context.Context, arg Incremen
 }
 
 const insertLoginLogFailure = `-- name: InsertLoginLogFailure :exec
-INSERT INTO sys_login_log (username, login_method, success, failure_reason, ip, user_agent)
-VALUES ($1, 'password', 0, $2, $3, $4)
+INSERT INTO sys_login_log (tenant_id, username, login_method, success, failure_reason, ip, user_agent)
+VALUES ($1, $2, 'password', 0, $3, $4, $5)
 `
 
 type InsertLoginLogFailureParams struct {
+	TenantID      uint64 `json:"tenant_id"`
 	Username      string `json:"username"`
 	FailureReason string `json:"failure_reason"`
 	Ip            string `json:"ip"`
@@ -514,6 +515,7 @@ type InsertLoginLogFailureParams struct {
 
 func (q *Queries) InsertLoginLogFailure(ctx context.Context, arg InsertLoginLogFailureParams) error {
 	_, err := q.db.ExecContext(ctx, insertLoginLogFailure,
+		arg.TenantID,
 		arg.Username,
 		arg.FailureReason,
 		arg.Ip,
@@ -523,11 +525,12 @@ func (q *Queries) InsertLoginLogFailure(ctx context.Context, arg InsertLoginLogF
 }
 
 const insertLoginLogOAuth = `-- name: InsertLoginLogOAuth :exec
-INSERT INTO sys_login_log (user_id, username, login_method, success, ip, user_agent, created_by)
-VALUES ($1, $2, $3, 1, $4, $5, $1)
+INSERT INTO sys_login_log (tenant_id, user_id, username, login_method, success, ip, user_agent, created_by)
+VALUES ($1, $2, $3, $4, 1, $5, $6, $2)
 `
 
 type InsertLoginLogOAuthParams struct {
+	TenantID    uint64        `json:"tenant_id"`
 	UserID      sql.NullInt64 `json:"user_id"`
 	Username    string        `json:"username"`
 	LoginMethod string        `json:"login_method"`
@@ -537,6 +540,7 @@ type InsertLoginLogOAuthParams struct {
 
 func (q *Queries) InsertLoginLogOAuth(ctx context.Context, arg InsertLoginLogOAuthParams) error {
 	_, err := q.db.ExecContext(ctx, insertLoginLogOAuth,
+		arg.TenantID,
 		arg.UserID,
 		arg.Username,
 		arg.LoginMethod,
@@ -547,11 +551,12 @@ func (q *Queries) InsertLoginLogOAuth(ctx context.Context, arg InsertLoginLogOAu
 }
 
 const insertLoginLogSuccess = `-- name: InsertLoginLogSuccess :exec
-INSERT INTO sys_login_log (user_id, username, login_method, success, ip, user_agent, created_by)
-VALUES ($1, $2, 'password', 1, $3, $4, $1)
+INSERT INTO sys_login_log (tenant_id, user_id, username, login_method, success, ip, user_agent, created_by)
+VALUES ($1, $2, $3, 'password', 1, $4, $5, $2)
 `
 
 type InsertLoginLogSuccessParams struct {
+	TenantID  uint64        `json:"tenant_id"`
 	UserID    sql.NullInt64 `json:"user_id"`
 	Username  string        `json:"username"`
 	Ip        string        `json:"ip"`
@@ -560,6 +565,7 @@ type InsertLoginLogSuccessParams struct {
 
 func (q *Queries) InsertLoginLogSuccess(ctx context.Context, arg InsertLoginLogSuccessParams) error {
 	_, err := q.db.ExecContext(ctx, insertLoginLogSuccess,
+		arg.TenantID,
 		arg.UserID,
 		arg.Username,
 		arg.Ip,

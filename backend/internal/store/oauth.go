@@ -10,6 +10,7 @@ import (
 
 	"github.com/sqlc-dev/pqtype"
 
+	"dragz-admin/backend/internal/pkg/ctxkey"
 	sqlcstore "dragz-admin/backend/internal/store/sqlc"
 )
 
@@ -170,7 +171,11 @@ func resolveBindingUser(ctx context.Context, q *sqlcstore.Queries, provider Auth
 }
 
 // RecordOAuthLogin clears the failure counter and appends the login log entry for an external login.
-func (r *AuthRepository) RecordOAuthLogin(ctx context.Context, userID uint64, username, method, ip, userAgent string) error {
+// The transaction is scoped to tenantID so the login log row passes the tenant policy.
+func (r *AuthRepository) RecordOAuthLogin(ctx context.Context, userID, tenantID uint64, username, method, ip, userAgent string) error {
+	if tenantID != 0 {
+		ctx = ctxkey.WithTenantID(ctx, tenantID)
+	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -181,6 +186,7 @@ func (r *AuthRepository) RecordOAuthLogin(ctx context.Context, userID uint64, us
 		return err
 	}
 	if err := q.InsertLoginLogOAuth(ctx, sqlcstore.InsertLoginLogOAuthParams{
+		TenantID: tenantID,
 		UserID:   sql.NullInt64{Int64: int64(userID), Valid: true},
 		Username: username, LoginMethod: method, Ip: ip, UserAgent: userAgent,
 	}); err != nil {

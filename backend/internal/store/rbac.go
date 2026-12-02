@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"dragz-admin/backend/internal/pkg/ctxkey"
@@ -75,12 +77,15 @@ type MenuResource struct {
 	Sort      int       `json:"sort"`
 	Status    int8      `json:"status"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Scope is "tenant" when a plan may bind this menu, "platform" otherwise.
+	Scope string `json:"scope"`
 }
 
 // SaveMenuInput is the payload shared by create and update.
 type SaveMenuInput struct {
 	ParentID  uint64
 	Type      string
+	Scope     string
 	Name      string
 	Code      string
 	RouteName string
@@ -304,7 +309,22 @@ func (r *AuthRepository) SaveRoleGrants(ctx context.Context, grants RoleGrants) 
 	if err != nil {
 		return err
 	}
-	for _, menuID := range resolveGrantMenuIDs(menus, grants.MenuIDs) {
+	granted := resolveGrantMenuIDs(menus, grants.MenuIDs)
+	// The plan bound is the tenant's ceiling. Refuse rather than trim: a
+	// silently smaller grant set makes the caller believe it saved more than
+	// it did, and the next screen shows a different answer.
+	bound, err := r.requestMenuBound(ctx)
+	if err != nil {
+		return err
+	}
+	if bound != nil {
+		for _, menuID := range granted {
+			if _, ok := bound[menuID]; !ok {
+				return fmt.Errorf("%w: menu %d", ErrMenuOutOfPlanBound, menuID)
+			}
+		}
+	}
+	for _, menuID := range granted {
 		if err := q.InsertRoleMenu(ctx, sqlcstore.InsertRoleMenuParams{RoleID: grants.RoleID, MenuID: menuID}); err != nil {
 			return err
 		}
@@ -321,19 +341,36 @@ func (r *AuthRepository) SaveRoleGrants(ctx context.Context, grants RoleGrants) 
 }
 
 // ListMenuResources returns the flat menu table, which the admin UI turns into a tree.
-func (r *AuthRepository) ListMenuResources(ctx context.Context) ([]MenuResource, error) {
+//
+// A tenant caller sees only what its plan allows: the role editor must not
+// offer a page the save would refuse. A super administrator gets the full
+// table, because the menu manager has to be able to edit platform pages.
+func (r *AuthRepository) ListMenuResources(ctx context.Context, superAdmin bool) ([]MenuResource, error) {
 	rows, err := r.queries.ListMenuResources(ctx)
 	if err != nil {
 		return nil, err
 	}
+	var bound map[uint64]struct{}
+	if !superAdmin {
+		bound, err = r.requestMenuBound(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
 	items := make([]MenuResource, 0, len(rows))
 	for _, row := range rows {
+		if bound != nil {
+			if _, ok := bound[uint64(row.ID)]; !ok {
+				continue
+			}
+		}
 		items = append(items, MenuResource{
 			ID: uint64(row.ID), ParentID: row.ParentID, Type: row.Type, Name: row.Name, Code: row.Code,
 			RouteName: row.RouteName, RoutePath: row.RoutePath, Component: row.Component, Redirect: row.Redirect,
 			Icon: row.Icon, Sort: int(row.Sort), Status: int8(row.Status),
 			Method: row.Method, Path: row.Path,
 			Managed: smallIntBool(row.Managed), CreatedAt: row.CreatedAt,
+			Scope: row.Scope,
 		})
 	}
 	return items, nil
@@ -368,12 +405,13 @@ func (r *AuthRepository) lockManagedMenuFields(ctx context.Context, menuID uint6
 	return SaveMenuInput{
 		ParentID: uint64(owned.ParentID),
 		Type:     owned.Type,
+		Scope:    input.Scope,
 		Name:     input.Name,
 		Code:     owned.Code,
 		Method:   owned.Method,
 		Path:     owned.Path,
 		Sort:     input.Sort,
-		Status:   int8(owned.Status),
+		Status:   input.Status,
 	}, nil
 }
 
@@ -413,6 +451,44 @@ func dropNonPageComponent(input SaveMenuInput) SaveMenuInput {
 	return input
 }
 
+// resolveMenuScope turns the wire-level scope into the concrete value stored in
+// sys_menu. "inherit" follows the parent chain and falls back to platform at
+// the root, so a new menu can never become tenant-visible by accident. A
+// directory has no plan meaning of its own and always inherits.
+func resolveMenuScope(ctx context.Context, tx *Tx, input SaveMenuInput) (string, error) {
+	scope := strings.ToLower(strings.TrimSpace(input.Scope))
+	switch scope {
+	case "":
+		scope = "inherit"
+	case "platform", "tenant", "inherit":
+	default:
+		return "", ErrMenuScopeInvalid
+	}
+	if input.Type == "directory" {
+		scope = "inherit"
+	}
+	if scope != "inherit" {
+		return scope, nil
+	}
+	var resolved string
+	err := tx.QueryRowContext(ctx, `
+WITH RECURSIVE chain(id, parent_id, scope, depth) AS (
+  SELECT id, parent_id, scope, 0 FROM sys_menu WHERE id = $1 AND deleted_at IS NULL
+  UNION ALL
+  SELECT m.id, m.parent_id, m.scope, c.depth + 1
+  FROM sys_menu m JOIN chain c ON m.id = c.parent_id
+  WHERE c.parent_id <> 0 AND m.deleted_at IS NULL
+)
+SELECT COALESCE(
+  (SELECT scope FROM chain WHERE scope IN ('platform', 'tenant') ORDER BY depth LIMIT 1),
+  'platform'
+)`, input.ParentID).Scan(&resolved)
+	if err != nil {
+		return "", err
+	}
+	return resolved, nil
+}
+
 // CreateMenu inserts a menu row. A hand-made row always gets managed = 0, so the route-table sync never claims it.
 func (r *AuthRepository) CreateMenu(ctx context.Context, input SaveMenuInput) (uint64, error) {
 	input = dropNonPageComponent(input)
@@ -425,8 +501,13 @@ func (r *AuthRepository) CreateMenu(ctx context.Context, input SaveMenuInput) (u
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := r.qtx(tx)
+	scope, err := resolveMenuScope(ctx, tx, input)
+	if err != nil {
+		return 0, err
+	}
 	menuID, err := q.CreateMenu(ctx, sqlcstore.CreateMenuParams{
-		ParentID: input.ParentID, Type: input.Type, Name: input.Name, Code: input.Code,
+		ParentID: input.ParentID, Type: input.Type, Scope: scope,
+		Name: input.Name, Code: input.Code,
 		RouteName: input.RouteName, RoutePath: input.RoutePath, Component: input.Component,
 		Redirect: input.Redirect, Icon: input.Icon,
 		Method: input.Method, Path: input.Path,
@@ -467,8 +548,13 @@ func (r *AuthRepository) UpdateMenu(ctx context.Context, menuID uint64, input Sa
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := r.qtx(tx)
+	scope, err := resolveMenuScope(ctx, tx, input)
+	if err != nil {
+		return err
+	}
 	affected, err := q.UpdateMenu(ctx, sqlcstore.UpdateMenuParams{
-		ParentID: input.ParentID, Type: input.Type, Name: input.Name, Code: input.Code,
+		ParentID: input.ParentID, Type: input.Type, Scope: scope,
+		Name: input.Name, Code: input.Code,
 		RouteName: input.RouteName, RoutePath: input.RoutePath, Component: input.Component,
 		Redirect: input.Redirect, Icon: input.Icon,
 		Method: input.Method, Path: input.Path,

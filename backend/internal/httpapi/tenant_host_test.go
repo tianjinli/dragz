@@ -38,8 +38,8 @@ func TestResolveTenantHostMismatch(t *testing.T) {
 	expectTenantSession(mock, "4", "true")
 	mock.ExpectQuery(`FROM sys_tenant_member`).
 		WithArgs(uint64(7), uint64(4)).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "code", "name", "is_platform_operator"}).
-			AddRow(int64(4), "other", "Other", false))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "code", "name"}).
+			AddRow(int64(4), "other", "Other"))
 	mock.ExpectCommit()
 
 	appCtx := &app.Context{
@@ -73,7 +73,7 @@ func TestIssueTenantIDRequiresHostMembership(t *testing.T) {
 	expectTenantSession(mock, "0", "true")
 	mock.ExpectQuery(`FROM sys_tenant_member`).
 		WithArgs(uint64(7), uint64(9)).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "code", "name", "is_platform_operator"}))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "code", "name"}))
 	mock.ExpectRollback()
 
 	appCtx := &app.Context{Tenants: store.NewTenantRepository(&store.DB{DB: db})}
@@ -108,8 +108,8 @@ func TestIssueTenantIDUsesHostTenant(t *testing.T) {
 	expectTenantSession(mock, "0", "true")
 	mock.ExpectQuery(`FROM sys_tenant_member`).
 		WithArgs(uint64(7), uint64(9)).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "code", "name", "is_platform_operator"}).
-			AddRow(int64(9), "acme", "Acme", false))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "code", "name"}).
+			AddRow(int64(9), "acme", "Acme"))
 	mock.ExpectCommit()
 
 	appCtx := &app.Context{Tenants: store.NewTenantRepository(&store.DB{DB: db})}

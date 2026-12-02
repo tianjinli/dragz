@@ -11,9 +11,9 @@ WHERE lang = $1 AND code = ANY($2::text[]);
 -- page carries a tombstone; seeding it again would resurrect a row the list
 -- deliberately hides, so the seed leaves those alone.
 INSERT INTO sys_translation (code, lang, value)
-SELECT $1::text, $2::text, $3::text
+SELECT sqlc.arg(code)::text, sqlc.arg(lang)::text, sqlc.arg(value)::text
 WHERE NOT EXISTS (
-    SELECT 1 FROM sys_translation_hidden_code h WHERE h.code = $1::text
+    SELECT 1 FROM sys_translation_hidden_code h WHERE h.code = sqlc.arg(code)::text
   )
 ON CONFLICT (code, lang) DO NOTHING;
 

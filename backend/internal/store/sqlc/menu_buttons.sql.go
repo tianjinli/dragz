@@ -188,7 +188,7 @@ type ListMenuCodeIDsRow struct {
 //
 // These statements belong to the startup sync (see store.SyncPermissionMenus),
 // never to the admin UI: method/path/parent_id/plugin_id are owned by the route
-// table, and only name and sort may be edited by an administrator.
+// table, and only name, sort and status may be edited by an administrator.
 // Buttons are excluded: a button may never become the parent of another node.
 func (q *Queries) ListMenuCodeIDs(ctx context.Context) ([]ListMenuCodeIDsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listMenuCodeIDs)

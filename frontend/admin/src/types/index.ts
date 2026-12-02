@@ -15,7 +15,7 @@ export interface MenuRoute {
   path: string; redirect?: string;
 }
 export interface TenantMembership {
-  id: number; code: string; name: string; platformOperator: boolean;
+  id: number; code: string; name: string;
 }
 export interface AdminUserInfo {
   avatar: string; departmentName: string; email: string; homePath: string;

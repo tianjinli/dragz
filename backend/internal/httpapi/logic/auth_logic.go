@@ -36,6 +36,7 @@ func (l *AuthLogic) FindUserByID(ctx context.Context, userID uint64) (store.User
 }
 
 // RecordLoginFailure bumps the failure counter, applies the lock when the threshold is reached, and writes the login log.
-func (l *AuthLogic) RecordLoginFailure(ctx context.Context, username, ip, userAgent, reason string, lockUntil *time.Time) error {
-	return l.svcCtx.Auth.RecordLoginFailure(ctx, username, ip, userAgent, reason, lockUntil)
+// tenantID attributes the attempt to a tenant; 0 is an unattributable username.
+func (l *AuthLogic) RecordLoginFailure(ctx context.Context, tenantID uint64, username, ip, userAgent, reason string, lockUntil *time.Time) error {
+	return l.svcCtx.Auth.RecordLoginFailure(ctx, tenantID, username, ip, userAgent, reason, lockUntil)
 }

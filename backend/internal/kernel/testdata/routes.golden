@@ -1,4 +1,6 @@
-# routes.golden - P0 路由基线（156 条 = 18 公开 + 138 受保护）
+# routes.golden - P0 路由基线（154 条 = 18 公开 + 136 受保护）
+# 2026-12-02: 平台租户可编辑名称与备注。新增 PUT /api/platform/tenants/:id
+#            （auth=platform，不产生权限按钮），受保护路由 +1。
 # 2026-12-02: 删除功能开关层，列格式由 METHOD|PATH|AUTH|FEATURE|AUDIT|SCOPE 改为
 #            METHOD|PATH|AUTH|AUDIT|SCOPE（FEATURE 列整列移除，路由条数不变）。
 # 2026-11-30: 新增 DELETE /api/system/translations/code/:code（按 code 删除该实体的全部翻译，+1 受保护）。
@@ -198,7 +200,5 @@ DELETE|/api/tenant/members/:id|system:member:delete|system:member:delete|protect
 GET|/api/tenant/invites|system:member:query|-|protected
 POST|/api/tenant/invites|system:member:invite|system:member:invite|protected
 DELETE|/api/tenant/invites/:id|system:member:invite|system:member:invite|protected
-GET|/api/platform/operators|platform|-|protected
-POST|/api/platform/operators|platform|platform|protected
-DELETE|/api/platform/operators/:id|platform|platform|protected
+PUT|/api/platform/tenants/:id|platform|platform|protected
 GET|/api/example/ping|example:ping|-|protected

@@ -36,13 +36,11 @@ func resolveTenant(appCtx *app.Context, next http.HandlerFunc) http.HandlerFunc 
 			return
 		}
 		tenantID := uint64(0)
-		operator := false
 		if found {
 			tenantID = membership.ID
-			operator = membership.PlatformOperator
 		} else if claimed != 0 {
-			// Platform operators (and super administrators) may hold an
-			// impersonation token for a tenant they are not a member of.
+			// Super administrators may hold an impersonation token for a tenant
+			// they are not a member of.
 			enter, enterErr := platformMayEnterTenant(r.Context(), appCtx, userID, claimed)
 			if enterErr != nil {
 				fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.tenant_load_failed")
@@ -53,14 +51,12 @@ func resolveTenant(appCtx *app.Context, next http.HandlerFunc) http.HandlerFunc 
 				return
 			}
 			tenantID = claimed
-			operator = true
 		}
 		if hostTid, hostOK := ctxkey.HostTenantIDFrom(r.Context()); hostOK && hostTid != 0 && tenantID != 0 && hostTid != tenantID {
 			fail(w, r, http.StatusConflict, apierrors.CodeTenantHostMismatch, "errors.tenant_host_mismatch")
 			return
 		}
 		reqCtx := ctxkey.WithTenantID(r.Context(), tenantID)
-		reqCtx = ctxkey.WithPlatformOperator(reqCtx, operator)
 		if appCtx.DB == nil {
 			next(w, r.WithContext(reqCtx))
 			return
@@ -215,6 +211,28 @@ func issueTenantID(ctx context.Context, appCtx *app.Context, userID uint64) (uin
 	return row.ID, nil
 }
 
+// loginAttemptTenant names the tenant a login attempt is recorded against.
+//
+// A username/password login carries no tenant, so the attempt belongs to the
+// tenant the account would have signed into — the same rule the success path
+// uses. A username that matches no account (nil user) stays 0: no tenant can
+// claim it, and RLS keeps that row out of every tenant's view.
+func loginAttemptTenant(ctx context.Context, appCtx *app.Context, user *store.User) uint64 {
+	if user == nil {
+		return 0
+	}
+	tenantID, err := issueTenantID(ctx, appCtx, user.ID)
+	if err == nil {
+		return tenantID
+	}
+	// A host-bound tenant the account is not a member of, or a failed lookup,
+	// must not cost us the log line: fall back to the tenant already on ctx.
+	if fromCtx, ok := ctxkey.TenantIDFrom(ctx); ok {
+		return fromCtx
+	}
+	return 0
+}
+
 // refreshTenantID decides which tenant a refreshed session continues in.
 //
 // The tenant recorded on the refresh token wins, but only while the membership
@@ -265,10 +283,9 @@ type switchTenantRequest struct {
 }
 
 type profileTenant struct {
-	ID               uint64 `json:"id"`
-	Code             string `json:"code"`
-	Name             string `json:"name"`
-	PlatformOperator bool   `json:"platformOperator"`
+	ID   uint64 `json:"id"`
+	Code string `json:"code"`
+	Name string `json:"name"`
 }
 
 func switchTenantHandler(ctx *app.Context) http.HandlerFunc {
@@ -341,7 +358,7 @@ func profileTenants(r *http.Request, ctx *app.Context, userID uint64) (uint64, [
 	items := make([]profileTenant, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, profileTenant{
-			ID: row.ID, Code: row.Code, Name: row.Name, PlatformOperator: row.PlatformOperator,
+			ID: row.ID, Code: row.Code, Name: row.Name,
 		})
 	}
 	return tenantID, items, nil

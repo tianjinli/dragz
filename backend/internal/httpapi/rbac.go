@@ -29,15 +29,16 @@ type saveRoleGrantsRequest struct {
 }
 
 type saveMenuRequest struct {
-	ParentID    uint64 `json:"parentId"`
-	Type        string `json:"type"`
-	Name        string `json:"name"`
-	Code        string `json:"code"`
-	RouteName   string `json:"routeName"`
-	RoutePath   string `json:"routePath"`
-	Component   string `json:"component"`
-	Redirect    string `json:"redirect"`
-	Icon        string `json:"icon"`
+	ParentID  uint64 `json:"parentId"`
+	Type      string `json:"type"`
+	Scope     string `json:"scope"`
+	Name      string `json:"name"`
+	Code      string `json:"code"`
+	RouteName string `json:"routeName"`
+	RoutePath string `json:"routePath"`
+	Component string `json:"component"`
+	Redirect  string `json:"redirect"`
+	Icon      string `json:"icon"`
 	Method    string `json:"method"`
 	Path      string `json:"path"`
 	Sort      int    `json:"sort"`
@@ -229,7 +230,15 @@ func saveRoleGrantsHandler(ctx *app.Context) http.HandlerFunc {
 
 func listMenuResourcesHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		items, err := logic.NewRBACLogic(logicContext(ctx)).ListMenuResources(r.Context())
+		// The menu manager must keep seeing platform pages, while a tenant
+		// role editor only gets what its plan allows.
+		superAdmin := false
+		if userID, valid := currentUserID(r.Context()); valid {
+			if user, err := ctx.Auth.FindUserByID(r.Context(), userID); err == nil {
+				superAdmin = user.IsSuperAdmin
+			}
+		}
+		items, err := logic.NewRBACLogic(logicContext(ctx)).ListMenuResources(r.Context(), superAdmin)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.menu_list_failed")
 			return
@@ -429,7 +438,8 @@ func isAllowedMenuType(menuType string) bool {
 
 func menuInput(req saveMenuRequest) store.SaveMenuInput {
 	return store.SaveMenuInput{
-		ParentID: req.ParentID, Type: req.Type, Name: strings.TrimSpace(req.Name), Code: strings.TrimSpace(req.Code),
+		ParentID: req.ParentID, Type: req.Type, Scope: strings.ToLower(strings.TrimSpace(req.Scope)),
+		Name: strings.TrimSpace(req.Name), Code: strings.TrimSpace(req.Code),
 		RouteName: strings.TrimSpace(req.RouteName), RoutePath: strings.TrimSpace(req.RoutePath),
 		Component: strings.TrimSpace(req.Component), Redirect: strings.TrimSpace(req.Redirect),
 		Icon:   strings.TrimSpace(req.Icon),

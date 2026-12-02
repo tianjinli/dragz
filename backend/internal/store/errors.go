@@ -64,6 +64,8 @@ var (
 	// ErrMenuParentInvalid means a button was given a parent that cannot own
 	// one (a button, or a menu that does not exist).
 	ErrMenuParentInvalid = errors.New("button parent must be an existing directory or page")
+	// ErrMenuScopeInvalid means a menu scope is not platform, tenant or inherit.
+	ErrMenuScopeInvalid = errors.New("menu scope must be platform, tenant or inherit")
 	// ErrDictHasItems means a dictionary type is seeded or still has items.
 	ErrDictHasItems = errors.New("dictionary type is protected or has items")
 	// ErrDictCodeLocked means a system dictionary's code cannot change: item
@@ -124,6 +126,13 @@ var (
 	ErrLastTenantAdmin = errors.New("tenant must keep at least one administrator")
 	// ErrTenantInactive means the tenant is disabled, so it cannot be entered.
 	ErrTenantInactive = errors.New("tenant is disabled")
+	// ErrPlanMenuInvalid means a plan binding names a menu that cannot belong
+	// to a plan: an unknown id, a permission button, or a platform-only page.
+	ErrPlanMenuInvalid = errors.New("plan menu is invalid")
+	// ErrMenuOutOfPlanBound means a role was granted a menu outside the
+	// tenant's plan. The grant is refused, not trimmed: trimming would hide a
+	// caller that believes it saved something.
+	ErrMenuOutOfPlanBound = errors.New("menu is outside the plan bound")
 )
 
 // ConstraintName returns the unique-index name behind a duplicate-key error.

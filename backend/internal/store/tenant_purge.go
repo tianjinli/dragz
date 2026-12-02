@@ -342,10 +342,8 @@ WHERE id = $1 AND id <> 1 AND deleted_at IS NULL`, tenantID)
 }
 
 func loadPlatformTenant(ctx context.Context, tx *Tx, tenantID uint64) (PlatformTenant, error) {
-	row := tx.QueryRowContext(ctx, `
-SELECT id, code, name, status, remark, created_at, purge_after, purge_status, slug
-FROM sys_tenant
-WHERE id = $1 AND deleted_at IS NULL`, tenantID)
+	row := tx.QueryRowContext(ctx, platformTenantSelect+`
+WHERE t.deleted_at IS NULL AND t.id = $1`, tenantID)
 	item, err := scanPlatformTenant(row)
 	if errorsIsNoRows(err) {
 		return PlatformTenant{}, ErrNotFound

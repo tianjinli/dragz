@@ -670,6 +670,7 @@ func menuNodes(pluginID string, menus []plugin.Menu) []menuperm.MenuNode {
 			Code:       menu.Code,
 			ParentCode: menu.ParentCode,
 			Type:       menu.Type,
+			Scope:      menu.Scope,
 			Name:       menu.Name,
 			NameEn:     menu.NameEn,
 			RouteName:  menu.RouteName,

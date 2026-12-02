@@ -379,58 +379,6 @@
         ]
       }
     },
-    "/api/platform/operators": {
-      "get": {
-        "operationId": "get_api_platform_operators",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "tags": [
-          "system"
-        ]
-      },
-      "post": {
-        "operationId": "post_api_platform_operators",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/api/platform/operators/:id": {
-      "delete": {
-        "operationId": "delete_api_platform_operators__id",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "tags": [
-          "system"
-        ]
-      }
-    },
     "/api/platform/plans": {
       "get": {
         "operationId": "get_api_platform_plans",
@@ -520,6 +468,24 @@
       },
       "post": {
         "operationId": "post_api_platform_tenants",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/platform/tenants/:id": {
+      "put": {
+        "operationId": "put_api_platform_tenants__id",
         "responses": {
           "200": {
             "description": "OK"

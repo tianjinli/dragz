@@ -30,8 +30,8 @@ func TestResolveTenantCommitsRequestTx(t *testing.T) {
 	expectTenantSession(mock, "0", "true")
 	mock.ExpectQuery(`FROM sys_tenant_member`).
 		WithArgs(uint64(7)).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "code", "name", "is_platform_operator"}).
-			AddRow(int64(4), "default", "Default", false))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "code", "name"}).
+			AddRow(int64(4), "default", "Default"))
 	mock.ExpectCommit()
 
 	mock.ExpectBegin()
@@ -76,8 +76,8 @@ func TestResolveTenantRollsBackOnServerError(t *testing.T) {
 	expectTenantSession(mock, "0", "true")
 	mock.ExpectQuery(`FROM sys_tenant_member`).
 		WithArgs(uint64(7)).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "code", "name", "is_platform_operator"}).
-			AddRow(int64(4), "default", "Default", false))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "code", "name"}).
+			AddRow(int64(4), "default", "Default"))
 	mock.ExpectCommit()
 
 	mock.ExpectBegin()

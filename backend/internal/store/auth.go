@@ -126,10 +126,10 @@ func (r *AuthRepository) CreateBootstrapAdmin(username, passwordHash string) err
 		return err
 	}
 	// The account is global; membership is what makes it visible in tenant 1.
-	// The bootstrap administrator administers that tenant and is the platform
-	// operator, which is what the default deployment is.
+	// The bootstrap administrator administers that tenant, which is what the
+	// default deployment is.
 	if err := q.UpsertTenantMember(ctx, sqlcstore.UpsertTenantMemberParams{
-		TenantID: 1, UserID: uint64(userID), IsTenantAdmin: true, IsPlatformOperator: true, Status: 1,
+		TenantID: 1, UserID: uint64(userID), IsTenantAdmin: true, Status: 1,
 		// Bootstrap runs before any request exists, so there is no actor.
 		Actor: ActorUnknown,
 	}); err != nil {
@@ -200,7 +200,16 @@ func (r *AuthRepository) ChangeSelfPassword(ctx context.Context, userID uint64, 
 }
 
 // RecordLoginFailure increments the failure counter (and optionally sets a lock) and writes the failure to the login log in one transaction.
-func (r *AuthRepository) RecordLoginFailure(ctx context.Context, username, ip, userAgent, reason string, lockUntil *time.Time) error {
+//
+// tenantID names the tenant the attempt belongs to; 0 means the username did
+// not resolve to an account. The transaction runs on that tenant so the login
+// log's RLS WITH CHECK can assert the row really lands where it claims to:
+// passing 0 while the session is scoped elsewhere is rejected, not silently
+// rewritten.
+func (r *AuthRepository) RecordLoginFailure(ctx context.Context, tenantID uint64, username, ip, userAgent, reason string, lockUntil *time.Time) error {
+	if tenantID != 0 {
+		ctx = ctxkey.WithTenantID(ctx, tenantID)
+	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -219,7 +228,7 @@ func (r *AuthRepository) RecordLoginFailure(ctx context.Context, username, ip, u
 		return err
 	}
 	if err := q.InsertLoginLogFailure(ctx, sqlcstore.InsertLoginLogFailureParams{
-		Username: username, FailureReason: reason, Ip: ip, UserAgent: userAgent,
+		TenantID: tenantID, Username: username, FailureReason: reason, Ip: ip, UserAgent: userAgent,
 	}); err != nil {
 		return err
 	}
@@ -232,7 +241,12 @@ func (r *AuthRepository) ClearLoginFailures(ctx context.Context, userID uint64) 
 }
 
 // RecordLoginSuccess stamps the last login and appends the success entry to the login log in one transaction.
-func (r *AuthRepository) RecordLoginSuccess(ctx context.Context, userID uint64, username, ip, userAgent string) error {
+// tenantID is the tenant the session was issued for, and the transaction runs
+// under it so the login log row passes the tenant policy.
+func (r *AuthRepository) RecordLoginSuccess(ctx context.Context, userID, tenantID uint64, username, ip, userAgent string) error {
+	if tenantID != 0 {
+		ctx = ctxkey.WithTenantID(ctx, tenantID)
+	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -245,6 +259,7 @@ func (r *AuthRepository) RecordLoginSuccess(ctx context.Context, userID uint64, 
 		return err
 	}
 	if err := q.InsertLoginLogSuccess(ctx, sqlcstore.InsertLoginLogSuccessParams{
+		TenantID: tenantID,
 		UserID:   sql.NullInt64{Int64: int64(userID), Valid: true},
 		Username: username, Ip: ip, UserAgent: userAgent,
 	}); err != nil {
@@ -443,13 +458,39 @@ func (r *AuthRepository) DepartmentRef(ctx context.Context, departmentID sql.Nul
 
 // PermissionCodes returns the button codes granted to the user inside the tenant on ctx.
 // A super administrator short-circuits to the wildcard.
+//
+// Grants are normally already confined to the plan bound (SaveRoleGrants
+// refuses anything else and a plan edit trims what it removed), but a role
+// granted before the plan existed would still carry codes outside it, so the
+// result is intersected with the bound as well.
 func (r *AuthRepository) PermissionCodes(ctx context.Context, userID uint64, superAdmin bool) ([]string, error) {
 	if superAdmin {
 		return []string{"*"}, nil
 	}
-	return r.queries.ListUserPermissionCodes(ctx, sqlcstore.ListUserPermissionCodesParams{
+	codes, err := r.queries.ListUserPermissionCodes(ctx, sqlcstore.ListUserPermissionCodesParams{
 		UserID: userID, TenantID: requestTenantID(ctx),
 	})
+	if err != nil {
+		return nil, err
+	}
+	bound, err := r.requestMenuBound(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if bound == nil {
+		return codes, nil
+	}
+	allowed, err := boundPermissionCodes(ctx, r.platformHandle(), bound)
+	if err != nil {
+		return nil, err
+	}
+	filtered := make([]string, 0, len(codes))
+	for _, code := range codes {
+		if _, ok := allowed[code]; ok {
+			filtered = append(filtered, code)
+		}
+	}
+	return filtered, nil
 }
 
 // Menus returns the sidebar tree source rows for one user, or every visible menu for a super administrator. Pruning of disabled plugins happens in SQL.
@@ -475,7 +516,16 @@ func (r *AuthRepository) Menus(ctx context.Context, userID uint64, superAdmin bo
 	if err != nil {
 		return nil, err
 	}
+	bound, err := r.requestMenuBound(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, row := range rows {
+		if bound != nil {
+			if _, ok := bound[uint64(row.ID)]; !ok {
+				continue
+			}
+		}
 		menus = append(menus, Menu{
 			ID: uint64(row.ID), ParentID: row.ParentID, Type: row.Type, Name: row.Name, Code: row.Code,
 			RouteName: row.RouteName, RoutePath: row.RoutePath, Component: row.Component, Redirect: row.Redirect,

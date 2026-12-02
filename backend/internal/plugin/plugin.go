@@ -40,6 +40,10 @@ type Menu struct {
 	ParentCode string
 	// Type is "page" (default when empty) or "directory".
 	Type string
+	// Scope is "platform" (default when empty) or "tenant". Only a tenant
+	// scoped menu may be bound to a plan. The sync re-applies it on every boot,
+	// so an owner has to declare the intent in code rather than in the database.
+	Scope string
 	// Name is the label seeded into sys_menu.name on first insert. An
 	// administrator rename is never overwritten by a later sync.
 	Name string

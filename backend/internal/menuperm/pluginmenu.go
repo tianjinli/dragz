@@ -15,7 +15,10 @@ type MenuNode struct {
 	// It may point at a core menu, which is resolved by the store.
 	ParentCode string
 	// Type is normalised to "page" or "directory" by NormalizeType.
-	Type      string
+	Type string
+	// Scope is normalised to "platform" or "tenant" by NormalizeScope. Only
+	// "tenant" menus may be bound to a plan, so the empty default is platform.
+	Scope     string
 	Name      string
 	NameEn    string
 	RouteName string
@@ -37,6 +40,8 @@ var (
 	ErrMenuCodeDup = errors.New("menu code declared twice")
 	// ErrMenuTypeInvalid means a menu is neither a page nor a directory.
 	ErrMenuTypeInvalid = errors.New("menu type must be page or directory")
+	// ErrMenuScopeInvalid means a menu scope is not platform or tenant.
+	ErrMenuScopeInvalid = errors.New("menu scope must be platform or tenant")
 	// ErrMenuCycle means a menu ends up below itself. The startup sync would
 	// otherwise write a parent_id chain that the tree query loops on.
 	ErrMenuCycle = errors.New("menu parent chain forms a cycle")
@@ -49,6 +54,15 @@ func NormalizeType(t string) string {
 		return "page"
 	}
 	return t
+}
+
+// NormalizeScope maps the empty string to "platform": a plugin has to opt in
+// before a page can be selected into a tenant plan.
+func NormalizeScope(scope string) string {
+	if scope == "" {
+		return "platform"
+	}
+	return scope
 }
 
 // OrderMenus validates a batch of declarations and returns them parent before
@@ -74,6 +88,11 @@ func OrderMenus(nodes []MenuNode) ([]MenuNode, error) {
 		case "page", "directory":
 		default:
 			return nil, fmt.Errorf("%w: %q on %q", ErrMenuTypeInvalid, node.Type, node.Code)
+		}
+		switch NormalizeScope(node.Scope) {
+		case "platform", "tenant":
+		default:
+			return nil, fmt.Errorf("%w: %q on %q", ErrMenuScopeInvalid, node.Scope, node.Code)
 		}
 		byCode[node.Code] = node
 	}

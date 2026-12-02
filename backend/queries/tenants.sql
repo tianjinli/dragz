@@ -1,6 +1,5 @@
 -- name: GetTenantMembership :one
-SELECT t.id, t.code, t.name,
-  EXISTS (SELECT 1 FROM sys_platform_operator po WHERE po.user_id = m.user_id) AS is_platform_operator
+SELECT t.id, t.code, t.name
 FROM sys_tenant_member m
 INNER JOIN sys_tenant t ON t.id = m.tenant_id
 WHERE m.user_id = sqlc.arg(user_id)
@@ -24,7 +23,7 @@ SELECT COUNT(*) FROM sys_tenant_member
 WHERE tenant_id = sqlc.arg(tenant_id) AND status = 1;
 
 -- name: ListTenantMembers :many
-SELECT m.user_id, m.department_id, m.is_tenant_admin, m.is_platform_operator,
+SELECT m.user_id, m.department_id, m.is_tenant_admin,
        m.status, m.created_at, u.username, u.display_name, u.email, u.mobile
 FROM sys_tenant_member m
 INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
@@ -32,21 +31,20 @@ WHERE m.tenant_id = sqlc.arg(tenant_id)
 ORDER BY m.created_at, m.user_id;
 
 -- name: GetTenantMember :one
-SELECT m.user_id, m.department_id, m.is_tenant_admin, m.is_platform_operator,
+SELECT m.user_id, m.department_id, m.is_tenant_admin,
        m.status, m.created_at, u.username, u.display_name, u.email, u.mobile
 FROM sys_tenant_member m
 INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
 WHERE m.tenant_id = sqlc.arg(tenant_id) AND m.user_id = sqlc.arg(user_id);
 
 -- name: UpsertTenantMember :exec
-INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, is_platform_operator, status,
+INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, status,
   created_by, updated_by)
 VALUES (sqlc.arg(tenant_id), sqlc.arg(user_id), sqlc.narg(department_id), sqlc.arg(is_tenant_admin),
-  sqlc.arg(is_platform_operator), sqlc.arg(status), sqlc.arg(actor), sqlc.arg(actor))
+  sqlc.arg(status), sqlc.arg(actor), sqlc.arg(actor))
 ON CONFLICT (tenant_id, user_id) DO UPDATE
 SET department_id = EXCLUDED.department_id,
     is_tenant_admin = EXCLUDED.is_tenant_admin,
-    is_platform_operator = EXCLUDED.is_platform_operator,
     status = EXCLUDED.status,
     updated_at = NOW(),
     -- created_by keeps the first writer: an upsert is an edit, not a creation.
@@ -83,8 +81,7 @@ SELECT COUNT(*) FROM sys_tenant_member
 WHERE tenant_id = sqlc.arg(tenant_id) AND status = 1 AND is_tenant_admin = TRUE;
 
 -- name: ListTenantsForUser :many
-SELECT t.id, t.code, t.name,
-  EXISTS (SELECT 1 FROM sys_platform_operator po WHERE po.user_id = m.user_id) AS is_platform_operator
+SELECT t.id, t.code, t.name
 FROM sys_tenant_member m
 INNER JOIN sys_tenant t ON t.id = m.tenant_id
 WHERE m.user_id = $1
@@ -94,8 +91,7 @@ WHERE m.user_id = $1
 ORDER BY t.id;
 
 -- name: FirstTenantForUser :one
-SELECT t.id, t.code, t.name,
-  EXISTS (SELECT 1 FROM sys_platform_operator po WHERE po.user_id = m.user_id) AS is_platform_operator
+SELECT t.id, t.code, t.name
 FROM sys_tenant_member m
 INNER JOIN sys_tenant t ON t.id = m.tenant_id
 WHERE m.user_id = $1
@@ -103,18 +99,6 @@ WHERE m.user_id = $1
   AND t.status = 1
   AND t.deleted_at IS NULL
 ORDER BY t.id
-LIMIT 1;
-
--- name: GetPlanEntitlementForTenant :one
--- Active, trial, or overdue (grace) subscription → plan catalog value.
--- Cancelled rows are excluded.
-SELECT pe.entitlement_value
-FROM sys_tenant_subscription s
-INNER JOIN sys_plan_entitlement pe ON pe.plan_id = s.plan_id
-WHERE s.tenant_id = sqlc.arg(tenant_id)
-  AND s.status IN ('active', 'trial', 'overdue')
-  AND pe.entitlement_key = sqlc.arg(feature_key)
-ORDER BY s.id DESC
 LIMIT 1;
 
 -- name: GetTenantSubscriptionStatus :one

@@ -26,9 +26,6 @@ const (
 	// HostTenantID is the tenant implied by the request Host. It is absent
 	// when the host is a platform host or does not resolve.
 	HostTenantID
-	// IsPlatformOperator is true when the caller is a platform operator inside
-	// the current tenant.
-	IsPlatformOperator
 	// Tx holds the *sql.Tx the store should use for this request.
 	Tx
 	// RLSBypass is true when the caller may see every tenant. Startup and the
@@ -81,21 +78,6 @@ func TenantIDFrom(ctx context.Context) (uint64, bool) {
 	}
 	id, ok := ctx.Value(TenantID).(uint64)
 	return id, ok
-}
-
-// WithPlatformOperator records whether the caller is a platform operator.
-func WithPlatformOperator(ctx context.Context, operator bool) context.Context {
-	return context.WithValue(ctx, IsPlatformOperator, operator)
-}
-
-// PlatformOperatorFrom reports the flag stored by WithPlatformOperator.
-// A missing value is false.
-func PlatformOperatorFrom(ctx context.Context) bool {
-	if ctx == nil {
-		return false
-	}
-	operator, _ := ctx.Value(IsPlatformOperator).(bool)
-	return operator
 }
 
 // WithTx attaches the transaction later store calls should run on.

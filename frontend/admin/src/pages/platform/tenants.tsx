@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Button,
@@ -13,10 +13,21 @@ import {
   Switch,
   Table,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from "antd";
-import { CreditCard, Download, Globe, KeyRound, Plus, TimerReset, Undo2 } from "lucide-react";
+import {
+  CreditCard,
+  Download,
+  Globe,
+  KeyRound,
+  Pencil,
+  Plus,
+  Search,
+  TimerReset,
+  Undo2,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   addTenantDomain,
@@ -29,6 +40,7 @@ import {
   listTenants,
   removeTenantDomain,
   scheduleTenantPurge,
+  updateTenant,
   updateTenantSlug,
   updateTenantStatus,
   updateTenantSubscription,
@@ -51,6 +63,14 @@ import { SuperAdminDenied } from "./super-admin";
 interface CreateValues {
   code: string;
   name: string;
+  remark?: string;
+  planId: number;
+  trial?: boolean;
+}
+
+interface EditValues {
+  name: string;
+  remark?: string;
 }
 
 interface SubscriptionValues {
@@ -67,6 +87,12 @@ interface PurgeValues {
   days: number;
 }
 
+interface TenantQuery {
+  keyword: string;
+  page: number;
+  pageSize: number;
+}
+
 const CODE_PATTERN = /^[A-Za-z0-9_-]+$/;
 const SLUG_PATTERN = /^[a-z][a-z0-9-]{1,62}$/;
 const RESERVED_SLUGS = new Set(["www", "api", "admin", "app", "static"]);
@@ -81,10 +107,14 @@ function TenantConsole() {
   const { t } = useTranslation();
   const [items, setItems] = useState<PlatformTenant[]>([]);
   const [plans, setPlans] = useState<PlatformPlan[]>([]);
+  const [total, setTotal] = useState(0);
+  const [query, setQuery] = useState<TenantQuery>({ keyword: "", page: 1, pageSize: 20 });
+  const [keywordDraft, setKeywordDraft] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<string>();
   const [createOpen, setCreateOpen] = useState(false);
+  const [editing, setEditing] = useState<PlatformTenant>();
   const [subscriptionTarget, setSubscriptionTarget] = useState<PlatformTenant>();
   const [impersonateTarget, setImpersonateTarget] = useState<PlatformTenant>();
   const [purgeTarget, setPurgeTarget] = useState<PlatformTenant>();
@@ -94,6 +124,7 @@ function TenantConsole() {
   const [hostDraft, setHostDraft] = useState("");
   const [accessToken, setAccessToken] = useState<string>();
   const [createForm] = Form.useForm<CreateValues>();
+  const [editForm] = Form.useForm<EditValues>();
   const [subscriptionForm] = Form.useForm<SubscriptionValues>();
   const [impersonateForm] = Form.useForm<ImpersonateValues>();
   const [purgeForm] = Form.useForm<PurgeValues>();
@@ -102,17 +133,57 @@ function TenantConsole() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [tenantRows, planRows] = await Promise.all([listTenants(), listPlans()]);
-      setItems(tenantRows);
-      setPlans(planRows);
+      const page = await listTenants(query);
+      setItems(page.items ?? []);
+      setTotal(page.total ?? 0);
+    } catch {
+      setItems([]);
+      setTotal(0);
     } finally {
       setLoading(false);
+    }
+  }, [query]);
+
+  const loadPlans = useCallback(async () => {
+    try {
+      setPlans(await listPlans());
+    } catch {
+      setPlans([]);
     }
   }, []);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    void loadPlans();
+  }, [loadPlans]);
+
+  /** Creating a tenant binds a plan; a disabled plan cannot be picked for it. */
+  const assignablePlans = useMemo(
+    () => plans.filter((plan) => plan.status === 1),
+    [plans],
+  );
+
+  const applySearch = () => {
+    setQuery((previous) => ({ ...previous, keyword: keywordDraft.trim(), page: 1 }));
+  };
+
+  const subscriptionTag = (status?: string) => {
+    switch (status) {
+      case "active":
+        return <Tag color="success">{t("platform.statusActive")}</Tag>;
+      case "trial":
+        return <Tag color="processing">{t("platform.statusTrial")}</Tag>;
+      case "overdue":
+        return <Tag color="warning">{t("platform.statusOverdue")}</Tag>;
+      case "cancelled":
+        return <Tag>{t("platform.statusCancelled")}</Tag>;
+      default:
+        return <Tag>{t("platform.subscriptionNone")}</Tag>;
+    }
+  };
 
   const toggleStatus = async (row: PlatformTenant, next: boolean) => {
     const key = `${row.id}:status`;
@@ -137,9 +208,39 @@ function TenantConsole() {
     }
     setSaving(true);
     try {
-      await createTenant({ code: values.code.trim(), name: values.name.trim() });
+      await createTenant({
+        code: values.code.trim(),
+        name: values.name.trim(),
+        remark: values.remark?.trim() ?? "",
+        planId: values.planId,
+        trial: !!values.trial,
+      });
       void message.success(t("platform.created"));
       setCreateOpen(false);
+      await load();
+    } catch {
+      /* interceptor surfaces the message */
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const submitEdit = async () => {
+    if (!editing) return;
+    let values: EditValues;
+    try {
+      values = await editForm.validateFields();
+    } catch {
+      return;
+    }
+    setSaving(true);
+    try {
+      await updateTenant(editing.id, {
+        name: values.name.trim(),
+        remark: values.remark?.trim() ?? "",
+      });
+      void message.success(t("platform.tenantUpdated"));
+      setEditing(undefined);
       await load();
     } catch {
       /* interceptor surfaces the message */
@@ -344,6 +445,31 @@ function TenantConsole() {
                 {t("common.add")}
               </Button>
             ),
+            search: (
+              <Space wrap>
+                <Input
+                  allowClear
+                  placeholder={t("platform.tenantKeywordPlaceholder")}
+                  style={{ width: 240 }}
+                  value={keywordDraft}
+                  onChange={(event) => {
+                    setKeywordDraft(event.target.value);
+                    if (event.target.value === "") {
+                      setQuery((previous) => ({ ...previous, keyword: "", page: 1 }));
+                    }
+                  }}
+                  onPressEnter={applySearch}
+                />
+                <Tooltip title={t("common.search")}>
+                  <Button
+                    aria-label={t("common.search")}
+                    type="primary"
+                    icon={<Search size={16} />}
+                    onClick={applySearch}
+                  />
+                </Tooltip>
+              </Space>
+            ),
           }}
         >
           <TablePanel
@@ -353,13 +479,44 @@ function TenantConsole() {
             scroll={{ x: "max-content" }}
             rowKey="id"
             loading={loading}
-            pagination={false}
+            pagination={{
+              current: query.page,
+              pageSize: query.pageSize,
+              total,
+              showSizeChanger: true,
+              showTotal: (count) => t("common.total", { count }),
+              onChange: (page, pageSize) =>
+                setQuery((previous) => ({ ...previous, page, pageSize })),
+            }}
             dataSource={items}
             columns={normalizeListColumns<PlatformTenant>([
               { title: t("platform.id"), dataIndex: "id", width: 80 },
               { title: t("platform.code"), dataIndex: "code", width: 160 },
               { title: t("platform.slug"), dataIndex: "slug", width: 160 },
               { title: t("common.name"), dataIndex: "name", width: 200 },
+              {
+                title: t("platform.plan"),
+                key: "plan",
+                width: 220,
+                render: (_: unknown, row: PlatformTenant) => (
+                  <Space size={6} wrap>
+                    <span>{row.planName || t("platform.subscriptionNone")}</span>
+                    {subscriptionTag(row.subscriptionStatus)}
+                  </Space>
+                ),
+              },
+              {
+                title: t("platform.seats"),
+                key: "seats",
+                width: 140,
+                render: (_: unknown, row: PlatformTenant) => {
+                  const used = row.seatsUsed ?? 0;
+                  const limit = row.seatsLimit ?? 0;
+                  return limit > 0
+                    ? `${used} / ${limit}`
+                    : `${used} / ${t("platform.unlimited")}`;
+                },
+              },
               {
                 title: t("common.status"),
                 dataIndex: "status",
@@ -381,7 +538,10 @@ function TenantConsole() {
                 render: (_: unknown, row: PlatformTenant) => {
                   if (!row.purgeAfter && !row.purgeStatus) return "—";
                   const when = row.purgeAfter ? formatDateTime(row.purgeAfter) : "";
-                  const label = row.purgeStatus === "pending_delete" ? t("platform.purgePending") : row.purgeStatus;
+                  const label =
+                    row.purgeStatus === "pending_delete"
+                      ? t("platform.purgePending")
+                      : row.purgeStatus;
                   return [label, when].filter(Boolean).join(" ");
                 },
               },
@@ -397,6 +557,11 @@ function TenantConsole() {
                         icon: <CreditCard size={16} />,
                         label: t("platform.subscription"),
                         onClick: () => setSubscriptionTarget(row),
+                      },
+                      {
+                        icon: <Pencil size={16} />,
+                        label: t("common.edit"),
+                        onClick: () => setEditing(row),
                       },
                       {
                         icon: <KeyRound size={16} />,
@@ -442,7 +607,7 @@ function TenantConsole() {
       <FormDrawer
         confirmLoading={saving}
         form={createForm}
-        initialValues={{}}
+        initialValues={{ trial: false, planId: assignablePlans[0]?.id }}
         open={createOpen}
         title={t("platform.createTenant")}
         onClose={() => setCreateOpen(false)}
@@ -451,7 +616,7 @@ function TenantConsole() {
         <Form
           key={createOpen ? "create-open" : "create-closed"}
           form={createForm}
-          initialValues={{}}
+          initialValues={{ trial: false, planId: assignablePlans[0]?.id }}
           layout="vertical"
           preserve={false}
         >
@@ -476,13 +641,91 @@ function TenantConsole() {
           >
             <Input maxLength={128} />
           </ValidatedFormItem>
+          <ValidatedFormItem
+            name="planId"
+            label={t("platform.plan")}
+            placeholderKind="select"
+            tooltip={formFieldTooltip(t("platform.planHint"))}
+            rules={[{ required: true, message: t("platform.planRequired") }]}
+          >
+            <Select
+              options={assignablePlans.map((plan) => ({
+                label: `${plan.name} (${plan.code})`,
+                value: plan.id,
+              }))}
+            />
+          </ValidatedFormItem>
+          <Form.Item
+            name="trial"
+            label={t("platform.startAsTrial")}
+            tooltip={t("platform.startAsTrialHint")}
+            valuePropName="checked"
+          >
+            <Switch />
+          </Form.Item>
+          <Form.Item
+            name="remark"
+            label={t("platform.remark")}
+            rules={[{ max: 500, message: t("platform.remarkTooLong") }]}
+          >
+            <Input.TextArea
+              maxLength={500}
+              placeholder={t("common.inputPlaceholder", { label: t("platform.remark") })}
+              rows={3}
+              showCount
+            />
+          </Form.Item>
+        </Form>
+      </FormDrawer>
+
+      <FormDrawer
+        confirmLoading={saving}
+        form={editForm}
+        initialValues={{ name: editing?.name, remark: editing?.remark ?? "" }}
+        open={!!editing}
+        title={t("platform.editTenant")}
+        onClose={() => setEditing(undefined)}
+        onOk={() => void submitEdit()}
+      >
+        <Form
+          key={editing ? `edit-${editing.id}` : "edit-closed"}
+          form={editForm}
+          initialValues={{ name: editing?.name, remark: editing?.remark ?? "" }}
+          layout="vertical"
+          preserve={false}
+        >
+          <ValidatedFormItem
+            name="name"
+            label={t("common.name")}
+            rules={[
+              { required: true, whitespace: true, message: t("platform.nameRequired") },
+              { max: 128, message: t("platform.nameRequired") },
+            ]}
+          >
+            <Input maxLength={128} />
+          </ValidatedFormItem>
+          <Form.Item
+            name="remark"
+            label={t("platform.remark")}
+            rules={[{ max: 500, message: t("platform.remarkTooLong") }]}
+          >
+            <Input.TextArea
+              maxLength={500}
+              placeholder={t("common.inputPlaceholder", { label: t("platform.remark") })}
+              rows={3}
+              showCount
+            />
+          </Form.Item>
         </Form>
       </FormDrawer>
 
       <FormDrawer
         confirmLoading={saving}
         form={subscriptionForm}
-        initialValues={{ status: "active", planId: plans[0]?.id }}
+        initialValues={{
+          status: subscriptionTarget?.subscriptionStatus || "active",
+          planId: subscriptionTarget?.planId || plans[0]?.id,
+        }}
         open={!!subscriptionTarget}
         title={t("platform.subscriptionFor", { name: subscriptionTarget?.name ?? "" })}
         onClose={() => setSubscriptionTarget(undefined)}
@@ -493,7 +736,10 @@ function TenantConsole() {
           form={subscriptionForm}
           layout="vertical"
           preserve={false}
-          initialValues={{ status: "active", planId: plans[0]?.id }}
+          initialValues={{
+            status: subscriptionTarget?.subscriptionStatus || "active",
+            planId: subscriptionTarget?.planId || plans[0]?.id,
+          }}
         >
           <ValidatedFormItem
             name="planId"

@@ -219,8 +219,7 @@ func (r *AuthRepository) CreateUser(ctx context.Context, input SaveUserInput) (u
 		return 0, err
 	}
 	if tenantID != 0 {
-		if err := addTenantMember(txCtx, tx, tenantID, uint64(userID), input.DepartmentID,
-			ctxkey.PlatformOperatorFrom(ctx)); err != nil {
+		if err := addTenantMember(txCtx, tx, tenantID, uint64(userID), input.DepartmentID); err != nil {
 			return 0, err
 		}
 	}
@@ -232,18 +231,17 @@ func (r *AuthRepository) CreateUser(ctx context.Context, input SaveUserInput) (u
 
 // addTenantMember links a global account to one tenant. It is idempotent so a
 // retried create cannot fail on the (tenant_id, user_id) primary key.
-func addTenantMember(ctx context.Context, tx *Tx, tenantID, userID uint64, departmentID *uint64, platformOperator bool) error {
+func addTenantMember(ctx context.Context, tx *Tx, tenantID, userID uint64, departmentID *uint64) error {
 	_, err := tx.ExecContext(ctx, `
-INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, is_platform_operator, status,
+INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, status,
   created_by, updated_by)
-VALUES ($1, $2, $3, FALSE, $4, 1, $5, $5)
+VALUES ($1, $2, $3, FALSE, 1, $4, $4)
 ON CONFLICT (tenant_id, user_id) DO UPDATE
 SET department_id = EXCLUDED.department_id,
-    is_platform_operator = EXCLUDED.is_platform_operator,
     status = 1,
     updated_at = NOW(),
     updated_by = EXCLUDED.updated_by`,
-		tenantID, userID, ptrUint64Null(departmentID), platformOperator, actorID(ctx))
+		tenantID, userID, ptrUint64Null(departmentID), actorID(ctx))
 	return err
 }
 

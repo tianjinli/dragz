@@ -1714,21 +1714,25 @@ button.breadcrumb-plain-link:hover {
 .role-grant-tree-actions {
   margin-bottom: 4px;
 }
-.role-grant-tree {
+.role-grant-tree,
+.menu-bound-tree {
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
 }
-.role-grant-tree .ant-tree {
+.role-grant-tree .ant-tree,
+.menu-bound-tree .ant-tree {
   background: transparent;
 }
-.role-grant-tree-title {
+.role-grant-tree-title,
+.menu-bound-tree-title {
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
-.role-grant-tree-title > svg {
+.role-grant-tree-title > svg,
+.menu-bound-tree-title > svg {
   width: 16px;
   height: 16px;
   color: var(--muted);

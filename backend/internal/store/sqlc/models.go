@@ -169,6 +169,7 @@ type SysJobLog struct {
 
 type SysLoginLog struct {
 	ID            int64         `json:"id"`
+	TenantID      uint64        `json:"tenant_id"`
 	UserID        sql.NullInt64 `json:"user_id"`
 	Username      string        `json:"username"`
 	LoginMethod   string        `json:"login_method"`
@@ -202,6 +203,7 @@ type SysMenu struct {
 	Method    string       `json:"method"`
 	Path      string       `json:"path"`
 	Managed   int16        `json:"managed"`
+	Scope     string       `json:"scope"`
 	CreatedAt time.Time    `json:"created_at"`
 	CreatedBy uint64       `json:"created_by"`
 	UpdatedAt time.Time    `json:"updated_at"`
@@ -328,14 +330,6 @@ type SysPlanVersion struct {
 	Snapshot  json.RawMessage `json:"snapshot"`
 	CreatedBy uint64          `json:"created_by"`
 	CreatedAt time.Time       `json:"created_at"`
-}
-
-type SysPlatformOperator struct {
-	UserID    uint64    `json:"user_id"`
-	GrantedBy uint64    `json:"granted_by"`
-	Note      string    `json:"note"`
-	CreatedAt time.Time `json:"created_at"`
-	CreatedBy uint64    `json:"created_by"`
 }
 
 type SysPlugin struct {
@@ -530,16 +524,15 @@ type SysTenantInvite struct {
 }
 
 type SysTenantMember struct {
-	TenantID           uint64        `json:"tenant_id"`
-	UserID             uint64        `json:"user_id"`
-	DepartmentID       sql.NullInt64 `json:"department_id"`
-	IsTenantAdmin      bool          `json:"is_tenant_admin"`
-	IsPlatformOperator bool          `json:"is_platform_operator"`
-	Status             int16         `json:"status"`
-	CreatedAt          time.Time     `json:"created_at"`
-	CreatedBy          uint64        `json:"created_by"`
-	UpdatedAt          time.Time     `json:"updated_at"`
-	UpdatedBy          uint64        `json:"updated_by"`
+	TenantID      uint64        `json:"tenant_id"`
+	UserID        uint64        `json:"user_id"`
+	DepartmentID  sql.NullInt64 `json:"department_id"`
+	IsTenantAdmin bool          `json:"is_tenant_admin"`
+	Status        int16         `json:"status"`
+	CreatedAt     time.Time     `json:"created_at"`
+	CreatedBy     uint64        `json:"created_by"`
+	UpdatedAt     time.Time     `json:"updated_at"`
+	UpdatedBy     uint64        `json:"updated_by"`
 }
 
 type SysTenantQuotum struct {

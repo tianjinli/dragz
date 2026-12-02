@@ -27,14 +27,13 @@ RETURNING id
 `
 
 const upsertBootstrapTenantMemberSQL = `-- name: UpsertTenantMember :exec
-INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, is_platform_operator, status,
+INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, status,
   created_by, updated_by)
 VALUES ($1, $2, $3, $4,
-  $5, $6, $7, $7)
+  $5, $6, $6)
 ON CONFLICT (tenant_id, user_id) DO UPDATE
 SET department_id = EXCLUDED.department_id,
     is_tenant_admin = EXCLUDED.is_tenant_admin,
-    is_platform_operator = EXCLUDED.is_platform_operator,
     status = EXCLUDED.status,
     updated_at = NOW(),
     -- created_by keeps the first writer: an upsert is an edit, not a creation.
@@ -63,7 +62,7 @@ func TestCreateBootstrapAdminLeavesDepartmentUnset(t *testing.T) {
 		WithArgs(uint64(1), uint64(1), uint64(0)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(regexp.QuoteMeta(upsertBootstrapTenantMemberSQL)).
-		WithArgs(uint64(1), uint64(1), sql.NullInt64{}, true, true, int16(1), uint64(0)).
+		WithArgs(uint64(1), uint64(1), sql.NullInt64{}, true, int16(1), uint64(0)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 

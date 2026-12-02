@@ -1519,7 +1519,6 @@ export function ResourceCrudPage({
           <Input
             allowClear
             placeholder={resolvedSearchPlaceholder}
-            prefix={<Search size={16} />}
             value={isStagedSearch ? searchKeyword : keyword}
             onChange={(event) => {
               if (isStagedSearch) setSearchKeyword(event.target.value);

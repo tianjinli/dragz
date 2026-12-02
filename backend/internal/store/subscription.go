@@ -96,7 +96,9 @@ INSERT INTO sys_tenant_subscription (
 RETURNING id`, tenantID, planID, status, versionID, string(snapshot), actorID(ctx)).Scan(&id); err != nil {
 				return err
 			}
-			return applySnapshotQuotas(ctx, tx, tenantID, snapshot)
+			// Quotas follow the live catalogue: a plan edit is meant to reach
+			// its tenants, so there is nothing to protect behind a snapshot.
+			return applyPlanQuotas(ctx, sqlcstore.New(tx), tenantID, planID)
 		}
 		if err != nil {
 			return err
@@ -120,7 +122,7 @@ RETURNING id`, tenantID, planID, status, versionID, string(snapshot), actorID(ct
 			return err
 		}
 		id = open.ID
-		return applySnapshotQuotas(ctx, tx, tenantID, snapshot)
+		return applyPlanQuotas(ctx, sqlcstore.New(tx), tenantID, planID)
 	})
 	return id, err
 }

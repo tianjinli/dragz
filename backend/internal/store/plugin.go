@@ -999,7 +999,11 @@ $$`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_tenant_code ON sys_tenant (code) WHERE deleted_at IS NULL`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_plan_code ON sys_plan (code)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_plan_entitlement ON sys_plan_entitlement (plan_id, entitlement_key)`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS uk_tenant_subscription_active ON sys_tenant_subscription (tenant_id) WHERE status = 'active'`,
+	// One open subscription per tenant. 013 only covered 'active', so a trial
+	// or overdue row could coexist with another and the lifecycle read had to
+	// pick one by ORDER BY id DESC.
+	`DROP INDEX IF EXISTS uk_tenant_subscription_active`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS uk_tenant_subscription_open ON sys_tenant_subscription (tenant_id) WHERE status IN ('trial', 'active', 'overdue')`,
 	`CREATE INDEX IF NOT EXISTS idx_tenant_member_user ON sys_tenant_member (user_id)`,
 	`CREATE INDEX IF NOT EXISTS idx_outbox_pending ON sys_outbox (status, id)`,
 	`CREATE INDEX IF NOT EXISTS idx_tenant_impersonation_open ON sys_tenant_impersonation (tenant_id, actor_user_id) WHERE ended_at IS NULL`,
@@ -1081,7 +1085,7 @@ CROSS JOIN sys_plan p
 WHERE t.id = 1 AND p.code = 'free'
   AND NOT EXISTS (
     SELECT 1 FROM sys_tenant_subscription s
-    WHERE s.tenant_id = t.id AND s.status = 'active'
+    WHERE s.tenant_id = t.id AND s.status IN ('trial', 'active', 'overdue')
   )`,
 	`INSERT INTO sys_tenant_member (
   tenant_id, user_id, department_id, is_tenant_admin, is_platform_operator
@@ -1322,23 +1326,12 @@ SET redirect = '/organization/users', updated_at = NOW()
 WHERE code = 'organization'
   AND deleted_at IS NULL
   AND redirect = '/organization/members'`,
-	// Platform staff directory. Not granted in sys_role_menu: the platform
-	// console is gated by the platform operator flag, not by a role grant.
-	`INSERT INTO sys_menu
-  (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, plugin_id)
-SELECT p.id, 'page', '平台人员', 'platform_operators', 'PlatformOperators', '/platform/operators', '/platform/operators/index', '', 'lucide:user-shield', 74, 1, ''
-FROM sys_menu p
-WHERE p.code = 'platform' AND p.deleted_at IS NULL
-  AND NOT EXISTS (
-    SELECT 1 FROM sys_menu WHERE code = 'platform_operators' AND deleted_at IS NULL
-  )`,
 	`INSERT INTO sys_translation (code, lang, value)
 SELECT v.code, 'en', v.value
 FROM (VALUES
   ('menu.platform', 'Platform'),
   ('menu.platform_tenants', 'Tenants'),
   ('menu.platform_plans', 'Plans'),
-  ('menu.platform_operators', 'Platform Staff'),
   ('menu.system_member', 'Members')
 ) AS v(code, value)
 WHERE NOT EXISTS (
@@ -1752,6 +1745,17 @@ var retiredModuleStatements = []string{
 )`,
 	`DELETE FROM sys_menu WHERE code = 'system_cache'`,
 	`DELETE FROM sys_translation WHERE code = 'menu.system_cache'`,
+	// 平台人员 (removed 2026-12-03). The platform console is gated by the super
+	// administrator flag alone now, so the staff directory, the membership flag
+	// and the page are gone. The drops live here, not only in the migration,
+	// because migrations never run against an existing data directory.
+	`DELETE FROM sys_role_menu WHERE menu_id IN (
+	  SELECT id FROM sys_menu WHERE code = 'platform_operators'
+	)`,
+	`DELETE FROM sys_menu WHERE code = 'platform_operators'`,
+	`DELETE FROM sys_translation WHERE code = 'menu.platform_operators'`,
+	`DROP TABLE IF EXISTS sys_platform_operator`,
+	`ALTER TABLE sys_tenant_member DROP COLUMN IF EXISTS is_platform_operator`,
 }
 
 // seedStatements are idempotent DML. They run after bootstrap, under the same
@@ -1949,6 +1953,204 @@ WHERE NOT EXISTS (
   SELECT 1 FROM sys_translation t
   WHERE t.code = v.code AND t.lang = 'en'
 )`,
+	// ---------------------------------------------------------------------
+	// 055_plan_menus_subscription_constraints
+	// ---------------------------------------------------------------------
+	// A plan owns its menus, a seat limit and a storage limit. The menu set is
+	// the tenant's upper bound, read on every request so a catalogue edit takes
+	// effect for existing tenants without a manual upgrade.
+	`CREATE TABLE IF NOT EXISTS sys_plan_menu (
+  plan_id BIGINT NOT NULL,
+  menu_id BIGINT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (plan_id, menu_id)
+)`,
+	`DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_plan_menu_plan') THEN
+    ALTER TABLE sys_plan_menu
+      ADD CONSTRAINT fk_plan_menu_plan
+      FOREIGN KEY (plan_id) REFERENCES sys_plan (id) ON DELETE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_plan_menu_menu') THEN
+    ALTER TABLE sys_plan_menu
+      ADD CONSTRAINT fk_plan_menu_menu
+      FOREIGN KEY (menu_id) REFERENCES sys_menu (id) ON DELETE CASCADE;
+  END IF;
+END
+$$`,
+	`CREATE INDEX IF NOT EXISTS idx_plan_menu_menu ON sys_plan_menu (menu_id)`,
+	// The free plan keeps the pages the tenant_admin role had hard coded, so no
+	// live tenant loses access when this table replaces that list.
+	`INSERT INTO sys_plan_menu (plan_id, menu_id)
+SELECT p.id, m.id
+FROM sys_plan p
+CROSS JOIN sys_menu m
+WHERE p.code = 'free'
+  AND m.deleted_at IS NULL
+  AND m.code = ANY(ARRAY[
+    'dashboard', 'system_member', 'system_department', 'system_position',
+    'system_role', 'system_config', 'system_notice', 'system_file',
+    'system_online', 'system_login_log', 'system_operation_log'
+  ])
+ON CONFLICT (plan_id, menu_id) DO NOTHING`,
+	`INSERT INTO sys_plan_entitlement (plan_id, entitlement_key, entitlement_value)
+SELECT p.id, 'quota.storage_bytes', '10737418240'
+FROM sys_plan p
+WHERE p.code = 'free'
+  AND NOT EXISTS (
+    SELECT 1 FROM sys_plan_entitlement e
+    WHERE e.plan_id = p.id AND e.entitlement_key = 'quota.storage_bytes'
+  )`,
+	// Quota rows were never written for tenants provisioned before this
+	// existed, which silently disabled both limits.
+	`INSERT INTO sys_tenant_quota (tenant_id, quota_key, limit_value, used_value)
+SELECT s.tenant_id,
+       substring(e.entitlement_key FROM 7),
+       e.entitlement_value::bigint,
+       0
+FROM sys_tenant_subscription s
+INNER JOIN sys_plan_entitlement e ON e.plan_id = s.plan_id
+WHERE s.status IN ('trial', 'active', 'overdue')
+  AND e.entitlement_key LIKE 'quota.%'
+  AND e.entitlement_value ~ '^[0-9]+$'
+  AND substring(e.entitlement_key FROM 7) <> ''
+ON CONFLICT (tenant_id, quota_key) DO UPDATE
+SET limit_value = EXCLUDED.limit_value, updated_at = NOW()`,
+	`UPDATE sys_tenant_quota q
+SET used_value = f.total, updated_at = NOW()
+FROM (
+  SELECT tenant_id, COALESCE(SUM(size), 0) AS total
+  FROM sys_file
+  WHERE deleted_at IS NULL AND status = 'ready'
+  GROUP BY tenant_id
+) f
+WHERE q.quota_key = 'storage_bytes'
+  AND q.tenant_id = f.tenant_id
+  AND q.used_value = 0
+  AND f.total > 0`,
+	// Seats: the member count is the source of truth. Runs after the quota
+	// rows above so a freshly materialised row starts aligned.
+	`UPDATE sys_tenant_quota q
+SET used_value = m.total, updated_at = NOW()
+FROM (
+  SELECT tenant_id, COUNT(*) AS total
+  FROM sys_tenant_member
+  WHERE status = 1
+  GROUP BY tenant_id
+) m
+WHERE q.quota_key = 'seats'
+  AND q.tenant_id = m.tenant_id
+  AND q.used_value <> m.total`,
+	`DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_subscription_tenant') THEN
+    ALTER TABLE sys_tenant_subscription
+      ADD CONSTRAINT fk_subscription_tenant
+      FOREIGN KEY (tenant_id) REFERENCES sys_tenant (id);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_subscription_plan') THEN
+    ALTER TABLE sys_tenant_subscription
+      ADD CONSTRAINT fk_subscription_plan
+      FOREIGN KEY (plan_id) REFERENCES sys_plan (id);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_subscription_status') THEN
+    ALTER TABLE sys_tenant_subscription
+      ADD CONSTRAINT ck_subscription_status
+      CHECK (status IN ('trial', 'active', 'overdue', 'cancelled'));
+  END IF;
+END
+$$`,
+
+	// ---------------------------------------------------------------------
+	// 056_login_log_tenant
+	// ---------------------------------------------------------------------
+	// A login attempt belongs to a tenant. tenant_id 0 is "unattributed": the
+	// username matched no account, so no tenant can own the row. Deliberately
+	// no app_fill_tenant_id trigger — login runs before a tenant session
+	// exists, and an explicit 0 must not be mistaken for "fill me in".
+	`ALTER TABLE sys_login_log ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 0`,
+	`UPDATE sys_login_log l
+SET tenant_id = m.tenant_id
+FROM (
+  SELECT user_id, MIN(tenant_id) AS tenant_id
+  FROM sys_tenant_member
+  WHERE status = 1
+  GROUP BY user_id
+  HAVING COUNT(*) = 1
+) m
+WHERE l.tenant_id = 0
+  AND l.user_id IS NOT NULL
+  AND l.user_id = m.user_id`,
+	`UPDATE sys_login_log l
+SET tenant_id = m.tenant_id
+FROM sys_user u
+JOIN (
+  SELECT user_id, MIN(tenant_id) AS tenant_id
+  FROM sys_tenant_member
+  WHERE status = 1
+  GROUP BY user_id
+  HAVING COUNT(*) = 1
+) m ON m.user_id = u.id
+WHERE l.tenant_id = 0
+  AND l.user_id IS NULL
+  AND u.deleted_at IS NULL
+  AND u.username = l.username`,
+	`CREATE INDEX IF NOT EXISTS idx_login_log_tenant_created
+  ON sys_login_log (tenant_id, created_at DESC, id DESC)`,
+	`ALTER TABLE sys_login_log ENABLE ROW LEVEL SECURITY`,
+	`ALTER TABLE sys_login_log FORCE ROW LEVEL SECURITY`,
+	`DROP POLICY IF EXISTS tenant_isolation ON sys_login_log`,
+	`CREATE POLICY tenant_isolation ON sys_login_log
+  USING (app_rls_bypass() OR tenant_id = app_current_tenant_id())
+  WITH CHECK (app_rls_bypass() OR tenant_id = app_current_tenant_id())`,
+
+	// ---------------------------------------------------------------------
+	// 057_menu_scope
+	// ---------------------------------------------------------------------
+	// 'tenant' is the only scope a plan may bind. Defaulting to 'platform'
+	// keeps a newly declared menu from becoming tenant-visible by accident.
+	`ALTER TABLE sys_menu ADD COLUMN IF NOT EXISTS scope VARCHAR(16) NOT NULL DEFAULT 'platform'`,
+	`DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_menu_scope') THEN
+    ALTER TABLE sys_menu
+      ADD CONSTRAINT ck_menu_scope CHECK (scope IN ('platform', 'tenant'));
+  END IF;
+END
+$$`,
+	`UPDATE sys_menu
+SET scope = 'tenant'
+WHERE deleted_at IS NULL
+  AND (
+    id IN (SELECT menu_id FROM sys_plan_menu)
+    OR code = ANY(ARRAY[
+      'dashboard', 'system_member', 'system_department', 'system_position',
+      'system_role', 'system_config', 'system_notice', 'system_file',
+      'system_online', 'system_login_log', 'system_operation_log'
+    ])
+  )`,
+	`CREATE OR REPLACE FUNCTION app_check_plan_menu_scope() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM sys_menu m
+    WHERE m.id = NEW.menu_id
+      AND m.deleted_at IS NULL
+      AND m.type <> 'button'
+      AND m.scope = 'tenant'
+  ) THEN
+    RAISE EXCEPTION 'menu % is not tenant-selectable', NEW.menu_id
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END
+$$`,
+	`DROP TRIGGER IF EXISTS trg_plan_menu_scope ON sys_plan_menu`,
+	`CREATE TRIGGER trg_plan_menu_scope
+  BEFORE INSERT OR UPDATE ON sys_plan_menu
+  FOR EACH ROW EXECUTE FUNCTION app_check_plan_menu_scope()`,
+
 	// migrations/001_system_init.sql seeds rows with EXPLICIT ids, which leaves
 	// the owning sequence at its initial value. The first row created through
 	// the UI then asks for id 1 again and dies with
@@ -2062,6 +2264,10 @@ var requiredConstraints = []string{
 	"fk_file_reference_file_tenant",
 	"fk_notice_read_notice_tenant",
 	"fk_job_log_job",
+	"fk_subscription_tenant",
+	"fk_subscription_plan",
+	"fk_plan_menu_plan",
+	"fk_plan_menu_menu",
 }
 
 func assertSchemaConstraints(ctx context.Context, conn *sql.Conn) error {

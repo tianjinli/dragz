@@ -19,7 +19,7 @@ WHERE dict_type_id = $1 AND is_default = TRUE AND deleted_at IS NULL
 // Step one of the two-step default switch (see uk_dict_item_default): drop
 // every default flag in the type before the new one is written, so the
 // immediate partial unique index is never tripped mid-statement. Runs in the
-// caller's transaction; row-level security scopes it to the caller's tenant.
+// caller's transaction; dictionaries are global, so no tenant filter applies.
 func (q *Queries) ClearDictionaryDefault(ctx context.Context, dictTypeID uint64) (int64, error) {
 	result, err := q.db.ExecContext(ctx, clearDictionaryDefault, dictTypeID)
 	if err != nil {
@@ -134,6 +134,39 @@ func (q *Queries) GetDictionaryItemByID(ctx context.Context, id int64) (GetDicti
 	return i, err
 }
 
+const getDictionaryTypeByCode = `-- name: GetDictionaryTypeByCode :one
+SELECT id, code, name, display_type, status, is_system, remark
+FROM sys_dict_type
+WHERE code = $1 AND status = 1 AND deleted_at IS NULL
+`
+
+type GetDictionaryTypeByCodeRow struct {
+	ID          int64  `json:"id"`
+	Code        string `json:"code"`
+	Name        string `json:"name"`
+	DisplayType string `json:"display_type"`
+	Status      int16  `json:"status"`
+	IsSystem    bool   `json:"is_system"`
+	Remark      string `json:"remark"`
+}
+
+// Business pages read a dictionary by code (no dict permission), and the type's
+// display_type decides which control the value is rendered with.
+func (q *Queries) GetDictionaryTypeByCode(ctx context.Context, code string) (GetDictionaryTypeByCodeRow, error) {
+	row := q.db.QueryRowContext(ctx, getDictionaryTypeByCode, code)
+	var i GetDictionaryTypeByCodeRow
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Name,
+		&i.DisplayType,
+		&i.Status,
+		&i.IsSystem,
+		&i.Remark,
+	)
+	return i, err
+}
+
 const getDictionaryTypeByID = `-- name: GetDictionaryTypeByID :one
 SELECT id, code, name, display_type, status, is_system, remark
 FROM sys_dict_type
@@ -194,27 +227,6 @@ func (q *Queries) GetDictionaryTypeIDByCode(ctx context.Context, code string) (i
 	var id int64
 	err := row.Scan(&id)
 	return id, err
-}
-
-const getDictionaryTypeByCode = `-- name: GetDictionaryTypeByCode :one
-SELECT id, code, name, display_type, status, is_system, remark
-FROM sys_dict_type
-WHERE code = $1 AND status = 1 AND deleted_at IS NULL
-`
-
-func (q *Queries) GetDictionaryTypeByCode(ctx context.Context, code string) (GetDictionaryTypeByIDRow, error) {
-	row := q.db.QueryRowContext(ctx, getDictionaryTypeByCode, code)
-	var i GetDictionaryTypeByIDRow
-	err := row.Scan(
-		&i.ID,
-		&i.Code,
-		&i.Name,
-		&i.DisplayType,
-		&i.Status,
-		&i.IsSystem,
-		&i.Remark,
-	)
-	return i, err
 }
 
 const listDictionaryItems = `-- name: ListDictionaryItems :many

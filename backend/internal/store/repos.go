@@ -15,8 +15,8 @@ type AuthStore interface {
 	FindUserByUsername(ctx context.Context, username string) (User, error)
 	FindUserByID(ctx context.Context, userID uint64) (User, error)
 	LoginSecuritySettings(ctx context.Context) (LoginSecuritySettings, error)
-	RecordLoginFailure(ctx context.Context, username, ip, userAgent, reason string, lockUntil *time.Time) error
-	RecordLoginSuccess(ctx context.Context, userID uint64, username, ip, userAgent string) error
+	RecordLoginFailure(ctx context.Context, tenantID uint64, username, ip, userAgent, reason string, lockUntil *time.Time) error
+	RecordLoginSuccess(ctx context.Context, userID, tenantID uint64, username, ip, userAgent string) error
 	ClearLoginFailures(ctx context.Context, userID uint64) error
 	SaveRefreshToken(ctx context.Context, userID, tenantID uint64, tokenHash, familyID, deviceID, deviceName, ip, userAgent string, expiresAt time.Time) (uint64, error)
 	FindRefreshSession(ctx context.Context, tokenHash string) (RefreshSession, error)

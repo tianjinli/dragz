@@ -150,8 +150,7 @@ func (q *Queries) EnsureTenantQuota(ctx context.Context, arg EnsureTenantQuotaPa
 }
 
 const firstTenantForUser = `-- name: FirstTenantForUser :one
-SELECT t.id, t.code, t.name,
-  EXISTS (SELECT 1 FROM sys_platform_operator po WHERE po.user_id = m.user_id) AS is_platform_operator
+SELECT t.id, t.code, t.name
 FROM sys_tenant_member m
 INNER JOIN sys_tenant t ON t.id = m.tenant_id
 WHERE m.user_id = $1
@@ -163,47 +162,16 @@ LIMIT 1
 `
 
 type FirstTenantForUserRow struct {
-	ID                 int64  `json:"id"`
-	Code               string `json:"code"`
-	Name               string `json:"name"`
-	IsPlatformOperator bool   `json:"is_platform_operator"`
+	ID   int64  `json:"id"`
+	Code string `json:"code"`
+	Name string `json:"name"`
 }
 
 func (q *Queries) FirstTenantForUser(ctx context.Context, userID uint64) (FirstTenantForUserRow, error) {
 	row := q.db.QueryRowContext(ctx, firstTenantForUser, userID)
 	var i FirstTenantForUserRow
-	err := row.Scan(
-		&i.ID,
-		&i.Code,
-		&i.Name,
-		&i.IsPlatformOperator,
-	)
+	err := row.Scan(&i.ID, &i.Code, &i.Name)
 	return i, err
-}
-
-const getPlanEntitlementForTenant = `-- name: GetPlanEntitlementForTenant :one
-SELECT pe.entitlement_value
-FROM sys_tenant_subscription s
-INNER JOIN sys_plan_entitlement pe ON pe.plan_id = s.plan_id
-WHERE s.tenant_id = $1
-  AND s.status IN ('active', 'trial', 'overdue')
-  AND pe.entitlement_key = $2
-ORDER BY s.id DESC
-LIMIT 1
-`
-
-type GetPlanEntitlementForTenantParams struct {
-	TenantID   uint64 `json:"tenant_id"`
-	FeatureKey string `json:"feature_key"`
-}
-
-// Active, trial, or overdue (grace) subscription → plan catalog value.
-// Cancelled rows are excluded.
-func (q *Queries) GetPlanEntitlementForTenant(ctx context.Context, arg GetPlanEntitlementForTenantParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, getPlanEntitlementForTenant, arg.TenantID, arg.FeatureKey)
-	var entitlement_value string
-	err := row.Scan(&entitlement_value)
-	return entitlement_value, err
 }
 
 const getPlanIDByCode = `-- name: GetPlanIDByCode :one
@@ -218,7 +186,7 @@ func (q *Queries) GetPlanIDByCode(ctx context.Context, code string) (int64, erro
 }
 
 const getTenantMember = `-- name: GetTenantMember :one
-SELECT m.user_id, m.department_id, m.is_tenant_admin, m.is_platform_operator,
+SELECT m.user_id, m.department_id, m.is_tenant_admin,
        m.status, m.created_at, u.username, u.display_name, u.email, u.mobile
 FROM sys_tenant_member m
 INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
@@ -231,16 +199,15 @@ type GetTenantMemberParams struct {
 }
 
 type GetTenantMemberRow struct {
-	UserID             uint64        `json:"user_id"`
-	DepartmentID       sql.NullInt64 `json:"department_id"`
-	IsTenantAdmin      bool          `json:"is_tenant_admin"`
-	IsPlatformOperator bool          `json:"is_platform_operator"`
-	Status             int16         `json:"status"`
-	CreatedAt          time.Time     `json:"created_at"`
-	Username           string        `json:"username"`
-	DisplayName        string        `json:"display_name"`
-	Email              string        `json:"email"`
-	Mobile             string        `json:"mobile"`
+	UserID        uint64        `json:"user_id"`
+	DepartmentID  sql.NullInt64 `json:"department_id"`
+	IsTenantAdmin bool          `json:"is_tenant_admin"`
+	Status        int16         `json:"status"`
+	CreatedAt     time.Time     `json:"created_at"`
+	Username      string        `json:"username"`
+	DisplayName   string        `json:"display_name"`
+	Email         string        `json:"email"`
+	Mobile        string        `json:"mobile"`
 }
 
 func (q *Queries) GetTenantMember(ctx context.Context, arg GetTenantMemberParams) (GetTenantMemberRow, error) {
@@ -250,7 +217,6 @@ func (q *Queries) GetTenantMember(ctx context.Context, arg GetTenantMemberParams
 		&i.UserID,
 		&i.DepartmentID,
 		&i.IsTenantAdmin,
-		&i.IsPlatformOperator,
 		&i.Status,
 		&i.CreatedAt,
 		&i.Username,
@@ -262,8 +228,7 @@ func (q *Queries) GetTenantMember(ctx context.Context, arg GetTenantMemberParams
 }
 
 const getTenantMembership = `-- name: GetTenantMembership :one
-SELECT t.id, t.code, t.name,
-  EXISTS (SELECT 1 FROM sys_platform_operator po WHERE po.user_id = m.user_id) AS is_platform_operator
+SELECT t.id, t.code, t.name
 FROM sys_tenant_member m
 INNER JOIN sys_tenant t ON t.id = m.tenant_id
 WHERE m.user_id = $1
@@ -279,21 +244,15 @@ type GetTenantMembershipParams struct {
 }
 
 type GetTenantMembershipRow struct {
-	ID                 int64  `json:"id"`
-	Code               string `json:"code"`
-	Name               string `json:"name"`
-	IsPlatformOperator bool   `json:"is_platform_operator"`
+	ID   int64  `json:"id"`
+	Code string `json:"code"`
+	Name string `json:"name"`
 }
 
 func (q *Queries) GetTenantMembership(ctx context.Context, arg GetTenantMembershipParams) (GetTenantMembershipRow, error) {
 	row := q.db.QueryRowContext(ctx, getTenantMembership, arg.UserID, arg.TenantID)
 	var i GetTenantMembershipRow
-	err := row.Scan(
-		&i.ID,
-		&i.Code,
-		&i.Name,
-		&i.IsPlatformOperator,
-	)
+	err := row.Scan(&i.ID, &i.Code, &i.Name)
 	return i, err
 }
 
@@ -439,7 +398,7 @@ func (q *Queries) ListPlanQuotaEntitlements(ctx context.Context, planID uint64) 
 }
 
 const listTenantMembers = `-- name: ListTenantMembers :many
-SELECT m.user_id, m.department_id, m.is_tenant_admin, m.is_platform_operator,
+SELECT m.user_id, m.department_id, m.is_tenant_admin,
        m.status, m.created_at, u.username, u.display_name, u.email, u.mobile
 FROM sys_tenant_member m
 INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
@@ -448,16 +407,15 @@ ORDER BY m.created_at, m.user_id
 `
 
 type ListTenantMembersRow struct {
-	UserID             uint64        `json:"user_id"`
-	DepartmentID       sql.NullInt64 `json:"department_id"`
-	IsTenantAdmin      bool          `json:"is_tenant_admin"`
-	IsPlatformOperator bool          `json:"is_platform_operator"`
-	Status             int16         `json:"status"`
-	CreatedAt          time.Time     `json:"created_at"`
-	Username           string        `json:"username"`
-	DisplayName        string        `json:"display_name"`
-	Email              string        `json:"email"`
-	Mobile             string        `json:"mobile"`
+	UserID        uint64        `json:"user_id"`
+	DepartmentID  sql.NullInt64 `json:"department_id"`
+	IsTenantAdmin bool          `json:"is_tenant_admin"`
+	Status        int16         `json:"status"`
+	CreatedAt     time.Time     `json:"created_at"`
+	Username      string        `json:"username"`
+	DisplayName   string        `json:"display_name"`
+	Email         string        `json:"email"`
+	Mobile        string        `json:"mobile"`
 }
 
 func (q *Queries) ListTenantMembers(ctx context.Context, tenantID uint64) ([]ListTenantMembersRow, error) {
@@ -473,7 +431,6 @@ func (q *Queries) ListTenantMembers(ctx context.Context, tenantID uint64) ([]Lis
 			&i.UserID,
 			&i.DepartmentID,
 			&i.IsTenantAdmin,
-			&i.IsPlatformOperator,
 			&i.Status,
 			&i.CreatedAt,
 			&i.Username,
@@ -495,8 +452,7 @@ func (q *Queries) ListTenantMembers(ctx context.Context, tenantID uint64) ([]Lis
 }
 
 const listTenantsForUser = `-- name: ListTenantsForUser :many
-SELECT t.id, t.code, t.name,
-  EXISTS (SELECT 1 FROM sys_platform_operator po WHERE po.user_id = m.user_id) AS is_platform_operator
+SELECT t.id, t.code, t.name
 FROM sys_tenant_member m
 INNER JOIN sys_tenant t ON t.id = m.tenant_id
 WHERE m.user_id = $1
@@ -507,10 +463,9 @@ ORDER BY t.id
 `
 
 type ListTenantsForUserRow struct {
-	ID                 int64  `json:"id"`
-	Code               string `json:"code"`
-	Name               string `json:"name"`
-	IsPlatformOperator bool   `json:"is_platform_operator"`
+	ID   int64  `json:"id"`
+	Code string `json:"code"`
+	Name string `json:"name"`
 }
 
 func (q *Queries) ListTenantsForUser(ctx context.Context, userID uint64) ([]ListTenantsForUserRow, error) {
@@ -522,12 +477,7 @@ func (q *Queries) ListTenantsForUser(ctx context.Context, userID uint64) ([]List
 	items := []ListTenantsForUserRow{}
 	for rows.Next() {
 		var i ListTenantsForUserRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Code,
-			&i.Name,
-			&i.IsPlatformOperator,
-		); err != nil {
+		if err := rows.Scan(&i.ID, &i.Code, &i.Name); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -696,14 +646,13 @@ func (q *Queries) UpdateTenantMemberDepartment(ctx context.Context, arg UpdateTe
 }
 
 const upsertTenantMember = `-- name: UpsertTenantMember :exec
-INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, is_platform_operator, status,
+INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, status,
   created_by, updated_by)
 VALUES ($1, $2, $3, $4,
-  $5, $6, $7, $7)
+  $5, $6, $6)
 ON CONFLICT (tenant_id, user_id) DO UPDATE
 SET department_id = EXCLUDED.department_id,
     is_tenant_admin = EXCLUDED.is_tenant_admin,
-    is_platform_operator = EXCLUDED.is_platform_operator,
     status = EXCLUDED.status,
     updated_at = NOW(),
     -- created_by keeps the first writer: an upsert is an edit, not a creation.
@@ -711,13 +660,12 @@ SET department_id = EXCLUDED.department_id,
 `
 
 type UpsertTenantMemberParams struct {
-	TenantID           uint64        `json:"tenant_id"`
-	UserID             uint64        `json:"user_id"`
-	DepartmentID       sql.NullInt64 `json:"department_id"`
-	IsTenantAdmin      bool          `json:"is_tenant_admin"`
-	IsPlatformOperator bool          `json:"is_platform_operator"`
-	Status             int16         `json:"status"`
-	Actor              uint64        `json:"actor"`
+	TenantID      uint64        `json:"tenant_id"`
+	UserID        uint64        `json:"user_id"`
+	DepartmentID  sql.NullInt64 `json:"department_id"`
+	IsTenantAdmin bool          `json:"is_tenant_admin"`
+	Status        int16         `json:"status"`
+	Actor         uint64        `json:"actor"`
 }
 
 func (q *Queries) UpsertTenantMember(ctx context.Context, arg UpsertTenantMemberParams) error {
@@ -726,7 +674,6 @@ func (q *Queries) UpsertTenantMember(ctx context.Context, arg UpsertTenantMember
 		arg.UserID,
 		arg.DepartmentID,
 		arg.IsTenantAdmin,
-		arg.IsPlatformOperator,
 		arg.Status,
 		arg.Actor,
 	)

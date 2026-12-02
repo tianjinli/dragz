@@ -81,7 +81,6 @@ export interface Member {
   mobile: string;
   departmentId?: number | null;
   isTenantAdmin: boolean;
-  isPlatformOperator: boolean;
   status: number;
   roleCodes: string[];
   createdAt: string;
@@ -92,16 +91,6 @@ export interface MemberUpdate {
   isTenantAdmin?: boolean;
   departmentId?: number | null;
   roleIds?: number[];
-}
-
-export interface PlatformOperator {
-  userId: number;
-  username: string;
-  displayName: string;
-  email: string;
-  grantedBy?: number | null;
-  note: string;
-  createdAt: string;
 }
 
 export interface AcceptInviteResult {
@@ -130,13 +119,6 @@ export const listInvites = () => apiGet<Invite[]>('/tenant/invites');
 export const createInvite = (data: CreateInviteInput) => apiPost<CreateInviteResult>('/tenant/invites', data);
 
 export const revokeInvite = (id: number) => apiDelete<{ success: boolean }>(`/tenant/invites/${id}`);
-
-export const listPlatformOperators = () => apiGet<PlatformOperator[]>('/platform/operators');
-
-export const grantPlatformOperator = (userId: number, note: string) =>
-  apiPost<{ success: boolean }>('/platform/operators', { userId, note });
-
-export const revokePlatformOperator = (userId: number) => apiDelete<{ success: boolean }>(`/platform/operators/${userId}`);
 
 /** The accept link an administrator copies out of the invite dialog. */
 export function inviteLink(token: string) {

@@ -13,10 +13,9 @@ import (
 
 // TenantMembership is one tenant a user may act inside.
 type TenantMembership struct {
-	ID               uint64
-	Code             string
-	Name             string
-	PlatformOperator bool
+	ID   uint64
+	Code string
+	Name string
 }
 
 // OutboxEvent is one unpublished row from sys_outbox.
@@ -64,7 +63,7 @@ func (r *TenantRepository) Membership(ctx context.Context, userID, tenantID uint
 		if err != nil {
 			return err
 		}
-		out = membershipFrom(row.ID, row.Code, row.Name, row.IsPlatformOperator)
+		out = membershipFrom(row.ID, row.Code, row.Name)
 		return nil
 	})
 	return out, err
@@ -81,7 +80,7 @@ func (r *TenantRepository) ListForUser(ctx context.Context, userID uint64) ([]Te
 		}
 		items = make([]TenantMembership, 0, len(rows))
 		for _, row := range rows {
-			items = append(items, membershipFrom(row.ID, row.Code, row.Name, row.IsPlatformOperator))
+			items = append(items, membershipFrom(row.ID, row.Code, row.Name))
 		}
 		return nil
 	})
@@ -104,7 +103,7 @@ func (r *TenantRepository) FirstForUser(ctx context.Context, userID uint64) (Ten
 		if err != nil {
 			return err
 		}
-		out = membershipFrom(row.ID, row.Code, row.Name, row.IsPlatformOperator)
+		out = membershipFrom(row.ID, row.Code, row.Name)
 		return nil
 	})
 	return out, err
@@ -294,6 +293,6 @@ func clipRunes(s string, max int) string {
 	return s
 }
 
-func membershipFrom(id int64, code, name string, operator bool) TenantMembership {
-	return TenantMembership{ID: uint64(id), Code: code, Name: name, PlatformOperator: operator}
+func membershipFrom(id int64, code, name string) TenantMembership {
+	return TenantMembership{ID: uint64(id), Code: code, Name: name}
 }

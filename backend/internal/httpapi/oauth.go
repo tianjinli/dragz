@@ -166,7 +166,7 @@ func oauthCallbackHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.token_issue_failed")
 			return
 		}
-		_ = ctx.Auth.RecordOAuthLogin(r.Context(), user.ID, user.Username, loginMethod, clientIP(r), r.UserAgent())
+		_ = ctx.Auth.RecordOAuthLogin(r.Context(), user.ID, tenantID, user.Username, loginMethod, clientIP(r), r.UserAgent())
 		exchangeCode := uuid.NewString()
 		payload, _ := json.Marshal(pairResponse(ctx, pair))
 		if err := ctx.Cache.SetexCtx(r.Context(), "oauth:exchange:"+exchangeCode, string(payload), 60); err != nil {

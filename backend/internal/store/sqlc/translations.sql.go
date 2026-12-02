@@ -1071,7 +1071,9 @@ type UpsertTranslationIfAbsentParams struct {
 }
 
 // Seed-time insert only: an administrator-edited translation must never be
-// clobbered by the compiled-in default.
+// clobbered by the compiled-in default. A code the operator deleted from the
+// page carries a tombstone; seeding it again would resurrect a row the list
+// deliberately hides, so the seed leaves those alone.
 func (q *Queries) UpsertTranslationIfAbsent(ctx context.Context, arg UpsertTranslationIfAbsentParams) error {
 	_, err := q.db.ExecContext(ctx, upsertTranslationIfAbsent, arg.Code, arg.Lang, arg.Value)
 	return err

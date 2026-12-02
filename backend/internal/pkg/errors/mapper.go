@@ -32,8 +32,16 @@ func MapRBAC(err error, subjectKey string) HTTPError {
 	if errors.Is(err, store.ErrMenuParentInvalid) {
 		return HTTPError{Status: http.StatusBadRequest, Code: CodeValidation, Message: "errors.menu_parent_invalid"}
 	}
+	if errors.Is(err, store.ErrMenuScopeInvalid) {
+		return HTTPError{Status: http.StatusBadRequest, Code: CodeValidation, Message: "errors.menu_scope_invalid"}
+	}
 	if errors.Is(err, store.ErrMenuButtonManaged) {
 		return HTTPError{Status: http.StatusConflict, Code: CodeProtected, Message: "errors.menu_button_managed"}
+	}
+	// A grant outside the tenant's plan is refused, not trimmed: the caller
+	// asked to save something the plan does not include.
+	if errors.Is(err, store.ErrMenuOutOfPlanBound) {
+		return HTTPError{Status: http.StatusConflict, Code: CodeConflict, Message: "errors.rbac.menu_out_of_bound"}
 	}
 	if errors.Is(err, store.ErrProtected) || errors.Is(err, store.ErrInUse) ||
 		errors.Is(err, store.ErrHasChildren) || errors.Is(err, store.ErrHasDescendant) ||
@@ -54,6 +62,11 @@ func MapUserSave(err error) HTTPError {
 	}
 	if errors.Is(err, store.ErrUserProtected) || errors.Is(err, store.ErrNotFound) {
 		return HTTPError{Status: http.StatusConflict, Code: CodeConflict, Message: "errors.user.protected"}
+	}
+	// Seats are enforced on create; a plan limit is a conflict, not a server
+	// fault, and the client needs to say which limit was hit.
+	if errors.Is(err, store.ErrQuotaExceeded) {
+		return HTTPError{Status: http.StatusConflict, Code: CodeConflict, Message: "errors.quota_exceeded"}
 	}
 	return HTTPError{Status: http.StatusInternalServerError, Code: CodeInternal, Message: "errors.user.save_failed"}
 }

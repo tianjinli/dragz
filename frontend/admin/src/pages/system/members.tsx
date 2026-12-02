@@ -283,10 +283,10 @@ export function MemberPage() {
                   title: t('system.members.tenantAdmin'),
                   dataIndex: 'isTenantAdmin',
                   width: 130,
-                  render: (value: boolean, row: Member) =>
+                  render: (value: boolean) =>
                     value ? (
                       <Tag color="gold" icon={<ShieldCheck size={12} />}>
-                        {row.isPlatformOperator ? t('system.members.operatorAdmin') : t('common.yes')}
+                        {t('common.yes')}
                       </Tag>
                     ) : (
                       '—'

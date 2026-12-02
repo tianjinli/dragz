@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	sqlcstore "dragz-admin/backend/internal/store/sqlc"
 )
 
 // This file is the tenant lifecycle: self-service signup, invitations,
@@ -109,7 +111,6 @@ type Member struct {
 	Mobile        string    `json:"mobile"`
 	DepartmentID  *uint64   `json:"departmentId,omitempty"`
 	IsTenantAdmin bool      `json:"isTenantAdmin"`
-	IsOperator    bool      `json:"isPlatformOperator"`
 	Status        int16     `json:"status"`
 	RoleCodes     []string  `json:"roleCodes"`
 	CreatedAt     time.Time `json:"createdAt"`
@@ -154,7 +155,7 @@ VALUES ($1, $2, 1, $3)
 RETURNING id`, code, name, SlugFromCode(code)).Scan(&out.TenantID); err != nil {
 			return wrapDuplicate(err)
 		}
-		provision, err := provisionTenant(ctx, tx, out.TenantID, in.PlanCode)
+		provision, err := provisionTenant(ctx, tx, out.TenantID, ProvisionPlan{Code: in.PlanCode, Trial: true})
 		if err != nil {
 			return err
 		}
@@ -190,107 +191,113 @@ WHERE tenant_id = $1 AND quota_key = 'seats'`, out.TenantID)
 // provisionResult is what a fresh tenant needs from provisioning.
 type provisionResult struct {
 	adminRoleID uint64
+	planID      uint64
+}
+
+// ProvisionPlan is how a new tenant is put on a plan.
+//
+// ID wins over Code. Both zero means "the lowest-sorted active plan". Trial
+// starts the subscription in the 14-day trial state instead of active.
+type ProvisionPlan struct {
+	ID    uint64
+	Code  string
+	Trial bool
 }
 
 // provisionTenant seeds a new tenant. It is used by both self-service signup
 // and the platform console: a tenant created by an operator has to be as
 // usable as one created by signup, otherwise the console creates dead tenants.
-func provisionTenant(ctx context.Context, tx *Tx, tenantID uint64, planCode string) (provisionResult, error) {
+func provisionTenant(ctx context.Context, tx *Tx, tenantID uint64, plan ProvisionPlan) (provisionResult, error) {
 	var out provisionResult
-	// Administrator role. Allowlisted menu grants are inserted here rather
+	planID, err := resolveProvisionPlanID(ctx, tx, plan)
+	if err != nil {
+		return out, err
+	}
+	out.planID = planID
+	// Administrator role. Plan-bounded menu grants are inserted here rather
 	// than derived at request time: permissions are role_menu button rows, so
 	// an empty grant set would leave the tenant owner unable to do anything.
-	err := tx.QueryRowContext(ctx, `
+	err = tx.QueryRowContext(ctx, `
 INSERT INTO sys_role (tenant_id, code, name, data_scope, sort, status, is_system, remark)
 VALUES ($1, 'tenant_admin', '租户管理员', 0, 0, 1, TRUE, '租户内置管理员角色')
 RETURNING id`, tenantID).Scan(&out.adminRoleID)
 	if err != nil {
 		return out, err
 	}
-	// Allowlist only: tenant_admin must not inherit platform, menu CRUD, or
-	// user-management pages. Buttons under allowed pages are included via the
-	// recursive grant helper.
-	if err := grantTenantAdminRoleMenus(ctx, tx, tenantID, out.adminRoleID); err != nil {
+	// The plan bound only: tenant_admin must not inherit platform, menu CRUD,
+	// or user-management pages. Buttons under bound pages are included via the
+	// recursive grant helper. planID 0 falls back to the built-in page list.
+	if err := grantTenantAdminRoleMenus(ctx, tx, tenantID, out.adminRoleID, planID); err != nil {
 		return out, err
 	}
-	if err := provisionSubscription(ctx, tx, tenantID, planCode); err != nil {
+	if err := provisionSubscription(ctx, tx, tenantID, planID, plan.Trial); err != nil {
 		return out, err
 	}
 	return out, nil
 }
 
-// provisionSubscription pins a trial subscription to a plan snapshot and
-// materialises the plan's quota rows.
-func provisionSubscription(ctx context.Context, tx *Tx, tenantID uint64, planCode string) error {
-	planID, versionID, snapshot, err := resolvePlanSnapshot(ctx, tx, planCode)
+// resolveProvisionPlanID turns a ProvisionPlan into a plan id. A configured but
+// disabled plan is ErrNotFound: an operator who picked plan 7 must not silently
+// get plan 1. An unknown plan *code* still falls back to the default, because a
+// stale code is a signup link problem, not an operator decision.
+func resolveProvisionPlanID(ctx context.Context, tx *Tx, in ProvisionPlan) (uint64, error) {
+	if in.ID != 0 {
+		var id uint64
+		err := tx.QueryRowContext(ctx, `SELECT id FROM sys_plan WHERE id = $1 AND status = 1`, in.ID).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrNotFound
+		}
+		return id, err
+	}
+	query := `SELECT id FROM sys_plan WHERE status = 1`
+	args := []any{}
+	if code := strings.TrimSpace(in.Code); code != "" {
+		query += ` AND code = $1`
+		args = append(args, code)
+	}
+	query += ` ORDER BY sort, id LIMIT 1`
+	var id uint64
+	err := tx.QueryRowContext(ctx, query, args...).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) && len(args) > 0 {
+		// The requested plan is gone or disabled: fall back to the default plan
+		// so a signup is not lost to a stale plan code.
+		err = tx.QueryRowContext(ctx, `
+SELECT id FROM sys_plan WHERE status = 1 ORDER BY sort, id LIMIT 1`).Scan(&id)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		// The platform has no active plan yet (a fresh database before the seed
+		// runs). The tenant exists; billing starts when a plan is applied.
+		return 0, nil
+	}
+	return id, err
+}
+
+// provisionSubscription opens the tenant's subscription and materialises the
+// plan's quota rows. Quotas come from the live catalogue, not a snapshot: a
+// catalogue edit is meant to reach existing tenants, and a new tenant has no
+// history to protect.
+func provisionSubscription(ctx context.Context, tx *Tx, tenantID, planID uint64, trial bool) error {
+	if planID == 0 {
+		return nil
+	}
+	versionID, snapshot, err := planSnapshotFor(ctx, tx, planID)
 	if err != nil {
 		return err
 	}
-	if planID == 0 {
-		// The platform has no active plan yet (a fresh database before the
-		// seed runs). The tenant exists; billing starts when a plan is applied.
-		return nil
+	status := SubscriptionActive
+	var trialEnds sql.NullTime
+	if trial {
+		status = SubscriptionTrial
+		trialEnds = sql.NullTime{Time: time.Now().Add(14 * 24 * time.Hour), Valid: true}
 	}
-	trialEnds := time.Now().Add(14 * 24 * time.Hour)
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO sys_tenant_subscription
   (tenant_id, plan_id, status, trial_ends_at, plan_version_id, plan_snapshot)
-VALUES ($1, $2, 'trial', $3, $4, $5::jsonb)`,
-		tenantID, planID, trialEnds, nullUint64(versionID), string(snapshot)); err != nil {
+VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
+		tenantID, planID, status, trialEnds, versionID, string(snapshot)); err != nil {
 		return err
 	}
-	return applySnapshotQuotas(ctx, tx, tenantID, snapshot)
-}
-
-// resolvePlanSnapshot loads (or creates) the version row for a plan and
-// returns its snapshot. planID 0 with a nil error means "no active plan".
-func resolvePlanSnapshot(ctx context.Context, tx *Tx, planCode string) (uint64, uint64, []byte, error) {
-	var (
-		id      uint64
-		code    string
-		name    string
-		version int
-	)
-	query := `SELECT id, code, name, version FROM sys_plan WHERE status = 1`
-	args := []any{}
-	if planCode != "" {
-		query += ` AND code = $1`
-		args = append(args, planCode)
-	}
-	query += ` ORDER BY sort, id LIMIT 1`
-	err := tx.QueryRowContext(ctx, query, args...).Scan(&id, &code, &name, &version)
-	if errors.Is(err, sql.ErrNoRows) && planCode != "" {
-		// The requested plan is gone or disabled: fall back to the default
-		// plan so a signup is not lost to a stale plan code.
-		err = tx.QueryRowContext(ctx, `
-SELECT id, code, name, version FROM sys_plan WHERE status = 1 ORDER BY sort, id LIMIT 1`).
-			Scan(&id, &code, &name, &version)
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, 0, nil, nil
-	}
-	if err != nil {
-		return 0, 0, nil, err
-	}
-	snapshot, err := buildPlanSnapshot(ctx, tx, id, code, name, version)
-	if err != nil {
-		return 0, 0, nil, err
-	}
-	var versionID uint64
-	err = tx.QueryRowContext(ctx, `
-INSERT INTO sys_plan_version (plan_id, version, snapshot)
-VALUES ($1, $2, $3::jsonb)
-ON CONFLICT (plan_id, version) DO NOTHING
-RETURNING id`, id, version, string(snapshot)).Scan(&versionID)
-	if errors.Is(err, sql.ErrNoRows) {
-		// Another transaction won the race: use its row.
-		err = tx.QueryRowContext(ctx, `
-SELECT id FROM sys_plan_version WHERE plan_id = $1 AND version = $2`, id, version).Scan(&versionID)
-	}
-	if err != nil {
-		return 0, 0, nil, err
-	}
-	return id, versionID, snapshot, nil
+	return applyPlanQuotas(ctx, sqlcstore.New(tx), tenantID, planID)
 }
 
 // planSnapshotFor loads one plan by id and returns its version row plus the
@@ -653,8 +660,7 @@ SELECT m.user_id, u.username, u.display_name, u.email, u.mobile, m.department_id
          FROM sys_user_role ur
          INNER JOIN sys_role r ON r.id = ur.role_id AND r.deleted_at IS NULL
          WHERE ur.user_id = m.user_id AND ur.tenant_id = m.tenant_id
-       ), '') AS role_codes,
-       EXISTS (SELECT 1 FROM sys_platform_operator po WHERE po.user_id = m.user_id) AS is_operator
+       ), '') AS role_codes
 FROM sys_tenant_member m
 INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
 WHERE m.tenant_id = $1
@@ -672,7 +678,7 @@ ORDER BY m.created_at, m.user_id`, tenantID)
 				roleText string
 			)
 			if err := rows.Scan(&item.UserID, &item.Username, &item.DisplayName, &item.Email,
-				&item.Mobile, &dept, &admin, &item.Status, &item.CreatedAt, &roleText, &item.IsOperator); err != nil {
+				&item.Mobile, &dept, &admin, &item.Status, &item.CreatedAt, &roleText); err != nil {
 				return err
 			}
 			item.DepartmentID = nullInt64Ptr(dept)
@@ -851,106 +857,6 @@ WHERE tenant_id = $1 AND quota_key = 'seats' FOR UPDATE`, tenantID).Scan(&used, 
 UPDATE sys_tenant_quota SET used_value = used_value + 1, updated_at = NOW()
 WHERE tenant_id = $1 AND quota_key = 'seats'`, tenantID)
 	return err
-}
-
-// ---------------------------------------------------------------------------
-// Platform staff
-// ---------------------------------------------------------------------------
-
-// PlatformOperator is one row of the staff directory with the account it names.
-type PlatformOperator struct {
-	UserID      uint64    `json:"userId"`
-	Username    string    `json:"username"`
-	DisplayName string    `json:"displayName"`
-	GrantedBy   uint64    `json:"grantedBy"`
-	Note        string    `json:"note"`
-	CreatedAt   time.Time `json:"createdAt"`
-}
-
-// IsPlatformOperator answers the only question the console gate needs. It runs
-// on the platform identity because a super administrator may not be a member
-// of the tenant whose route they are calling.
-func (r *TenantRepository) IsPlatformOperator(ctx context.Context, userID uint64) (bool, error) {
-	if userID == 0 {
-		return false, nil
-	}
-	var found bool
-	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		return tx.QueryRowContext(ctx, `
-SELECT EXISTS (SELECT 1 FROM sys_platform_operator WHERE user_id = $1)`, userID).Scan(&found)
-	})
-	return found, err
-}
-
-// ListPlatformOperators returns the staff directory, oldest grant first.
-func (r *TenantRepository) ListPlatformOperators(ctx context.Context) ([]PlatformOperator, error) {
-	var items []PlatformOperator
-	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		rows, err := tx.QueryContext(ctx, `
-SELECT po.user_id, u.username, u.display_name, po.granted_by, po.note, po.created_at
-FROM sys_platform_operator po
-INNER JOIN sys_user u ON u.id = po.user_id AND u.deleted_at IS NULL
-ORDER BY po.created_at, po.user_id`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		items = make([]PlatformOperator, 0)
-		for rows.Next() {
-			var item PlatformOperator
-			if err := rows.Scan(&item.UserID, &item.Username, &item.DisplayName,
-				&item.GrantedBy, &item.Note, &item.CreatedAt); err != nil {
-				return err
-			}
-			items = append(items, item)
-		}
-		return rows.Err()
-	})
-	return items, err
-}
-
-// GrantPlatformOperator adds one account to the staff directory. Granting twice
-// is a no-op that keeps the original granted_by.
-func (r *TenantRepository) GrantPlatformOperator(ctx context.Context, userID, grantedBy uint64, note string) error {
-	if userID == 0 {
-		return ErrNotFound
-	}
-	return r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		var exists bool
-		if err := tx.QueryRowContext(ctx, `
-SELECT EXISTS (SELECT 1 FROM sys_user WHERE id = $1 AND deleted_at IS NULL)`, userID).Scan(&exists); err != nil {
-			return err
-		}
-		if !exists {
-			return ErrNotFound
-		}
-		_, err := tx.ExecContext(ctx, `
-INSERT INTO sys_platform_operator (user_id, granted_by, note, created_by)
-VALUES ($1, $2, $3, $2)
-ON CONFLICT (user_id) DO NOTHING`, userID, grantedBy, clipRunes(note, 255))
-		return err
-	})
-}
-
-// RevokePlatformOperator removes one account from the staff directory.
-func (r *TenantRepository) RevokePlatformOperator(ctx context.Context, userID uint64) error {
-	var affected int64
-	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		result, err := tx.ExecContext(ctx,
-			`DELETE FROM sys_platform_operator WHERE user_id = $1`, userID)
-		if err != nil {
-			return err
-		}
-		affected, err = result.RowsAffected()
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	if affected != 1 {
-		return ErrNotFound
-	}
-	return nil
 }
 
 // ---------------------------------------------------------------------------

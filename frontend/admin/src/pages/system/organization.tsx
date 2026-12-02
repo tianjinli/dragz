@@ -87,6 +87,7 @@ interface ResourceOptions {
 interface ResourceConfig {
   code: string;
   columns: ColumnConfig[];
+  defaultValues?: Record<string, unknown>;
   endpoint: string;
   fields: FieldConfig[];
   options?: ResourceOptions;
@@ -100,7 +101,7 @@ interface ResourceConfig {
  */
 function resource(config: () => ResourceConfig) {
   return function ResourcePage() {
-    const { code, columns, endpoint, fields, options, title } = useMemo(
+    const { code, columns, defaultValues, endpoint, fields, options, title } = useMemo(
       config,
       [config, i18n.language],
     );
@@ -114,6 +115,7 @@ function resource(config: () => ResourceConfig) {
         createCode={createCode}
         deleteCode={deleteCode}
         deleteDisabled={options?.deleteDisabled}
+        defaultValues={defaultValues}
         endpoint={endpoint}
         extraSearchFilters={options?.extraSearchFilters}
         fields={fields}
@@ -288,6 +290,29 @@ const menuTypeLabels = (): Record<string, string> => ({
   page: i18n.t("system.org.menuType.page"),
   button: i18n.t("system.org.menuType.button"),
 });
+const menuScopeLabels = (): Record<string, string> => ({
+  inherit: i18n.t("system.org.menuScopeOptions.inherit"),
+  tenant: i18n.t("system.org.menuScopeOptions.tenant"),
+  platform: i18n.t("system.org.menuScopeOptions.platform"),
+});
+/** The API stores a concrete scope; an inherit display value is resolved from the parent chain. */
+function concreteMenuScope(menus: ResourceRecord[], menuId: unknown): string {
+  let current = menus.find((menu) => Number(menu.id) === Number(menuId));
+  const seen = new Set<number>();
+  while (
+    current &&
+    String(current.scope || "") === "inherit" &&
+    !seen.has(Number(current.id))
+  ) {
+    seen.add(Number(current.id));
+    current = menus.find(
+      (menu) => Number(menu.id) === Number(current?.parentId || 0),
+    );
+  }
+  return String(current?.scope || "platform") === "tenant"
+    ? "tenant"
+    : "platform";
+}
 /** The keyword box on the menu list searches names only (not permission codes). */
 const MENU_SEARCH_KEYS = ["name"] as const;
 /**
@@ -390,6 +415,32 @@ const menuTypeField = (): FieldConfig => ({
     }));
   },
 });
+const menuScopeField = (): FieldConfig => ({
+  key: "scope",
+  label: i18n.t("system.org.menuScope"),
+  hint: i18n.t("system.org.menuScopeHint"),
+  required: true,
+  type: "select",
+  selectAsDropdown: true,
+  dependencies: ["type"],
+  optionDependencies: ["parentId", "type"],
+  optionLoader: async ({ values }) => {
+    const menus = await listMenusApi();
+    const labels = menuScopeLabels();
+    const parentScope = concreteMenuScope(menus, values.parentId);
+    return [
+      {
+        value: "inherit",
+        label: `${labels.inherit}（${labels[parentScope]}）`,
+      },
+      { value: "tenant", label: labels.tenant },
+      { value: "platform", label: labels.platform },
+    ];
+  },
+  // A directory groups routes; it has no plan meaning of its own and always
+  // inherits, so the selector is deliberately absent for that type.
+  visibleWhen: (getFieldValue) => getFieldValue("type") !== "directory",
+});
 // Route-shaped fields only make sense for directories and pages.
 const routeOnly = (getFieldValue: (name: string) => unknown) =>
   getFieldValue("type") !== "button";
@@ -400,6 +451,7 @@ export const MenuPage = resource(() => ({
   title: i18n.t("system.org.menu"),
   endpoint: "/system/menus",
   code: "system:menu",
+  defaultValues: { scope: "inherit" },
   columns: [
     {
       title: i18n.t("system.org.menuName"),
@@ -451,6 +503,7 @@ export const MenuPage = resource(() => ({
   fields: [
     menuParentField(),
     menuTypeField(),
+    menuScopeField(),
     { key: "name", label: i18n.t("system.org.menuName"), required: true },
     {
       key: "code",
@@ -501,9 +554,7 @@ export const MenuPage = resource(() => ({
       visibleWhen: routeOnly,
     },
     sort(),
-    // A sync-owned button's status is read-only here: the list switch is its
-    // single status entry point, and the backend keeps its own copy anyway.
-    { ...status(), disabledOnEdit: isManagedButton },
+    status(),
   ],
   options: {
     deleteDisabled: isManagedButton,

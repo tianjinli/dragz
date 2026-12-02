@@ -133,6 +133,9 @@ CREATE TABLE sys_menu (
   -- sync retires them when the route disappears. 0 = an ordinary row, including
   -- buttons an administrator created by hand, which the sync never touches.
   managed SMALLINT NOT NULL DEFAULT 0,
+  -- 'tenant' means a plan may bind this page; 'platform' is reserved for the
+  -- platform console (migrations/057_menu_scope.sql).
+  scope VARCHAR(16) NOT NULL DEFAULT 'platform',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_by BIGINT NOT NULL DEFAULT 0,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -393,6 +396,7 @@ CREATE TABLE sys_refresh_token (
 
 CREATE TABLE sys_login_log (
   id BIGSERIAL,
+  tenant_id BIGINT NOT NULL DEFAULT 0,
   user_id BIGINT NULL,
   username VARCHAR(64) NOT NULL,
   login_method VARCHAR(32) NOT NULL DEFAULT 'password',
@@ -798,10 +802,6 @@ CREATE TABLE sys_tenant_member (
   user_id BIGINT NOT NULL,
   department_id BIGINT NULL,
   is_tenant_admin BOOLEAN NOT NULL DEFAULT FALSE,
-
-  -- Kept for the membership queries: true when the member was copied from a
-  -- super administrator.
-  is_platform_operator BOOLEAN NOT NULL DEFAULT FALSE,
   status SMALLINT NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_by BIGINT NOT NULL DEFAULT 0,
@@ -811,17 +811,6 @@ CREATE TABLE sys_tenant_member (
 );
 
 CREATE INDEX idx_tenant_member_user ON sys_tenant_member (user_id);
-
--- Platform staff, independent of any tenant. A platform operator may hold a
--- membership, but does not need one: this table is the source of truth for
--- "may enter the operator console".
-CREATE TABLE sys_platform_operator (
-  user_id BIGINT PRIMARY KEY,
-  granted_by BIGINT NOT NULL DEFAULT 0,
-  note VARCHAR(255) NOT NULL DEFAULT '',
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  created_by BIGINT NOT NULL DEFAULT 0
-);
 
 CREATE TABLE sys_tenant_invite (
   id BIGSERIAL PRIMARY KEY,

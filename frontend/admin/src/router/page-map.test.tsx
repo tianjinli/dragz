@@ -25,7 +25,6 @@ const backendComponents = [
   '/example/index',
   '/platform/tenants/index',
   '/platform/plans/index',
-  '/platform/operators/index',
 ];
 
 describe('backend component map', () => {
@@ -38,6 +37,7 @@ describe('backend component map', () => {
       '/system/storage/index',
       '/system/file/recycle',
       '/system/auth-provider/index',
+      '/platform/operators/index',
     ]) {
       expect(pageMap[retired]).toBeUndefined();
     }

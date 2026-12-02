@@ -10,6 +10,27 @@ export interface PlatformTenant {
   createdAt?: string;
   purgeAfter?: string | null;
   purgeStatus?: string;
+  /** Plan of the open subscription; 0 when the tenant has none. */
+  planId?: number;
+  planName?: string;
+  subscriptionStatus?: string;
+  trialEndsAt?: string | null;
+  /** Seat usage vs the plan's cap; a 0 limit means the plan does not cap seats. */
+  seatsUsed?: number;
+  seatsLimit?: number;
+}
+
+export interface PlatformTenantPage {
+  items: PlatformTenant[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface TenantListQuery {
+  keyword?: string;
+  page?: number;
+  pageSize?: number;
 }
 
 export interface TenantExportSnapshot {
@@ -32,7 +53,14 @@ export interface PlatformPlan {
   remark: string;
   status: number;
   sort: number;
+  createdAt?: string;
   entitlements: PlanEntitlement[];
+  /** Menu ids bound to the plan: the upper bound of what any tenant role may grant. */
+  menus: number[];
+  /** quota.seats, materialised so the form edits it directly. 0 means unlimited. */
+  seats: number;
+  /** quota.storage_bytes in bytes. 0 means unlimited. */
+  storageBytes: number;
 }
 
 export interface ImpersonationToken {
@@ -43,15 +71,27 @@ export interface ImpersonationToken {
   tenantId: number;
 }
 
-export const listTenants = () => apiGet<PlatformTenant[]>("/platform/tenants");
+export const listTenants = (params?: TenantListQuery) =>
+  apiGet<PlatformTenantPage>("/platform/tenants", { params });
 
-export const createTenant = (data: { code: string; name: string }) =>
-  apiPost<PlatformTenant>("/platform/tenants", data);
+export const createTenant = (data: {
+  code: string;
+  name: string;
+  slug?: string;
+  remark?: string;
+  planId: number;
+  /** Opens the subscription as a 14-day trial instead of active. */
+  trial?: boolean;
+}) => apiPost<PlatformTenant>("/platform/tenants", data);
+
+export const updateTenant = (id: number, data: { name: string; remark?: string }) =>
+  apiPut<PlatformTenant>(`/platform/tenants/${id}`, data);
 
 export const updateTenantStatus = (id: number, status: number) =>
   apiPut<{ success: boolean }>(`/platform/tenants/${id}/status`, { status });
 
-export const listPlans = () => apiGet<PlatformPlan[]>("/platform/plans");
+export const listPlans = (params?: { keyword?: string }) =>
+  apiGet<PlatformPlan[]>("/platform/plans", { params });
 
 export interface PlanWrite {
   code: string;
@@ -59,7 +99,11 @@ export interface PlanWrite {
   remark?: string;
   status?: number;
   sort?: number;
-  entitlements?: PlanEntitlement[];
+  seats?: number;
+  storageBytes?: number;
+  menus?: number[];
+  /** Advanced area: extra quota.* limits. seats/storage_bytes are refused there. */
+  quotas?: PlanEntitlement[];
 }
 
 export const createPlan = (data: PlanWrite) => apiPost<PlatformPlan>("/platform/plans", data);

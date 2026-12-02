@@ -74,15 +74,15 @@ afterEach(async () => {
 });
 
 const menus = [
-  { id: 1, parentId: 0, type: 'directory', name: '组织权限', code: 'organization', icon: 'lucide:shield-check', routePath: '/organization', sort: 1, status: 1 },
-  { id: 2, parentId: 1, type: 'page', name: '用户管理', code: 'system_user', icon: 'lucide:users', routePath: '/organization/users', sort: 1, status: 1 },
+  { id: 1, parentId: 0, type: 'directory', name: '组织权限', code: 'organization', icon: 'lucide:shield-check', routePath: '/organization', sort: 1, status: 1, scope: 'platform' },
+  { id: 2, parentId: 1, type: 'page', name: '用户管理', code: 'system_user', icon: 'lucide:users', routePath: '/organization/users', sort: 1, status: 1, scope: 'tenant' },
   // managed: 1 = the route table owns it (declared permission code).
-  { id: 3, parentId: 2, type: 'button', name: '新增用户', code: 'system:user:create', icon: '', routePath: '', method: 'POST', path: '/api/system/users', sort: 1, status: 1, managed: 1 },
-  { id: 4, parentId: 0, type: 'page', name: '工作台', code: 'dashboard', icon: 'lucide:layout-dashboard', routePath: '/analytics', component: '/dashboard/analytics/index', sort: 0, status: 1 },
+  { id: 3, parentId: 2, type: 'button', name: '新增用户', code: 'system:user:create', icon: '', routePath: '', method: 'POST', path: '/api/system/users', sort: 1, status: 1, managed: 1, scope: 'platform' },
+  { id: 4, parentId: 0, type: 'page', name: '工作台', code: 'dashboard', icon: 'lucide:layout-dashboard', routePath: '/analytics', component: '/dashboard/analytics/index', sort: 0, status: 1, scope: 'tenant' },
   // managed: 0 = created by an administrator, fully editable.
-  { id: 5, parentId: 2, type: 'button', name: '导出用户', code: 'system:user:export', icon: '', routePath: '', method: 'GET', path: '/api/system/users/export', sort: 2, status: 1, managed: 0 },
+  { id: 5, parentId: 2, type: 'button', name: '导出用户', code: 'system:user:export', icon: '', routePath: '', method: 'GET', path: '/api/system/users/export', sort: 2, status: 1, managed: 0, scope: 'platform' },
   // An off-site target (status 0, so the status filter has something to keep).
-  { id: 6, parentId: 0, type: 'page', name: '外部文档', code: 'docs', icon: 'lucide:book', routePath: 'https://example.com/docs', sort: 9, status: 0 },
+  { id: 6, parentId: 0, type: 'page', name: '外部文档', code: 'docs', icon: 'lucide:book', routePath: 'https://example.com/docs', sort: 9, status: 0, scope: 'platform' },
 ];
 
 function mockMenus() {
@@ -434,7 +434,7 @@ describe('MenuPage status and component field', () => {
     expect(payload).not.toHaveProperty('component');
   }, 120000);
 
-  it('keeps the drawer status switch read-only for a route-synced button', async () => {
+  it('lets the drawer status switch toggle a route-synced button', async () => {
     mockMenus();
     const { container } = render(<StrictMode><MenuPage /></StrictMode>);
     await expand(container, '组织权限');
@@ -444,7 +444,24 @@ describe('MenuPage status and component field', () => {
     fireEvent.click(within(row!).getByRole('button', { name: '修改' }));
 
     await waitFor(() => expect(screen.getByLabelText('接口路径')).toHaveValue('/api/system/users'));
-    expect(within(screen.getByRole('dialog')).getByLabelText('状态')).toBeDisabled();
+    expect(within(screen.getByRole('dialog')).getByLabelText('状态')).toBeEnabled();
+  }, 120000);
+
+  it('shows the scope selector on pages and hides it on directories', async () => {
+    mockMenus();
+    render(<StrictMode><MenuPage /></StrictMode>);
+
+    const pageRow = rowOf(await screen.findByText('工作台'));
+    fireEvent.click(within(pageRow!).getByRole('button', { name: '修改' }));
+    const pageDialog = screen.getByRole('dialog');
+    await waitFor(() => expect(pageDialog.querySelector('#scope')).not.toBeNull());
+    fireEvent.click(within(pageDialog).getByRole('button', { name: '关闭' }));
+
+    const directoryRow = rowOf(await screen.findByText('组织权限'));
+    fireEvent.click(within(directoryRow!).getByRole('button', { name: '修改' }));
+    const directoryDialog = screen.getByRole('dialog');
+    await waitFor(() => expect(within(directoryDialog).getByLabelText('菜单名称')).toHaveValue('组织权限'));
+    expect(directoryDialog.querySelector('#scope')).toBeNull();
   }, 120000);
 });
 

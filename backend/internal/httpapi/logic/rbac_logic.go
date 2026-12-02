@@ -58,8 +58,9 @@ func (l *RBACLogic) AfterRoleGrantsChanged(ctx context.Context) error {
 }
 
 // ListMenuResources returns the flat menu table the admin UI renders as a tree.
-func (l *RBACLogic) ListMenuResources(ctx context.Context) ([]store.MenuResource, error) {
-	return l.svcCtx.Auth.ListMenuResources(ctx)
+// superAdmin sees the whole table; a tenant caller sees its plan bound.
+func (l *RBACLogic) ListMenuResources(ctx context.Context, superAdmin bool) ([]store.MenuResource, error) {
+	return l.svcCtx.Auth.ListMenuResources(ctx, superAdmin)
 }
 
 // CreateMenu adds a menu node, including a hand-made permission button.

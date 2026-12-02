@@ -39,8 +39,10 @@ func TestTenantAdminPageCodesAllowlist(t *testing.T) {
 }
 
 // TestSyncTenantAdminRoleMenusAllowlistAgainstPostgres seeds a tenant_admin
-// role with both allowlisted and forbidden menus, then checks boot sync keeps
-// the former (plus ancestor directories and button children) and revokes the latter.
+// role with both plan-bound and forbidden menus, then checks boot sync keeps
+// the former (plus ancestor directories and button children) and revokes the
+// latter. The plan bound replaces the old hard-coded allowlist, so the fixture
+// binds a plan to the same pages that used to be allowlisted.
 func TestSyncTenantAdminRoleMenusAllowlistAgainstPostgres(t *testing.T) {
 	dsn := os.Getenv("DRAGZ_VERIFY_DSN")
 	if dsn == "" {
@@ -85,6 +87,17 @@ func TestSyncTenantAdminRoleMenusAllowlistAgainstPostgres(t *testing.T) {
 		   menu_id BIGINT NOT NULL,
 		   PRIMARY KEY (role_id, menu_id)
 		 )`,
+		`CREATE TABLE sys_plan_menu (
+		   plan_id BIGINT NOT NULL,
+		   menu_id BIGINT NOT NULL,
+		   PRIMARY KEY (plan_id, menu_id)
+		 )`,
+		`CREATE TABLE sys_tenant_subscription (
+		   id BIGSERIAL PRIMARY KEY,
+		   tenant_id BIGINT NOT NULL,
+		   plan_id BIGINT NOT NULL,
+		   status VARCHAR(16) NOT NULL
+		 )`,
 		`INSERT INTO sys_menu (id, parent_id, type, name, code) VALUES
 		   (10, 0, 'directory', '组织权限', 'organization'),
 		   (11, 10, 'page', '用户管理', 'system_user'),
@@ -98,6 +111,11 @@ func TestSyncTenantAdminRoleMenusAllowlistAgainstPostgres(t *testing.T) {
 		`INSERT INTO sys_role (id, tenant_id, code) VALUES (9, 2, 'tenant_admin')`,
 		`INSERT INTO sys_role_menu (tenant_id, role_id, menu_id) VALUES
 		   (2, 9, 11), (2, 9, 14), (2, 9, 15), (2, 9, 73), (2, 9, 71)`,
+		// Plan 5 is bound to two pages: 角色管理 and 成员管理. The bound must
+		// expand to their buttons and ancestor directories, and must not leak
+		// the sibling pages under either directory.
+		`INSERT INTO sys_plan_menu (plan_id, menu_id) VALUES (5, 14), (5, 73)`,
+		`INSERT INTO sys_tenant_subscription (tenant_id, plan_id, status) VALUES (2, 5, 'active')`,
 	} {
 		if _, err := tx.ExecContext(ctx, statement); err != nil {
 			t.Fatalf("prepare (%s): %v", statement, err)
@@ -132,7 +150,7 @@ WHERE rm.role_id = 9 AND m.code = $1`, code).Scan(&n); err != nil {
 	assertGranted("system_menu", false)
 	assertGranted("platform_tenants", false)
 
-	if err := grantTenantAdminRoleMenus(ctx, tx, 3, 9); err != nil {
+	if err := grantTenantAdminRoleMenus(ctx, tx, 3, 9, 5); err != nil {
 		t.Fatalf("grant one role: %v", err)
 	}
 	assertGranted("system_member", true)
@@ -153,7 +171,7 @@ WHERE rm.role_id = 9 AND m.code = $1`, code).Scan(&n); err != nil {
 		`INSERT INTO sys_role (id, tenant_id, code) VALUES (10, 4, 'tenant_admin')`); err != nil {
 		t.Fatalf("insert second role: %v", err)
 	}
-	if err := grantTenantAdminRoleMenus(ctx, tx, 4, 10); err != nil {
+	if err := grantTenantAdminRoleMenus(ctx, tx, 4, 10, 5); err != nil {
 		t.Fatalf("grant the second role: %v", err)
 	}
 	var seeded int

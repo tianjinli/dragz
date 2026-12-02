@@ -9,7 +9,6 @@ import {
   Menu as MenuIcon,
   Pin,
   PinOff,
-  Search,
   Settings,
   X,
 } from 'lucide-react';
@@ -210,7 +209,6 @@ function GlobalSearch({ open, onClose }: { open: boolean; onClose: () => void })
       <Input
         autoFocus
         placeholder={t('shell.globalSearchPlaceholder')}
-        prefix={<Search />}
         size="large"
         value={value}
         onChange={(event) => setValue(event.target.value)}

@@ -87,14 +87,80 @@ func TestLockManagedMenuFieldsKeepsStatusForSyncedButton(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lockManagedMenuFields: %v", err)
 	}
-	if got.Status != 1 {
-		t.Fatalf("status = %d, want the stored 1 (the drawer switch is read-only)", got.Status)
+	if got.Status != 0 {
+		t.Fatalf("status = %d, want the submitted 0 (the drawer switch stays editable)", got.Status)
 	}
 	if got.Name != "改名" || got.Sort != 9 {
 		t.Fatalf("name/sort = %q/%d, want 改名/9", got.Name, got.Sort)
 	}
 	if err := db.Close(); err != nil {
 		t.Fatalf("close db: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
+	}
+}
+
+func TestResolveMenuScopeInheritsFromParent(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	mock.ExpectBegin()
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	mock.ExpectQuery("WITH RECURSIVE chain").
+		WithArgs(int64(12)).
+		WillReturnRows(sqlmock.NewRows([]string{"scope"}).AddRow("tenant"))
+	mock.ExpectRollback()
+
+	got, err := resolveMenuScope(context.Background(), &Tx{Tx: tx}, SaveMenuInput{
+		ParentID: 12, Type: "page", Scope: "inherit",
+	})
+	if err != nil {
+		t.Fatalf("resolveMenuScope: %v", err)
+	}
+	if got != "tenant" {
+		t.Fatalf("scope = %q, want tenant", got)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
+	}
+}
+
+func TestResolveMenuScopeDirectoryAlwaysInherits(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	mock.ExpectBegin()
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	mock.ExpectQuery("WITH RECURSIVE chain").
+		WithArgs(int64(0)).
+		WillReturnRows(sqlmock.NewRows([]string{"scope"}).AddRow("platform"))
+	mock.ExpectRollback()
+
+	got, err := resolveMenuScope(context.Background(), &Tx{Tx: tx}, SaveMenuInput{
+		Type: "directory", Scope: "tenant",
+	})
+	if err != nil {
+		t.Fatalf("resolveMenuScope: %v", err)
+	}
+	if got != "platform" {
+		t.Fatalf("root directory scope = %q, want platform", got)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatalf("rollback: %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("sql expectations: %v", err)
@@ -243,13 +309,13 @@ func TestSaveRoleGrantsInsertsCompletedMenuSet(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	menuRows := sqlmock.NewRows([]string{
 		"id", "parent_id", "type", "name", "code", "route_name", "route_path",
-		"component", "redirect", "icon", "method", "path", "managed", "sort", "status", "created_at",
+		"component", "redirect", "icon", "method", "path", "managed", "sort", "status", "created_at", "scope",
 	}).
-		AddRow(int64(10), int64(0), "directory", "组织权限", "organization", "Organization", "/organization", "", "", "", "", "", int16(0), int32(10), int16(1), time.Time{}).
-		AddRow(int64(11), int64(10), "page", "用户管理", "system_user", "SystemUser", "/organization/users", "/system/user/index", "", "", "", "", int16(0), int32(11), int16(1), time.Time{}).
-		AddRow(int64(20), int64(0), "directory", "系统管理", "settings", "Settings", "/settings", "", "", "", "", "", int16(0), int32(20), int16(1), time.Time{}).
-		AddRow(int64(21), int64(20), "page", "字典管理", "system_dict", "SystemDict", "/settings/dictionaries", "/system/dict/index", "", "", "", "", int16(0), int32(21), int16(1), time.Time{}).
-		AddRow(int64(50), int64(0), "directory", "运维审计", "operations", "Operations", "/operations", "", "", "", "", "", int16(0), int32(50), int16(1), time.Time{})
+		AddRow(int64(10), int64(0), "directory", "组织权限", "organization", "Organization", "/organization", "", "", "", "", "", int16(0), int32(10), int16(1), time.Time{}, "tenant").
+		AddRow(int64(11), int64(10), "page", "用户管理", "system_user", "SystemUser", "/organization/users", "/system/user/index", "", "", "", "", int16(0), int32(11), int16(1), time.Time{}, "tenant").
+		AddRow(int64(20), int64(0), "directory", "系统管理", "settings", "Settings", "/settings", "", "", "", "", "", int16(0), int32(20), int16(1), time.Time{}, "tenant").
+		AddRow(int64(21), int64(20), "page", "字典管理", "system_dict", "SystemDict", "/settings/dictionaries", "/system/dict/index", "", "", "", "", int16(0), int32(21), int16(1), time.Time{}, "tenant").
+		AddRow(int64(50), int64(0), "directory", "运维审计", "operations", "Operations", "/operations", "", "", "", "", "", int16(0), int32(50), int16(1), time.Time{}, "tenant")
 	mock.ExpectQuery("SELECT id, parent_id, type, name").
 		WillReturnRows(menuRows)
 	// 11 pulls in 10, 21 pulls in 20; 500 (unknown) and 50 (unrequested) stay out.

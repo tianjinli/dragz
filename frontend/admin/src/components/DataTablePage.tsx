@@ -305,7 +305,6 @@ export function DataTablePage({
                 {hideKeyword ? null : (
                   <Input
                     allowClear
-                    prefix={<Search size={16} />}
                     placeholder={t("common.keyword")}
                     value={staged ? searchKeyword : keyword}
                     onChange={(event) => {

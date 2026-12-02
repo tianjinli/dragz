@@ -55,6 +55,12 @@ import {
 } from "@/components/ResourceCrudPage";
 import { iconNode } from "@/router/menu-utils";
 import { formatDateTime } from "@/utils/format-time";
+import {
+  buildMenuTree,
+  menuTreeExpandableKeys,
+  menuTreeNumericKeys,
+  type MenuTreeNode,
+} from "@/utils/menuTree";
 import i18n from "@/i18n";
 import { useAccessStore } from "@/stores/access";
 import {
@@ -677,12 +683,6 @@ export function UserPage() {
   );
 }
 
-interface GrantTreeNode {
-  children?: GrantTreeNode[];
-  key: number | string;
-  title: ReactNode;
-}
-
 function treeOptions(
   items: ResourceRecord[],
   parentId = 0,
@@ -703,35 +703,27 @@ function treeOptions(
     });
 }
 
-function menuGrantTreeOptions(
-  items: ResourceRecord[],
-  parentId = 0,
-): GrantTreeNode[] {
-  return items
-    .filter((item) => Number(item.parentId || 0) === parentId)
-    .map((item) => {
-      const children = menuGrantTreeOptions(items, item.id);
+function menuGrantTreeOptions(items: ResourceRecord[]): MenuTreeNode[] {
+  return buildMenuTree(items, {
+    title: (item) => {
       const icon = String(item.icon || "");
       const isButton = item.type === "button";
-      return {
-        key: item.id,
-        title: (
-          <span className="role-grant-tree-title">
-            {icon ? iconNode(icon) : null}
-            <span>{String(item.name)}</span>
-            {isButton ? (
-              <Tag className="role-grant-tree-button">
-                {i18n.t("system.users.button")}
-              </Tag>
-            ) : null}
-            {isButton ? (
-              <span className="role-grant-tree-code">{String(item.code)}</span>
-            ) : null}
-          </span>
-        ),
-        ...(children.length ? { children } : {}),
-      };
-    });
+      return (
+        <span className="role-grant-tree-title">
+          {icon ? iconNode(icon) : null}
+          <span>{String(item.name)}</span>
+          {isButton ? (
+            <Tag className="role-grant-tree-button">
+              {i18n.t("system.users.button")}
+            </Tag>
+          ) : null}
+          {isButton ? (
+            <span className="role-grant-tree-code">{String(item.code)}</span>
+          ) : null}
+        </span>
+      );
+    },
+  });
 }
 
 function numericCheckedKeys(keys: Key[]): number[] {
@@ -774,41 +766,23 @@ function expandSelectedMenuIds(
   return Array.from(selected);
 }
 
-function grantTreeNumericKeys(nodes: GrantTreeNode[]): number[] {
-  return nodes.flatMap((node) =>
-    [
-      typeof node.key === "number" ? node.key : null,
-      ...(node.children ? grantTreeNumericKeys(node.children) : []),
-    ].filter((key): key is number => key !== null),
-  );
-}
-
-function grantTreeExpandableKeys(nodes: GrantTreeNode[]): Key[] {
-  return nodes
-    .filter((node) => node.children?.length)
-    .flatMap((node) => [
-      node.key,
-      ...grantTreeExpandableKeys(node.children ?? []),
-    ]);
-}
-
 function RoleGrantTree({
   treeData,
   value = [],
   onChange,
 }: {
   onChange?: (value: number[]) => void;
-  treeData: GrantTreeNode[];
+  treeData: MenuTreeNode[];
   value?: Key[];
 }) {
   const { t } = useTranslation();
   const [expandedKeys, setExpandedKeys] = useState<Key[] | null>(null);
   const expandableKeys = useMemo(
-    () => grantTreeExpandableKeys(treeData),
+    () => menuTreeExpandableKeys(treeData),
     [treeData],
   );
   const expanded = expandedKeys ?? expandableKeys;
-  const allKeys = useMemo(() => grantTreeNumericKeys(treeData), [treeData]);
+  const allKeys = useMemo(() => menuTreeNumericKeys(treeData), [treeData]);
   const allSelected =
     allKeys.length > 0 && allKeys.every((key) => value.includes(key));
   const allExpanded =
@@ -967,7 +941,7 @@ export function RolePage() {
   const [grantForm] = Form.useForm();
   const grantDataScope = Form.useWatch("dataScope", grantForm);
   const [menuResources, setMenuResources] = useState<ResourceRecord[]>([]);
-  const [menuTree, setMenuTree] = useState<GrantTreeNode[]>([]);
+  const [menuTree, setMenuTree] = useState<MenuTreeNode[]>([]);
   const [departments, setDepartments] = useState<
     ReturnType<typeof treeOptions>
   >([]);

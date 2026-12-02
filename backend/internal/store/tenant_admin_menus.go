@@ -7,9 +7,14 @@ import (
 	"github.com/lib/pq"
 )
 
-// tenantAdminPageCodes is the built-in tenant_admin role's page allowlist.
+// tenantAdminPageCodes is the built-in tenant menu set.
 //
-// Directories are not listed here on purpose: walking down from "organization"
+// It is no longer the authority: a plan's sys_plan_menu rows decide what a
+// tenant sees, and this list is (a) what the built-in free plan is seeded with
+// and (b) the fallback when a tenant's plan has no binding rows at all. Without
+// the fallback, a catalogue edited down to nothing would blank every menu.
+//
+// Directories are not listed on purpose: walking down from "organization"
 // would also grant system_user and system_menu. Pages are expanded to their
 // button children, then walked up to the directories that make the menu tree
 // renderable.
@@ -29,121 +34,95 @@ func tenantAdminPageCodes() []string {
 	}
 }
 
-// syncTenantAdminRoleMenus makes every live tenant_admin role match the
-// allowlist: revoke grants outside it, then insert any missing page/button/
-// ancestor directory rows. Used on boot so upgrades do not leave old tenants
-// with platform or menu-management rights.
+// syncTenantAdminRoleMenus makes every live tenant_admin role match its plan's
+// menu bound: revoke grants outside it, then insert any missing page/button/
+// ancestor directory rows.
 //
-// The walk deliberately ignores sys_menu.status: status only hides a node from
-// the sidebar, so filtering it here would let a display toggle revoke grants.
+// The bound is resolved once per plan and reused across the tenants on it. A
+// tenant with no open subscription resolves plan 0, which is the built-in
+// fallback list. Used on boot so a plan edit (or an upgrade) cannot leave a
+// tenant with platform or menu-management rights.
 func syncTenantAdminRoleMenus(ctx context.Context, tx *Tx) error {
-	codes := tenantAdminPageCodes()
-	if _, err := tx.ExecContext(ctx, `
-WITH RECURSIVE
-roots AS (
-  SELECT id, parent_id FROM sys_menu
-  WHERE deleted_at IS NULL AND code = ANY($1)
-),
-descendants AS (
-  SELECT id, parent_id FROM roots
-  UNION
-  SELECT m.id, m.parent_id FROM sys_menu m
-  INNER JOIN descendants d ON m.parent_id = d.id
-  WHERE m.deleted_at IS NULL
-),
-ancestors AS (
-  SELECT id, parent_id FROM roots
-  UNION
-  SELECT m.id, m.parent_id FROM sys_menu m
-  INNER JOIN ancestors a ON m.id = a.parent_id
-  WHERE m.deleted_at IS NULL AND a.parent_id <> 0
-),
-allowed AS (
-  SELECT id FROM descendants
-  UNION
-  SELECT id FROM ancestors
-)
-DELETE FROM sys_role_menu rm
-USING sys_role r
-WHERE r.code = 'tenant_admin'
-  AND r.deleted_at IS NULL
-  AND rm.role_id = r.id
-  AND NOT EXISTS (SELECT 1 FROM allowed a WHERE a.id = rm.menu_id)`, pq.Array(codes)); err != nil {
-		return fmt.Errorf("revoke tenant_admin menus outside allowlist: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `
-WITH RECURSIVE
-roots AS (
-  SELECT id, parent_id FROM sys_menu
-  WHERE deleted_at IS NULL AND code = ANY($1)
-),
-descendants AS (
-  SELECT id, parent_id FROM roots
-  UNION
-  SELECT m.id, m.parent_id FROM sys_menu m
-  INNER JOIN descendants d ON m.parent_id = d.id
-  WHERE m.deleted_at IS NULL
-),
-ancestors AS (
-  SELECT id, parent_id FROM roots
-  UNION
-  SELECT m.id, m.parent_id FROM sys_menu m
-  INNER JOIN ancestors a ON m.id = a.parent_id
-  WHERE m.deleted_at IS NULL AND a.parent_id <> 0
-),
-allowed AS (
-  SELECT id FROM descendants
-  UNION
-  SELECT id FROM ancestors
-)
-INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
-SELECT r.tenant_id, r.id, a.id
+	rows, err := tx.QueryContext(ctx, `
+SELECT r.id, r.tenant_id,
+       COALESCE((
+         SELECT s.plan_id FROM sys_tenant_subscription s
+         WHERE s.tenant_id = r.tenant_id AND s.status IN ('trial', 'active', 'overdue')
+         ORDER BY s.id DESC
+         LIMIT 1
+       ), 0)
 FROM sys_role r
-CROSS JOIN allowed a
-WHERE r.code = 'tenant_admin'
-  AND r.deleted_at IS NULL
-ON CONFLICT (role_id, menu_id) DO NOTHING`, pq.Array(codes)); err != nil {
-		return fmt.Errorf("grant tenant_admin allowlist menus: %w", err)
+WHERE r.code = 'tenant_admin' AND r.deleted_at IS NULL
+ORDER BY r.tenant_id`)
+	if err != nil {
+		return fmt.Errorf("list tenant_admin roles: %w", err)
+	}
+	type adminRole struct {
+		roleID   uint64
+		tenantID uint64
+		planID   uint64
+	}
+	var roles []adminRole
+	for rows.Next() {
+		var role adminRole
+		if err := rows.Scan(&role.roleID, &role.tenantID, &role.planID); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		roles = append(roles, role)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+
+	boundByPlan := make(map[uint64][]uint64)
+	for _, role := range roles {
+		bound, ok := boundByPlan[role.planID]
+		if !ok {
+			var err error
+			bound, err = resolveMenuBound(ctx, tx, role.planID)
+			if err != nil {
+				return err
+			}
+			boundByPlan[role.planID] = bound
+		}
+		if err := replaceTenantAdminRoleMenus(ctx, tx, role.tenantID, role.roleID, bound); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 // grantTenantAdminRoleMenus seeds one freshly provisioned tenant_admin role
-// with the allowlist. Prefer this over syncTenantAdminRoleMenus during signup
-// so other tenants are not rewritten mid-transaction. Like the sync, it does
-// not look at sys_menu.status — a disabled page is still granted.
-func grantTenantAdminRoleMenus(ctx context.Context, tx *Tx, tenantID, roleID uint64) error {
-	codes := tenantAdminPageCodes()
+// with its plan's bound. Prefer this over syncTenantAdminRoleMenus during
+// provisioning so other tenants are not rewritten mid-transaction. Like the
+// sync, it does not look at sys_menu.status — a disabled page is still granted,
+// because status only hides a node from the sidebar.
+func grantTenantAdminRoleMenus(ctx context.Context, tx *Tx, tenantID, roleID, planID uint64) error {
+	bound, err := resolveMenuBound(ctx, tx, planID)
+	if err != nil {
+		return err
+	}
+	return replaceTenantAdminRoleMenus(ctx, tx, tenantID, roleID, bound)
+}
+
+// replaceTenantAdminRoleMenus converges one role onto the given bound.
+func replaceTenantAdminRoleMenus(ctx context.Context, tx *Tx, tenantID, roleID uint64, bound []uint64) error {
 	if _, err := tx.ExecContext(ctx, `
-WITH RECURSIVE
-roots AS (
-  SELECT id, parent_id FROM sys_menu
-  WHERE deleted_at IS NULL AND code = ANY($1)
-),
-descendants AS (
-  SELECT id, parent_id FROM roots
-  UNION
-  SELECT m.id, m.parent_id FROM sys_menu m
-  INNER JOIN descendants d ON m.parent_id = d.id
-  WHERE m.deleted_at IS NULL
-),
-ancestors AS (
-  SELECT id, parent_id FROM roots
-  UNION
-  SELECT m.id, m.parent_id FROM sys_menu m
-  INNER JOIN ancestors a ON m.id = a.parent_id
-  WHERE m.deleted_at IS NULL AND a.parent_id <> 0
-),
-allowed AS (
-  SELECT id FROM descendants
-  UNION
-  SELECT id FROM ancestors
-)
+DELETE FROM sys_role_menu rm
+WHERE rm.role_id = $1
+  AND NOT (rm.menu_id = ANY($2::bigint[]))`, roleID, pq.Array(bound)); err != nil {
+		return fmt.Errorf("revoke tenant_admin menus outside plan: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
 INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
-SELECT $2, $3, a.id
-FROM allowed a
-ON CONFLICT (role_id, menu_id) DO NOTHING`, pq.Array(codes), tenantID, roleID); err != nil {
-		return fmt.Errorf("grant tenant_admin menus for role %d: %w", roleID, err)
+SELECT $1, $2, unnest($3::bigint[])
+ON CONFLICT (role_id, menu_id) DO NOTHING`, tenantID, roleID, pq.Array(bound)); err != nil {
+		return fmt.Errorf("grant tenant_admin plan menus for role %d: %w", roleID, err)
 	}
 	return nil
 }

@@ -19,6 +19,21 @@ func TestPermissionCodesMenusAndRolesUseTenantFromContext(t *testing.T) {
 	mock.ExpectClose()
 	mock.MatchExpectationsInOrder(false)
 
+	// Every non-super-admin read resolves the tenant's plan bound first: the
+	// open subscription, then the plan's menu set.
+	expectBound := func() {
+		mock.ExpectQuery(`FROM sys_tenant_subscription`).
+			WithArgs(uint64(7)).
+			WillReturnRows(sqlmock.NewRows([]string{"plan_id"}).AddRow(5))
+		mock.ExpectQuery(`WITH RECURSIVE`).
+			WithArgs(uint64(5), sqlmock.AnyArg()).
+			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(100))
+	}
+	expectBound()
+	mock.ExpectQuery(`SELECT code FROM sys_menu`).
+		WithArgs(sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"code"}).AddRow("user.create"))
+
 	mock.ExpectQuery(tenantGrantFilter).
 		WithArgs(uint64(3), uint64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{"code"}).AddRow("user.create"))
@@ -27,6 +42,7 @@ func TestPermissionCodesMenusAndRolesUseTenantFromContext(t *testing.T) {
 		WithArgs(uint64(3), uint64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{"code", "name"}))
 
+	expectBound()
 	mock.ExpectQuery(tenantGrantFilter).
 		WithArgs(uint64(3), uint64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{

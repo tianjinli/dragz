@@ -1,5 +1,5 @@
 import { Input } from 'antd';
-import { Grid3X3, Search, X } from 'lucide-react';
+import { Grid3X3, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getLucideIconList, iconNode } from '@/router/menu-utils';
@@ -99,7 +99,7 @@ export function IconPicker({ disabled, id, onChange, value }: IconPickerProps) {
       </div>
       {open ? (
         <div className="icon-picker-popover" role="dialog" aria-label={t('common.selectIcon')}>
-          <Input allowClear prefix={<Search size={14} />} placeholder={t('common.searchIcon')} value={keyword} onChange={(event) => setKeyword(event.target.value)} />
+          <Input allowClear placeholder={t('common.searchIcon')} value={keyword} onChange={(event) => setKeyword(event.target.value)} />
           <div className="icon-picker-grid">
             {pageItems.map((item) => (
               <button
