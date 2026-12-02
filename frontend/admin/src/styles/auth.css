@@ -929,7 +929,7 @@
 .auth-page-copyright {
   position: absolute;
   right: 0;
-  bottom: 16px;
+  bottom: 8px;
   left: 0;
   z-index: 2;
   display: flex;
@@ -1404,12 +1404,14 @@
   }
 }
 
-/* Verify5-style light verification card: image, pill track and a small footer. */
+/* ===== 验证码弹框：统一卡片外壳（标题栏 + 图片区 + 操作区） ===== */
 .auth-captcha-modal .ant-modal-container {
-  padding: 12px 12px 10px;
-  border-radius: 12px;
-  background: #fff;
-  box-shadow: 0 12px 40px rgb(15 23 42 / 22%);
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 24px 64px -20px rgb(15 23 42 / 38%);
 }
 
 .auth-captcha-modal .ant-modal-header,
@@ -1419,6 +1421,228 @@
 
 .auth-captcha-modal .ant-modal-body {
   padding: 0;
+}
+
+.auth-captcha-shell {
+  display: flex;
+  flex-direction: column;
+}
+
+.auth-captcha-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 12px 12px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  background: color-mix(in srgb, var(--surface-soft) 50%, var(--surface));
+}
+
+.auth-captcha-head-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  place-items: center;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--primary) 14%, var(--surface));
+  color: var(--primary);
+}
+
+.auth-captcha-head-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.auth-captcha-head-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.auth-captcha-kind {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.auth-captcha-head-sub {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-captcha-head-actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.auth-captcha-icon-btn {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.auth-captcha-icon-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+
+.auth-captcha-icon-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.auth-captcha-body {
+  padding: 14px 16px 16px;
+}
+
+/* 图片区：统一 12px 圆角 + 主题描边，深浅色都跟随主题 */
+.auth-captcha-modal .auth-slide-captcha.is-captcha .auth-slide-captcha-stage,
+.auth-captcha-modal .auth-click-captcha-stage,
+.auth-captcha-modal .auth-rotate-captcha-stage {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+
+/* 旋转验证码用圆形取景，和圆形缩略块呼应 */
+.auth-captcha-modal .auth-rotate-captcha-stage {
+  border-radius: 50%;
+}
+
+.auth-captcha-modal .auth-rotate-captcha-thumb {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--surface) 85%, transparent), 0 4px 12px rgb(15 23 42 / 30%);
+}
+
+/* 滑块轨道：更柔和的底色与描边 */
+.auth-captcha-modal .auth-slide-captcha.is-captcha .auth-slide-captcha-track {
+  margin-top: 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface-soft) 70%, var(--surface));
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.auth-captcha-modal .auth-slide-captcha .auth-slide-captcha-hint {
+  color: color-mix(in srgb, var(--text) 46%, transparent);
+  font-size: 0.8125rem;
+}
+
+.auth-captcha-modal .auth-slide-captcha-handle {
+  border-radius: 10px;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--primary) 34%, transparent);
+}
+
+.auth-captcha-modal .auth-slide-captcha .auth-slide-captcha-handle.is-at-start {
+  border-radius: 0 10px 10px 0;
+}
+
+.auth-captcha-modal .auth-slide-captcha.is-captcha .auth-slide-captcha-fill {
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+}
+
+/* 点选提示行：缩略图 + 说明做成一条轻量提示条 */
+.auth-captcha-modal .auth-click-captcha {
+  gap: 10px;
+}
+
+.auth-captcha-modal .auth-click-captcha-instruction {
+  gap: 10px;
+  padding: 6px 10px 6px 6px;
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface-soft) 55%, transparent);
+  color: color-mix(in srgb, var(--text) 62%, transparent);
+  font-size: 0.75rem;
+}
+
+.auth-captcha-modal .auth-click-captcha-thumb {
+  height: 34px;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.auth-captcha-modal .auth-click-captcha-marker {
+  width: 22px;
+  height: 22px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--surface) 80%, transparent), 0 2px 6px rgb(15 23 42 / 30%);
+  font-size: 0.75rem;
+}
+
+/* 操作区：重置与确认同尺寸（点选验证码专用，旋转验证码松手即提交） */
+.auth-captcha-modal .auth-captcha-actions-row {
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.auth-captcha-modal .auth-captcha-btn-reset,
+.auth-captcha-modal .auth-captcha-btn-confirm {
+  flex: none;
+  min-width: 76px;
+}
+
+/* 状态层：半透明毛玻璃，验证中/通过都不再压暗整张图 */
+.auth-captcha-modal .auth-slide-captcha-status {
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  color: var(--text);
+  backdrop-filter: blur(6px);
+}
+
+.auth-captcha-modal .auth-slide-captcha-status.is-verifying {
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+}
+
+.auth-captcha-modal .auth-slide-captcha-status.is-success {
+  background: color-mix(in srgb, #16a34a 16%, var(--surface));
+  color: #16a34a;
+}
+
+.auth-captcha-modal .auth-slide-captcha-status.is-success svg {
+  color: #16a34a;
+}
+
+/* 失效层：同样换成主题化遮罩 */
+.auth-captcha-modal .auth-slide-captcha-expired {
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  color: var(--text);
+  backdrop-filter: blur(6px);
+}
+
+.auth-captcha-modal .auth-slide-captcha-expired-hint {
+  color: var(--muted);
+}
+
+/* 暗色卡片上 antd 默认的禁用文字几乎不可见，统一提到可读的灰度。 */
+.auth-captcha-modal .ant-btn:disabled,
+.auth-captcha-modal .ant-btn.ant-btn-disabled {
+  border-color: color-mix(in srgb, var(--text) 18%, transparent);
+  color: color-mix(in srgb, var(--text) 55%, transparent);
 }
 
 .auth-verify-card {
@@ -1541,6 +1765,95 @@
 .auth-slide-captcha-piece {
   z-index: 2;
   filter: drop-shadow(0 2px 4px rgb(15 23 42 / 35%));
+}
+
+/* 点选验证码：缩略提示 + 主图点选序号 */
+.auth-click-captcha {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.auth-click-captcha-instruction {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: color-mix(in srgb, var(--text) 62%, transparent);
+  font-size: 0.75rem;
+}
+
+.auth-click-captcha-thumb {
+  height: 28px;
+  width: auto;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface-soft) 82%, transparent);
+}
+
+.auth-click-captcha-stage {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  border-radius: var(--radius);
+  background: #e2e8f0;
+  cursor: crosshair;
+}
+
+.auth-click-captcha-marker {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 1px 4px rgb(15 23 42 / 35%);
+  color: #fff;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+/* 旋转验证码：主图 + 圆形缩略图；角度由共用的拼图滑块控制 */
+.auth-rotate-captcha {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.auth-rotate-captcha-stage {
+  position: relative;
+  width: 220px;
+  max-width: 100%;
+  aspect-ratio: 1;
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  border-radius: var(--radius);
+  background: #e2e8f0;
+}
+
+.auth-rotate-captcha-thumb {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  width: 96px;
+  height: 96px;
+  margin: -48px 0 0 -48px;
+  border-radius: 50%;
+  filter: drop-shadow(0 2px 6px rgb(15 23 42 / 35%));
+  pointer-events: none;
+  transition: transform 80ms linear;
+}
+
+.auth-captcha-actions-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .auth-slide-captcha-loading {

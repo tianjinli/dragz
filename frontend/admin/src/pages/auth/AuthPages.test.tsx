@@ -64,6 +64,27 @@ function captchaResult(expiresIn = 300) {
   };
 }
 
+function clickCaptchaResult() {
+  return {
+    ...captchaResult(),
+    captchaType: 'click' as const,
+    pieceSize: 0,
+    pieceTop: 0,
+    challengeLen: 2,
+  };
+}
+
+function rotateCaptchaResult() {
+  return {
+    ...captchaResult(),
+    captchaType: 'rotate' as const,
+    width: 220,
+    height: 220,
+    pieceSize: 0,
+    pieceTop: 0,
+  };
+}
+
 async function fillCredentials() {
   fireEvent.change(screen.getByPlaceholderText('请输入用户名'), { target: { value: 'admin' } });
   fireEvent.change(screen.getByPlaceholderText('请输入密码'), { target: { value: 'pass1234' } });
@@ -304,7 +325,7 @@ describe('LoginPage 滑块验证', () => {
     expect(handle).toHaveAttribute('aria-valuenow', '262');
     expect(parseFloat(handle.style.left) + parseFloat(handle.style.width)).toBe(300);
     fireEvent.pointerUp(handle, { clientX: 262, pointerId: 1 });
-    await waitFor(() => expect(mocks.login).toHaveBeenCalledWith(expect.objectContaining({ captchaCode: '262' })));
+    await waitFor(() => expect(mocks.login).toHaveBeenCalledWith(expect.objectContaining({ captchaCode: JSON.stringify({ x: 262, y: 46 }) })));
   });
 
   it('验证中与验证成功状态叠在拼图图片上', async () => {
@@ -334,7 +355,7 @@ describe('LoginPage 滑块验证', () => {
     await waitFor(() => expect(mocks.login).toHaveBeenCalledTimes(1));
     expect(mocks.login).toHaveBeenCalledWith(expect.objectContaining({
       captchaId: 'captcha-1',
-      captchaCode: '60',
+      captchaCode: JSON.stringify({ x: 60, y: 46 }),
       username: 'admin',
     }));
     expect(await screen.findByText('验证通过')).toBeInTheDocument();
@@ -515,6 +536,90 @@ describe('LoginPage 滑块验证', () => {
     expect(handle).toHaveAttribute('aria-valuenow', '8');
     fireEvent.keyDown(handle, { key: 'Enter' });
     await waitFor(() => expect(mocks.login).toHaveBeenCalledTimes(1));
-    expect(mocks.login).toHaveBeenCalledWith(expect.objectContaining({ captchaCode: '8' }));
+    expect(mocks.login).toHaveBeenCalledWith(expect.objectContaining({ captchaCode: JSON.stringify({ x: 8, y: 46 }) }));
+  });
+});
+
+describe('LoginPage 点选与旋转验证', () => {
+  beforeAll(() => {
+    Object.defineProperty(Element.prototype, 'setPointerCapture', { configurable: true, value: vi.fn() });
+    Object.defineProperty(Element.prototype, 'releasePointerCapture', { configurable: true, value: vi.fn() });
+    Object.defineProperty(Element.prototype, 'hasPointerCapture', { configurable: true, value: () => false });
+  });
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    mocks.loginChallengeApi.mockResolvedValue({ captchaRequired: true, lockMinutes: 30 });
+    mocks.publicAuthProvidersApi.mockResolvedValue([]);
+    mocks.getTenantContextApi.mockResolvedValue({ resolved: false, tenantId: 0, slug: '', name: '' });
+    mocks.login.mockResolvedValue('/analytics');
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.restoreAllMocks();
+  });
+
+  it('点选样式按顺序点击字符后确认，提交点位数组', async () => {
+    mocks.issueCaptchaApi.mockImplementation(() => Promise.resolve(clickCaptchaResult()));
+    await renderLogin();
+
+    expect(await screen.findByText('请依次点击图中字符')).toBeInTheDocument();
+    const confirm = screen.getByRole('button', { name: /确\s*认/ });
+    expect(confirm).toBeDisabled();
+
+    const stage = document.querySelector('.auth-click-captcha-stage') as HTMLElement;
+    vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, width: 300, height: 150, right: 300, bottom: 150, x: 0, y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+    fireEvent.click(stage, { clientX: 30, clientY: 45 });
+    fireEvent.click(stage, { clientX: 90, clientY: 75 });
+
+    expect(document.querySelectorAll('.auth-click-captcha-marker')).toHaveLength(2);
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+
+    await waitFor(() => expect(mocks.login).toHaveBeenCalledWith(expect.objectContaining({
+      captchaCode: JSON.stringify({ points: [[30, 45], [90, 75]] }),
+    })));
+  });
+
+  it('旋转样式复用拼图滑块，不提供重置/确认按钮，松手即提交旋转角度', async () => {
+    mocks.issueCaptchaApi.mockImplementation(() => Promise.resolve(rotateCaptchaResult()));
+    await renderLogin();
+
+    expect(await screen.findByText('拖动滑块旋转图片，使其方向对齐')).toBeInTheDocument();
+    const handle = screen.getByRole('slider');
+    // 旋转复用拼图滑轨：位移按逻辑宽度换算，再映射到 0–360°。
+    // width=220 时 scale=300/220，slideMax≈192.1；(100/scale)/slideMax*360 ≈ 137°
+    expect(handle).toHaveAttribute('aria-valuemax', '192.1');
+    expect(screen.queryByRole('button', { name: /确\s*认/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /重\s*置/ })).toBeNull();
+    expect(document.querySelector('.auth-rotate-captcha-stage')).not.toBeNull();
+    expect(document.querySelectorAll('.auth-slide-captcha-track')).toHaveLength(1);
+
+    drag(handle, 0, 100);
+
+    await waitFor(() => expect(mocks.login).toHaveBeenCalledWith(expect.objectContaining({
+      captchaCode: JSON.stringify({ angle: 137 }),
+    })));
+  });
+
+  it('旋转样式键盘滑到尽头后回车提交 360°', async () => {
+    mocks.issueCaptchaApi.mockImplementation(() => Promise.resolve(rotateCaptchaResult()));
+    await renderLogin();
+
+    expect(await screen.findByText('拖动滑块旋转图片，使其方向对齐')).toBeInTheDocument();
+    const handle = screen.getByRole('slider');
+    fireEvent.keyDown(handle, { key: 'End' });
+    expect(handle).toHaveAttribute('aria-valuenow', '192');
+    fireEvent.keyDown(handle, { key: 'Enter' });
+
+    await waitFor(() => expect(mocks.login).toHaveBeenCalledWith(expect.objectContaining({
+      captchaCode: JSON.stringify({ angle: 360 }),
+    })));
   });
 });

@@ -4,11 +4,12 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { Alert, Button, Checkbox, Divider, Form, Input, Modal } from 'antd';
 import type { AxiosError } from 'axios';
-import { ArrowRight, CheckCircle2, Loader2, Lock, RefreshCw } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Loader2, Lock, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -17,6 +18,7 @@ import {
   loginChallengeApi,
   publicAuthProvidersApi,
   startOAuthApi,
+  type CaptchaKind,
 } from '@/api/auth';
 import { getSignupStatus } from '@/api/lifecycle';
 import { AuthLoginActionSurface, authToast } from '@/components/auth/AuthToast';
@@ -47,15 +49,19 @@ import { asciiCredentialError, asciiCredentialFromInput, formValidator } from '@
 
 type OAuthProvider = { id: number; name: string };
 
-type SlideCaptcha = {
+type CaptchaChallenge = {
   captchaId: string;
+  captchaType: CaptchaKind;
   imageBase64: string;
   pieceBase64: string;
   width: number;
   height: number;
   pieceSize: number;
   pieceTop: number;
+  challengeLen: number;
 };
+
+type ClickPoint = { x: number; y: number };
 
 type SlideFeedback = 'idle' | 'verifying' | 'success' | 'error';
 
@@ -87,12 +93,13 @@ export function LoginFormPanel() {
   const [now, setNow] = useState(() => Date.now());
   const [captchaRequired, setCaptchaRequired] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
-  const [captcha, setCaptcha] = useState<SlideCaptcha | null>(null);
+  const [captcha, setCaptcha] = useState<CaptchaChallenge | null>(null);
   const [captchaExpiresAt, setCaptchaExpiresAt] = useState(0);
   const [captchaLoading, setCaptchaLoading] = useState(false);
   const [expired, setExpired] = useState(false);
   const [slideX, setSlideX] = useState(0);
   const [draggingSlide, setDraggingSlide] = useState(false);
+  const [clickPoints, setClickPoints] = useState<ClickPoint[]>([]);
   const [feedback, setFeedback] = useState<SlideFeedback>('idle');
   const [tenantName, setTenantName] = useState('');
   const [signupEnabled, setSignupEnabled] = useState(false);
@@ -103,6 +110,7 @@ export function LoginFormPanel() {
   const shakeTimerRef = useRef<number | null>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
   const focusPendingRef = useRef(false);
   const credentialsRef = useRef<{ password: string; username: string } | null>(null);
   const submittingRef = useRef(false);
@@ -154,18 +162,21 @@ export function LoginFormPanel() {
     setDraggingSlide(false);
     setFeedback('idle');
     setExpired(false);
+    setClickPoints([]);
     dragStart.current = null;
     try {
       const result = await issueCaptchaApi();
       if (seq !== refreshSeqRef.current || !mountedRef.current) return false;
       setCaptcha({
         captchaId: result.captchaId,
+        captchaType: result.captchaType,
         imageBase64: result.imageBase64,
         pieceBase64: result.pieceBase64,
         width: result.width,
         height: result.height,
         pieceSize: result.pieceSize,
         pieceTop: result.pieceTop,
+        challengeLen: result.challengeLen ?? 0,
       });
       setCaptchaExpiresAt(Date.now() + Math.max(1, result.expiresIn) * 1000);
       return true;
@@ -198,6 +209,7 @@ export function LoginFormPanel() {
     setCaptcha(null);
     setCaptchaExpiresAt(0);
     setSlideX(0);
+    setClickPoints([]);
     setFeedback('idle');
     setExpired(false);
     credentialsRef.current = null;
@@ -212,13 +224,34 @@ export function LoginFormPanel() {
   const markExpired = useCallback(() => {
     setExpired(true);
     setSlideX(0);
+    setClickPoints([]);
     setFeedback('idle');
   }, []);
+
+  // Every captcha kind reports its answer as JSON: slider offset, ordered click
+  // points or the rotation angle derived from the shared slider. Null means the
+  // user has not solved it yet.
+  const buildCaptchaCode = useCallback((slideXValue: number = slideX): string | null => {
+    if (!captcha) return null;
+    if (captcha.captchaType === 'click') {
+      if (captcha.challengeLen <= 0 || clickPoints.length !== captcha.challengeLen) return null;
+      return JSON.stringify({ points: clickPoints.map((point) => [point.x, point.y]) });
+    }
+    if (captcha.captchaType === 'rotate') {
+      if (slideXValue <= 0 || slideMax <= 0) return null;
+      const angle = Math.round((slideXValue / slideMax) * 360);
+      if (angle <= 0) return null;
+      return JSON.stringify({ angle });
+    }
+    if (slideXValue <= 0) return null;
+    return JSON.stringify({ x: Math.round(slideXValue), y: captcha.pieceTop });
+  }, [captcha, clickPoints, slideMax, slideX]);
 
   const submit = async (values: { password: string; username: string }, slideOverride?: number) => {
     if (submittingRef.current || lockedRef.current) return;
     const effectiveX = slideOverride ?? slideX;
-    const slideReady = captchaRequired ? !!captcha && effectiveX > 0 : effectiveX >= slideMax - 2;
+    const captchaCode = captchaRequired ? buildCaptchaCode(effectiveX) : null;
+    const slideReady = captchaRequired ? captchaCode !== null : effectiveX >= slideMax - 2;
     if (!slideReady) {
       showLoginError(t(captchaRequired ? 'auth.captchaRequired' : 'auth.slideToLogin'));
       setSlideX(0);
@@ -238,7 +271,7 @@ export function LoginFormPanel() {
         password: values.password,
         deviceName: navigator.userAgent,
         captchaId: captchaRequired ? captcha?.captchaId : undefined,
-        captchaCode: captchaRequired ? String(Math.round(effectiveX)) : undefined,
+        captchaCode: captchaRequired ? captchaCode ?? undefined : undefined,
       });
       localStorage.setItem(REMEMBER_ME_KEY, remember ? values.username : '');
       const user = useAccessStore.getState().userInfo;
@@ -515,6 +548,48 @@ export function LoginFormPanel() {
     setSlideX(clamp(next, 0, slideMax));
   };
 
+  const handleClickStage = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!captcha || captcha.captchaType !== 'click') return;
+    if (captchaLoading || locked || loading || submittingRef.current || feedback === 'verifying' || feedback === 'success') return;
+    if (expired || isExpired()) {
+      markExpired();
+      return;
+    }
+    if (clickPoints.length >= captcha.challengeLen) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const x = Math.round(((event.clientX - rect.left) / rect.width) * captcha.width);
+    const y = Math.round(((event.clientY - rect.top) / rect.height) * captcha.height);
+    setClickPoints((current) => [...current, { x, y }]);
+    setFeedback('idle');
+  };
+
+  const confirmChallenge = () => {
+    if (submittingRef.current || captchaLoading || locked || loading || feedback === 'success') return;
+    if (!buildCaptchaCode()) return;
+    if (captchaRequired && (expired || isExpired())) {
+      markExpired();
+      return;
+    }
+    committingRef.current = true;
+    setFeedback('verifying');
+    const finish = () => {
+      committingRef.current = false;
+    };
+    const pending = credentialsRef.current;
+    if (pending) {
+      void submit(pending).finally(finish);
+      return;
+    }
+    void form.validateFields()
+      .then((values) => submit(values as { password: string; username: string }))
+      .catch((error: { errorFields?: { errors: string[] }[] }) => {
+        showFieldErrorsAtTop(error.errorFields);
+        setFeedback('idle');
+      })
+      .finally(finish);
+  };
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -545,13 +620,17 @@ export function LoginFormPanel() {
     return () => observer.disconnect();
   }, [modalOpen]);
 
-  // Hand focus to the freshly revealed slider so keyboard users can finish the
-  // challenge without tabbing through the form again.
+  // Hand focus to the freshly revealed challenge so keyboard users can finish
+  // it without tabbing through the form again.
   useEffect(() => {
     if (!focusPendingRef.current || !modalOpen || !captcha) return;
     focusPendingRef.current = false;
     // The modal portal mounts after this render, so focus after the next frame.
-    const frame = window.requestAnimationFrame(() => handleRef.current?.focus());
+    const frame = window.requestAnimationFrame(() => {
+      // Slide and rotate both finish on their own grip; click keeps a confirm button.
+      if (captcha.captchaType === 'slide' || captcha.captchaType === 'rotate') handleRef.current?.focus();
+      else confirmRef.current?.focus();
+    });
     return () => window.cancelAnimationFrame(frame);
   }, [captcha, modalOpen]);
 
@@ -670,100 +749,165 @@ export function LoginFormPanel() {
     || loading || submittingRef.current || feedback === 'verifying' || feedback === 'success'
     || feedback === 'error' || expired;
 
+  const challengeBusy = captchaLoading || locked || loading || submittingRef.current
+    || feedback === 'verifying' || feedback === 'success' || feedback === 'error' || expired;
+  const rotateAngle = slideMax > 0 ? Math.round((slideX / slideMax) * 360) : 0;
+  const statusOverlay = feedback === 'verifying' || feedback === 'success' ? (
+    <div className={`auth-slide-captcha-status is-${feedback}`} role="status">
+      {feedback === 'success'
+        ? <CheckCircle2 size={30} strokeWidth={2} />
+        : <Loader2 className="auth-slide-captcha-status-spin" size={30} strokeWidth={2} />}
+      <span>{feedback === 'success' ? t('auth.verifyPassed') : t('auth.captchaVerifying')}</span>
+    </div>
+  ) : null;
+  const closeAllowed = feedback !== 'verifying' && feedback !== 'success';
+  const refreshDisabled = captchaLoading || locked || !closeAllowed;
+  const captchaKindLabel = captcha?.captchaType === 'click'
+    ? t('auth.captchaKindClick')
+    : captcha?.captchaType === 'rotate'
+      ? t('auth.captchaKindRotate')
+      : t('auth.captchaKindSlide');
+
+  const challengeBoard = !captcha ? (
+    <div className="auth-slide-captcha-loading">{t('auth.captchaLoading')}</div>
+  ) : captcha.captchaType === 'click' ? (
+    <div className="auth-click-captcha">
+      <div className="auth-click-captcha-instruction">
+        <img alt="" className="auth-click-captcha-thumb" draggable={false} src={captcha.pieceBase64} />
+        <span>{t('auth.captchaClickHint')}</span>
+      </div>
+      <div
+        className="auth-click-captcha-stage"
+        style={{ aspectRatio: `${captcha.width} / ${captcha.height}` }}
+        onClick={handleClickStage}
+      >
+        <img alt={t('auth.captcha')} className="auth-slide-captcha-bg" draggable={false} src={captcha.imageBase64} />
+        {clickPoints.map((point, index) => (
+          <span
+            className="auth-click-captcha-marker"
+            key={`${point.x}-${point.y}-${index}`}
+            style={{
+              left: `${(point.x / captcha.width) * 100}%`,
+              top: `${(point.y / captcha.height) * 100}%`,
+            }}
+          >
+            {index + 1}
+          </span>
+        ))}
+        {statusOverlay}
+      </div>
+      <div className="auth-captcha-actions-row">
+        <Button
+          className="auth-captcha-btn-reset"
+          disabled={challengeBusy || clickPoints.length === 0}
+          onClick={() => setClickPoints([])}
+        >
+          {t('auth.captchaReset')}
+        </Button>
+        <Button
+          className="auth-captcha-btn-confirm"
+          ref={confirmRef}
+          disabled={challengeBusy || clickPoints.length !== captcha.challengeLen}
+          loading={feedback === 'verifying'}
+          type="primary"
+          onClick={() => confirmChallenge()}
+        >
+          {t('auth.captchaConfirm')}
+        </Button>
+      </div>
+    </div>
+  ) : captcha.captchaType === 'rotate' ? (
+    <div className="auth-rotate-captcha">
+      <div className="auth-rotate-captcha-stage">
+        <img alt={t('auth.captcha')} className="auth-slide-captcha-bg" draggable={false} src={captcha.imageBase64} />
+        <img
+          alt=""
+          className="auth-rotate-captcha-thumb"
+          draggable={false}
+          src={captcha.pieceBase64}
+          style={{ transform: `rotate(${rotateAngle}deg)` }}
+        />
+        {statusOverlay}
+      </div>
+    </div>
+  ) : (
+    <div className="auth-slide-captcha-stage" style={{ aspectRatio: `${captcha.width} / ${captcha.height}` }}>
+      <img alt={t('auth.captcha')} className="auth-slide-captcha-bg" draggable={false} src={captcha.imageBase64} />
+      <img
+        alt=""
+        className="auth-slide-captcha-piece"
+        draggable={false}
+        src={captcha.pieceBase64}
+        style={{
+          left: slideX * scale,
+          top: captcha.pieceTop * scale,
+          width: captcha.pieceSize * scale,
+          height: captcha.pieceSize * scale,
+        }}
+      />
+      {statusOverlay}
+    </div>
+  );
+
   const slideCaptcha = (
     <div className={`auth-slide-captcha is-${feedback}${captchaRequired ? ' is-captcha' : ''}`}>
       <div className="auth-slide-captcha-board">
-        {captchaRequired && (
-          captcha ? (
+        {captchaRequired && challengeBoard}
+        {!captchaRequired || captcha?.captchaType === 'slide' || captcha?.captchaType === 'rotate' ? (
+          <AuthLoginActionSurface>
             <div
-              className="auth-slide-captcha-stage"
-              style={{ aspectRatio: `${captcha.width} / ${captcha.height}` }}
+              className={`auth-slide-captcha-track${slideDisabled ? ' is-disabled' : ''}${showLockCountdown && !captchaRequired ? ' is-locked' : ''}`}
+              ref={trackRef}
+              style={showLockCountdown && !captchaRequired ? lockSurfaceStyle : undefined}
             >
-              <img alt={t('auth.captcha')} className="auth-slide-captcha-bg" draggable={false} src={captcha.imageBase64} />
-              <img
-                alt=""
-                className="auth-slide-captcha-piece"
-                draggable={false}
-                src={captcha.pieceBase64}
-                style={{
-                  left: slideX * scale,
-                  top: captcha.pieceTop * scale,
-                  width: captcha.pieceSize * scale,
-                  height: captcha.pieceSize * scale,
-                }}
-              />
-              {feedback === 'verifying' || feedback === 'success' ? (
-                <div className={`auth-slide-captcha-status is-${feedback}`} role="status">
-                  {feedback === 'success'
-                    ? <CheckCircle2 size={30} strokeWidth={2} />
-                    : <Loader2 className="auth-slide-captcha-status-spin" size={30} strokeWidth={2} />}
-                  <span>{feedback === 'success' ? t('auth.verifyPassed') : t('auth.captchaVerifying')}</span>
-                </div>
+              <div className="auth-slide-captcha-fill" style={{ width: slideX * scale + handleWidth / 2 }} />
+              <span className={`auth-slide-captcha-hint${feedback === 'error' ? ' is-error' : ''}${feedback === 'idle' && !expired && !showLockCountdown ? ' is-shimmer' : ''}`}>
+                {captchaRequired
+                  ? (feedback === 'error'
+                    ? t('auth.captchaFailed')
+                    : captcha?.captchaType === 'rotate'
+                      ? t('auth.captchaRotateHint')
+                      : t('auth.captchaPlaceholder'))
+                  : t('auth.slideToLogin')}
+              </span>
+              {showLockCountdown && !captchaRequired ? (
+                <>
+                  <div className="auth-lock-bar">
+                    <Lock aria-hidden size={13} strokeWidth={2.4} />
+                    <span className="auth-lock-bar-text" data-testid="login-lock-countdown">
+                      <LockCountdownText remaining={lockRemaining} />
+                    </span>
+                  </div>
+                  <LoginLockProgressBar remaining={lockRemaining} totalMs={lockTotalMs} />
+                </>
               ) : null}
-              <div className="auth-slide-captcha-actions">
-                <button
-                  aria-label={t('auth.captchaRefreshLabel')}
-                  className="auth-slide-captcha-action"
-                  disabled={captchaLoading || locked || feedback === 'verifying' || feedback === 'success'}
-                  title={t('auth.captchaRefreshLabel')}
-                  type="button"
-                  onClick={() => void refreshCaptcha()}
-                >
-                  <RefreshCw size={14} />
-                </button>
-              </div>
+              <button
+                ref={handleRef}
+                aria-label={captchaRequired
+                  ? (captcha?.captchaType === 'rotate' ? t('auth.captchaRotateHint') : t('auth.captcha'))
+                  : t('auth.slideToLogin')}
+                aria-valuemax={slideMax}
+                aria-valuemin={0}
+                aria-valuenow={Math.round(slideX)}
+                className={`auth-slide-captcha-handle${slideX === 0 ? ' is-at-start' : ''}${draggingSlide ? ' is-dragging' : ''}${loading ? ' is-busy' : ''}`}
+                disabled={slideDisabled}
+                role="slider"
+                style={{ left: slideX * scale, width: handleWidth }}
+                tabIndex={0}
+                type="button"
+                onKeyDown={handleSlideKeyDown}
+                onPointerCancel={cancelSlide}
+                onPointerDown={beginSlide}
+                onPointerMove={moveSlide}
+                onPointerUp={endSlide}
+              >
+                {loading
+                  ? <Loader2 className="auth-slide-captcha-status-spin" size={16} />
+                  : <ArrowRight size={18} strokeWidth={2.6} />}
+              </button>
             </div>
-          ) : (
-            <div className="auth-slide-captcha-loading">{t('auth.captchaLoading')}</div>
-          )
-        )}
-        <AuthLoginActionSurface>
-          <div
-            className={`auth-slide-captcha-track${slideDisabled ? ' is-disabled' : ''}${showLockCountdown && !captchaRequired ? ' is-locked' : ''}`}
-            ref={trackRef}
-            style={showLockCountdown && !captchaRequired ? lockSurfaceStyle : undefined}
-          >
-            <div className="auth-slide-captcha-fill" style={{ width: slideX * scale + handleWidth / 2 }} />
-            <span className={`auth-slide-captcha-hint${feedback === 'error' ? ' is-error' : ''}${feedback === 'idle' && !expired && !showLockCountdown ? ' is-shimmer' : ''}`}>
-              {captchaRequired
-                ? (feedback === 'error' ? t('auth.captchaFailed') : t('auth.captchaPlaceholder'))
-                : t('auth.slideToLogin')}
-            </span>
-            {showLockCountdown && !captchaRequired ? (
-              <>
-                <div className="auth-lock-bar">
-                  <Lock aria-hidden size={13} strokeWidth={2.4} />
-                  <span className="auth-lock-bar-text" data-testid="login-lock-countdown">
-                    <LockCountdownText remaining={lockRemaining} />
-                  </span>
-                </div>
-                <LoginLockProgressBar remaining={lockRemaining} totalMs={lockTotalMs} />
-              </>
-            ) : null}
-            <button
-              ref={handleRef}
-              aria-label={captchaRequired ? t('auth.captcha') : t('auth.slideToLogin')}
-              aria-valuemax={slideMax}
-              aria-valuemin={0}
-              aria-valuenow={Math.round(slideX)}
-              className={`auth-slide-captcha-handle${slideX === 0 ? ' is-at-start' : ''}${draggingSlide ? ' is-dragging' : ''}${loading ? ' is-busy' : ''}`}
-              disabled={slideDisabled}
-              role="slider"
-              style={{ left: slideX * scale, width: handleWidth }}
-              tabIndex={0}
-              type="button"
-              onKeyDown={handleSlideKeyDown}
-              onPointerCancel={cancelSlide}
-              onPointerDown={beginSlide}
-              onPointerMove={moveSlide}
-              onPointerUp={endSlide}
-            >
-              {loading
-                ? <Loader2 className="auth-slide-captcha-status-spin" size={16} />
-                : <ArrowRight size={18} strokeWidth={2.6} />}
-            </button>
-          </div>
-        </AuthLoginActionSurface>
+          </AuthLoginActionSurface>
+        ) : null}
         {captchaRequired && captcha && expired ? (
           <button
             aria-label={t('auth.captchaExpired')}
@@ -882,15 +1026,50 @@ export function LoginFormPanel() {
           className="auth-captcha-modal"
           rootClassName={`auth-captcha-root auth-captcha-root--${panelSide}`}
           open
-          title={t('auth.captchaTitle')}
           centered
+          closable={false}
           footer={null}
           width={360}
-          closable={feedback !== 'verifying' && feedback !== 'success'}
-          mask={{ closable: feedback !== 'verifying' && feedback !== 'success' }}
+          mask={{ closable: closeAllowed }}
           onCancel={closeCaptchaModal}
         >
-          {slideCaptcha}
+          <div className="auth-captcha-shell">
+            <header className="auth-captcha-head">
+              <span className="auth-captcha-head-icon" aria-hidden>
+                <ShieldCheck size={18} strokeWidth={2} />
+              </span>
+              <div className="auth-captcha-head-text">
+                <div className="auth-captcha-head-title">
+                  {t('auth.captchaTitle')}
+                  <span className="auth-captcha-kind">{captchaKindLabel}</span>
+                </div>
+                <span className="auth-captcha-head-sub">{t('auth.captchaSubtitle')}</span>
+              </div>
+              <div className="auth-captcha-head-actions">
+                <button
+                  aria-label={t('auth.captchaRefreshLabel')}
+                  className="auth-captcha-icon-btn"
+                  disabled={refreshDisabled}
+                  title={t('auth.captchaRefreshLabel')}
+                  type="button"
+                  onClick={() => void refreshCaptcha()}
+                >
+                  <RefreshCw size={15} strokeWidth={2.2} />
+                </button>
+                <button
+                  aria-label={t('auth.captchaClose')}
+                  className="auth-captcha-icon-btn"
+                  disabled={!closeAllowed}
+                  title={t('auth.captchaClose')}
+                  type="button"
+                  onClick={closeCaptchaModal}
+                >
+                  <X size={16} strokeWidth={2.2} />
+                </button>
+              </div>
+            </header>
+            <div className="auth-captcha-body">{slideCaptcha}</div>
+          </div>
         </Modal>
       ) : null}
     </div>

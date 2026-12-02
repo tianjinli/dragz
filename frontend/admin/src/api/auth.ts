@@ -10,15 +10,18 @@ export interface LoginInput {
   username: string;
 }
 export interface TokenResult { accessToken: string; expiresIn: number; refreshExpiresIn: number; tokenType: 'Bearer' }
+export type CaptchaKind = 'slide' | 'click' | 'rotate';
 export interface CaptchaIssueResult {
   captchaId: string;
-  captchaType: 'slide';
+  captchaType: CaptchaKind;
   imageBase64: string;
   pieceBase64: string;
   width: number;
   height: number;
   pieceSize: number;
   pieceTop: number;
+  /** Only set for the click captcha: how many characters must be clicked. */
+  challengeLen?: number;
   expiresIn: number;
 }
 /** Public login policy from GET /auth/login-challenge (includes security.login.lockMinutes). */
