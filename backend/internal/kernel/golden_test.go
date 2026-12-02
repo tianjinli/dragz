@@ -11,8 +11,8 @@ import (
 )
 
 // TestRoutesGolden locks the route table to the P0 baseline. Any change to
-// METHOD, PATH, auth requirement, feature gate or audit attribution must be
-// reflected in testdata/routes.golden together with a review note.
+// METHOD, PATH, auth requirement or audit attribution must be reflected in
+// testdata/routes.golden together with a review note.
 func TestRoutesGolden(t *testing.T) {
 	registry, err := kernel.Build(all.All())
 	if err != nil {
@@ -31,10 +31,6 @@ func TestRoutesGolden(t *testing.T) {
 		case len(route.AnyOf) > 0:
 			auth = route.AnyOf[0]
 		}
-		feature := route.FeatureKey
-		if feature == "" {
-			feature = "-"
-		}
 		audit := "-"
 		// GET/HEAD/OPTIONS are never audited (auditRoute no-ops), so the
 		// attribution column stays "-" for them, matching the old index.
@@ -48,8 +44,8 @@ func TestRoutesGolden(t *testing.T) {
 		if route.Public {
 			scope = "public"
 		}
-		got = append(got, fmt.Sprintf("%s|%s|%s|%s|%s|%s",
-			strings.ToUpper(route.Method), route.Path, auth, feature, audit, scope))
+		got = append(got, fmt.Sprintf("%s|%s|%s|%s|%s",
+			strings.ToUpper(route.Method), route.Path, auth, audit, scope))
 	}
 
 	want := readGolden(t, "testdata/routes.golden")

@@ -46,14 +46,10 @@ func NewReconciler(repo *store.AuthRepository, scheduler *asynq.Scheduler, locat
 	}
 }
 
-// SyncAll diffs the desired set of enabled jobs against the registered entries and applies the difference: an unchanged cron is left alone, a changed cron is re-registered, and a removed or disabled job is unregistered. When the scheduler feature is off, every entry is dropped.
+// SyncAll diffs the desired set of enabled jobs against the registered entries and applies the difference: an unchanged cron is left alone, a changed cron is re-registered, and a removed or disabled job is unregistered.
 func (r *Reconciler) SyncAll(ctx context.Context) error {
 	if r == nil || r.scheduler == nil {
 		return nil
-	}
-	enabled, err := r.repo.FeatureEnabled(ctx, "feature.scheduler.enabled", true)
-	if err != nil {
-		return err
 	}
 	jobs, err := r.repo.ListEnabledJobs(ctx)
 	if err != nil {
@@ -65,13 +61,6 @@ func (r *Reconciler) SyncAll(ctx context.Context) error {
 	desired := make(map[uint64]store.ScheduledJob, len(jobs))
 	for _, job := range jobs {
 		desired[job.ID] = job
-	}
-
-	if !enabled {
-		for key := range r.entries {
-			r.unregisterLocked(key)
-		}
-		return nil
 	}
 
 	for key, job := range desired {

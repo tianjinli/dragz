@@ -107,7 +107,7 @@ LIMIT 1;
 
 -- name: GetPlanEntitlementForTenant :one
 -- Active, trial, or overdue (grace) subscription → plan catalog value.
--- Cancelled rows are excluded; EntitlementEnabled denies those.
+-- Cancelled rows are excluded.
 SELECT pe.entitlement_value
 FROM sys_tenant_subscription s
 INNER JOIN sys_plan_entitlement pe ON pe.plan_id = s.plan_id

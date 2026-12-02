@@ -355,26 +355,6 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
   font-weight: 600;
   line-height: 1.4;
 }
-.list-table-render-wrapper.is-fullscreen {
-  position: fixed;
-  inset: 0;
-  z-index: 1100;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 10px;
-  border-radius: 0;
-  /* Soft page chrome (not --surface) so the gap between search and panel stays visible. */
-  background: var(--surface-soft);
-  overflow: hidden;
-}
-.list-table-render-wrapper.is-fullscreen > .list-table-toolbar-search,
-.list-table-render-wrapper.is-fullscreen > .list-table-panel,
-.list-table-render-wrapper.is-fullscreen > .notice-marquee {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
 .list-table-main-wrapper {
   position: relative;
   z-index: 1;
@@ -699,5 +679,94 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
 .config-value-cell .ant-input-affix-wrapper.config-value-input {
   width: 180px;
   height: 32px;
+}
+/* 配置管理：分组 section 纵向堆叠，内容贴顶；缩小时主区域纵向滚动 */
+.config-form-card.table-card > .ant-card-body {
+  padding-top: 0 !important;
+}
+.config-form-card .list-table-main-wrapper {
+  overflow-x: hidden;
+  overflow-y: auto !important;
+}
+.config-form-body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 0 24px 24px;
+  min-width: 0;
+}
+.config-form-section {
+  scroll-margin-top: 16px;
+}
+.config-form-section:first-child .config-form-section-title {
+  margin-top: 0;
+}
+.config-form-section-title {
+  margin: 0 0 12px;
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.config-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 48px;
+}
+.config-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.config-form-label {
+  color: var(--text);
+  font-size: 0.875rem;
+}
+.config-form-required {
+  margin-right: 4px;
+  color: #ff4d4f;
+}
+.config-form-hint {
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+.config-form-input-with-addon {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.config-form-input-with-addon .ant-input-affix-wrapper,
+.config-form-input-with-addon .ant-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.config-form-segmented.ant-segmented {
+  align-self: start;
+  width: fit-content;
+  max-width: 100%;
+}
+.config-format-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 280px;
+}
+.config-format-preset.ant-btn {
+  display: flex;
+  height: auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px;
+}
+.config-format-preset-sample {
+  color: var(--muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+@media (max-width: 768px) {
+  .config-form-grid { grid-template-columns: 1fr; }
 }
 /* 必选取值下拉框：分段选择器，配色与圆角跟随主题（选中背景由 ConfigProvider Segmented token 提供），按钮宽度按文字自适应 */

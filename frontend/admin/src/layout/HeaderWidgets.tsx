@@ -2,7 +2,6 @@ import { Avatar, Badge, Button, Dropdown, Empty, List, Modal, Select, Space, Tab
 import type { MenuProps } from 'antd';
 import {
   Bell,
-  Camera,
   CheckCircle2,
   Clock,
   Languages,
@@ -24,6 +23,7 @@ import { getMyNoticeApi, type ResourceRecord } from '@/api/system';
 import { NoticeDetailDrawer } from '@/components/NoticeDetailDrawer';
 import { DefaultAvatar } from '@/components/DefaultAvatar';
 import { ThemeModeButton } from '@/components/ThemeModeButton';
+import { UserAvatar } from '@/components/UserAvatar';
 import { LOCALE_CODES } from '@/constants/locales';
 import { useAccessStore } from '@/stores/access';
 import { useAuthStore } from '@/stores/auth';
@@ -152,22 +152,6 @@ export function TippedDropdown({
         {children}
       </Tooltip>
     </Dropdown>
-  );
-}
-
-function UserAvatar({ size, src }: { size: number; src?: string }) {
-  const [failed, setFailed] = useState(false);
-  const showImg = Boolean(src) && !failed;
-  return (
-    <span className="user-avatar" style={{ width: size, height: size }}>
-      <span className="user-avatar-face">
-        {showImg ? (
-          <img alt="" src={src} onError={() => setFailed(true)} />
-        ) : (
-          <Camera size={Math.round(size * 0.5)} strokeWidth={1.75} />
-        )}
-      </span>
-    </span>
   );
 }
 

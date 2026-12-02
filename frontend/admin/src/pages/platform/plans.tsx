@@ -143,7 +143,6 @@ function PlanCatalog() {
         <ListPagePanel
           title={t("platform.plansList")}
           toolbar={{
-            onRefresh: () => void load(),
             actions: (
               <Button type="primary" icon={<Plus size={16} />} onClick={() => setCreateOpen(true)}>
                 {t("common.add")}

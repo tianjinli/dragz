@@ -49,3 +49,15 @@ export function getDateTimeFormat() {
     .trim();
   return raw || DEFAULT_DATE_TIME_FORMAT;
 }
+
+/** Deployment-wide footer identity from sys_config. */
+export function getCopyrightInfo() {
+  const config = useSystemConfigStore.getState();
+  return {
+    companyName: config.get('system.companyName'),
+    companySiteLink: config.get('system.companySiteLink'),
+    copyright: config.get('system.copyright'),
+    icp: config.get('system.icp'),
+    icpLink: config.get('system.icpLink'),
+  };
+}

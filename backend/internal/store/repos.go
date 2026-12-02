@@ -22,7 +22,6 @@ type AuthStore interface {
 	FindRefreshSession(ctx context.Context, tokenHash string) (RefreshSession, error)
 	FindRefreshSessionByID(ctx context.Context, sessionID uint64) (RefreshSession, error)
 	ForceLogoutUser(ctx context.Context, userID uint64) error
-	FeatureEnabled(ctx context.Context, key string, defaultValue bool) (bool, error)
 	UserRoleIDs(ctx context.Context, userID, tenantID uint64) ([]uint64, error)
 	UserRoles(ctx context.Context, userID uint64) ([]UserRole, error)
 	UserPositions(ctx context.Context, userID uint64) ([]NamedRef, error)

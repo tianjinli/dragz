@@ -26,7 +26,7 @@ import { useAccessStore } from '@/stores/access';
 import { useLockScreenStore } from '@/stores/lock-screen';
 import { useMessagesStore } from '@/stores/messages';
 import { effectiveDark, usePreferencesStore } from '@/stores/preferences';
-import { useSystemConfigStore } from '@/stores/system-config';
+import { getCopyrightInfo, useSystemConfigStore } from '@/stores/system-config';
 import { syncTabsPersistence, useTabsStore } from '@/stores/tabs';
 import type { ApiEnvelope, MenuRoute } from '@/types';
 import { confirmLogout } from '@/utils/confirm-logout';
@@ -342,6 +342,9 @@ export function AdminLayout() {
   const accessToken = useAccessStore((state) => state.accessToken);
   const prefs = usePreferencesStore((state) => state.preferences);
   const updatePrefs = usePreferencesStore((state) => state.update);
+  // Footer identity is deployment-wide (sys_config), not a per-user preference.
+  useSystemConfigStore((state) => state.values); // re-render when config loads
+  const footerIdentity = getCopyrightInfo();
   const tabs = useTabsStore((state) => state.tabs);
   const maximized = useTabsStore((state) => state.maximized);
   const addTab = useTabsStore((state) => state.add);
@@ -775,7 +778,7 @@ export function AdminLayout() {
   const footerEl =
     prefs.footer.enable && !maximized ? (
       <Footer className={footerFixed ? 'footer-fixed' : ''} style={{ height: prefs.footer.height }}>
-        {prefs.copyright.enable ? <AuthCopyright {...prefs.copyright} /> : null}
+        {prefs.copyright.enable ? <AuthCopyright {...footerIdentity} /> : null}
       </Footer>
     ) : null;
   const chrome = (
@@ -785,29 +788,50 @@ export function AdminLayout() {
     </>
   );
   const body = content;
+  // Fixed footer stays outside the scrollport. In-flow footer rides after page
+  // content so it is only visible after scrolling to the bottom.
   const workspace = (
-    <Layout className={`workspace header-mode-${headerMode}${footerFixed ? ' footer-is-fixed' : ''}`}>
-      {headerMode === 'static' && footerFixed ? (
-        <>
+    <Layout
+      className={`workspace header-mode-${headerMode}${
+        footerFixed ? ' footer-is-fixed' : footerEl ? ' footer-in-flow' : ''
+      }`}
+    >
+      {footerFixed ? (
+        headerMode === 'static' ? (
+          <>
+            <div className="workspace-scroll">
+              {chrome}
+              {body}
+            </div>
+            {footerEl}
+          </>
+        ) : (
+          <>
+            {chrome}
+            {body}
+            {footerEl}
+          </>
+        )
+      ) : footerEl ? (
+        headerMode === 'static' ? (
           <div className="workspace-scroll">
             {chrome}
             {body}
-          </div>
-          {footerEl}
-        </>
-      ) : headerMode === 'fixed' && footerEl && !footerFixed ? (
-        <>
-          {chrome}
-          <div className="workspace-scroll">
-            {body}
             {footerEl}
           </div>
-        </>
+        ) : (
+          <>
+            {chrome}
+            <div className="workspace-scroll">
+              {body}
+              {footerEl}
+            </div>
+          </>
+        )
       ) : (
         <>
           {chrome}
           {body}
-          {footerEl}
         </>
       )}
     </Layout>

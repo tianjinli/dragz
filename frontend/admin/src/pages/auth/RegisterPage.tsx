@@ -27,8 +27,8 @@ const DEFAULT_MIN_LENGTH = 8;
  * administrator and a trial subscription, so the page is deliberately blunt
  * about what it is doing — the visitor is about to become a tenant owner.
  *
- * Registration can be switched off per deployment (feature.signup.enabled), in
- * which case the page says so instead of offering a form that always fails.
+ * Registration is hard-disabled in the backend by default; the page reads
+ * signup-status and shows a notice instead of a form that would always fail.
  */
 export function RegisterPage() {
   const { t } = useTranslation();

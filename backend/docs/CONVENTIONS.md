@@ -230,7 +230,7 @@ separate permission table and no second grant tree.
   Manual runs do not take that lock
 - **Sync**: the lock holder reads the epoch every 2s and reconciles when it changes;
   a full reconcile still runs every 60s. A legacy `scheduler:reconcile` task taken by a non-leader is re-enqueued after 1s for the leader
-- **Feature flag**: `feature.scheduler.enabled` disables registration and execution
+- Scheduler, announcements and file upload are always on; no feature switch gates them
 
 ## Config
 

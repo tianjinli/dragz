@@ -116,7 +116,7 @@ func updateJobHandler(ctx *app.Context) http.HandlerFunc {
 func jobPresetEdit(id uint64, input store.SaveJobInput) presetTextEdit {
 	return presetTextEdit{
 		Namespace: "job", Prefix: "job", ID: id,
-		Code:      strconv.FormatUint(id, 10), Name: input.Name,
+		Code: strconv.FormatUint(id, 10), Name: input.Name,
 	}
 }
 
@@ -147,11 +147,6 @@ func runJobHandler(ctx *app.Context) http.HandlerFunc {
 		if err != nil {
 			if errors.Is(err, jobs.ErrNoWorker) {
 				fail(w, r, http.StatusServiceUnavailable, 50301, "errors.job_runner_unavailable")
-				return
-			}
-			// A disabled scheduler is a configuration state, not a conflict.
-			if errors.Is(err, jobs.ErrSchedulerDisabled) {
-				fail(w, r, http.StatusServiceUnavailable, 50301, "errors.job_scheduler_disabled")
 				return
 			}
 			if errors.Is(err, jobs.ErrJobRunning) {

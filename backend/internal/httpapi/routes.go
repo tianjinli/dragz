@@ -136,18 +136,18 @@ func Routes() []plugin.Route {
 		{Method: http.MethodGet, Path: "/api/system/notices/:id", Permission: "system:notice:query", Handler: getNoticeHandler},
 		{Method: http.MethodPost, Path: "/api/system/notices", Permission: "system:notice:manage", Handler: createNoticeHandler},
 		{Method: http.MethodPut, Path: "/api/system/notices/:id", Permission: "system:notice:manage", Handler: updateNoticeHandler},
-		{Method: http.MethodPost, Path: "/api/system/notices/:id/publish", Permission: "system:notice:manage", FeatureKey: "feature.notice.enabled", Handler: publishNoticeHandler},
+		{Method: http.MethodPost, Path: "/api/system/notices/:id/publish", Permission: "system:notice:manage", Handler: publishNoticeHandler},
 		{Method: http.MethodPost, Path: "/api/system/notices/:id/revoke", Permission: "system:notice:manage", Handler: revokeNoticeHandler},
 		{Method: http.MethodDelete, Path: "/api/system/notices/:id", Permission: "system:notice:manage", Handler: deleteNoticeHandler},
-		{Method: http.MethodGet, Path: "/api/system/my-notices", FeatureKey: "feature.notice.enabled", Handler: listMyNoticesHandler},
-		{Method: http.MethodGet, Path: "/api/system/my-notices/:id", FeatureKey: "feature.notice.enabled", Handler: getMyNoticeHandler},
-		{Method: http.MethodPost, Path: "/api/system/my-notices/:id/read", FeatureKey: "feature.notice.enabled", Handler: markNoticeReadHandler},
+		{Method: http.MethodGet, Path: "/api/system/my-notices", Handler: listMyNoticesHandler},
+		{Method: http.MethodGet, Path: "/api/system/my-notices/:id", Handler: getMyNoticeHandler},
+		{Method: http.MethodPost, Path: "/api/system/my-notices/:id/read", Handler: markNoticeReadHandler},
 
 		// ---- files ----
 		{Method: http.MethodGet, Path: "/api/system/files", Permission: "system:file:query", Handler: listFilesHandler},
 		{Method: http.MethodGet, Path: "/api/system/files/:id", Permission: "system:file:query", Handler: getFileHandler},
-		{Method: http.MethodPost, Path: "/api/system/files/upload", Permission: "system:file:upload", FeatureKey: "feature.fileUpload.enabled", Handler: uploadFileHandler},
-		{Method: http.MethodPost, Path: "/api/system/files/upload-url", Permission: "system:file:upload", FeatureKey: "feature.fileUpload.enabled", Handler: uploadURLFileHandler},
+		{Method: http.MethodPost, Path: "/api/system/files/upload", Permission: "system:file:upload", Handler: uploadFileHandler},
+		{Method: http.MethodPost, Path: "/api/system/files/upload-url", Permission: "system:file:upload", Handler: uploadURLFileHandler},
 		{Method: http.MethodPut, Path: "/api/system/files/:id/name", Permission: "system:file:upload", Handler: renameFileHandler},
 		{Method: http.MethodGet, Path: "/api/system/files/:id/download", Permission: "system:file:query", Handler: downloadFileHandler},
 		{Method: http.MethodDelete, Path: "/api/system/files/:id", Permission: "system:file:delete", Handler: deleteFileHandler},
@@ -171,7 +171,7 @@ func Routes() []plugin.Route {
 		{Method: http.MethodPost, Path: "/api/system/jobs", Permission: "system:job:manage", Handler: createJobHandler},
 		{Method: http.MethodPut, Path: "/api/system/jobs/:id", Permission: "system:job:manage", Handler: updateJobHandler},
 		{Method: http.MethodDelete, Path: "/api/system/jobs/:id", Permission: "system:job:manage", Handler: deleteJobHandler},
-		{Method: http.MethodPost, Path: "/api/system/jobs/:id/run", Permission: "system:job:manage", FeatureKey: "feature.scheduler.enabled", Handler: runJobHandler},
+		{Method: http.MethodPost, Path: "/api/system/jobs/:id/run", Permission: "system:job:manage", Handler: runJobHandler},
 		{Method: http.MethodGet, Path: "/api/system/jobs/:id/logs", Permission: "system:job:manage", Handler: listJobLogsHandler},
 
 		// ---- plugin center ----
@@ -190,10 +190,10 @@ func Routes() []plugin.Route {
 		// for everything that already shipped. The WebSocket route is public
 		// on purpose: browsers cannot set Authorization on the upgrade, so
 		// wsHandler validates ?token= itself and skips the Bearer middleware.
-		{Method: http.MethodGet, Path: "/api/system/my-notifications", FeatureKey: "feature.notice.enabled", Handler: listMyNotificationsHandler},
-		{Method: http.MethodPost, Path: "/api/system/my-notifications/read-all", FeatureKey: "feature.notice.enabled", Handler: markAllNotificationsReadHandler},
-		{Method: http.MethodPost, Path: "/api/system/my-notifications/:id/read", FeatureKey: "feature.notice.enabled", Handler: markNotificationReadHandler},
-		{Method: http.MethodPost, Path: "/api/system/notifications/test", Permission: "system:notice:manage", FeatureKey: "feature.notice.enabled", Handler: testNotificationHandler},
+		{Method: http.MethodGet, Path: "/api/system/my-notifications", Handler: listMyNotificationsHandler},
+		{Method: http.MethodPost, Path: "/api/system/my-notifications/read-all", Handler: markAllNotificationsReadHandler},
+		{Method: http.MethodPost, Path: "/api/system/my-notifications/:id/read", Handler: markNotificationReadHandler},
+		{Method: http.MethodPost, Path: "/api/system/notifications/test", Permission: "system:notice:manage", Handler: testNotificationHandler},
 		{Method: http.MethodGet, Path: "/api/ws", Public: true, Handler: wsHandler},
 
 		// Login-only: reissue the access token for a tenant the caller belongs to.
@@ -223,8 +223,9 @@ func Routes() []plugin.Route {
 
 		// ---- self-service signup ----
 		// Public by design: the whole point is that nobody has an account yet.
-		// The feature switch (feature.signup.enabled) is checked in the handler,
-		// and the limiter keeps a signup flood from creating tenants in bulk.
+		// Registration is hard-disabled in the handler; enable it there when
+		// the deployment needs open signup. The limiter keeps any future
+		// signup flood from creating tenants in bulk.
 		{Method: http.MethodGet, Path: "/api/auth/signup-status", Public: true, Handler: signupStatusHandler},
 		{Method: http.MethodPost, Path: "/api/auth/register", Public: true, RateLimit: 5, Handler: registerHandler},
 
@@ -275,13 +276,8 @@ func Hooks(ctx *app.Context) plugin.Hooks {
 	}
 }
 
-// guard nests wrappers so the last wrap runs first: platform, permission,
-// then feature. Feature stays innermost, matching
-// requirePermission(ctx, code, requireFeature(ctx, key, handler)).
+// guard nests wrappers so the last wrap runs first: platform, then permission.
 func guard(ctx *app.Context, route plugin.Route, next http.HandlerFunc) http.HandlerFunc {
-	if route.FeatureKey != "" {
-		next = requireFeature(ctx, route.FeatureKey, next)
-	}
 	switch {
 	case len(route.AnyOf) > 0:
 		next = requireAnyPermission(ctx, route.AnyOf, next)

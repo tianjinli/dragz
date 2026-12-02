@@ -118,7 +118,6 @@ export function PlatformOperatorsPage() {
         <ListPagePanel
           title={t('platform.operators.title')}
           toolbar={{
-            onRefresh: () => void load(),
             actions: (
               <Button
                 icon={<Plus size={16} />}

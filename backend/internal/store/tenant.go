@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	sqlcstore "dragz-admin/backend/internal/store/sqlc"
@@ -109,77 +108,6 @@ func (r *TenantRepository) FirstForUser(ctx context.Context, userID uint64) (Ten
 		return nil
 	})
 	return out, err
-}
-
-// EntitlementEnabled reports whether the tenant may use featureKey.
-// Order: subscription status → plan snapshot/catalog → deny.
-//
-// A cancelled subscription denies every feature. Overdue is a grace period:
-// the plan catalog still applies, the same as trial and active. The global
-// feature switch is checked before this method runs.
-//
-// A feature the plan does not list is denied. See the no-row branch below for
-// why the default is deny rather than allow.
-func (r *TenantRepository) EntitlementEnabled(ctx context.Context, tenantID uint64, featureKey string) (bool, error) {
-	status, err := r.SubscriptionStatus(ctx, tenantID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false, err
-	}
-	if status == SubscriptionCancelled {
-		return false, nil
-	}
-	value, found, err := r.planEntitlementValue(ctx, tenantID, featureKey)
-	if err != nil {
-		return false, err
-	}
-	if !found || value == "" {
-		// A plan that does not mention a feature does not grant it.
-		//
-		// "No row means allowed" made every unlisted feature free: adding a new
-		// paid capability to the code silently handed it to every tenant, and a
-		// plan could never express "this tier does not include that". Denying is
-		// the only default that stays true when the feature list grows, and a
-		// plan that should include the feature is a one-row seed to change.
-		return false, nil
-	}
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "0", "false", "no", "off":
-		return false, nil
-	default:
-		return true, nil
-	}
-}
-
-// planEntitlementValue reads the effective entitlement for a feature.
-//
-// The subscription snapshot wins over the live plan catalog. A tenant that
-// subscribed at plan version 3 keeps version 3 when the platform edits the
-// plan: the entitlement is part of what they signed up for, and a catalogue
-// edit must not silently downgrade an existing customer. Rows written before
-// snapshots existed have an empty snapshot, so the live catalog is the
-// fallback and their behaviour is unchanged.
-func (r *TenantRepository) planEntitlementValue(ctx context.Context, tenantID uint64, featureKey string) (string, bool, error) {
-	var value string
-	err := DBTX(ctx, r.db).QueryRowContext(ctx, `
-SELECT COALESCE(
-  NULLIF(s.plan_snapshot->'entitlements'->>$2, ''),
-  pe.entitlement_value,
-  ''
-)
-FROM sys_tenant_subscription s
-LEFT JOIN sys_plan_entitlement pe
-  ON pe.plan_id = s.plan_id AND pe.entitlement_key = $2
-WHERE s.tenant_id = $1
-  AND s.status IN ('active', 'trial', 'overdue')
-ORDER BY s.id DESC
-LIMIT 1`, tenantID, featureKey).Scan(&value)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	return value, true, nil
 }
 
 // SubscriptionStatus returns the latest subscription status for the tenant.

@@ -343,13 +343,6 @@ func (r *Runner) handleScheduledJob(ctx context.Context, task *asynq.Task) error
 	if payload.TriggerType == "" {
 		payload.TriggerType = "scheduled"
 	}
-	enabled, err := r.repo.FeatureEnabled(ctx, "feature.scheduler.enabled", true)
-	if err != nil {
-		return err
-	}
-	if !enabled {
-		return nil
-	}
 	job, err := r.repo.JobByID(ctx, payload.JobID)
 	if err != nil {
 		return err

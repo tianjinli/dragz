@@ -198,7 +198,7 @@ type GetPlanEntitlementForTenantParams struct {
 }
 
 // Active, trial, or overdue (grace) subscription → plan catalog value.
-// Cancelled rows are excluded; EntitlementEnabled denies those.
+// Cancelled rows are excluded.
 func (q *Queries) GetPlanEntitlementForTenant(ctx context.Context, arg GetPlanEntitlementForTenantParams) (string, error) {
 	row := q.db.QueryRowContext(ctx, getPlanEntitlementForTenant, arg.TenantID, arg.FeatureKey)
 	var entitlement_value string

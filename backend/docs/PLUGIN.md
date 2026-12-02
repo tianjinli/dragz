@@ -75,7 +75,6 @@ Among the `Route` fields, apart from `Method/Path/Handler` which map one-to-one 
 | `Public` | No authentication (login, health check, captcha). Localization and rate limiting still apply |
 | `Permission` | A single permission code; empty means "signed in is enough" |
 | `AnyOf` | Allow if any one of the permission codes matches |
-| `FeatureKey` | Adds another feature-flag layer (checked after permission) |
 | `Audit` | `nil` = record write operations per the default rules; `false` = skip the audit log |
 | `AuditPermission` | Overrides the permission code recorded in the audit row |
 | `MenuCode` | The page code the permission button mounts to; when empty it is derived from the permission code |

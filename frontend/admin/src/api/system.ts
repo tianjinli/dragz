@@ -284,8 +284,44 @@ export const listOperationLogsApi = (
     createdTo?: string;
   },
 ) => apiGet<PagedResult<ResourceRecord>>("/system/logs/operation", { params });
+export interface DashboardSummary {
+  users: number;
+  enabledUsers: number;
+  onlineSessions: number;
+  departments: number;
+  roles: number;
+  files: number;
+  storageBytes: number;
+  unreadNotices: number;
+  unreadNotifications: number;
+  unreadMessages: number;
+  todayLogins: number;
+  todayFailures: number;
+}
+export interface DashboardTrendItem {
+  date: string;
+  success: number;
+  failure: number;
+}
+export interface DashboardAccessCount {
+  label: string;
+  count: number;
+  /** Distinct source IPs — only populated for the daily trend. */
+  unique: number;
+}
+export interface DashboardAccess {
+  trend: DashboardAccessCount[];
+  hours: DashboardAccessCount[];
+  terminals: DashboardAccessCount[];
+  browsers: DashboardAccessCount[];
+}
+export interface DashboardData {
+  summary: DashboardSummary;
+  loginTrend: DashboardTrendItem[];
+  access: DashboardAccess;
+}
 export const getDashboardApi = () =>
-  apiGet<Record<string, unknown>>("/dashboard");
+  apiGet<DashboardData>("/dashboard");
 
 export interface JobRunnerQueueStatus {
   name: string;

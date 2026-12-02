@@ -1,6 +1,6 @@
 import { useState, type ReactElement, type ReactNode } from "react";
 import { Button, Tooltip } from "antd";
-import { Maximize2, Minimize2, RotateCw, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { NoticeRealtimeAlerts } from "@/components/NoticeRealtimeAlerts";
 
@@ -8,7 +8,12 @@ export interface ListPagePanelProps {
   title?: ReactNode;
   /** Optional group/filter tabs rendered flush atop the list surface. */
   headerTabs?: ReactNode;
-  toolbar?: { actions?: ReactNode; onRefresh?: () => void; search?: ReactNode };
+  toolbar?: {
+    actions?: ReactNode;
+    /** Extra tool buttons rendered at the end of the toolbar. */
+    afterTools?: ReactNode;
+    search?: ReactNode;
+  };
   children: ReactNode;
 }
 
@@ -20,13 +25,10 @@ export function ListPagePanel({
   children,
 }: ListPagePanelProps): ReactElement {
   const { t } = useTranslation();
-  const [fullscreen, setFullscreen] = useState(false);
   const [searchVisible, setSearchVisible] = useState(true);
 
   return (
-    <div
-      className={`list-table-render-wrapper ${fullscreen ? "is-fullscreen" : ""}`}
-    >
+    <div className="list-table-render-wrapper">
       {/* Urgent marquee sits directly above the search-conditions panel. */}
       {toolbar?.search ? <NoticeRealtimeAlerts /> : null}
       {toolbar?.search && searchVisible ? (
@@ -58,32 +60,7 @@ export function ListPagePanel({
                     />
                   </Tooltip>
                 ) : null}
-                {toolbar?.onRefresh ? (
-                  <Tooltip title={t("common.refresh")}>
-                    <Button
-                      type="text"
-                      aria-label={t("common.refresh")}
-                      icon={<RotateCw size={15} />}
-                      onClick={toolbar.onRefresh}
-                    />
-                  </Tooltip>
-                ) : null}
-                <Tooltip
-                  title={fullscreen ? t("common.exitFullscreen") : t("common.fullscreen")}
-                >
-                  <Button
-                    type="text"
-                    aria-label={fullscreen ? t("common.exitFullscreen") : t("common.fullscreen")}
-                    icon={
-                      fullscreen ? (
-                        <Minimize2 size={15} />
-                      ) : (
-                        <Maximize2 size={15} />
-                      )
-                    }
-                    onClick={() => setFullscreen((value) => !value)}
-                  />
-                </Tooltip>
+                {toolbar?.afterTools}
               </div>
             </div>
           </div>

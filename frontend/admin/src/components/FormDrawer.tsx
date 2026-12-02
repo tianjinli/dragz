@@ -70,11 +70,11 @@ function changedFromBaseline(
 }
 
 /**
- * Create/edit form side drawer. The header carries every action: close and
- * maximize sit to the left of the title, save to its far right, so there is no
- * footer. Closing via the close icon, Esc or a mask click runs the unsaved-changes
- * guard — a prompt appears only when a field actually differs from the value the
- * drawer opened with.
+ * Create/edit form side drawer. The header puts the title on the left and all
+ * actions — close, maximize, then save — as icon buttons on the right, so there
+ * is no footer. Closing via the close icon, Esc or a mask click runs the
+ * unsaved-changes guard — a prompt appears only when a field actually differs
+ * from the value the drawer opened with.
  */
 export function FormDrawer({
   afterClose,
@@ -195,18 +195,6 @@ export function FormDrawer({
       className="form-drawer"
       closable={false}
       destroyOnHidden={destroyOnHidden}
-      // Save lives in the header's trailing slot so the whole action bar is one row.
-      extra={
-        <Tooltip title={okLabel}>
-          <Button
-            aria-label={okLabel}
-            loading={confirmLoading}
-            icon={<Save size={15} />}
-            type="primary"
-            onClick={() => void onOk()}
-          />
-        </Tooltip>
-      }
       // A mask click now closes; handleClose runs the unsaved-changes guard, so an
       // edited form still asks before discarding and an untouched one just closes.
       mask={{ closable: true }}
@@ -217,6 +205,7 @@ export function FormDrawer({
       size={maximized ? '100vw' : width}
       title={
         <div className="form-drawer-title">
+          <span className="form-drawer-title-text">{title}</span>
           <div className="form-drawer-title-actions">
             <Tooltip title={closeLabel}>
               <Button
@@ -236,8 +225,16 @@ export function FormDrawer({
                 />
               </Tooltip>
             ) : null}
+            <Tooltip title={okLabel}>
+              <Button
+                aria-label={okLabel}
+                loading={confirmLoading}
+                icon={<Save size={15} />}
+                type="text"
+                onClick={() => void onOk()}
+              />
+            </Tooltip>
           </div>
-          <span className="form-drawer-title-text">{title}</span>
         </div>
       }
     >

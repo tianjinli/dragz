@@ -293,6 +293,9 @@ END $$`,
 	`DROP TABLE IF EXISTS sys_api_token`,
 	`DELETE FROM sys_config WHERE config_key = 'feature.apiToken.enabled'`,
 	`DELETE FROM sys_plan_entitlement WHERE entitlement_key = 'feature.apiToken.enabled'`,
+	// Feature switches retired (see migrations/052). Quota.* entitlements stay.
+	`DELETE FROM sys_config WHERE config_key IN ('feature.notice.enabled', 'feature.fileUpload.enabled', 'feature.scheduler.enabled')`,
+	`DELETE FROM sys_plan_entitlement WHERE entitlement_key IN ('feature.notice.enabled', 'feature.fileUpload.enabled', 'feature.scheduler.enabled')`,
 	// Error logs were retired (see migrations/038). Existing databases need
 	// the table dropped here because migrations only touch an empty PGDATA.
 	`DROP TABLE IF EXISTS sys_error_log`,
@@ -541,6 +544,31 @@ SELECT
   'YYYY-MM-DD HH:mm:ss', 'YYYY-MM-DD HH:mm:ss', 'config.desc.system_dateTimeFormat'
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_config WHERE config_key = 'system.dateTimeFormat'
+)`,
+	// Site identity shown in the footer when the user enables it.
+	`INSERT INTO sys_config
+  (config_group, config_key, name, value_type, config_value, default_value, remark)
+SELECT v.grp, v.cfg_key, v.cfg_name, 'string', v.cfg_value, v.cfg_value, v.remark
+FROM (VALUES
+  ('basic', 'system.companyName', 'config.label.system_companyName', '', 'config.desc.system_companyName'),
+  ('basic', 'system.companySiteLink', 'config.label.system_companySiteLink', '', 'config.desc.system_companySiteLink'),
+  ('basic', 'system.copyright', 'config.label.system_copyright', '', 'config.desc.system_copyright'),
+  ('basic', 'system.icp', 'config.label.system_icp', '', 'config.desc.system_icp'),
+  ('basic', 'system.icpLink', 'config.label.system_icpLink', '', 'config.desc.system_icpLink')
+) AS v(grp, cfg_key, cfg_name, cfg_value, remark)
+WHERE NOT EXISTS (
+  SELECT 1 FROM sys_config WHERE config_key = v.cfg_key
+)`,
+	// Captcha style as a numeric enum: 0 = off, 1/2/3 = slide/click/rotate.
+	// Bootstrap runs on every start, migrations only on an empty volume, so an
+	// existing database needs this statement to get the config row at all.
+	`INSERT INTO sys_config
+  (tenant_id, config_group, config_key, name, value_type, config_value, default_value, remark)
+SELECT
+  0, 'security', 'security.captcha.type', 'config.label.security_captcha_type', 'number',
+  '0', '0', 'config.desc.security_captcha_type'
+WHERE NOT EXISTS (
+  SELECT 1 FROM sys_config WHERE tenant_id = 0 AND config_key = 'security.captcha.type'
 )`,
 	// Scheduled notice delivery: push when publish_at becomes due.
 	// Historical already-visible rows are marked notified by the dispatcher
@@ -978,19 +1006,6 @@ $$`,
 	`INSERT INTO sys_plan (id, code, name, remark, status, sort)
 SELECT 1, 'free', '免费版', '平台内置免费套餐', 1, 0
 WHERE NOT EXISTS (SELECT 1 FROM sys_plan WHERE id = 1 OR code = 'free')`,
-	`INSERT INTO sys_plan_entitlement (plan_id, entitlement_key, entitlement_value)
-SELECT p.id, v.key, 'true'
-FROM sys_plan p
-CROSS JOIN (VALUES
-  ('feature.notice.enabled'),
-  ('feature.fileUpload.enabled'),
-  ('feature.scheduler.enabled')
-) AS v(key)
-WHERE p.code = 'free'
-  AND NOT EXISTS (
-    SELECT 1 FROM sys_plan_entitlement e
-    WHERE e.plan_id = p.id AND e.entitlement_key = v.key
-  )`,
 	`INSERT INTO sys_plan_entitlement (plan_id, entitlement_key, entitlement_value)
 SELECT p.id, 'quota.seats', '100'
 FROM sys_plan p
@@ -1803,12 +1818,17 @@ WHERE NOT EXISTS (
   SELECT 1 FROM sys_translation t WHERE t.code = 'menu.operations' AND t.lang = 'en'
 )`,
 	// Re-parent and re-path pages under 系统管理 / 运维审计.
+	// 文件管理 belongs to 运维审计 (migrations/054), not 系统管理.
 	`UPDATE sys_menu m
-SET parent_id = p.id, route_path = '/settings/files', sort = 23, updated_at = NOW()
+SET parent_id = p.id, name = '文件管理', route_path = '/operations/files',
+    sort = 55, updated_at = NOW()
 FROM sys_menu p
 WHERE m.code = 'system_file' AND m.deleted_at IS NULL
-  AND p.code = 'settings' AND p.deleted_at IS NULL
-  AND (m.parent_id <> p.id OR m.route_path <> '/settings/files' OR m.sort <> 23)`,
+  AND p.code = 'operations' AND p.deleted_at IS NULL
+  AND (m.parent_id <> p.id OR m.name <> '文件管理'
+       OR m.route_path <> '/operations/files' OR m.sort <> 55)`,
+	`UPDATE sys_translation SET value = 'File Management', updated_at = NOW()
+WHERE code = 'menu.system_file' AND lang = 'en' AND value <> 'File Management'`,
 	`UPDATE sys_menu m
 SET parent_id = p.id, route_path = '/settings/notices', sort = 25, updated_at = NOW()
 FROM sys_menu p
@@ -1852,18 +1872,18 @@ ON CONFLICT DO NOTHING`,
 	// Drop retired top-level directories and pages after children have moved.
 	`DELETE FROM sys_role_menu WHERE menu_id IN (
   SELECT id FROM sys_menu WHERE code IN (
-    'messages', 'files', 'tools', 'security', 'ops',
+    'messages', 'files', 'file_assets', 'tools', 'security', 'ops',
     'my_messages', 'system_file_recycle', 'system_storage',
     'system_token', 'system_error_log', 'system_webhook'
   )
 )`,
 	`DELETE FROM sys_menu WHERE code IN (
-  'messages', 'files', 'tools', 'security', 'ops',
+  'messages', 'files', 'file_assets', 'tools', 'security', 'ops',
   'my_messages', 'system_file_recycle', 'system_storage',
   'system_token', 'system_error_log', 'system_webhook'
 )`,
 	`DELETE FROM sys_translation WHERE code IN (
-  'menu.messages', 'menu.files', 'menu.tools', 'menu.security', 'menu.ops',
+  'menu.messages', 'menu.files', 'menu.file_assets', 'menu.tools', 'menu.security', 'menu.ops',
   'menu.my_messages', 'menu.system_file_recycle', 'menu.system_storage',
   'menu.system_token', 'menu.system_error_log', 'menu.system_webhook'
 )`,

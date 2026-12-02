@@ -14,6 +14,11 @@ func dashboardHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.dashboard_load_failed")
 			return
 		}
-		ok(w, r, map[string]any{"summary": summary, "loginTrend": trend})
+		access, err := ctx.Auth.DashboardAccess(r.Context())
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.dashboard_load_failed")
+			return
+		}
+		ok(w, r, map[string]any{"summary": summary, "loginTrend": trend, "access": access})
 	}
 }

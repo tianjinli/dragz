@@ -1584,7 +1584,6 @@ export function ResourceCrudPage({
       ) : (
         toolbarExtra
       ),
-    onRefresh: () => void load(),
   };
   const listPagination = paged
     ? {

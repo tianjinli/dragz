@@ -339,7 +339,6 @@ function TenantConsole() {
         <ListPagePanel
           title={t("platform.tenantsList")}
           toolbar={{
-            onRefresh: () => void load(),
             actions: (
               <Button type="primary" icon={<Plus size={16} />} onClick={() => setCreateOpen(true)}>
                 {t("common.add")}

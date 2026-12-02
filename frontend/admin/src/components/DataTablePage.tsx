@@ -351,7 +351,6 @@ export function DataTablePage({
               ) : (
                 extra
               ),
-            onRefresh: () => void load(),
           }}
         >
           <TablePanel

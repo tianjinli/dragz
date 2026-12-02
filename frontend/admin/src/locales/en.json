@@ -321,27 +321,39 @@
       "ping": "Call /api/example/ping"
     },
     "dashboard": {
-      "greeting": "Good morning, {{name}}. Have a productive day!",
+      "greetingMorning": "Good morning, {{name}}",
+      "greetingAfternoon": "Good afternoon, {{name}}",
+      "greetingEvening": "Good evening, {{name}}",
       "greetingFallback": "Administrator",
-      "weather": "Sunny today, 20℃ - 32℃",
       "userCount": "Total users",
-      "activeToday": "Active today",
-      "visitsToday": "Visits today",
-      "messages": "System messages",
-      "vsYesterday": "vs. yesterday",
-      "trend": "Traffic trend",
-      "trendRange": "Last 12 months",
-      "month": "M{{month}}",
-      "sources": "Traffic sources",
-      "sourceDirect": "Direct",
-      "sourceSearch": "Search engines",
-      "sourceEmail": "Email",
-      "sourceAffiliate": "Affiliates",
-      "sourceVideo": "Video ads",
-      "activities": "Recent activity",
-      "activityUser": "User",
-      "activityAction": "Action",
-      "activityTime": "Time"
+      "onlineSessions": "Online sessions",
+      "todayLogins": "Logins today",
+      "storageUsage": "Storage usage",
+      "accessTrend": "Access trend",
+      "accessHours": "Access hours",
+      "terminals": "Devices",
+      "browsers": "Browsers",
+      "browserChrome": "Chrome",
+      "browserEdge": "MSEdge",
+      "browserFirefox": "Firefox",
+      "browserSafari": "Safari",
+      "browserOpera": "Opera",
+      "visits": "Visits",
+      "noData": "No data",
+      "devicePc": "PC",
+      "deviceIphone": "iPhone",
+      "deviceAndroid": "Android",
+      "deviceOther": "Other",
+      "terminalOther": "Other",
+      "browserQuark": "Quark",
+      "uniqueIp": "Unique IPs",
+      "last7Days": "Last 7 days",
+      "last30Days": "Last 30 days",
+      "accessTrendDesc": "Daily visits and unique IPs",
+      "accessHoursDesc": "Visit distribution in two-hour buckets",
+      "terminalsDesc": "Share of visitor devices",
+      "browsersDesc": "Share of visitor browsers",
+      "recentUsers": "Recent users"
     },
     "profile": {
       "title": "Profile",
@@ -625,10 +637,24 @@
         "value": "Value",
         "tabs": {
           "website": "Website",
-          "storage": "Storage",
-          "mail": "Email",
-          "security": "Security"
-        }
+          "storage": "Storage"
+        },
+        "groups": {
+          "basic": "Basics",
+          "security": "Security Policy"
+        },
+        "units": {
+          "times": "times",
+          "minutes": "min",
+          "chars": "chars"
+        },
+        "captchaTypes": {
+          "off": "Off",
+          "slide": "Slider puzzle",
+          "click": "Click characters",
+          "rotate": "Rotate image"
+        },
+        "dateTimeFormatPresets": "Common formats"
       },
       "authProvider": {
         "title": "OAuth Providers",

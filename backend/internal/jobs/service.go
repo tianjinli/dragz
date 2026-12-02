@@ -19,15 +19,11 @@ var ErrNoWorker = errors.New("job runner is not available")
 // client, which only happens in tests and in a misconfigured deployment.
 var ErrNotInitialized = errors.New("job service is not initialized")
 
-// ErrSchedulerDisabled is returned when feature.scheduler.enabled is off.
-var ErrSchedulerDisabled = errors.New("scheduler feature is disabled")
-
 // ErrJobRunning is returned when a manual run is refused because the job
 // still has an attempt row without a finished_at.
 var ErrJobRunning = errors.New("a previous run of this job has not finished")
 
 type jobRepo interface {
-	FeatureEnabled(ctx context.Context, key string, defaultValue bool) (bool, error)
 	JobByID(ctx context.Context, jobID uint64) (store.ScheduledJob, error)
 	HasRunningJobLog(ctx context.Context, jobID uint64) (bool, error)
 }
@@ -138,13 +134,6 @@ func (s *Service) queueStatus(name string) QueueStatus {
 func (s *Service) RunNow(ctx context.Context, jobID uint64) (RunNowResult, error) {
 	if s == nil || s.client == nil {
 		return RunNowResult{}, ErrNotInitialized
-	}
-	enabled, err := s.repo.FeatureEnabled(ctx, "feature.scheduler.enabled", true)
-	if err != nil {
-		return RunNowResult{}, err
-	}
-	if !enabled {
-		return RunNowResult{}, ErrSchedulerDisabled
 	}
 	job, err := s.repo.JobByID(ctx, jobID)
 	if err != nil {

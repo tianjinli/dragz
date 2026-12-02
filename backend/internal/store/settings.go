@@ -112,11 +112,12 @@ type SaveStorageConfigInput struct {
 	Status             int8
 }
 
-// LoginSecuritySettings is the resolved login policy: the three security.* config keys with their defaults applied.
+// LoginSecuritySettings is the resolved login policy: the security.* config keys with their defaults applied.
 type LoginSecuritySettings struct {
 	MaxAttempts       int
 	LockMinutes       int
 	CaptchaEnabled    bool
+	CaptchaType       string
 	PasswordMinLength int
 }
 
@@ -130,7 +131,29 @@ func mapConfigRow(id int64, group, key, name, valueType, value, defaultValue str
 
 // LoginSecuritySettings reads the login policy, falling back to the built-in defaults when a key is missing or out of range.
 func (r *AuthRepository) LoginSecuritySettings(ctx context.Context) (LoginSecuritySettings, error) {
-	settings := LoginSecuritySettings{MaxAttempts: 5, LockMinutes: 30, CaptchaEnabled: false, PasswordMinLength: 8}
+	settings := LoginSecuritySettings{MaxAttempts: 5, LockMinutes: 30, CaptchaEnabled: false, CaptchaType: "slide", PasswordMinLength: 8}
+	// security.captcha.type is a numeric enum: 0 = off, 1 = slide, 2 = click,
+	// 3 = rotate. The style field is the single source of truth for both
+	// "is a challenge required" and "which challenge to issue"; the legacy
+	// security.captcha.enabled key has been retired.
+	if kind, err := r.configIntValue(ctx, "security.captcha.type"); err != nil {
+		return settings, err
+	} else {
+		switch kind {
+		case 1:
+			settings.CaptchaEnabled = true
+			settings.CaptchaType = "slide"
+		case 2:
+			settings.CaptchaEnabled = true
+			settings.CaptchaType = "click"
+		case 3:
+			settings.CaptchaEnabled = true
+			settings.CaptchaType = "rotate"
+		default:
+			settings.CaptchaEnabled = false
+			settings.CaptchaType = "slide"
+		}
+	}
 	if value, err := r.configIntValue(ctx, "security.login.maxAttempts"); err != nil {
 		return settings, err
 	} else if value > 0 {
@@ -146,11 +169,6 @@ func (r *AuthRepository) LoginSecuritySettings(ctx context.Context) (LoginSecuri
 	} else if value >= 8 && value <= 64 {
 		settings.PasswordMinLength = value
 	}
-	if value, err := r.CaptchaEnabled(ctx); err != nil {
-		return settings, err
-	} else {
-		settings.CaptchaEnabled = value
-	}
 	return settings, nil
 }
 
@@ -158,29 +176,6 @@ func (r *AuthRepository) LoginSecuritySettings(ctx context.Context) (LoginSecuri
 // 0 (including a missing key) means revoking is never time-limited.
 func (r *AuthRepository) NoticeRevokeWindowMinutes(ctx context.Context) (int, error) {
 	return r.configIntValue(ctx, "notice.revokeWindowMinutes")
-}
-
-// CaptchaEnabled reports whether the login form has to solve a captcha. The legacy afterFailures key is honoured so an upgraded database keeps its behaviour.
-func (r *AuthRepository) CaptchaEnabled(ctx context.Context) (bool, error) {
-	value, err := r.queries.GetConfigValue(ctx, "security.captcha.enabled")
-	if errors.Is(err, sql.ErrNoRows) {
-		_, legacyErr := r.queries.GetConfigValue(ctx, "security.captcha.afterFailures")
-		if errors.Is(legacyErr, sql.ErrNoRows) {
-			return false, nil
-		}
-		if legacyErr != nil {
-			return false, legacyErr
-		}
-		return true, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	parsed, err := strconv.ParseBool(strings.TrimSpace(value))
-	if err != nil {
-		return false, nil
-	}
-	return parsed, nil
 }
 
 func (r *AuthRepository) configIntValue(ctx context.Context, key string) (int, error) {
@@ -194,22 +189,6 @@ func (r *AuthRepository) configIntValue(ctx context.Context, key string) (int, e
 	parsed, err := strconv.Atoi(strings.TrimSpace(value))
 	if err != nil {
 		return 0, err
-	}
-	return parsed, nil
-}
-
-// FeatureEnabled reads a boolean feature flag, returning defaultValue when the key is absent.
-func (r *AuthRepository) FeatureEnabled(ctx context.Context, key string, defaultValue bool) (bool, error) {
-	value, err := r.queries.GetFeatureConfigValue(ctx, key)
-	if errors.Is(err, sql.ErrNoRows) {
-		return defaultValue, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	parsed, err := strconv.ParseBool(strings.TrimSpace(value))
-	if err != nil {
-		return false, err
 	}
 	return parsed, nil
 }

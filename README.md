@@ -119,7 +119,7 @@ Shared database, row-level isolation on `tenant_id`, enforced by PostgreSQL RLS 
 `ENABLE/FORCE ROW LEVEL SECURITY`). The platform side reads across tenants on a separate identity (`BYPASSRLS`);
 `app.Context` holds the three connection identities apart.
 
-- **Self-service signup**: with `feature.signup.enabled` on, `POST /api/auth/register` creates the tenant, root department, administrator role, trial subscription and plan quotas in one transaction. It is off by default, so an unconfigured deployment exposes no open registration.
+- **Self-service signup**: hard-disabled in code (`openRegistration = false` in `lifecycle.go`), so an unconfigured deployment exposes no open registration. When enabled in a release, `POST /api/auth/register` creates the tenant, root department, administrator role, trial subscription and plan quotas in one transaction.
 - **Invitations and members**: the invite token is only stored as SHA-256 and the link is shown once; accepting checks the mailbox and consumes a seat, and accepting twice is idempotent. Accounts and memberships are separate: `sys_user` is global, `sys_tenant_member` is the in-tenant identity.
 - **Plan snapshots**: `sys_plan.version` + `sys_plan_version.snapshot`, with `plan_snapshot` written onto the subscription. Editing the catalogue later does not retroactively change what a subscriber bought.
 - **Quotas and metering**: `sys_tenant_quota` / `sys_usage_counter`. Storage is metered in bytes, API calls per day; exceeding them answers 409 / 429 respectively.

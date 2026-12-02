@@ -53,9 +53,12 @@ export function formatDateTime(value: string | number | Date | null | undefined)
       minute: '2-digit',
       second: '2-digit',
       hour12: false,
+      timeZoneName: 'longOffset',
     }).formatToParts(date);
     const get = (type: Intl.DateTimeFormatPartTypes) =>
       parts.find((part) => part.type === type)?.value || '';
+    // longOffset is like "GMT+08:00"; strip the GMT prefix for dayjs-style Z/ZZ.
+    const offset = (get('timeZoneName') || '').replace(/^GMT/i, '') || '+00:00';
     const tokens: Record<string, string> = {
       YYYY: get('year'),
       MM: get('month'),
@@ -64,11 +67,14 @@ export function formatDateTime(value: string | number | Date | null | undefined)
       HH: get('hour'),
       mm: get('minute'),
       ss: get('second'),
+      Z: offset,
+      ZZ: offset.replace(':', ''),
     };
     // Prefer explicit tokens so ISO input always becomes the configured display.
     // Accept both DD and dd for day-of-month (admin config convenience).
-    if (/YYYY|MM|DD|dd|HH|mm|ss/.test(pattern)) {
-      return pattern.replace(/YYYY|MM|DD|dd|HH|mm|ss/g, (token) => tokens[token] || token);
+    // ZZ must be matched before Z.
+    if (/YYYY|MM|DD|dd|HH|mm|ss|ZZ|Z/.test(pattern)) {
+      return pattern.replace(/YYYY|MM|DD|dd|HH|mm|ss|ZZ|Z/g, (token) => tokens[token] || token);
     }
     return dayjs(date).format(pattern);
   } catch {

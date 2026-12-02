@@ -676,7 +676,8 @@
 .workspace.header-mode-static {
   overflow: auto;
 }
-.workspace.header-mode-static.footer-is-fixed {
+.workspace.header-mode-static.footer-is-fixed,
+.workspace.header-mode-static.footer-in-flow {
   overflow: hidden;
 }
 .workspace-scroll {
@@ -692,6 +693,35 @@
   flex: 1 1 auto !important;
   min-height: auto !important;
   overflow: visible !important;
+}
+/* In-flow footer: page fills the scrollport so copyright only appears after scrolling down. */
+.workspace.footer-in-flow .workspace-scroll > .admin-content {
+  flex: 1 0 auto !important;
+  min-height: 100%;
+  height: auto !important;
+  overflow: visible !important;
+}
+/* Panel pages keep the fixed-footer geometry even when the footer is in-flow:
+   the panel yields its height to the footer so both switch states render the
+   same panel height. The in-flow footer keeps the normal bottom padding so it
+   stays visually separated from the panel instead of blending into it. */
+.workspace.footer-in-flow .workspace-scroll > .admin-content:has(.table-card),
+.workspace.footer-is-fixed .admin-content:has(.table-card) {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  height: auto !important;
+  overflow: hidden !important;
+}
+.workspace.footer-is-fixed .admin-content:has(.table-card) {
+  padding-bottom: 0 !important;
+}
+.workspace.footer-in-flow .workspace-scroll > .admin-content:has(.table-card) > div,
+.workspace.footer-in-flow .workspace-scroll > .admin-content:has(.table-card) .keepalive-container,
+.workspace.footer-in-flow .workspace-scroll > .admin-content:has(.table-card) .cached-view,
+.workspace.footer-in-flow .workspace-scroll > .admin-content:has(.table-card) .cached-view > *,
+.workspace.footer-in-flow .workspace-scroll > .admin-content:has(.table-card) .page-shell {
+  height: 100%;
+  min-height: 0;
 }
 .breadcrumb-row {
   height: 38px;
@@ -1254,10 +1284,25 @@ button.breadcrumb-plain-link:hover {
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
+  margin: 0;
   padding: 0 16px !important;
   line-height: 1;
+  border-top: 1px solid var(--border);
   background: var(--surface-soft) !important;
   color: var(--muted);
+}
+/* In-flow footer rides after page content: keep a visible gap so it never
+   blends into the list panel above (fixed footer stays flush, outside the
+   scrollport). */
+.workspace.footer-in-flow .workspace-scroll > .ant-layout-footer {
+  margin-top: 12px;
+}
+.workspace.footer-in-flow .workspace-scroll > .admin-content:has(.table-card) .page-shell {
+  display: flex;
+  flex-direction: column;
+}
+.workspace.footer-in-flow .workspace-scroll > .admin-content:has(.table-card) .page-shell > .table-card {
+  flex: 1 1 auto;
 }
 .content-compact { width: 100%; margin: 0 auto; }
 .keepalive-container { position: relative; min-height: 100%; }

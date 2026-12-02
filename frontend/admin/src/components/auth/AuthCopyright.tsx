@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { Preferences } from '@/types';
+import { useLocaleStore } from '@/stores/locale';
 
 function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
   return (
@@ -9,16 +9,28 @@ function ExternalLink({ href, children }: { href: string; children: ReactNode })
   );
 }
 
-export function AuthCopyright({ companyName, companySiteLink, date, icp, icpLink }: Preferences['copyright']) {
+/** Footer identity. All fields come from the deployment-wide sys_config so a
+ * single admin edit updates every user's footer and the login page. */
+export interface CopyrightInfo {
+  companyName: string;
+  companySiteLink: string;
+  copyright: string;
+  icp: string;
+  icpLink: string;
+}
+
+export function AuthCopyright({ companyName, companySiteLink, copyright, icp, icpLink }: CopyrightInfo) {
+  const locale = useLocaleStore((state) => state.locale);
   const site = (companySiteLink || '').trim();
   const company = (companyName || '').trim();
-  const year = (date || '').trim() || String(new Date().getFullYear());
+  const notice = (copyright || '').trim() || `Copyright © ${new Date().getFullYear()}`;
+  const showIcp = locale === 'zh-CN' && Boolean((icp || '').trim());
   return (
     <div className="auth-copyright">
-      {icp ? (
-        <ExternalLink href={icpLink.trim() || 'https://beian.miit.gov.cn/'}>{icp}</ExternalLink>
+      {showIcp ? (
+        <ExternalLink href={(icpLink || '').trim() || 'https://beian.miit.gov.cn/'}>{icp}</ExternalLink>
       ) : null}
-      <span>Copyright © {year}</span>
+      <span>{notice}</span>
       {company ? (site ? <ExternalLink href={site}>{company}</ExternalLink> : <span>{company}</span>) : null}
     </div>
   );

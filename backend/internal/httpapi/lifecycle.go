@@ -23,11 +23,6 @@ import (
 // This file is the tenant self-service surface: signup, invitations and
 // membership management. The platform staff directory lives at the bottom.
 
-// signupEnabledFeature is the switch that turns public registration on or off.
-// It defaults to off so a deployment that never configures it does not expose
-// an open registration endpoint by accident.
-const signupEnabledFeature = "feature.signup.enabled"
-
 // signupPlanConfig points at the plan a new tenant starts on. Missing means
 // "the lowest-sorted active plan".
 const signupPlanConfig = "tenant.signup.plan"
@@ -52,29 +47,24 @@ type signupStatusResponse struct {
 
 // signupStatusHandler lets the signup page hide itself when registration is
 // closed, instead of showing a form that always fails.
+// openRegistration is hard-coded off: an unconfigured deployment must never
+// expose an open tenant-signup endpoint. Flip this constant in code (and ship a
+// release) when a deployment intentionally needs self-service registration.
+const openRegistration = false
+
 func signupStatusHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		enabled, err := ctx.Auth.FeatureEnabled(r.Context(), signupEnabledFeature, false)
-		if err != nil {
-			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
-			return
-		}
 		minLength := 0
 		if settings, err := ctx.Auth.LoginSecuritySettings(r.Context()); err == nil {
 			minLength = settings.PasswordMinLength
 		}
-		ok(w, r, signupStatusResponse{Enabled: enabled, PasswordMinLength: minLength})
+		ok(w, r, signupStatusResponse{Enabled: openRegistration, PasswordMinLength: minLength})
 	}
 }
 
 func registerHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		enabled, err := ctx.Auth.FeatureEnabled(r.Context(), signupEnabledFeature, false)
-		if err != nil {
-			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
-			return
-		}
-		if !enabled {
+		if !openRegistration {
 			fail(w, r, http.StatusForbidden, apierrors.CodeFeatureDisabled, "errors.signup_disabled")
 			return
 		}

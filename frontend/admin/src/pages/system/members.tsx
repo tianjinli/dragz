@@ -245,7 +245,6 @@ export function MemberPage() {
         {tab === 'members' ? (
           <ListPagePanel
             title={t('system.members.membersTitle')}
-            toolbar={{ onRefresh: () => void load() }}
           >
             <TablePanel
               bordered
@@ -343,7 +342,6 @@ export function MemberPage() {
           <ListPagePanel
             title={t('system.members.invitesTitle')}
             toolbar={{
-              onRefresh: () => void load(),
               actions: (
                 <Button icon={<Plus size={16} />} type="primary" onClick={() => setInviteOpen(true)}>
                   {t('system.members.invite')}

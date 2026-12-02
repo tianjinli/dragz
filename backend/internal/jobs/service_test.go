@@ -12,14 +12,9 @@ import (
 )
 
 type fakeRepo struct {
-	enabled bool
 	job     store.ScheduledJob
 	err     error
 	running bool
-}
-
-func (f fakeRepo) FeatureEnabled(context.Context, string, bool) (bool, error) {
-	return f.enabled, f.err
 }
 
 func (f fakeRepo) JobByID(context.Context, uint64) (store.ScheduledJob, error) {
@@ -103,20 +98,9 @@ func TestStatusFailsSoftWhenRedisIsUnavailable(t *testing.T) {
 	}
 }
 
-func TestRunNowFailsWhenFeatureDisabled(t *testing.T) {
-	client := &fakeClient{workers: 1}
-	service := newTestService(fakeRepo{enabled: false}, client)
-	if _, err := service.RunNow(context.Background(), 1); err == nil {
-		t.Fatal("expected error when scheduler feature is disabled")
-	}
-	if client.enqueued {
-		t.Fatal("task must not be enqueued when feature is disabled")
-	}
-}
-
 func TestRunNowFailsWithoutWorker(t *testing.T) {
 	client := &fakeClient{workers: 0}
-	service := newTestService(fakeRepo{enabled: true, job: store.ScheduledJob{ID: 7, Status: 1}}, client)
+	service := newTestService(fakeRepo{job: store.ScheduledJob{ID: 7, Status: 1}}, client)
 	_, err := service.RunNow(context.Background(), 7)
 	if !errors.Is(err, ErrNoWorker) {
 		t.Fatalf("expected ErrNoWorker, got %v", err)
@@ -129,7 +113,7 @@ func TestRunNowFailsWithoutWorker(t *testing.T) {
 func TestRunNowEnqueuesManualTask(t *testing.T) {
 	client := &fakeClient{workers: 2}
 	job := store.ScheduledJob{ID: 9, Status: 0, MaxRetries: 3, TimeoutSeconds: 120}
-	service := newTestService(fakeRepo{enabled: true, job: job}, client)
+	service := newTestService(fakeRepo{job: job}, client)
 
 	result, err := service.RunNow(context.Background(), 9)
 	if err != nil {
@@ -149,7 +133,7 @@ func TestRunNowEnqueuesManualTask(t *testing.T) {
 func TestRunNowUsesPlatformQueue(t *testing.T) {
 	client := &fakeClient{workers: 1}
 	job := store.ScheduledJob{ID: 4, Status: 1, Handler: "outbox.publish", MaxRetries: 1, TimeoutSeconds: 60}
-	service := newTestService(fakeRepo{enabled: true, job: job}, client)
+	service := newTestService(fakeRepo{job: job}, client)
 	if _, err := service.RunNow(context.Background(), 4); err != nil {
 		t.Fatalf("RunNow returned error: %v", err)
 	}
@@ -161,7 +145,7 @@ func TestRunNowUsesPlatformQueue(t *testing.T) {
 func TestRunNowRejectsWhenAlreadyRunning(t *testing.T) {
 	client := &fakeClient{workers: 1}
 	service := newTestService(fakeRepo{
-		enabled: true, job: store.ScheduledJob{ID: 1, Status: 1}, running: true,
+		job: store.ScheduledJob{ID: 1, Status: 1}, running: true,
 	}, client)
 	_, err := service.RunNow(context.Background(), 1)
 	if !errors.Is(err, ErrJobRunning) {
@@ -174,7 +158,7 @@ func TestRunNowRejectsWhenAlreadyRunning(t *testing.T) {
 
 func TestRunNowPropagatesWorkerProbeError(t *testing.T) {
 	client := &fakeClient{workersErr: errors.New("probe failed")}
-	service := newTestService(fakeRepo{enabled: true, job: store.ScheduledJob{ID: 1, Status: 1}}, client)
+	service := newTestService(fakeRepo{job: store.ScheduledJob{ID: 1, Status: 1}}, client)
 	if _, err := service.RunNow(context.Background(), 1); err == nil {
 		t.Fatal("expected probe error")
 	}

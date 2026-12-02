@@ -77,7 +77,6 @@ func (Plugin) Meta() plugin.Meta {
 | `Public` | 免认证（登录、健康检查、验证码）。仍然会走本地化和限流 |
 | `Permission` | 单个权限码；留空表示「登录即可」 |
 | `AnyOf` | 命中任一权限码即放行 |
-| `FeatureKey` | 再套一层功能开关（在权限之后判断） |
 | `Audit` | `nil` = 按默认规则记录写操作；`false` = 跳过审计 |
 | `AuditPermission` | 覆盖审计行里记录的权限码 |
 | `MenuCode` | 权限按钮挂载的页面码；留空则由权限码推导 |

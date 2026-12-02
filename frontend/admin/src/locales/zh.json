@@ -321,27 +321,39 @@
       "ping": "调用 /api/example/ping"
     },
     "dashboard": {
-      "greeting": "早上好，{{name}}，开始您一天的工作吧！",
+      "greetingMorning": "早上好，{{name}}",
+      "greetingAfternoon": "下午好，{{name}}",
+      "greetingEvening": "晚上好，{{name}}",
       "greetingFallback": "管理员",
-      "weather": "今日晴，20℃ - 32℃",
       "userCount": "用户总数",
-      "activeToday": "今日活跃",
-      "visitsToday": "今日访问",
-      "messages": "系统消息",
-      "vsYesterday": "较昨日",
-      "trend": "访问趋势",
-      "trendRange": "最近 12 个月",
-      "month": "{{month}}月",
-      "sources": "访问来源",
-      "sourceDirect": "直接访问",
-      "sourceSearch": "搜索引擎",
-      "sourceEmail": "邮件营销",
-      "sourceAffiliate": "联盟广告",
-      "sourceVideo": "视频广告",
-      "activities": "最新动态",
-      "activityUser": "用户",
-      "activityAction": "操作",
-      "activityTime": "时间"
+      "onlineSessions": "在线会话",
+      "todayLogins": "今日登录",
+      "storageUsage": "存储用量",
+      "accessTrend": "访问趋势",
+      "accessHours": "访问时段",
+      "terminals": "终端分布",
+      "browsers": "浏览器分布",
+      "browserChrome": "Chrome",
+      "browserEdge": "MSEdge",
+      "browserFirefox": "Firefox",
+      "browserSafari": "Safari",
+      "browserOpera": "Opera",
+      "visits": "访问量",
+      "noData": "暂无数据",
+      "devicePc": "PC",
+      "deviceIphone": "iPhone",
+      "deviceAndroid": "Android",
+      "deviceOther": "其他",
+      "terminalOther": "其他",
+      "browserQuark": "Quark",
+      "uniqueIp": "独立 IP",
+      "last7Days": "近 7 天",
+      "last30Days": "近 30 天",
+      "accessTrendDesc": "访问量与独立 IP 的按日走势",
+      "accessHoursDesc": "按两小时划分的访问分布",
+      "terminalsDesc": "访问设备类型的占比",
+      "browsersDesc": "访问浏览器的占比",
+      "recentUsers": "最近登录用户"
     },
     "profile": {
       "title": "个人中心",
@@ -625,10 +637,24 @@
         "value": "配置值",
         "tabs": {
           "website": "网站配置",
-          "storage": "存储配置",
-          "mail": "邮件配置",
-          "security": "安全配置"
-        }
+          "storage": "存储配置"
+        },
+        "groups": {
+          "basic": "基础设置",
+          "security": "安全策略"
+        },
+        "units": {
+          "times": "次",
+          "minutes": "分钟",
+          "chars": "位"
+        },
+        "captchaTypes": {
+          "off": "关闭验证",
+          "slide": "滑动拼图",
+          "click": "点选文字",
+          "rotate": "旋转图片"
+        },
+        "dateTimeFormatPresets": "常用格式"
       },
       "authProvider": {
         "title": "OAuth 提供商",

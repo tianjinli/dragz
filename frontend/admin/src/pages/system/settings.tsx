@@ -9,6 +9,7 @@ import {
   Input,
   InputNumber,
   Modal,
+  Popover,
   Segmented,
   Select,
   Spin,
@@ -16,9 +17,11 @@ import {
   Tabs,
   Tag,
   Tooltip,
+  Typography,
   message,
 } from "antd";
-import { Check, Eye, Pencil, PlugZap, Plus, Search, Trash2 } from "lucide-react";
+import dayjs from "dayjs";
+import { Check, Eye, Pencil, PlugZap, Plus, Save, Search, Trash2, CalendarClock } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import i18n from "@/i18n";
 import {
@@ -35,7 +38,6 @@ import {
   updateDictionaryTypeApi,
   type ResourceRecord,
 } from "@/api/system";
-import { NumberStepper } from "@/components/NumberStepper";
 import { Page } from "@/components/Page";
 import { FormDrawer } from "@/components/FormDrawer";
 import { formFieldTooltip, ValidatedFormItem } from "@/components/FormItemLabel";
@@ -52,10 +54,82 @@ import { formatDateTime } from "@/utils/format-time";
 
 /** Config groups shown under each 配置管理 tab. */
 const CONFIG_TAB_GROUPS = {
-  website: ["basic", "feature"],
-  mail: ["mail"],
-  security: ["security"],
+  website: ["basic", "security"],
 } as const;
+
+const CONFIG_GROUP_LABELS: Record<string, string> = {
+  basic: "system.settings.config.groups.basic",
+  security: "system.settings.config.groups.security",
+};
+
+/** Unit suffix after numeric inputs, matching the settings form mock. */
+const CONFIG_UNITS: Record<string, string> = {
+  "security.login.maxAttempts": "system.settings.config.units.times",
+  "security.login.lockMinutes": "system.settings.config.units.minutes",
+  "security.password.minLength": "system.settings.config.units.chars",
+};
+
+/** Config keys rendered as a segmented control (value is a numeric enum). */
+const CONFIG_SEGMENTED_OPTIONS: Record<string, { labelKey: string; value: string }[]> = {
+  // 0 = off; 1/2/3 = the three captcha styles.
+  "security.captcha.type": [
+    { labelKey: "system.settings.config.captchaTypes.off", value: "0" },
+    { labelKey: "system.settings.config.captchaTypes.slide", value: "1" },
+    { labelKey: "system.settings.config.captchaTypes.click", value: "2" },
+    { labelKey: "system.settings.config.captchaTypes.rotate", value: "3" },
+  ],
+};
+
+/** Preferred field order: date-time + copyright, company pair, ICP pair. */
+const CONFIG_KEY_ORDER = [
+  "system.dateTimeFormat",
+  "system.copyright",
+  "system.companyName",
+  "system.companySiteLink",
+  "system.icp",
+  "system.icpLink",
+  "security.captcha.type",
+  "security.login.maxAttempts",
+  "security.login.lockMinutes",
+  "security.password.minLength",
+] as const;
+
+/** Preset patterns offered beside the date-time format field. */
+const DATE_TIME_FORMAT_PRESETS = [
+  "YYYY-MM-DD HH:mm:ss",
+  "YYYY/MM/DD HH:mm:ss",
+  "YYYY-MM-DD HH:mm",
+  "YYYY/MM/DD HH:mm",
+  "DD/MM/YYYY HH:mm:ss",
+  "MM/DD/YYYY HH:mm:ss",
+  "YYYY-MM-DD HH:mm:ss Z",
+  "YYYY/MM/DD HH:mm:ss Z",
+] as const;
+
+/** Config keys retired from the settings form; kept out of the UI even if a
+ * legacy row still exists in an older database. */
+const HIDDEN_CONFIG_KEYS = new Set(["security.captcha.enabled", "system.name"]);
+
+/** ICP filing fields only apply to Chinese deployments / UI locale. */
+const CHINESE_ONLY_CONFIG_KEYS = new Set(["system.icp", "system.icpLink"]);
+
+function isChineseUiLocale(language: string) {
+  return language === "zh-CN" || language.startsWith("zh");
+}
+
+function sortConfigRows(rows: ResourceRecord[]) {
+  const rank = new Map(CONFIG_KEY_ORDER.map((key, index) => [key, index]));
+  return [...rows].sort((left, right) => {
+    const leftKey = String(left.key ?? left.configKey ?? "");
+    const rightKey = String(right.key ?? right.configKey ?? "");
+    const leftRank = rank.get(leftKey as (typeof CONFIG_KEY_ORDER)[number]);
+    const rightRank = rank.get(rightKey as (typeof CONFIG_KEY_ORDER)[number]);
+    if (leftRank != null && rightRank != null) return leftRank - rightRank;
+    if (leftRank != null) return -1;
+    if (rightRank != null) return 1;
+    return leftKey.localeCompare(rightKey);
+  });
+}
 
 function configValue(row: ResourceRecord) {
   return String(row.value ?? row.configValue ?? "");
@@ -490,7 +564,6 @@ export function DictionaryPage() {
                   onClick={() => openItemEditor(null)}
                 />
               ) : undefined,
-              onRefresh: () => void loadItems(),
             }}
           >
             <TablePanel
@@ -829,16 +902,154 @@ export function DictionaryPage() {
   );
 }
 
-function ConfigGroupPanel({
+function ConfigField({
+  row,
+  value,
+  onChange,
+}: {
+  row: ResourceRecord;
+  value: string;
+  onChange: (next: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [formatPresetsOpen, setFormatPresetsOpen] = useState(false);
+  const key = String(row.key);
+  const label = String(row.name || key);
+  const hint = String(row.remark || row.description || "");
+  const inputId = `config-${key}`;
+  const type = configType(row);
+  const unit = CONFIG_UNITS[key];
+  const segmentedOptions = CONFIG_SEGMENTED_OPTIONS[key];
+  let control: ReactNode;
+  if (type === "boolean") {
+    control = (
+      <Switch
+        aria-label={label}
+        checked={parseBooleanConfigValue(value)}
+        id={inputId}
+        onChange={(checked) => onChange(String(checked))}
+      />
+    );
+  } else if (segmentedOptions) {
+    // Segmented wins over the generic number input: captcha style is stored as
+    // a numeric enum but must be edited as a small, fixed set of choices.
+    control = (
+      <Segmented
+        aria-label={label}
+        className="config-form-segmented"
+        id={inputId}
+        options={segmentedOptions.map((option) => ({
+          value: option.value,
+          label: t(option.labelKey),
+        }))}
+        value={value || "0"}
+        onChange={(next) => onChange(String(next))}
+      />
+    );
+  } else if (type === "number") {
+    control = (
+      <InputNumber
+        addonAfter={unit ? t(unit) : undefined}
+        aria-label={label}
+        id={inputId}
+        min={0}
+        precision={0}
+        style={{ width: "100%" }}
+        value={value === "" ? null : Number(value)}
+        onChange={(next) => onChange(next == null ? "" : String(next))}
+      />
+    );
+  } else if (isSecretConfig(row)) {
+    control = (
+      <Input.Password
+        aria-label={label}
+        id={inputId}
+        placeholder={t("system.settings.common.keepUnchanged")}
+        value={value}
+        visibilityToggle
+        onChange={(event) => onChange(event.target.value)}
+      />
+    );
+  } else if (key === "system.dateTimeFormat") {
+    const sample = dayjs();
+    control = (
+      <div className="config-form-input-with-addon">
+        <Input
+          aria-label={label}
+          id={inputId}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        <Popover
+          content={
+            <div className="config-format-presets">
+              {DATE_TIME_FORMAT_PRESETS.map((preset) => (
+                <Button
+                  key={preset}
+                  block
+                  type="text"
+                  className="config-format-preset"
+                  onClick={() => {
+                    onChange(preset);
+                    setFormatPresetsOpen(false);
+                  }}
+                >
+                  <Typography.Text code>{preset}</Typography.Text>
+                  <span className="config-format-preset-sample">{sample.format(preset)}</span>
+                </Button>
+              ))}
+            </div>
+          }
+          open={formatPresetsOpen}
+          onOpenChange={setFormatPresetsOpen}
+          placement="bottomRight"
+          title={t("system.settings.config.dateTimeFormatPresets")}
+          trigger="click"
+        >
+          <Button
+            aria-label={t("system.settings.config.dateTimeFormatPresets")}
+            icon={<CalendarClock size={15} />}
+            type="text"
+          />
+        </Popover>
+      </div>
+    );
+  } else {
+    control = (
+      <Input
+        aria-label={label}
+        id={inputId}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    );
+  }
+  return (
+    <div className="config-form-field">
+      <label className="config-form-label" htmlFor={inputId}>
+        {type !== "boolean" ? (
+          <span aria-hidden className="config-form-required">*</span>
+        ) : null}
+        {label}
+      </label>
+      {control}
+      {hint ? <div className="config-form-hint">{hint}</div> : null}
+    </div>
+  );
+}
+
+function ConfigFormPanel({
   groups,
   headerTabs,
 }: {
   groups: readonly string[];
   headerTabs?: ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const showIcpFields = isChineseUiLocale(i18n.language);
   const [items, setItems] = useState<ResourceRecord[]>([]);
   const [values, setValues] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
   const savedValuesRef = useRef<Record<string, string>>({});
   const groupSet = useRef(new Set(groups));
   groupSet.current = new Set(groups);
@@ -857,104 +1068,81 @@ function ConfigGroupPanel({
   useEffect(() => {
     void load();
   }, [load]);
-  const saveConfig = useCallback(async (key: string, value: string) => {
-    if ((savedValuesRef.current[key] ?? "") === value) return;
-    await updateConfigApi(key, value);
-    savedValuesRef.current = { ...savedValuesRef.current, [key]: value };
-    const { useSystemConfigStore } = await import("@/stores/system-config");
-    void useSystemConfigStore.getState().refresh();
-    void message.success(i18n.t("common.saveSuccess"));
-  }, []);
-  const renderValue = (row: ResourceRecord) => {
-    const key = String(row.key);
-    const value = values[key] ?? "";
-    const setValue = (next: string) =>
-      setValues((current) => ({ ...current, [key]: next }));
-    const save = () => {
-      if (isSecretConfig(row) && (!value || value === "********")) return;
-      void saveConfig(key, value);
-    };
-    let control;
-    switch (configType(row)) {
-      case "number":
-        control = (
-          <NumberStepper
-            className="config-value-stepper"
-            label={String(row.name || row.key)}
-            value={Number(value)}
-            onChange={(next) => setValue(String(next))}
-            onCommit={(next) => void saveConfig(key, String(next))}
-            onBlur={save}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") save();
-            }}
-          />
-        );
-        break;
-      case "boolean":
-        control = (
-          <Switch
-            checked={parseBooleanConfigValue(value)}
-            onChange={(checked) => {
-              setValue(String(checked));
-              void saveConfig(key, String(checked));
-            }}
-          />
-        );
-        break;
-      case "string":
-      default:
-        control = isSecretConfig(row) ? (
-          <Input.Password
-            className="config-value-input"
-            visibilityToggle
-            aria-label={String(row.name || row.key)}
-            value={value}
-            placeholder={t("system.settings.common.keepUnchanged")}
-            onChange={(e) => setValue(e.target.value)}
-            onPressEnter={save}
-            onBlur={save}
-          />
-        ) : (
-          <Input
-            className="config-value-input"
-            aria-label={String(row.name || row.key)}
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            onPressEnter={save}
-            onBlur={save}
-          />
-        );
+  const dirtyKeys = items
+    .map((item) => String(item.key))
+    .filter((key) => (savedValuesRef.current[key] ?? "") !== (values[key] ?? ""));
+  const saveAll = async () => {
+    if (dirtyKeys.length === 0) return;
+    setSaving(true);
+    try {
+      for (const key of dirtyKeys) {
+        const row = items.find((item) => String(item.key) === key);
+        const value = values[key] ?? "";
+        // A secret left untouched or cleared stays encrypted server-side.
+        if (row && isSecretConfig(row) && (!value || value === "********")) continue;
+        await updateConfigApi(key, value);
+        savedValuesRef.current = { ...savedValuesRef.current, [key]: value };
+      }
+      const { useSystemConfigStore } = await import("@/stores/system-config");
+      void useSystemConfigStore.getState().refresh();
+      void message.success(i18n.t("common.saveSuccess"));
+    } finally {
+      setSaving(false);
     }
-    return <div className="config-value-cell">{control}</div>;
   };
   return (
-    <Card className="table-card resource-grid-card fit-list">
+    <Card className="table-card resource-grid-card fit-list config-form-card">
       <ListPagePanel
-        title={t("system.settings.config.list")}
         headerTabs={headerTabs}
-        toolbar={{ onRefresh: () => void load() }}
+        toolbar={{
+          afterTools: (
+            <Tooltip title={t("common.save")}>
+              <Button
+                aria-label={t("common.save")}
+                disabled={dirtyKeys.length === 0}
+                icon={<Save size={15} />}
+                loading={saving}
+                type="text"
+                onClick={() => void saveAll()}
+              />
+            </Tooltip>
+          ),
+        }}
       >
-        <TablePanel
-          className="list-page-table"
-          bordered
-          sticky
-          scroll={{ x: "max-content" }}
-          rowKey="id"
-          pagination={false}
-          dataSource={items}
-          columns={normalizeListColumns<ResourceRecord>([
-            { title: t("system.settings.config.group"), dataIndex: "group" },
-            { title: t("common.name"), dataIndex: "name" },
-            { title: t("system.settings.config.key"), dataIndex: "key" },
-            {
-              title: t("system.settings.config.value"),
-              width: 220,
-              ellipsis: false,
-              render: (_, row) => renderValue(row),
-            },
-          ])}
-        />
+        <div className="config-form-body">
+          {groups.map((group) => {
+            const rows = items.filter((item) => {
+              const key = String(item.key ?? item.configKey);
+              if (String(item.group) !== group) return false;
+              if (HIDDEN_CONFIG_KEYS.has(key)) return false;
+              if (!showIcpFields && CHINESE_ONLY_CONFIG_KEYS.has(key)) return false;
+              return true;
+            });
+            if (rows.length === 0) return null;
+            return (
+              <section className="config-form-section" id={`config-group-${group}`} key={group}>
+                <h3 className="config-form-section-title">
+                  {t(CONFIG_GROUP_LABELS[group] ?? group)}
+                </h3>
+                <div className="config-form-grid">
+                  {sortConfigRows(rows).map((row) => {
+                    const key = String(row.key);
+                    return (
+                      <ConfigField
+                        key={key}
+                        onChange={(next) =>
+                          setValues((current) => ({ ...current, [key]: next }))
+                        }
+                        row={row}
+                        value={values[key] ?? ""}
+                      />
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+        </div>
       </ListPagePanel>
     </Card>
   );
@@ -962,18 +1150,16 @@ function ConfigGroupPanel({
 
 export function ConfigPage() {
   const { t } = useTranslation();
-  const [activeTab, setActiveTab] = useState("website");
-  // Group switch sits flush atop the list card, matching the translation page.
+  const [activeTab, setActiveTab] = useState<"website" | "storage">("website");
+  // Group switch sits flush atop the settings card.
   const groupTabs = (
     <Tabs
       activeKey={activeTab}
       items={[
         { key: "website", label: t("system.settings.config.tabs.website") },
-        { key: "security", label: t("system.settings.config.tabs.security") },
-        { key: "mail", label: t("system.settings.config.tabs.mail") },
         { key: "storage", label: t("system.settings.config.tabs.storage") },
       ]}
-      onChange={setActiveTab}
+      onChange={(key) => setActiveTab(key as "website" | "storage")}
       size="small"
       tabBarStyle={{ marginBottom: 0 }}
     />
@@ -981,22 +1167,7 @@ export function ConfigPage() {
   return (
     <Page title={t("system.settings.config.title")}>
       {activeTab === "website" ? (
-        <ConfigGroupPanel
-          groups={CONFIG_TAB_GROUPS.website}
-          headerTabs={groupTabs}
-        />
-      ) : null}
-      {activeTab === "security" ? (
-        <ConfigGroupPanel
-          groups={CONFIG_TAB_GROUPS.security}
-          headerTabs={groupTabs}
-        />
-      ) : null}
-      {activeTab === "mail" ? (
-        <ConfigGroupPanel
-          groups={CONFIG_TAB_GROUPS.mail}
-          headerTabs={groupTabs}
-        />
+        <ConfigFormPanel groups={CONFIG_TAB_GROUPS.website} headerTabs={groupTabs} />
       ) : null}
       {activeTab === "storage" ? <StorageConfigPage headerTabs={groupTabs} /> : null}
     </Page>

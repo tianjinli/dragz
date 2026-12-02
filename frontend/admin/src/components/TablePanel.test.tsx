@@ -10,7 +10,6 @@ import {
   measureBodyContentHeight,
   measureHeaderGutterPad,
 } from './TablePanel';
-import { ListPagePanel } from './ListPagePanel';
 
 class ResizeObserverStub {
   disconnect() {}
@@ -522,16 +521,5 @@ describe('TablePanel (antd sticky Table)', () => {
     expect(baseCss).toMatch(
       /\.list-page-table\s+\.ant-table-header\.ant-table-sticky-holder\s*\{[^}]*overflow-x:\s*hidden/s,
     );
-  });
-
-  it('supports toolbar refresh and fullscreen toggle', () => {
-    const refresh = vi.fn();
-    const { container } = render(
-      <ListPagePanel title="列表" toolbar={{ onRefresh: refresh }}><TablePanel rowKey="id" dataSource={rows} columns={columns} pagination={false} /></ListPagePanel>,
-    );
-    fireEvent.click(container.querySelector('[aria-label="刷新"]')!);
-    expect(refresh).toHaveBeenCalledOnce();
-    fireEvent.click(container.querySelector('[aria-label="全屏"]')!);
-    expect(container.querySelector('.list-table-render-wrapper')).toHaveClass('is-fullscreen');
   });
 });

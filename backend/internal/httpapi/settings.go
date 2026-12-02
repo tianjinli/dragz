@@ -103,6 +103,14 @@ func updateConfigHandler(ctx *app.Context) http.HandlerFunc {
 				return
 			}
 		}
+		// security.captcha.type is a numeric enum: 0 = off, 1/2/3 = slide/click/rotate.
+		if key == "security.captcha.type" {
+			kind, parseErr := strconv.Atoi(strings.TrimSpace(req.Value))
+			if parseErr != nil || kind < 0 || kind > 3 {
+				fail(w, r, http.StatusBadRequest, 40001, "errors.captcha_type_invalid")
+				return
+			}
+		}
 		value := req.Value
 		if metadata.IsSecret {
 			value, err = ctx.Secrets.Encrypt(value)

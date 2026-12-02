@@ -118,7 +118,7 @@ pnpm typecheck && pnpm lint && pnpm check:i18n && pnpm test && pnpm build
 共享库 + `tenant_id` 行级隔离，由 PostgreSQL RLS 强制执行（`app_current_tenant_id()` + `ENABLE/FORCE ROW LEVEL SECURITY`）；
 平台侧用独立身份（`BYPASSRLS`）读跨租户数据，三条连接身份在 `app.Context` 里分开持有。
 
-- **自助开通**：打开 `feature.signup.enabled` 后，`POST /api/auth/register` 在一个事务里建租户、根部门、管理员角色、试用订阅与套餐配额。默认关闭，没配置就不会暴露开放注册。
+- **自助开通**：在代码中硬编码关闭（`lifecycle.go` 的 `openRegistration = false`），没改代码发版前不会暴露开放注册。按需开启后，`POST /api/auth/register` 会在一个事务里建租户、根部门、管理员角色、试用订阅与套餐配额。
 - **邀请与成员**：邀请令牌只存 SHA-256，链接只在创建时展示一次；接受时校验邮箱、占用席位，重复接受幂等。成员与用户分离：`sys_user` 是全局账号，`sys_tenant_member` 是租户内身份。
 - **套餐快照**：`sys_plan.version` + `sys_plan_version.snapshot`，订阅落库时写 `plan_snapshot`。之后改目录不会追溯改变已售套餐。
 - **配额与计量**：`sys_tenant_quota` / `sys_usage_counter`。存储按字节、接口按天计量，超限分别返回 409 / 429。

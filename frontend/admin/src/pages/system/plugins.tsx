@@ -107,7 +107,7 @@ export function PluginPage() {
   return (
     <Page title={t("system.plugins.title")}>
       <Card className="table-card fit-list">
-        <ListPagePanel title={t("system.plugins.listTitle")} toolbar={{ onRefresh: () => void load() }}>
+        <ListPagePanel title={t("system.plugins.listTitle")}>
           <TablePanel
             className="list-page-table"
             bordered

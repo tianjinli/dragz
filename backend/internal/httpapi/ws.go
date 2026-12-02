@@ -67,15 +67,6 @@ func wsHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.internal")
 			return
 		}
-		enabled, err := ctx.Auth.FeatureEnabled(wsCtx, "feature.notice.enabled", true)
-		if err != nil {
-			fail(w, r, http.StatusInternalServerError, 50000, "errors.feature_read_failed")
-			return
-		}
-		if !enabled {
-			fail(w, r, http.StatusServiceUnavailable, 50301, "errors.feature_disabled")
-			return
-		}
 		if ctx.WS == nil {
 			fail(w, r, http.StatusServiceUnavailable, 50301, "errors.ws_unavailable")
 			return

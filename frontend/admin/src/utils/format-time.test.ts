@@ -39,4 +39,18 @@ describe('formatDateTime', () => {
     });
     expect(formatDateTime('2026-11-19T18:19:01.2+08:00')).toBe('2026-11-19 18:19:01');
   });
+
+  it('appends the timezone offset for Z and ZZ tokens', () => {
+    useSystemConfigStore.setState({
+      loaded: true,
+      values: { 'system.dateTimeFormat': 'YYYY-MM-DD HH:mm:ss Z' },
+    });
+    expect(formatDateTime('2026-11-19T18:19:01.2+08:00')).toBe('2026-11-19 18:19:01 +08:00');
+
+    useSystemConfigStore.setState({
+      loaded: true,
+      values: { 'system.dateTimeFormat': 'YYYY/MM/DD HH:mm:ss ZZ' },
+    });
+    expect(formatDateTime('2026-11-19T18:19:01.2+08:00')).toBe('2026/11/19 18:19:01 +0800');
+  });
 });

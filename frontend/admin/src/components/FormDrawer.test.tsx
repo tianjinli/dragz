@@ -189,7 +189,7 @@ describe('FormDrawer', () => {
     await waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1));
   });
 
-  it('puts close + maximize left of the title and save to its right, with no footer', () => {
+  it('puts close + maximize + save right of the title, with no footer', () => {
     const onClose = vi.fn();
     const onOk = vi.fn();
     render(
@@ -200,6 +200,10 @@ describe('FormDrawer', () => {
 
     expect(screen.getByText('新增用户')).toBeInTheDocument();
     expect(screen.getByText('form body')).toBeInTheDocument();
+    // Title first, then the action icons: the save icon sits on the right.
+    const header = document.querySelector('.form-drawer-title');
+    expect(header?.children[0]).toHaveClass('form-drawer-title-text');
+    expect(header?.children[1]).toHaveClass('form-drawer-title-actions');
     // Header action icons.
     expect(screen.getByRole('button', { name: '关闭' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '最大化' })).toBeInTheDocument();

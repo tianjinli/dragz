@@ -290,20 +290,6 @@ SELECT 1, 'free', '免费版', '平台内置免费套餐', 1, 0
 WHERE NOT EXISTS (SELECT 1 FROM sys_plan WHERE id = 1 OR code = 'free');
 
 INSERT INTO sys_plan_entitlement (plan_id, entitlement_key, entitlement_value)
-SELECT p.id, v.key, 'true'
-FROM sys_plan p
-CROSS JOIN (VALUES
-  ('feature.notice.enabled'),
-  ('feature.fileUpload.enabled'),
-  ('feature.scheduler.enabled')
-) AS v(key)
-WHERE p.code = 'free'
-  AND NOT EXISTS (
-    SELECT 1 FROM sys_plan_entitlement e
-    WHERE e.plan_id = p.id AND e.entitlement_key = v.key
-  );
-
-INSERT INTO sys_plan_entitlement (plan_id, entitlement_key, entitlement_value)
 SELECT p.id, 'quota.seats', '100'
 FROM sys_plan p
 WHERE p.code = 'free'

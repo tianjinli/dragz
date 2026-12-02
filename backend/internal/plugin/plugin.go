@@ -101,9 +101,6 @@ type Route struct {
 	Platform bool
 	// AnyOf grants access when ANY of the codes matches (see requireAnyPermission).
 	AnyOf []string
-	// FeatureKey gates the route behind a plugin/tenant feature switch
-	// (resolved AFTER permission, mirroring the current requireFeature nesting).
-	FeatureKey string
 	// Audit: nil = audit mutating requests (current behavior); false = skip.
 	Audit *bool
 	// AuditPermission overrides the permission code recorded in audit rows.

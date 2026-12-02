@@ -645,15 +645,15 @@ SELECT id, 1 FROM sys_user WHERE username = 'admin';
 
 INSERT INTO sys_config (config_group, config_key, name, value_type, config_value, default_value, description)
 VALUES
-  ('basic', 'system.name', 'config.label.system_name', 'string', 'Dragz Admin', 'Dragz Admin', 'config.desc.system_name'),
   ('basic', 'system.dateTimeFormat', 'config.label.system_dateTimeFormat', 'string', 'YYYY-MM-DD HH:mm:ss', 'YYYY-MM-DD HH:mm:ss', 'config.desc.system_dateTimeFormat'),
-  ('security', 'security.captcha.enabled', 'config.label.security_captcha_enabled', 'boolean', 'false', 'false', 'config.desc.security_captcha_enabled'),
+  ('basic', 'system.companyName', 'config.label.system_companyName', 'string', '', '', 'config.desc.system_companyName'),
+  ('basic', 'system.companySiteLink', 'config.label.system_companySiteLink', 'string', '', '', 'config.desc.system_companySiteLink'),
+  ('basic', 'system.copyright', 'config.label.system_copyright', 'string', '', '', 'config.desc.system_copyright'),
+  ('basic', 'system.icp', 'config.label.system_icp', 'string', '', '', 'config.desc.system_icp'),
+  ('basic', 'system.icpLink', 'config.label.system_icpLink', 'string', '', '', 'config.desc.system_icpLink'),
   ('security', 'security.login.maxAttempts', 'config.label.security_login_maxAttempts', 'number', '5', '5', 'config.desc.security_login_maxAttempts'),
   ('security', 'security.login.lockMinutes', 'config.label.security_login_lockMinutes', 'number', '30', '30', 'config.desc.security_login_lockMinutes'),
-  ('security', 'security.password.minLength', 'config.label.security_password_minLength', 'number', '8', '8', 'config.desc.security_password_minLength'),
-  ('feature', 'feature.notice.enabled', 'config.label.feature_notice_enabled', 'boolean', 'true', 'true', ''),
-  ('feature', 'feature.fileUpload.enabled', 'config.label.feature_fileUpload_enabled', 'boolean', 'true', 'true', ''),
-  ('feature', 'feature.scheduler.enabled', 'config.label.feature_scheduler_enabled', 'boolean', 'true', 'true', '');
+  ('security', 'security.password.minLength', 'config.label.security_password_minLength', 'number', '8', '8', 'config.desc.security_password_minLength');
 
 INSERT INTO sys_storage_config
   (id, name, storage_type, base_path, private_access, max_file_size, is_default, status)
@@ -687,7 +687,7 @@ VALUES
   (20, 0, 'directory', '系统管理', 'settings', 'Settings', '/settings', '', 'lucide:settings', 20, 1, '/settings/dictionaries'),
   (21, 20, 'page', '字典管理', 'system_dict', 'SystemDict', '/settings/dictionaries', '/system/dict/index', 'lucide:book-key', 21, 1, ''),
   (24, 20, 'page', '翻译管理', 'system_translation', 'SystemTranslation', '/settings/translations', '/system/translation/index', 'lucide:languages', 22, 1, ''),
-  (41, 20, 'page', '文件管理', 'system_file', 'SystemFile', '/settings/files', '/system/file/index', 'lucide:files', 23, 1, ''),
+  (41, 50, 'page', '文件管理', 'system_file', 'SystemFile', '/operations/files', '/system/file/index', 'lucide:files', 55, 1, ''),
   (22, 20, 'page', '配置管理', 'system_config', 'SystemConfig', '/settings/config', '/system/config/index', 'lucide:sliders-horizontal', 24, 1, ''),
   (31, 20, 'page', '通知公告', 'system_notice', 'SystemNotice', '/settings/notices', '/system/notice/index', 'lucide:megaphone', 25, 1, ''),
   (50, 0, 'directory', '运维审计', 'operations', 'Operations', '/operations', '', 'lucide:shield', 50, 1, '/operations/online-users'),

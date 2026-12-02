@@ -3,8 +3,8 @@
   box-sizing: border-box;
   width: 100%;
 }
-/* Header action bar: close + maximize to the left of the title, save in the
-   trailing slot. The title text takes the remaining width and truncates. */
+/* Header: title on the left, action icons (close + maximize + save) on the
+   right. The title text takes the remaining width and truncates. */
 .form-drawer-title {
   align-items: center;
   display: flex;
@@ -205,33 +205,188 @@
   display: grid;
   place-items: center;
 }
-.stat-growth { margin-top: 12px; color: var(--muted); }
-.dashboard-row { margin-top: 16px; margin-bottom: 16px; }
-.bar-chart {
-  height: 260px;
+/* The icon only navigates when its menu is visible, so the pointer follows that. */
+.stat-icon[role='button'] { cursor: pointer; }
+/* Workbench: every panel keeps a 10px gutter to its neighbours and to the page edge. */
+.page-shell:has(.dashboard-stack) { gap: 10px; padding: 10px; }
+.dashboard-stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.dashboard-hero .ant-card-body {
   display: flex;
-  align-items: end;
-  gap: 10px;
-  padding: 20px 4px 0;
+  align-items: center;
+  gap: 16px;
 }
-.bar-item {
-  height: 100%;
+.dashboard-hero-main { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.dashboard-hero-avatar { display: flex; flex: none; }
+.dashboard-hero-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.dashboard-hero-title { margin: 0 !important; }
+/* IP and login time sit under the greeting, each prefixed by its own icon. */
+.dashboard-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard-hero-meta > span { display: inline-flex; align-items: center; gap: 6px; }
+.dashboard-hero-meta-icon { flex: none; opacity: .75; }
+/* Workbench pages scroll instead of clipping when the panels outgrow the viewport. */
+.admin-content:has(.dashboard-stack),
+.workspace-scroll:has(.dashboard-stack) {
+  overflow-y: auto;
+  scrollbar-color: color-mix(in srgb, var(--text) 30%, transparent) transparent;
+}
+.admin-content:has(.dashboard-stack)::-webkit-scrollbar-thumb,
+.workspace-scroll:has(.dashboard-stack)::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--text) 30%, transparent);
+}
+.dashboard-chart-card .ant-card-body { min-height: 250px; }
+.dashboard-card-desc { color: var(--muted); font-size: 0.75rem; margin-bottom: 6px; }
+.dashboard-empty { color: var(--muted); padding: 72px 0; text-align: center; }
+.dashboard-trend-legend {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+  font-size: 0.6875rem;
+  color: var(--muted);
+}
+.dashboard-trend-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+/* Trend chart: hover bands drive the guide line, dots and the tooltip. */
+.dashboard-trend-chart { position: relative; }
+.dashboard-trend-hits { position: absolute; inset: 0; }
+.dashboard-trend-hit { position: absolute; top: 0; height: 100%; cursor: crosshair; }
+.dashboard-trend-dot {
+  position: absolute;
+  z-index: 2;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border: 2px solid;
+  border-radius: 50%;
+  background: var(--surface);
+  pointer-events: none;
+}
+.dashboard-tip { min-width: 140px; font-size: 0.8125rem; line-height: 20px; }
+.dashboard-tip-title {
+  margin-bottom: 6px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard-tip-row { display: flex; align-items: center; gap: 6px; }
+.dashboard-tip-row i { width: 5px; height: 16px; flex: none; border-radius: 2px; }
+.dashboard-tip-row span { flex: 1; color: var(--muted); }
+.dashboard-tip-row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.dashboard-hour-tip { display: flex; gap: 8px; }
+.dashboard-hour-tip > i { width: 5px; flex: none; border-radius: 2px; }
+.dashboard-hour-tip-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard-hour-tip-value { display: flex; align-items: baseline; gap: 4px; font-size: 0.8125rem; line-height: 20px; }
+.dashboard-hour-tip-value span { color: var(--muted); }
+.dashboard-hour-tip-value b { font-weight: 600; font-variant-numeric: tabular-nums; }
+/* 访问趋势分段控件：沿用偏好设置标签页风格（浅轨道 + 主色淡底滑块 + 主色文字）。 */
+.dashboard-chart-card .ant-segmented.dashboard-trend-segmented {
+  padding: 3px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.dashboard-chart-card .ant-segmented.dashboard-trend-segmented .ant-segmented-item {
+  border-radius: var(--radius);
+  color: color-mix(in srgb, var(--text) 58%, transparent);
+  font-size: 0.8125rem;
+}
+.dashboard-chart-card .ant-segmented.dashboard-trend-segmented .ant-segmented-item-label {
+  min-height: 22px;
+  padding: 0 10px;
+  line-height: 22px;
+}
+.dashboard-chart-card .ant-segmented.dashboard-trend-segmented .ant-segmented-item:hover:not(.ant-segmented-item-selected) {
+  color: var(--primary);
+}
+.dashboard-chart-card .ant-segmented.dashboard-trend-segmented .ant-segmented-item-selected,
+.dashboard-chart-card .ant-segmented.dashboard-trend-segmented .ant-segmented-thumb {
+  background: color-mix(in srgb, var(--primary) 14%, var(--surface));
+  color: var(--primary);
+  font-weight: 500;
+  box-shadow: none;
+}
+.dashboard-trend-legend i,
+.dashboard-donut-legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.dashboard-line-chart { width: 100%; height: 200px; display: block; overflow: visible; }
+.dashboard-chart-label { fill: var(--muted); font-size: 10px; }
+.dashboard-hour-chart { display: flex; flex-direction: column; height: 210px; }
+.dashboard-hour-bars {
   flex: 1;
   display: flex;
-  flex-direction: column;
-  justify-content: end;
-  align-items: center;
-  gap: 8px;
+  align-items: stretch;
+  gap: 3px;
+  border-bottom: 1px solid var(--border);
+}
+.dashboard-hour-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.dashboard-hour-bar {
+  width: min(20px, 70%);
+  border-radius: 4px 4px 0 0;
+  min-height: 2px;
+  transition: height .3s ease;
+}
+.dashboard-hour-labels { display: flex; gap: 3px; padding-top: 5px; }
+.dashboard-hour-labels > span {
+  flex: 1;
+  min-width: 0;
   color: var(--muted);
+  font-size: 0.5625rem;
+  text-align: center;
+  white-space: nowrap;
+}
+.dashboard-donut-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.dashboard-donut { width: 158px; height: 158px; }
+.dashboard-donut-total { fill: var(--text); font-size: 20px; font-weight: 600; }
+.dashboard-donut-caption { fill: var(--muted); font-size: 9px; letter-spacing: 1px; }
+.dashboard-donut-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 12px;
   font-size: 0.6875rem;
+  color: var(--muted);
 }
-.bar-value {
-  width: min(28px, 75%);
-  border-radius: 5px 5px 0 0;
-  min-height: 8px;
-  transition: .2s;
+.dashboard-donut-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+/* 最近登录用户与两个分布图同高：卡片拉满行高，列表超出时内部滚动。 */
+.dashboard-equal-row > .ant-col > .ant-card {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
 }
-.source-list { display: flex; flex-direction: column; gap: 12px; }
+.dashboard-equal-row > .ant-col > .ant-card > .ant-card-body { flex: 1 1 auto; min-height: 0; }
+.dashboard-recent-users {
+  display: flex;
+  max-height: 202px;
+  flex-direction: column;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.dashboard-recent-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 2px;
+  font-size: 0.75rem;
+}
+.dashboard-recent-row + .dashboard-recent-row { border-top: 1px dashed var(--border); }
+.dashboard-recent-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dashboard-recent-ip { width: 110px; flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.dashboard-recent-time { width: 84px; flex: none; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.dashboard-recent-index { width: 16px; flex: none; color: var(--muted); text-align: right; font-size: 0.625rem; }
 .split-page { display: grid; grid-template-columns: minmax(330px, .8fr) minmax(500px, 1.4fr); gap: 16px; }
 .dictionary-split-page {
   box-sizing: border-box;

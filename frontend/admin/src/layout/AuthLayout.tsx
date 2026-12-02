@@ -51,7 +51,13 @@ export function AuthLayout({ children }: { children: ReactNode }) {
       ) : null}
       {prefs.copyright.enable ? (
         <div className="auth-page-copyright">
-          <AuthCopyright {...prefs.copyright} />
+          <AuthCopyright
+            companyName={prefs.copyright.companyName}
+            companySiteLink={prefs.copyright.companySiteLink}
+            copyright={prefs.copyright.date}
+            icp={prefs.copyright.icp}
+            icpLink={prefs.copyright.icpLink}
+          />
         </div>
       ) : null}
     </div>
