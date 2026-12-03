@@ -7,25 +7,97 @@ import (
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/zeromicro/go-zero/rest/pathvar"
 
 	"dragz-admin/backend/internal/app"
 	"dragz-admin/backend/internal/pkg/ctxkey"
 	"dragz-admin/backend/internal/store"
 )
 
-func TestIsPlatformHost(t *testing.T) {
+func TestIsConfiguredPlatformHost(t *testing.T) {
 	ctx := &app.Context{Config: app.ConfigView{PlatformHosts: []string{"api.saas.local"}}}
-	if !isPlatformHost(ctx, "10.0.0.8:5280") {
-		t.Fatal("raw IP must be a platform host")
+	if isConfiguredPlatformHost(ctx, "10.0.0.8:5280") {
+		t.Fatal("an IP[:port] must be bindable as a tenant domain")
 	}
-	if !isPlatformHost(ctx, "localhost:5280") {
-		t.Fatal("localhost must be a platform host")
+	if !isConfiguredPlatformHost(ctx, "localhost:5280") {
+		t.Fatal("localhost must stay reserved for the platform")
 	}
-	if !isPlatformHost(ctx, "API.saas.local") {
+	if !isConfiguredPlatformHost(ctx, "API.saas.local") {
 		t.Fatal("configured platform host must match")
 	}
-	if isPlatformHost(ctx, "acme.localhost") {
+	if isConfiguredPlatformHost(ctx, "acme.localhost") {
 		t.Fatal("slug host must not be a platform host")
+	}
+	if !isConfiguredPlatformHost(ctx, "127.0.0.1") {
+		t.Fatal("loopback must stay reserved for the platform")
+	}
+	if !isConfiguredPlatformHost(ctx, "LOCALHOST:5279") {
+		t.Fatal("localhost with a port must stay reserved for the platform")
+	}
+}
+
+func TestAddPlatformTenantDomainRejectsReservedHost(t *testing.T) {
+	tests := []struct {
+		name string
+		host string
+		key  string
+	}{
+		{name: "loopback", host: "127.0.0.1", key: "errors.tenant_domain_reserved"},
+		{name: "localhost with port", host: "localhost:5279", key: "errors.tenant_domain_reserved"},
+		{name: "bad syntax", host: "not_a_host", key: "errors.tenant_domain_invalid"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/api/platform/tenants/1/domains",
+				strings.NewReader(`{"host":"`+test.host+`"}`))
+			req.Header.Set("Content-Type", "application/json")
+			req = pathvar.WithVars(req, map[string]string{"id": "1"})
+			addPlatformTenantDomainHandler(&app.Context{})(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400; body = %s", rec.Code, rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), test.key) {
+				t.Fatalf("body = %s, want %s", rec.Body.String(), test.key)
+			}
+		})
+	}
+}
+
+func TestHostTenantHookResolvesBoundIP(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+	mock.ExpectBegin()
+	expectTenantSession(mock, "0", "true")
+	mock.ExpectQuery(`FROM sys_tenant_domain d`).
+		WithArgs("10.0.0.8").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "slug", "name"}).
+			AddRow(int64(9), "acme", "Acme"))
+	mock.ExpectCommit()
+
+	appCtx := &app.Context{
+		DB:      &store.DB{DB: db},
+		Tenants: store.NewTenantRepository(&store.DB{DB: db}),
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	req.Host = "10.0.0.8:5280"
+	rec := httptest.NewRecorder()
+	var got uint64
+	hostTenantHook(appCtx)(func(w http.ResponseWriter, r *http.Request) {
+		id, present := ctxkey.HostTenantIDFrom(r.Context())
+		if present {
+			got = id
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})(rec, req)
+	if got != 9 {
+		t.Fatalf("host tenant = %d, want 9", got)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
 	}
 }
 

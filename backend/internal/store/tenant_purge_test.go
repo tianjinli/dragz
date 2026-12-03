@@ -28,6 +28,85 @@ func TestScheduleTenantPurgeRejectsDefaultTenant(t *testing.T) {
 	}
 }
 
+func TestUpdatePlatformTenantStatusEnableClearsPendingPurge(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT set_config\('app\.tenant_id'`).
+		WithArgs("0").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).
+		WithArgs("true").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`purge_status = 'pending_delete'`).
+		WithArgs(uint64(9)).
+		WillReturnRows(sqlmock.NewRows([]string{"pending"}).AddRow(true))
+	// $2 is used as smallint in both the assignment and the CASE guards.
+	// Without the explicit cast PostgreSQL deduces mixed types (42P08) even
+	// though this mock would happily accept the broken SQL.
+	mock.ExpectExec(`UPDATE sys_tenant\s+SET status = \$2::smallint`).
+		WithArgs(uint64(9), int16(1), sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+	mock.ExpectClose()
+
+	repo := NewTenantRepository(&DB{DB: db})
+	cancelled, err := repo.UpdatePlatformTenantStatus(context.Background(), 9, 1)
+	if err != nil {
+		t.Fatalf("UpdatePlatformTenantStatus: %v", err)
+	}
+	if !cancelled {
+		t.Fatal("expected purgeCancelled=true when enabling a pending-delete tenant")
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
+	}
+}
+
+func TestUpdatePlatformTenantStatusDisableKeepsPurge(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT set_config\('app\.tenant_id'`).
+		WithArgs("0").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).
+		WithArgs("true").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`purge_status = 'pending_delete'`).
+		WithArgs(uint64(9)).
+		WillReturnRows(sqlmock.NewRows([]string{"pending"}).AddRow(true))
+	mock.ExpectExec(`UPDATE sys_tenant\s+SET status = \$2::smallint`).
+		WithArgs(uint64(9), int16(0), sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+	mock.ExpectClose()
+
+	repo := NewTenantRepository(&DB{DB: db})
+	cancelled, err := repo.UpdatePlatformTenantStatus(context.Background(), 9, 0)
+	if err != nil {
+		t.Fatalf("UpdatePlatformTenantStatus: %v", err)
+	}
+	if cancelled {
+		t.Fatal("disabling must not report purgeCancelled")
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
+	}
+}
+
 func TestPurgeDueTenantsSkipsDefaultTenant(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"dragz-admin/backend/internal/pkg/ctxkey"
@@ -148,6 +149,20 @@ func (r *AuthRepository) FindUserByUsername(ctx context.Context, username string
 }
 
 // FindUserByID loads the credentials of one account by primary key.
+// FindActiveUserIDByEmail resolves a live account by email (case-insensitive).
+// sql.ErrNoRows means no such user.
+func (r *AuthRepository) FindActiveUserIDByEmail(ctx context.Context, email string) (uint64, error) {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return 0, sql.ErrNoRows
+	}
+	id, err := r.queries.FindUserIDByEmail(ctx, email)
+	if err != nil {
+		return 0, err
+	}
+	return uint64(id), nil
+}
+
 func (r *AuthRepository) FindUserByID(ctx context.Context, userID uint64) (User, error) {
 	row, err := r.queries.GetUserByID(ctx, int64(userID))
 	if err != nil {

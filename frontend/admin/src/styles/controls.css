@@ -278,6 +278,25 @@
   border-radius: var(--radius);
   background: var(--surface);
 }
+/* Unity-style invite / transactional notification body. */
+.inbox-detail-content .invite-notify {
+  color: var(--text-secondary, var(--muted));
+  font-size: 0.9375rem;
+  line-height: 1.7;
+}
+.inbox-detail-content .invite-notify > p { margin: 0 0 0.85em; }
+.inbox-detail-content .invite-notify > p:last-child { margin-bottom: 0; }
+.inbox-detail-content .invite-notify-greeting {
+  color: var(--text);
+  font-size: 1.35rem;
+  line-height: 1.35;
+  margin-bottom: 1em;
+}
+.inbox-detail-content .invite-notify a {
+  color: var(--ant-color-link, #1677ff);
+  font-weight: 500;
+  text-decoration: underline;
+}
 
 .rich-text-editor {
   overflow: hidden;

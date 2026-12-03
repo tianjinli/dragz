@@ -16,22 +16,28 @@ import (
 
 // PlatformTenant is one sys_tenant row as the operator console lists it.
 type PlatformTenant struct {
-	ID          uint64     `json:"id"`
-	Code        string     `json:"code"`
-	Name        string     `json:"name"`
-	Status      int16      `json:"status"`
-	Remark      string     `json:"remark"`
-	Slug        string     `json:"slug"`
+	ID     uint64 `json:"id"`
+	Code   string `json:"code"`
+	Name   string `json:"name"`
+	Status int16  `json:"status"`
+	Remark string `json:"remark"`
+	Slug   string `json:"slug"`
+	// Domains is every custom host bound to the tenant, oldest first. slug is
+	// the primary label and stays in its own field; the console merges both.
+	Domains     []string   `json:"domains"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	PurgeAfter  *time.Time `json:"purgeAfter,omitempty"`
 	PurgeStatus string     `json:"purgeStatus"`
 
 	// Plan of the open subscription. Empty when the tenant has none, which the
 	// list renders as a dash rather than failing the query.
-	PlanID             uint64     `json:"planId"`
-	PlanName           string     `json:"planName"`
-	SubscriptionStatus string     `json:"subscriptionStatus"`
-	TrialEndsAt        *time.Time `json:"trialEndsAt,omitempty"`
+	PlanID             uint64 `json:"planId"`
+	PlanName           string `json:"planName"`
+	SubscriptionStatus string `json:"subscriptionStatus"`
+	// ExpiresAt is when the current plan term ends (subscription ended_at, or
+	// trial_ends_at for older trial rows). Nil means no scheduled end.
+	ExpiresAt   *time.Time `json:"expiresAt,omitempty"`
+	TrialEndsAt *time.Time `json:"trialEndsAt,omitempty"`
 	// Seat usage from sys_tenant_quota. SeatsLimit 0 means the plan does not
 	// cap seats.
 	SeatsUsed  uint64 `json:"seatsUsed"`
@@ -158,10 +164,11 @@ SELECT EXISTS (
 const platformTenantSelect = `
 SELECT t.id, t.code, t.name, t.status, t.remark, t.created_at, t.purge_after, t.purge_status, t.slug,
        COALESCE(sub.plan_id, 0), COALESCE(p.name, ''), COALESCE(sub.status, ''),
-       sub.trial_ends_at, COALESCE(q.used_value, 0), COALESCE(q.limit_value, 0)
+       COALESCE(sub.ended_at, sub.trial_ends_at), sub.trial_ends_at,
+       COALESCE(q.used_value, 0), COALESCE(q.limit_value, 0)
 FROM sys_tenant t
 LEFT JOIN LATERAL (
-  SELECT plan_id, status, trial_ends_at
+  SELECT plan_id, status, trial_ends_at, ended_at
   FROM sys_tenant_subscription
   WHERE tenant_id = t.id AND status IN ('trial', 'active', 'overdue')
   ORDER BY id DESC
@@ -171,24 +178,35 @@ LEFT JOIN sys_plan p ON p.id = sub.plan_id
 LEFT JOIN sys_tenant_quota q ON q.tenant_id = t.id AND q.quota_key = 'seats'`
 
 // ListPlatformTenants returns one page of live tenants, oldest id first.
-// keyword matches code or name; empty means no filter.
-func (r *TenantRepository) ListPlatformTenants(ctx context.Context, keyword string, page, pageSize int) (PlatformTenantPage, error) {
+// keyword matches code or name; empty means no filter. statusFilter nil means
+// any status; 0 or 1 filters sys_tenant.status.
+func (r *TenantRepository) ListPlatformTenants(ctx context.Context, keyword string, statusFilter *int16, page, pageSize int) (PlatformTenantPage, error) {
 	page, pageSize = normalizePage(page, pageSize)
 	keyword = strings.TrimSpace(keyword)
 	pattern := "%" + keyword + "%"
 	out := PlatformTenantPage{Items: []PlatformTenant{}, Page: page, PageSize: pageSize}
+	var statusValue int16
+	var statusSet bool
+	if statusFilter != nil && (*statusFilter == 0 || *statusFilter == 1) {
+		statusValue = *statusFilter
+		statusSet = true
+	}
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		if err := tx.QueryRowContext(ctx, `
 SELECT COUNT(*) FROM sys_tenant
-WHERE deleted_at IS NULL AND ($1 = '' OR code ILIKE $2 OR name ILIKE $2)`,
-			keyword, pattern).Scan(&out.Total); err != nil {
+WHERE deleted_at IS NULL
+  AND ($1 = '' OR code ILIKE $2 OR name ILIKE $2)
+  AND (NOT $3::boolean OR status = $4)`,
+			keyword, pattern, statusSet, statusValue).Scan(&out.Total); err != nil {
 			return err
 		}
 		rows, err := tx.QueryContext(ctx, platformTenantSelect+`
-WHERE t.deleted_at IS NULL AND ($1 = '' OR t.code ILIKE $2 OR t.name ILIKE $2)
+WHERE t.deleted_at IS NULL
+  AND ($1 = '' OR t.code ILIKE $2 OR t.name ILIKE $2)
+  AND (NOT $3::boolean OR t.status = $4)
 ORDER BY t.id
-LIMIT $3 OFFSET $4`,
-			keyword, pattern, pageSize, (page-1)*pageSize)
+LIMIT $5 OFFSET $6`,
+			keyword, pattern, statusSet, statusValue, pageSize, (page-1)*pageSize)
 		if err != nil {
 			return err
 		}
@@ -200,59 +218,223 @@ LIMIT $3 OFFSET $4`,
 			}
 			out.Items = append(out.Items, item)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		// One batched read for the whole page instead of N queries: the console
+		// must show every domain, not just the primary slug.
+		return fillTenantDomains(ctx, tx, out.Items)
 	})
 	return out, err
 }
 
-// CreatePlatformTenantInput is one console-side tenant creation.
-//
-// PlanID is required: the operator picks the plan in the same form. Trial
-// starts the subscription in the 14-day trial state instead of active.
-type CreatePlatformTenantInput struct {
-	Code   string
-	Name   string
-	Slug   string
-	Remark string
-	PlanID uint64
-	Trial  bool
+// fillTenantDomains attaches every custom host to its tenant in a single
+// query. Domains are ordered by id so the primary-first order the console
+// shows in the editor stays stable here too.
+func fillTenantDomains(ctx context.Context, tx *Tx, items []PlatformTenant) error {
+	if len(items) == 0 {
+		return nil
+	}
+	ids := make([]uint64, len(items))
+	index := make(map[uint64]int, len(items))
+	for i := range items {
+		items[i].Domains = []string{}
+		ids[i] = items[i].ID
+		index[items[i].ID] = i
+	}
+	rows, err := tx.QueryContext(ctx, `
+SELECT tenant_id, host FROM sys_tenant_domain
+WHERE tenant_id = ANY($1::bigint[])
+ORDER BY tenant_id, id`, pq.Array(ids))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var tenantID uint64
+		var host string
+		if err := rows.Scan(&tenantID, &host); err != nil {
+			return err
+		}
+		if at, ok := index[tenantID]; ok {
+			items[at].Domains = append(items[at].Domains, host)
+		}
+	}
+	return rows.Err()
 }
 
-// CreatePlatformTenant inserts a tenant and provisions it. slug may be empty
-// when the code is not a usable host label. A live code or slug collision is
-// ErrDuplicateEntry; a missing or disabled plan is ErrNotFound.
-func (r *TenantRepository) CreatePlatformTenant(ctx context.Context, in CreatePlatformTenantInput) (PlatformTenant, error) {
-	var item PlatformTenant
+// CreatePlatformTenantInput is one console-side tenant creation.
+//
+// PlanID and ExpiresAt are required: the operator picks the plan and when the
+// term ends in the same form. Status defaults to enabled when zero is not
+// explicitly chosen — callers pass 0 or 1.
+// AdminEmail seeds the initial tenant-admin invite (required).
+type CreatePlatformTenantInput struct {
+	Code       string
+	Name       string
+	Slug       string
+	Remark     string
+	PlanID     uint64
+	ExpiresAt  time.Time
+	Status     int16
+	AdminEmail string
+	InvitedBy  uint64
+}
+
+// CreatePlatformTenantResult is the created tenant plus the one-time invite
+// token the console must show for copy.
+type CreatePlatformTenantResult struct {
+	Tenant      PlatformTenant `json:"tenant"`
+	InviteToken string         `json:"inviteToken"`
+}
+
+// UpdatePlatformTenantInput is the console edit payload. Code stays immutable
+// after create; slug/domain, plan and expiry can change with the rest.
+type UpdatePlatformTenantInput struct {
+	Name      string
+	Slug      string
+	Remark    string
+	PlanID    uint64
+	ExpiresAt time.Time
+	Status    int16
+}
+
+// CreatePlatformTenant inserts a tenant, provisions it, and issues the initial
+// tenant-admin invite. slug may be empty when the code is not a usable host
+// label. A live code or slug collision is ErrDuplicateEntry; a missing or
+// disabled plan is ErrNotFound.
+func (r *TenantRepository) CreatePlatformTenant(ctx context.Context, in CreatePlatformTenantInput) (CreatePlatformTenantResult, error) {
+	status := in.Status
+	if status != 0 && status != 1 {
+		status = 1
+	}
+	var out CreatePlatformTenantResult
+	invitedBy := in.InvitedBy
+	if invitedBy == 0 {
+		invitedBy = actorID(ctx)
+	}
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		var id uint64
 		err := tx.QueryRowContext(ctx, `
 INSERT INTO sys_tenant (code, name, status, slug, remark, created_by, updated_by)
-VALUES ($1, $2, 1, $3, $4, $5, $5)
-RETURNING id`, in.Code, in.Name, in.Slug, in.Remark, actorID(ctx)).Scan(&id)
+VALUES ($1, $2, $3, $4, $5, $6, $6)
+RETURNING id`, in.Code, in.Name, status, in.Slug, in.Remark, actorID(ctx)).Scan(&id)
 		if err != nil {
 			return wrapDuplicate(err)
 		}
-		// A tenant created from the console has to be usable, not just
-		// present: it gets an administrator role bounded by the plan, a
-		// subscription and the plan's quotas. Signup uses the same
-		// provisioning, so the two entry points cannot drift.
-		if _, err := provisionTenant(ctx, tx, id, ProvisionPlan{ID: in.PlanID, Trial: in.Trial}); err != nil {
+		provision, err := provisionTenant(ctx, tx, id, ProvisionPlan{ID: in.PlanID, ExpiresAt: in.ExpiresAt})
+		if err != nil {
 			return err
 		}
-		item, err = loadPlatformTenant(ctx, tx, id)
+		invite, token, err := createInviteTx(ctx, tx, InviteInput{
+			TenantID: id, Email: in.AdminEmail,
+			RoleIDs: []int64{int64(provision.adminRoleID)}, TenantAdmin: true,
+			InvitedBy: invitedBy,
+		})
+		if err != nil {
+			return err
+		}
+		out.InviteToken = token
+		_ = invite
+		out.Tenant, err = loadPlatformTenant(ctx, tx, id)
+		return err
+	})
+	return out, err
+}
+
+// UpdatePlatformTenant writes the editable tenant fields and keeps the open
+// subscription on the chosen plan with the given expiry. Enabling the tenant
+// (status=1) also clears a future pending purge. A missing row is ErrNotFound;
+// a missing or disabled plan is ErrNotFound.
+func (r *TenantRepository) UpdatePlatformTenant(ctx context.Context, tenantID uint64, in UpdatePlatformTenantInput) (PlatformTenant, error) {
+	status := in.Status
+	if status != 0 && status != 1 {
+		status = 1
+	}
+	var item PlatformTenant
+	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
+		result, err := tx.ExecContext(ctx, `
+UPDATE sys_tenant
+SET name = $2,
+    remark = $3,
+    slug = $4,
+    status = $5::smallint,
+    purge_status = CASE
+      WHEN $5::smallint = 1 AND purge_status = 'pending_delete'
+           AND purge_after IS NOT NULL AND purge_after > NOW()
+        THEN ''
+      ELSE purge_status
+    END,
+    purge_after = CASE
+      WHEN $5::smallint = 1 AND purge_status = 'pending_delete'
+           AND purge_after IS NOT NULL AND purge_after > NOW()
+        THEN NULL
+      ELSE purge_after
+    END,
+    updated_at = NOW(),
+    updated_by = $6
+WHERE id = $1 AND deleted_at IS NULL`,
+			tenantID, in.Name, in.Remark, in.Slug, status, actorID(ctx))
+		if err != nil {
+			return wrapDuplicate(err)
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if affected != 1 {
+			return ErrNotFound
+		}
+		if in.PlanID != 0 {
+			if _, err := replaceOpenSubscription(ctx, tx, tenantID, in.PlanID, in.ExpiresAt); err != nil {
+				return err
+			}
+		}
+		item, err = loadPlatformTenant(ctx, tx, tenantID)
 		return err
 	})
 	return item, err
 }
 
-// UpdatePlatformTenant writes the editable tenant fields. Code and slug have
-// their own endpoints; a missing row is ErrNotFound.
-func (r *TenantRepository) UpdatePlatformTenant(ctx context.Context, tenantID uint64, name, remark string) (PlatformTenant, error) {
-	var item PlatformTenant
-	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
+// UpdatePlatformTenantStatus sets status on a live tenant. Enabling the tenant
+// clears a future pending purge so "turn back on" means "stop the deletion".
+// A missing row is ErrNotFound. purgeCancelled is true when a pending purge was
+// cleared by this enable.
+func (r *TenantRepository) UpdatePlatformTenantStatus(ctx context.Context, tenantID uint64, status int16) (purgeCancelled bool, err error) {
+	err = r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
+		var pending bool
+		if err := tx.QueryRowContext(ctx, `
+SELECT purge_status = 'pending_delete'
+   AND purge_after IS NOT NULL
+   AND purge_after > NOW()
+FROM sys_tenant
+WHERE id = $1 AND deleted_at IS NULL`, tenantID).Scan(&pending); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
 		result, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant SET name = $2, remark = $3, updated_at = NOW(), updated_by = $4
-WHERE id = $1 AND deleted_at IS NULL`, tenantID, name, remark, actorID(ctx))
+UPDATE sys_tenant
+SET status = $2::smallint,
+    purge_status = CASE
+      WHEN $2::smallint = 1 AND purge_status = 'pending_delete'
+           AND purge_after IS NOT NULL AND purge_after > NOW()
+        THEN ''
+      ELSE purge_status
+    END,
+    purge_after = CASE
+      WHEN $2::smallint = 1 AND purge_status = 'pending_delete'
+           AND purge_after IS NOT NULL AND purge_after > NOW()
+        THEN NULL
+      ELSE purge_after
+    END,
+    updated_at = NOW(),
+    updated_by = $3
+WHERE id = $1 AND deleted_at IS NULL`, tenantID, status, actorID(ctx))
 		if err != nil {
 			return err
 		}
@@ -263,32 +445,10 @@ WHERE id = $1 AND deleted_at IS NULL`, tenantID, name, remark, actorID(ctx))
 		if affected != 1 {
 			return ErrNotFound
 		}
-		item, err = loadPlatformTenant(ctx, tx, tenantID)
-		return err
+		purgeCancelled = pending && status == 1
+		return nil
 	})
-	return item, err
-}
-
-// UpdatePlatformTenantStatus sets status on a live tenant. A missing row is ErrNotFound.
-func (r *TenantRepository) UpdatePlatformTenantStatus(ctx context.Context, tenantID uint64, status int16) error {
-	var affected int64
-	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		result, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant SET status = $2, updated_at = NOW(), updated_by = $3
-WHERE id = $1 AND deleted_at IS NULL`, tenantID, status, actorID(ctx))
-		if err != nil {
-			return err
-		}
-		affected, err = result.RowsAffected()
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	if affected != 1 {
-		return ErrNotFound
-	}
-	return nil
+	return purgeCancelled, err
 }
 
 // ListPlatformPlans returns every plan with its entitlement rows. keyword
@@ -416,10 +576,11 @@ RETURNING id`, in.Code, in.Name, remark, status, sort, actorID(ctx)).Scan(&id)
 			return err
 		}
 		if in.Menus != nil {
-			if err := validatePlanMenus(ctx, tx, *in.Menus); err != nil {
+			menus := *in.Menus
+			if err := validatePlanMenus(ctx, tx, menus); err != nil {
 				return err
 			}
-			if err := replacePlanMenus(ctx, tx, id, *in.Menus); err != nil {
+			if err := replacePlanMenus(ctx, tx, id, menus); err != nil {
 				return err
 			}
 		}
@@ -473,10 +634,11 @@ WHERE id = $1`, planID, in.Code, in.Name, remark, status, sort, actorID(ctx))
 			}
 		}
 		if in.Menus != nil {
-			if err := validatePlanMenus(ctx, tx, *in.Menus); err != nil {
+			menus := *in.Menus
+			if err := validatePlanMenus(ctx, tx, menus); err != nil {
 				return err
 			}
-			if err := replacePlanMenus(ctx, tx, planID, *in.Menus); err != nil {
+			if err := replacePlanMenus(ctx, tx, planID, menus); err != nil {
 				return err
 			}
 		}
@@ -715,20 +877,68 @@ func scanPlatformTenant(scanner interface{ Scan(...any) error }) (PlatformTenant
 	var (
 		item       PlatformTenant
 		purgeAfter sql.NullTime
+		expiresAt  sql.NullTime
 		trialEnds  sql.NullTime
 	)
 	err := scanner.Scan(
 		&item.ID, &item.Code, &item.Name, &item.Status, &item.Remark, &item.CreatedAt,
 		&purgeAfter, &item.PurgeStatus, &item.Slug,
-		&item.PlanID, &item.PlanName, &item.SubscriptionStatus, &trialEnds,
+		&item.PlanID, &item.PlanName, &item.SubscriptionStatus, &expiresAt, &trialEnds,
 		&item.SeatsUsed, &item.SeatsLimit,
 	)
 	if err != nil {
 		return PlatformTenant{}, err
 	}
 	item.PurgeAfter = nullTimePtr(purgeAfter)
+	item.ExpiresAt = nullTimePtr(expiresAt)
 	item.TrialEndsAt = nullTimePtr(trialEnds)
 	return item, nil
+}
+
+// replaceOpenSubscription points the tenant at planID with an active term that
+// ends at expiresAt. An open row is updated in place; otherwise a new active
+// row is inserted. Quotas are re-applied from the live plan catalogue.
+func replaceOpenSubscription(ctx context.Context, tx *Tx, tenantID, planID uint64, expiresAt time.Time) (uint64, error) {
+	if err := requireTenantAndPlan(ctx, tx, tenantID, planID); err != nil {
+		return 0, err
+	}
+	versionID, snapshot, err := planSnapshotFor(ctx, tx, planID)
+	if err != nil {
+		return 0, err
+	}
+	var ended sql.NullTime
+	if !expiresAt.IsZero() {
+		ended = sql.NullTime{Time: expiresAt.UTC(), Valid: true}
+	}
+	open, err := loadOpenSubscription(ctx, tx, tenantID)
+	if errors.Is(err, sql.ErrNoRows) {
+		var id uint64
+		if err := tx.QueryRowContext(ctx, `
+INSERT INTO sys_tenant_subscription (
+  tenant_id, plan_id, status, ended_at, plan_version_id, plan_snapshot, created_by, updated_by
+) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $7)
+RETURNING id`, tenantID, planID, SubscriptionActive, ended, versionID, string(snapshot), actorID(ctx)).Scan(&id); err != nil {
+			return 0, err
+		}
+		if err := applyPlanQuotas(ctx, sqlcstore.New(tx), tenantID, planID); err != nil {
+			return 0, err
+		}
+		return id, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+UPDATE sys_tenant_subscription
+SET plan_id = $2, status = $3, ended_at = $4, trial_ends_at = NULL, grace_ends_at = NULL,
+    plan_version_id = $5, plan_snapshot = $6::jsonb, updated_at = NOW(), updated_by = $7
+WHERE id = $1`, open.ID, planID, SubscriptionActive, ended, versionID, string(snapshot), actorID(ctx)); err != nil {
+		return 0, err
+	}
+	if err := applyPlanQuotas(ctx, sqlcstore.New(tx), tenantID, planID); err != nil {
+		return 0, err
+	}
+	return open.ID, nil
 }
 
 // fillPlanDerived projects quota.* entitlements onto the typed fields the plan

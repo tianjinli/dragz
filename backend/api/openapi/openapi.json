@@ -86,6 +86,19 @@
         ]
       }
     },
+    "/api/auth/invites/:token/register": {
+      "post": {
+        "operationId": "post_api_auth_invites__token_register",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/auth/login": {
       "post": {
         "operationId": "post_api_auth_login",
@@ -2488,6 +2501,24 @@
     "/api/system/users/:id/status": {
       "put": {
         "operationId": "put_api_system_users__id_status",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/tenant/invite-candidates": {
+      "get": {
+        "operationId": "get_api_tenant_invite-candidates",
         "responses": {
           "200": {
             "description": "OK"

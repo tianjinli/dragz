@@ -32,9 +32,6 @@ func MapRBAC(err error, subjectKey string) HTTPError {
 	if errors.Is(err, store.ErrMenuParentInvalid) {
 		return HTTPError{Status: http.StatusBadRequest, Code: CodeValidation, Message: "errors.menu_parent_invalid"}
 	}
-	if errors.Is(err, store.ErrMenuScopeInvalid) {
-		return HTTPError{Status: http.StatusBadRequest, Code: CodeValidation, Message: "errors.menu_scope_invalid"}
-	}
 	if errors.Is(err, store.ErrMenuButtonManaged) {
 		return HTTPError{Status: http.StatusConflict, Code: CodeProtected, Message: "errors.menu_button_managed"}
 	}

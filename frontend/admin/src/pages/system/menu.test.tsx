@@ -74,15 +74,15 @@ afterEach(async () => {
 });
 
 const menus = [
-  { id: 1, parentId: 0, type: 'directory', name: '组织权限', code: 'organization', icon: 'lucide:shield-check', routePath: '/organization', sort: 1, status: 1, scope: 'platform' },
-  { id: 2, parentId: 1, type: 'page', name: '用户管理', code: 'system_user', icon: 'lucide:users', routePath: '/organization/users', sort: 1, status: 1, scope: 'tenant' },
+  { id: 1, parentId: 0, type: 'directory', name: '组织权限', code: 'organization', icon: 'lucide:shield-check', routePath: '/organization', sort: 1, status: 1 },
+  { id: 2, parentId: 1, type: 'page', name: '用户管理', code: 'system_user', icon: 'lucide:users', routePath: '/organization/users', sort: 1, status: 1 },
   // managed: 1 = the route table owns it (declared permission code).
-  { id: 3, parentId: 2, type: 'button', name: '新增用户', code: 'system:user:create', icon: '', routePath: '', method: 'POST', path: '/api/system/users', sort: 1, status: 1, managed: 1, scope: 'platform' },
-  { id: 4, parentId: 0, type: 'page', name: '工作台', code: 'dashboard', icon: 'lucide:layout-dashboard', routePath: '/analytics', component: '/dashboard/analytics/index', sort: 0, status: 1, scope: 'tenant' },
+  { id: 3, parentId: 2, type: 'button', name: '新增用户', code: 'system:user:create', icon: '', routePath: '', method: 'POST', path: '/api/system/users', sort: 1, status: 1, managed: 1 },
+  { id: 4, parentId: 0, type: 'page', name: '工作台', code: 'dashboard', icon: 'lucide:layout-dashboard', routePath: '/analytics', component: '/dashboard/analytics/index', sort: 0, status: 1 },
   // managed: 0 = created by an administrator, fully editable.
-  { id: 5, parentId: 2, type: 'button', name: '导出用户', code: 'system:user:export', icon: '', routePath: '', method: 'GET', path: '/api/system/users/export', sort: 2, status: 1, managed: 0, scope: 'platform' },
+  { id: 5, parentId: 2, type: 'button', name: '导出用户', code: 'system:user:export', icon: '', routePath: '', method: 'GET', path: '/api/system/users/export', sort: 2, status: 1, managed: 0 },
   // An off-site target (status 0, so the status filter has something to keep).
-  { id: 6, parentId: 0, type: 'page', name: '外部文档', code: 'docs', icon: 'lucide:book', routePath: 'https://example.com/docs', sort: 9, status: 0, scope: 'platform' },
+  { id: 6, parentId: 0, type: 'page', name: '外部文档', code: 'docs', icon: 'lucide:book', routePath: 'https://example.com/docs', sort: 9, status: 0 },
 ];
 
 function mockMenus() {
@@ -120,6 +120,15 @@ async function chooseStatus(label: string) {
     return node as HTMLElement;
   });
   fireEvent.click(option);
+}
+
+function chooseMenuType(label: string) {
+  const dialog = screen.getByRole('dialog');
+  const input = Array.from(
+    dialog.querySelectorAll<HTMLInputElement>('.ant-segmented-item-input'),
+  ).find((item) => item.closest('.ant-segmented-item')?.textContent === label);
+  expect(input).not.toBeUndefined();
+  fireEvent.click(input!);
 }
 
 describe('MenuPage', () => {
@@ -279,8 +288,15 @@ describe('MenuPage', () => {
     // adopted 目录 must not linger behind an unselected control.
     fireEvent.mouseDown(document.getElementById('parentId')!);
     await waitFor(() => expect(document.querySelector('.department-tree-select-dropdown .department-tree-title')).not.toBeNull());
-    const pageNode = Array.from(document.querySelectorAll('.department-tree-select-dropdown .department-tree-title')).find((node) => node.textContent?.includes('用户管理'))!;
-    fireEvent.click(pageNode);
+    // The parent tree starts collapsed, so open the 组织权限 branch first.
+    const treeTitle = (label: string) =>
+      Array.from(document.querySelectorAll('.department-tree-select-dropdown .department-tree-title'))
+        .find((node) => node.textContent?.includes(label));
+    const rootSwitcher = treeTitle('组织权限')?.closest('.ant-select-tree-treenode')?.querySelector('.ant-select-tree-switcher');
+    expect(rootSwitcher).toBeDefined();
+    fireEvent.click(rootSwitcher!);
+    await waitFor(() => expect(treeTitle('用户管理')).not.toBeUndefined());
+    fireEvent.click(treeTitle('用户管理')!);
     fireEvent.mouseDown(document.body);
 
     await waitFor(() => expect(readSegmented()).toEqual(['按钮']), { timeout: 15000 });
@@ -447,21 +463,55 @@ describe('MenuPage status and component field', () => {
     expect(within(screen.getByRole('dialog')).getByLabelText('状态')).toBeEnabled();
   }, 120000);
 
-  it('shows the scope selector on pages and hides it on directories', async () => {
+  it('defaults a new menu to sidebar-visible', async () => {
     mockMenus();
     render(<StrictMode><MenuPage /></StrictMode>);
+    fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+    await waitFor(() => expect(screen.getByText('新增菜单')).toBeInTheDocument());
+    expect(within(screen.getByRole('dialog')).getByLabelText('侧边栏可见')).toBeChecked();
+  }, 120000);
 
-    const pageRow = rowOf(await screen.findByText('工作台'));
-    fireEvent.click(within(pageRow!).getByRole('button', { name: '修改' }));
-    const pageDialog = screen.getByRole('dialog');
-    await waitFor(() => expect(pageDialog.querySelector('#scope')).not.toBeNull());
-    fireEvent.click(within(pageDialog).getByRole('button', { name: '关闭' }));
+  it('saves a page without any scope field', async () => {
+    const { createResourceApi } = await import('@/api/system');
+    const createMock = createResourceApi as ReturnType<typeof vi.fn>;
+    createMock.mockClear();
+    mockMenus();
+    render(<StrictMode><MenuPage /></StrictMode>);
+    fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+    await waitFor(() => expect(screen.getByText('新增菜单')).toBeInTheDocument());
+    await waitFor(() => expect(readSegmented()).toEqual(['目录', '页面']));
+    chooseMenuType('页面');
 
-    const directoryRow = rowOf(await screen.findByText('组织权限'));
-    fireEvent.click(within(directoryRow!).getByRole('button', { name: '修改' }));
-    const directoryDialog = screen.getByRole('dialog');
-    await waitFor(() => expect(within(directoryDialog).getByLabelText('菜单名称')).toHaveValue('组织权限'));
-    expect(directoryDialog.querySelector('#scope')).toBeNull();
+    expect(document.getElementById('scope')).toBeNull();
+
+    fireEvent.change(await screen.findByLabelText('菜单名称', { selector: 'input' }), { target: { value: '新页面' } });
+    fireEvent.change(await screen.findByLabelText('权限码', { selector: 'input' }), { target: { value: 'system:new-page' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() => expect(createMock).toHaveBeenCalled());
+    const payload = createMock.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(payload).toMatchObject({ type: 'page' });
+    expect(payload).not.toHaveProperty('scope');
+  }, 120000);
+
+  it('saves a directory without any scope field', async () => {
+    const { createResourceApi } = await import('@/api/system');
+    const createMock = createResourceApi as ReturnType<typeof vi.fn>;
+    createMock.mockClear();
+    mockMenus();
+    render(<StrictMode><MenuPage /></StrictMode>);
+    fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+    await waitFor(() => expect(screen.getByText('新增菜单')).toBeInTheDocument());
+    await waitFor(() => expect(readSegmented()).toEqual(['目录', '页面']));
+
+    fireEvent.change(await screen.findByLabelText('菜单名称', { selector: 'input' }), { target: { value: '新目录' } });
+    fireEvent.change(await screen.findByLabelText('权限码', { selector: 'input' }), { target: { value: 'system:new-dir' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() => expect(createMock).toHaveBeenCalled());
+    const payload = createMock.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(payload).toMatchObject({ type: 'directory' });
+    expect(payload).not.toHaveProperty('scope');
   }, 120000);
 });
 

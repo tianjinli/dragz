@@ -25,12 +25,17 @@ function isPortOpen(host: string, port: number): boolean {
 // to the WSL container IP when Windows cannot reach 127.0.0.1:5280 directly.
 // Native-Windows-backend users and WSL users both work with plain `pnpm dev`.
 // Never commit a remote address.
+//
+// `localhost` is probed separately from `127.0.0.1` on purpose: the WSL relay
+// sometimes publishes a service only on the IPv6 loopback (::1), so a backend
+// that is perfectly reachable via `localhost` still refuses `127.0.0.1`.
 function resolveApiTarget(): string {
   if (process.env.VITE_API_TARGET) return process.env.VITE_API_TARGET;
   // Vitest workers each re-evaluate this config; never block them on WSL.
   if (isVitest) return 'http://127.0.0.1:5280';
   if (process.platform === 'win32') {
     if (isPortOpen('127.0.0.1', 5280)) return 'http://127.0.0.1:5280';
+    if (isPortOpen('localhost', 5280)) return 'http://localhost:5280';
     try {
       const ip = execSync('wsl hostname -I', { encoding: 'utf8', timeout: 5000 })
         .trim()

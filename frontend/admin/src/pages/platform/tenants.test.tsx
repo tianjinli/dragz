@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import dayjs from "dayjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAccessStore } from "@/stores/access";
 
@@ -6,18 +7,13 @@ const apiMocks = vi.hoisted(() => ({
   addTenantDomain: vi.fn(),
   cancelTenantPurge: vi.fn(),
   createTenant: vi.fn(),
-  exportTenant: vi.fn(),
-  impersonateTenant: vi.fn(),
   listPlans: vi.fn(),
   listTenantDomains: vi.fn(),
   listTenants: vi.fn(),
   removeTenantDomain: vi.fn(),
   scheduleTenantPurge: vi.fn(),
   updateTenant: vi.fn(),
-  updateTenantSlug: vi.fn(),
   updateTenantStatus: vi.fn(),
-  updateTenantSubscription: vi.fn(),
-  verifyTenantDomain: vi.fn(),
 }));
 
 vi.mock("@/api/platform", () => ({ ...apiMocks }));
@@ -25,18 +21,28 @@ vi.mock("@/api/platform", () => ({ ...apiMocks }));
 import { PlatformTenantsPage } from "./tenants";
 
 const tenant = {
-  id: 1,
-  code: "default",
-  name: "Default tenant",
+  id: 2,
+  code: "acme",
+  name: "Acme",
   status: 1,
-  remark: "",
-  slug: "default",
+  remark: "note",
+  slug: "acme",
   planId: 1,
   planName: "Free",
-  subscriptionStatus: "trial",
+  subscriptionStatus: "active",
+  expiresAt: "2027-01-01T00:00:00+08:00",
   seatsUsed: 3,
   seatsLimit: 100,
 };
+
+// NameTags renders a hidden measuring copy of every tag; only count the
+// visible one so text queries stay unambiguous.
+function expectVisibleTag(scope: HTMLElement, text: string) {
+  const matches = within(scope).getAllByText(text);
+  expect(
+    matches.some((node) => !node.closest(".list-tag-measure")),
+  ).toBe(true);
+}
 
 describe("platform tenants page", () => {
   beforeEach(() => {
@@ -55,8 +61,25 @@ describe("platform tenants page", () => {
       page: 1,
       pageSize: 20,
     });
+    apiMocks.listTenantDomains.mockResolvedValue([]);
+    apiMocks.createTenant.mockResolvedValue({
+      tenant: { ...tenant, id: 7 },
+      inviteToken: "invite-token-once",
+    });
+    apiMocks.updateTenantStatus.mockResolvedValue({ success: true });
     apiMocks.listPlans.mockResolvedValue([
-      { id: 1, code: "free", name: "Free", remark: "", status: 1, sort: 0, entitlements: [], menus: [1], seats: 100, storageBytes: 0 },
+      {
+        id: 1,
+        code: "free",
+        name: "Free",
+        remark: "",
+        status: 1,
+        sort: 0,
+        entitlements: [],
+        menus: [1],
+        seats: 100,
+        storageBytes: 0,
+      },
     ]);
   });
 
@@ -65,45 +88,326 @@ describe("platform tenants page", () => {
     vi.clearAllMocks();
   });
 
-  it("loads one server page and renders plan, subscription and seat usage", async () => {
+  it("loads tenants with name, plan and expiry", async () => {
     render(<PlatformTenantsPage />);
 
-    expect(await screen.findByText("Default tenant")).toBeInTheDocument();
+    expect(await screen.findByText("Acme")).toBeInTheDocument();
     expect(apiMocks.listTenants).toHaveBeenCalledWith({
       keyword: "",
+      status: undefined,
       page: 1,
       pageSize: 20,
     });
     expect(screen.getByText("Free")).toBeInTheDocument();
-    expect(screen.getByText("3 / 100")).toBeInTheDocument();
+    expect(screen.getAllByText("acme").length).toBeGreaterThan(0);
   });
 
-  it("reloads page one with the typed keyword", async () => {
-    render(<PlatformTenantsPage />);
-    await screen.findByText("Default tenant");
-
-    fireEvent.change(screen.getByPlaceholderText(/搜索名称或编码|Search name or code/i), {
-      target: { value: "acme" },
-    });
+  it("shows the primary slug and every custom domain in the list", async () => {
     apiMocks.listTenants.mockResolvedValue({
-      items: [{ ...tenant, id: 2, name: "Acme", seatsUsed: 1 }],
+      items: [
+        {
+          ...tenant,
+          slug: "acme-main",
+          domains: ["billing.example.com", "shop.example.com:5280"],
+        },
+      ],
       total: 1,
       page: 1,
       pageSize: 20,
     });
-    // Enter applies the keyword, the same as the toolbar search button.
-    fireEvent.keyDown(screen.getByPlaceholderText(/搜索名称或编码|Search name or code/i), {
-      key: "Enter",
-      code: "Enter",
+    render(<PlatformTenantsPage />);
+    await screen.findByText("Acme");
+
+    const row = screen.getByText("Acme").closest("tr")!;
+    expectVisibleTag(row, "acme-main");
+    expectVisibleTag(row, "billing.example.com");
+    expectVisibleTag(row, "shop.example.com:5280");
+  });
+
+  it("leaves the domain cell empty when a tenant has no domains", async () => {
+    apiMocks.listTenants.mockResolvedValue({
+      items: [{ ...tenant, slug: undefined, domains: [] }],
+      total: 1,
+      page: 1,
+      pageSize: 20,
     });
+    render(<PlatformTenantsPage />);
+    const row = (await screen.findByText("Acme")).closest("tr")!;
+    const headers = screen.getAllByRole("columnheader");
+    const domainIndex = headers.findIndex((header) => /域名|Domain/i.test(header.textContent ?? ""));
+    const cells = row.querySelectorAll("td");
+    expect(cells[domainIndex].textContent).toBe("");
+  });
+
+  it("shows only edit and schedule-purge actions", async () => {
+    render(<PlatformTenantsPage />);
+    await screen.findByText("Acme");
+
+    expect(screen.getByRole("button", { name: /编辑|Edit/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /计划清除|Schedule purge/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /订阅|Subscription/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /模拟登录|Impersonate/i })).toBeNull();
+  });
+
+  it("has no purge column or tag when no purge is scheduled", async () => {
+    render(<PlatformTenantsPage />);
+    await screen.findByText("Acme");
+    expect(screen.queryByRole("columnheader", { name: "清除时间" })).toBeNull();
+    expect(screen.queryByText(/待清除|Pending/i)).toBeNull();
+    expect(screen.getByRole("button", { name: /计划清除|Schedule purge/i })).toBeInTheDocument();
+  });
+
+  it("shows a pending-delete tag beside the name with cancel and tooltip", async () => {
+    apiMocks.listTenants.mockResolvedValue({
+      items: [
+        {
+          ...tenant,
+          purgeStatus: "pending_delete",
+          purgeAfter: "2026-12-20T00:00:00+08:00",
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    });
+    render(<PlatformTenantsPage />);
+    const nameCell = (await screen.findByText("Acme")).closest("td");
+    expect(nameCell).not.toBeNull();
+    const tag = within(nameCell!).getByText(/待清除|Pending/i);
+    expect(tag).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "清除时间" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /计划清除|Schedule purge/i })).toBeNull();
+    expect(within(nameCell!).queryByRole("button", { name: /取消清除|Cancel purge/i })).toBeNull();
+    const cells = nameCell!.closest("tr")!.querySelectorAll("td");
+    expect(within(cells[cells.length - 1] as HTMLElement).getByRole("button", {
+      name: /取消清除|Cancel purge/i,
+    })).toBeInTheDocument();
+
+    fireEvent.mouseEnter(tag);
+    expect(await screen.findByText(/将于 .* 清除|Scheduled for /i)).toBeInTheDocument();
+  });
+
+  it("toggles status for a non-default tenant", async () => {
+    render(<PlatformTenantsPage />);
+    await screen.findByText("Acme");
+    const row = screen.getByText("Acme").closest("tr")!;
+    const toggle = within(row).getByRole("switch");
+    expect(toggle).not.toBeDisabled();
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(apiMocks.updateTenantStatus).toHaveBeenCalledWith(2, 0),
+    );
+  });
+
+  it("cancels a pending purge automatically when enabling a tenant", async () => {
+    apiMocks.listTenants.mockResolvedValue({
+      items: [
+        {
+          ...tenant,
+          status: 0,
+          purgeStatus: "pending_delete",
+          purgeAfter: "2026-12-20T00:00:00+08:00",
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    });
+    apiMocks.updateTenantStatus.mockResolvedValue({ success: true, purgeCancelled: true });
+    render(<PlatformTenantsPage />);
+    await screen.findByText("Acme");
+    const row = screen.getByText("Acme").closest("tr")!;
+    fireEvent.click(within(row).getByRole("switch"));
+    await waitFor(() =>
+      expect(apiMocks.updateTenantStatus).toHaveBeenCalledWith(2, 1),
+    );
+    expect(await screen.findByText(/已启用租户并取消计划清除|Tenant enabled and scheduled purge cancelled/i))
+      .toBeInTheDocument();
+  });
+
+  it("keeps the default tenant status locked", async () => {
+    apiMocks.listTenants.mockResolvedValue({
+      items: [{ ...tenant, id: 1, code: "default", name: "Default tenant", status: 1 }],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    });
+    render(<PlatformTenantsPage />);
+    await screen.findByText("Default tenant");
+    const row = screen.getByText("Default tenant").closest("tr")!;
+    expect(within(row).getByRole("switch")).toBeDisabled();
+    expect(apiMocks.updateTenantStatus).not.toHaveBeenCalled();
+  });
+
+  it("renders empty cells with no placeholder", async () => {
+    apiMocks.listTenants.mockResolvedValue({
+      items: [{ ...tenant, planName: undefined, slug: undefined, remark: undefined, expiresAt: null }],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    });
+    render(<PlatformTenantsPage />);
+    const row = (await screen.findByText("Acme")).closest("tr");
+    expect(row).not.toBeNull();
+    expect(row!.textContent).not.toContain("—");
+  });
+
+  it("uses a horizontal form with a remark placeholder and no code field when editing", async () => {
+    apiMocks.listTenantDomains.mockResolvedValue([
+      {
+        id: 9,
+        tenantId: 2,
+        host: "old.example.com",
+        isPrimary: false,
+        createdAt: "2026-01-01T00:00:00Z",
+      },
+    ]);
+    render(<PlatformTenantsPage />);
+    await screen.findByText("Acme");
+    fireEvent.click(screen.getByRole("button", { name: /编辑|Edit/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.querySelector("form.ant-form-horizontal")).not.toBeNull();
+    expect(within(dialog).queryByText(/编码|Code/i)).toBeNull();
+    expect(within(dialog).getByPlaceholderText("请输入备注")).toBeInTheDocument();
+    expect(within(dialog).getByText("acme")).toBeInTheDocument();
+    expect(within(dialog).getByText("old.example.com")).toBeInTheDocument();
+    expect((within(dialog).getByRole("textbox", { name: /过期时间|Expires at/i }) as HTMLInputElement).value)
+      .toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("fills a date-only expiry from the separate subscription preset button", async () => {
+    render(<PlatformTenantsPage />);
+    await screen.findByText("Acme");
+    fireEvent.click(screen.getByRole("button", { name: /新增|Add/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.querySelector("form.ant-form-horizontal")).not.toBeNull();
+    expect(within(dialog).getByText(/编码|Code/i)).toBeInTheDocument();
+    // The preset button lives outside the picker; the picker keeps its calendar icon.
+    expect(dialog.querySelector(".tenant-expiry-control .ant-picker")).not.toBeNull();
+    expect(dialog.querySelector(".ant-picker .tenant-expiry-preset")).toBeNull();
+    const expiry = within(dialog).getByRole("textbox", { name: /过期时间|Expires at/i }) as HTMLInputElement;
+    expect(expiry.value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: /按订阅期限设置过期时间|Set expiry/i }));
+    expect(await screen.findByText(/7天试用|7-day trial/i)).toBeInTheDocument();
+    expect(screen.getByText(/1月订阅|1-month subscription/i)).toBeInTheDocument();
+    expect(screen.getByText(/1季订阅|1-quarter subscription/i)).toBeInTheDocument();
+    expect(screen.getByText(/1年订阅|1-year subscription/i)).toBeInTheDocument();
+    expect(screen.getByText(/2年订阅|2-year subscription/i)).toBeInTheDocument();
+    expect(screen.getByText(/永久订阅|Lifetime subscription/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/永久订阅|Lifetime subscription/i));
+    expect(expiry.value).toBe("2999-12-31");
+
+    fireEvent.change(within(dialog).getByLabelText(/^名称$|Name/i), { target: { value: "Acme 2" } });
+    fireEvent.change(within(dialog).getByLabelText(/^编码$|Code/i), { target: { value: "acme2" } });
+    fireEvent.change(within(dialog).getByPlaceholderText(/admin@example.com/i), {
+      target: { value: "admin@acme.test" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: /保存|Save/i }));
+
+    await waitFor(() => expect(apiMocks.createTenant).toHaveBeenCalled());
+    expect(apiMocks.createTenant.mock.calls[0][0].expiresAt)
+      .toMatch(/T00:00:00[+-]\d{2}:\d{2}$/);
+    expect(apiMocks.createTenant.mock.calls[0][0].adminEmail).toBe("admin@acme.test");
+  });
+
+  it("supports a 7-day trial preset and multiple domains on create", async () => {
+    render(<PlatformTenantsPage />);
+    await screen.findByText("Acme");
+    fireEvent.click(screen.getByRole("button", { name: /新增|Add/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /按订阅期限设置过期时间|Set expiry/i }));
+    fireEvent.click(await screen.findByText(/7天试用|7-day trial/i));
+    expect((within(dialog).getByRole("textbox", { name: /过期时间|Expires at/i }) as HTMLInputElement).value)
+      .toBe(dayjs().add(7, "day").format("YYYY-MM-DD"));
+
+    const domainInput = within(dialog).getByRole("combobox", { name: /域名|Domain/i }) as HTMLInputElement;
+    expect(within(dialog).getByText("请输入域名")).toBeInTheDocument();
+    const domainHint = within(dialog)
+      .getAllByRole("button", { name: "字段说明" })
+      .find((button) => button.closest(".ant-form-item")?.textContent?.includes("域名"));
+    expect(domainHint).toBeTruthy();
+    fireEvent.mouseEnter(domainHint!);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("可选端口");
+    fireEvent.change(domainInput, { target: { value: "acme2," } });
+    fireEvent.change(domainInput, { target: { value: "alias.example.com:5280," } });
+    fireEvent.change(domainInput, { target: { value: "192.168.1.1:5280," } });
+    fireEvent.change(domainInput, { target: { value: "[::1]:5280," } });
+    expect(within(dialog).getByText("acme2")).toBeInTheDocument();
+    expect(within(dialog).getByText("alias.example.com:5280")).toBeInTheDocument();
+    expect(within(dialog).getByText("192.168.1.1:5280")).toBeInTheDocument();
+    expect(within(dialog).getByText("[::1]:5280")).toBeInTheDocument();
+
+    fireEvent.change(within(dialog).getByLabelText(/^名称$|Name/i), { target: { value: "Acme 2" } });
+    fireEvent.change(within(dialog).getByLabelText(/^编码$|Code/i), { target: { value: "acme2code" } });
+    fireEvent.change(within(dialog).getByPlaceholderText(/admin@example.com/i), {
+      target: { value: "admin@acme.test" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: /保存|Save/i }));
+
+    await waitFor(() => expect(apiMocks.createTenant).toHaveBeenCalled());
+    expect(apiMocks.createTenant.mock.calls[0][0].slug).toBe("acme2");
+    expect(apiMocks.createTenant.mock.calls[0][0].adminEmail).toBe("admin@acme.test");
+    expect(apiMocks.addTenantDomain).toHaveBeenCalledWith(7, "alias.example.com:5280");
+    expect(apiMocks.addTenantDomain).toHaveBeenCalledWith(7, "192.168.1.1:5280");
+    expect(apiMocks.addTenantDomain).toHaveBeenCalledWith(7, "[::1]:5280");
+  });
+
+  it("clears the slug when its tag is removed on edit, without re-deriving it from a host", async () => {
+    apiMocks.listTenantDomains.mockResolvedValue([
+      {
+        id: 9,
+        tenantId: 2,
+        host: "baidu.com",
+        isPrimary: false,
+        createdAt: "2026-01-01T00:00:00Z",
+      },
+    ]);
+    apiMocks.updateTenant.mockResolvedValue({ ...tenant, slug: "" });
+    render(<PlatformTenantsPage />);
+    await screen.findByText("Acme");
+    fireEvent.click(screen.getByRole("button", { name: /编辑|Edit/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    // The domain field initially holds [slug, ...hosts] = ["acme", "baidu.com"].
+    const acmeTag = within(dialog).getByText("acme");
+    const removeButton = acmeTag.closest(".ant-select-selection-item")!.querySelector(".ant-select-selection-item-remove")!;
+    fireEvent.click(removeButton);
+    fireEvent.click(within(dialog).getByRole("button", { name: /保存|Save/i }));
+
+    await waitFor(() => expect(apiMocks.updateTenant).toHaveBeenCalled());
+    // Removing the slug tag must clear slug, not re-derive "acme" from "baidu.com".
+    expect(apiMocks.updateTenant.mock.calls[0][1].slug).toBe("");
+    // The remaining host is still present, so it is neither removed nor re-added.
+    expect(apiMocks.removeTenantDomain).not.toHaveBeenCalled();
+    expect(apiMocks.addTenantDomain).not.toHaveBeenCalled();
+  });
+
+  it("adds a domain from the edit drawer without dropping existing ones", async () => {
+    apiMocks.listTenantDomains.mockResolvedValue([
+      {
+        id: 9,
+        tenantId: 2,
+        host: "old.example.com",
+        isPrimary: false,
+        createdAt: "2026-01-01T00:00:00Z",
+      },
+    ]);
+    render(<PlatformTenantsPage />);
+    await screen.findByText("Acme");
+    fireEvent.click(screen.getByRole("button", { name: /编辑|Edit/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    const domainInput = within(dialog).getByRole("combobox", { name: /域名|Domain/i }) as HTMLInputElement;
+    fireEvent.change(domainInput, { target: { value: "new.example.com," } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /保存|Save/i }));
 
     await waitFor(() =>
-      expect(apiMocks.listTenants).toHaveBeenLastCalledWith({
-        keyword: "acme",
-        page: 1,
-        pageSize: 20,
-      }),
+      expect(apiMocks.addTenantDomain).toHaveBeenCalledWith(2, "new.example.com"),
     );
-    expect(await screen.findByText("Acme")).toBeInTheDocument();
+    expect(apiMocks.removeTenantDomain).not.toHaveBeenCalled();
   });
 });

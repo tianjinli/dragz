@@ -256,12 +256,12 @@ function UserTokenDrawer({
 
   return (
     <Drawer
+      className="token-list-drawer"
       destroyOnHidden
       open={!!user}
       size={800}
       title={t("system.security.tokenListTitle", { account })}
       onClose={onClose}
-      styles={{ body: { overflowX: "auto" } }}
       extra={
         <Tooltip title={t("system.security.batchDeleteTokens")}>
           <Button
@@ -274,35 +274,39 @@ function UserTokenDrawer({
         </Tooltip>
       }
     >
-      <TablePanel
-        className="fit-list list-page-table token-list-table"
-        bordered
-        sticky
-        tableLayout="auto"
-        loading={loading}
-        rowKey={(row) => Number(row.id)}
-        dataSource={items}
-        scroll={{ x: true }}
-        rowSelection={{
-          selectedRowKeys: selectedKeys,
-          preserveSelectedRowKeys: false,
-          onChange: (keys) =>
-            setSelectedKeys(selectableTokenKeys(keys, items, currentSessionId)),
-          getCheckboxProps: (row) => {
-            const locked = isCurrentSession(row, currentSessionId);
-            return {
-              disabled: locked,
-              // Block click / shift-range from toggling the locked checkbox.
-              style: locked ? { pointerEvents: "none" } : undefined,
-              title: locked
-                ? t("system.security.cannotRevokeSelfSession")
-                : undefined,
-            };
-          },
-        }}
-        pagination={false}
-        columns={columns}
-      />
+      {/* list-table-main-wrapper is what TablePanel measures for scroll.y, so
+          the vertical bar lives on the table body under a fixed header. */}
+      <div className="list-table-main-wrapper fit-list">
+        <TablePanel
+          className="list-page-table token-list-table"
+          bordered
+          sticky
+          tableLayout="auto"
+          loading={loading}
+          rowKey={(row) => Number(row.id)}
+          dataSource={items}
+          scroll={{ x: true }}
+          rowSelection={{
+            selectedRowKeys: selectedKeys,
+            preserveSelectedRowKeys: false,
+            onChange: (keys) =>
+              setSelectedKeys(selectableTokenKeys(keys, items, currentSessionId)),
+            getCheckboxProps: (row) => {
+              const locked = isCurrentSession(row, currentSessionId);
+              return {
+                disabled: locked,
+                // Block click / shift-range from toggling the locked checkbox.
+                style: locked ? { pointerEvents: "none" } : undefined,
+                title: locked
+                  ? t("system.security.cannotRevokeSelfSession")
+                  : undefined,
+              };
+            },
+          }}
+          pagination={false}
+          columns={columns}
+        />
+      </div>
     </Drawer>
   );
 }

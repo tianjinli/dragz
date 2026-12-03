@@ -26,10 +26,34 @@ import { PlatformPlansPage } from "./plans";
 const GIB = 1024 ** 3;
 
 const menus = [
-  { id: 1, parentId: 0, name: "System", type: "directory", code: "system", scope: "tenant" },
-  { id: 12, parentId: 1, name: "Users", type: "page", code: "system_users", scope: "tenant" },
-  { id: 73, parentId: 12, name: "Edit user", type: "button", code: "system_users_edit", scope: "platform" },
-  { id: 90, parentId: 0, name: "Tenants", type: "page", code: "platform_tenants", scope: "platform" },
+  {
+    id: 1,
+    parentId: 0,
+    name: "System",
+    type: "directory",
+    code: "system",
+  },
+  {
+    id: 12,
+    parentId: 1,
+    name: "Users",
+    type: "page",
+    code: "system_users",
+  },
+  {
+    id: 73,
+    parentId: 12,
+    name: "Edit user",
+    type: "button",
+    code: "system_users_edit",
+  },
+  {
+    id: 90,
+    parentId: 0,
+    name: "Tenants",
+    type: "page",
+    code: "platform_tenants",
+  },
 ];
 
 const plan = {
@@ -86,10 +110,10 @@ describe("platform plans page", () => {
     await screen.findByText("Free");
 
     fireEvent.change(
-      screen.getByPlaceholderText(/套餐名称或编码|Plan name or code/i),
+      screen.getByPlaceholderText(/名称或编码|Name or code/i),
       { target: { value: "free" } },
     );
-    fireEvent.click(screen.getByRole("button", { name: /查询|Search/i }));
+    fireEvent.click(screen.getByRole("button", { name: /查询|Query/i }));
 
     await waitFor(() =>
       expect(apiMocks.listPlans).toHaveBeenCalledWith({ keyword: "free" }),
@@ -104,9 +128,10 @@ describe("platform plans page", () => {
 
     // The drawer portals its body, so query the document rather than the container.
     await waitFor(() => expect(document.querySelector(".ant-tree")).toBeTruthy());
-    // Only tenant-scoped menus are shown: platform pages and buttons are excluded.
-    expect(screen.queryByText("Tenants")).toBeNull();
-    expect(screen.queryByText("Edit user")).toBeNull();
+    // Every menu is bindable: platform-only rows and buttons show up too.
+    expect(screen.getByText("Tenants")).toBeInTheDocument();
+    expect(screen.getByText("Edit user")).toBeInTheDocument();
+    expect(screen.getByText("Users")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /保存|Save/i }));
 

@@ -36,6 +36,10 @@ func listMyNotificationsHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.notification_list_failed")
 			return
 		}
+		for i := range items {
+			items[i].Title = localizedStored(r, items[i].Title)
+			items[i].Content = localizedStored(r, items[i].Content)
+		}
 		ok(w, r, map[string]any{"items": items, "total": total, "page": page, "pageSize": pageSize})
 	}
 }

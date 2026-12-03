@@ -10,6 +10,7 @@ import {
   Select,
   Space,
   Switch,
+  Tag,
   Tooltip,
   Tree as AntTree,
   message,
@@ -33,10 +34,10 @@ import { STATUS_OPTIONS } from "@/components/ResourceCrudPage";
 import { TableActionGroup, actionColumnWidth } from "@/components/TableActionGroup";
 import { TablePanel } from "@/components/TablePanel";
 import { useAccessStore } from "@/stores/access";
+import { iconNode } from "@/router/menu-utils";
 import {
   buildMenuTree,
   menuTreeExpandableKeys,
-  menuTreeNumericKeys,
   type MenuTreeNode,
 } from "@/utils/menuTree";
 import { formatDateTime } from "@/utils/format-time";
@@ -59,9 +60,22 @@ interface PlanFormValues extends Record<string, unknown> {
 const CODE_PATTERN = /^[A-Za-z0-9_-]+$/;
 const GIB = 1024 ** 3;
 
-/** sys_menu.scope is the authority: only "tenant" menus may enter a plan. */
-function tenantSelectable(item: ResourceRecord): boolean {
-  return String(item.scope || "platform") === "tenant";
+/**
+ * Every live menu row — directory, page or button — plus the ancestors that give
+ * the tree its shape. The plan is the tenant's ceiling, so an operator may hand
+ * it a single button without the rest of that page.
+ */
+function planPickerMenus(menus: ResourceRecord[]): ResourceRecord[] {
+  const byId = new Map(menus.map((menu) => [Number(menu.id), menu]));
+  const keep = new Set<number>();
+  for (const menu of menus) {
+    let id = Number(menu.id);
+    while (id > 0 && !keep.has(id)) {
+      keep.add(id);
+      id = Number(byId.get(id)?.parentId || 0);
+    }
+  }
+  return menus.filter((menu) => keep.has(Number(menu.id)));
 }
 
 const RESERVED_QUOTA_KEYS = new Set(["quota.seats", "quota.storage_bytes"]);
@@ -112,13 +126,34 @@ function PlanCatalog() {
     void loadMenus();
   }, [load, loadMenus]);
 
+  const pickerMenus = useMemo(() => planPickerMenus(menus), [menus]);
   /**
-   * The full tenant-scoped catalogue is the picker. Buttons default to
-   * platform scope and never appear here; they travel with their page.
+   * Every live row is checkable, buttons included. Required rows are locked on
+   * because the bound resolver adds them regardless of what the form says.
    */
   const treeData = useMemo(
-    () => buildMenuTree(menus.filter(tenantSelectable)),
-    [menus],
+    () =>
+      buildMenuTree(pickerMenus, {
+        title: (item) => {
+          const icon = String(item.icon || "");
+          const isButton = String(item.type) === "button";
+          return (
+            <span className="role-grant-tree-title">
+              {icon ? iconNode(icon) : null}
+              <span>{String(item.name)}</span>
+              {isButton ? (
+                <Tag className="role-grant-tree-button">
+                  {t("system.users.button")}
+                </Tag>
+              ) : null}
+              {isButton ? (
+                <span className="role-grant-tree-code">{String(item.code)}</span>
+              ) : null}
+            </span>
+          );
+        },
+      }),
+    [pickerMenus, t],
   );
 
   const filteredItems = useMemo(
@@ -362,14 +397,21 @@ function PlanCatalog() {
           wrapperCol={{ flex: "1 1 auto" }}
           initialValues={EMPTY_PLAN_VALUES}
         >
-          <PlanFields includeCode treeData={treeData} />
+          <PlanFields
+            includeCode
+            treeData={treeData}
+          />
         </Form>
       </FormDrawer>
 
       <FormDrawer
         confirmLoading={saving}
         form={editForm}
-        initialValues={editing ? planFormValues(editing) : EMPTY_PLAN_VALUES}
+        initialValues={
+          editing
+            ? planFormValues(editing)
+            : EMPTY_PLAN_VALUES
+        }
         open={!!editing}
         title={t("platform.editPlan")}
         width={720}
@@ -384,7 +426,11 @@ function PlanCatalog() {
           layout="horizontal"
           preserve={false}
           wrapperCol={{ flex: "1 1 auto" }}
-          initialValues={editing ? planFormValues(editing) : EMPTY_PLAN_VALUES}
+          initialValues={
+            editing
+              ? planFormValues(editing)
+              : EMPTY_PLAN_VALUES
+          }
         >
           <PlanFields treeData={treeData} />
         </Form>
@@ -474,7 +520,7 @@ function PlanFields({
     <>
       <Form.Item
         name="name"
-        label={t("common.name")}
+        label={t("platform.planName")}
         rules={[
           { required: true, whitespace: true, message: t("platform.nameRequired") },
           { max: 128, message: t("platform.nameRequired") },
@@ -482,13 +528,13 @@ function PlanFields({
       >
         <Input
           maxLength={128}
-          placeholder={t("common.inputPlaceholder", { label: t("common.name") })}
+          placeholder={t("common.inputPlaceholder", { label: t("platform.planName") })}
         />
       </Form.Item>
       {includeCode ? (
         <Form.Item
           name="code"
-          label={t("platform.code")}
+          label={t("platform.planCode")}
           rules={[
             { required: true, whitespace: true, message: t("platform.planCodeRequired") },
             { max: 64, message: t("platform.codeInvalid") },
@@ -497,7 +543,7 @@ function PlanFields({
         >
           <Input
             maxLength={64}
-            placeholder={t("common.inputPlaceholder", { label: t("platform.code") })}
+            placeholder={t("common.inputPlaceholder", { label: t("platform.planCode") })}
           />
         </Form.Item>
       ) : null}
@@ -590,9 +636,9 @@ function PlanFields({
 
 /**
  * The plan's menu set is the tenant's upper bound: tenant_admin is granted it
- * verbatim and tenant-created roles may only pick inside it. Pages and
- * directories are checked independently (`checkStrictly`) so picking a
- * directory does not silently drag every page under it into the plan.
+ * verbatim and tenant-created roles may only pick inside it. Every node is
+ * checked independently (`checkStrictly`) so picking a directory or page does
+ * not silently drag its children — or its buttons — into the plan.
  */
 function PlanMenuTree({
   treeData,
@@ -607,9 +653,18 @@ function PlanMenuTree({
   const [expandedKeys, setExpandedKeys] = useState<number[] | null>(null);
   const expandableKeys = useMemo(() => menuTreeExpandableKeys(treeData), [treeData]);
   const expanded = expandedKeys ?? expandableKeys;
-  const selectableKeys = useMemo(() => menuTreeNumericKeys(treeData), [treeData]);
+  const checkableKeys = useMemo(() => {
+    const walk = (nodes: MenuTreeNode[]): number[] =>
+      nodes.flatMap((node) => [
+        ...(node.disableCheckbox ? [] : [node.key]),
+        ...(node.children ? walk(node.children) : []),
+      ]);
+    return walk(treeData);
+  }, [treeData]);
+  const checkedValue = value;
   const allSelected =
-    selectableKeys.length > 0 && selectableKeys.every((key) => value.includes(key));
+    checkableKeys.length > 0 &&
+    checkableKeys.every((key) => checkedValue.includes(key));
   const allExpanded =
     expandableKeys.length > 0 && expandableKeys.every((key) => expanded.includes(key));
 
@@ -618,7 +673,11 @@ function PlanMenuTree({
       <Space className="role-grant-tree-actions" size={16}>
         <Checkbox
           checked={allSelected}
-          onChange={(event) => onChange?.(event.target.checked ? selectableKeys : [])}
+          onChange={(event) =>
+            onChange?.(
+              event.target.checked ? checkableKeys : [],
+            )
+          }
         >
           {t("platform.selectAllMenus")}
         </Checkbox>
@@ -636,16 +695,17 @@ function PlanMenuTree({
           blockNode
           checkable
           checkStrictly
-          checkedKeys={value}
+          checkedKeys={checkedValue}
           expandedKeys={expanded}
           selectable={false}
           treeData={treeData}
           onCheck={(keys) => {
             const checked = Array.isArray(keys) ? keys : keys.checked;
+            const allowed = new Set(checkableKeys);
             onChange?.(
               checked
                 .map((key) => Number(key))
-                .filter((key) => Number.isFinite(key) && key > 0),
+                .filter((key) => Number.isFinite(key) && key > 0 && allowed.has(key)),
             );
           }}
           onExpand={(keys) => setExpandedKeys(keys.map((key) => Number(key)))}

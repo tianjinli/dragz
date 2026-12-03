@@ -199,6 +199,8 @@ var nounLabels = map[string]string{
 	"plugin":               "插件",
 	"translation":          "翻译",
 	"member":               "成员",
+	"tenant":               "租户",
+	"plan":                 "套餐",
 }
 
 // actionTemplatesEn is the English twin of actionTemplates. Both label sets
@@ -239,6 +241,8 @@ var nounLabelsEn = map[string]string{
 	"plugin":               "Plugin",
 	"translation":          "Translation",
 	"member":               "Member",
+	"tenant":               "Tenant",
+	"plan":                 "Plan",
 }
 
 // nameFrom builds a label with the given template/noun tables. Shared by

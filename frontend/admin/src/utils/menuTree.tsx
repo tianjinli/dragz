@@ -9,6 +9,7 @@ export interface MenuTreeNode {
   key: number;
   title: ReactNode;
   disabled?: boolean;
+  disableCheckbox?: boolean;
   children?: MenuTreeNode[];
 }
 
@@ -17,6 +18,7 @@ export interface MenuTreeOptions<T extends MenuTreeRecord> {
   parentId?: number;
   title?: (item: T) => ReactNode;
   disabled?: (item: T) => boolean;
+  disableCheckbox?: (item: T) => boolean;
   /** Reads the parent id off a record; defaults to `parentId`. */
   parentOf?: (item: T) => number;
 }
@@ -33,7 +35,13 @@ export function buildMenuTree<T extends MenuTreeRecord>(
   items: T[],
   options: MenuTreeOptions<T> = {},
 ): MenuTreeNode[] {
-  const { parentId = 0, title, disabled, parentOf = defaultParentOf } = options;
+  const {
+    parentId = 0,
+    title,
+    disabled,
+    disableCheckbox,
+    parentOf = defaultParentOf,
+  } = options;
   return items
     .filter((item) => parentOf(item) === parentId)
     .map((item) => {
@@ -42,6 +50,9 @@ export function buildMenuTree<T extends MenuTreeRecord>(
         key: item.id,
         title: title ? title(item) : String((item as { name?: unknown }).name ?? ""),
         ...(disabled && disabled(item) ? { disabled: true } : {}),
+        ...(disableCheckbox && disableCheckbox(item)
+          ? { disableCheckbox: true }
+          : {}),
         ...(children.length ? { children } : {}),
       };
     });

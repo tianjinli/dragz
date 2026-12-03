@@ -199,27 +199,28 @@ func Routes() []plugin.Route {
 		// Login-only: reissue the access token for a tenant the caller belongs to.
 		{Method: http.MethodPost, Path: "/api/auth/switch-tenant", Handler: switchTenantHandler},
 
-		// Platform operator console. requirePlatform allows a platform operator
-		// or a super administrator and does not create a permission button.
-		{Method: http.MethodGet, Path: "/api/platform/tenants", Platform: true, Handler: listPlatformTenantsHandler},
-		{Method: http.MethodPost, Path: "/api/platform/tenants", Platform: true, AuditPermission: "platform", Handler: createPlatformTenantHandler},
-		{Method: http.MethodPut, Path: "/api/platform/tenants/:id/status", Platform: true, AuditPermission: "platform", Handler: updatePlatformTenantStatusHandler},
-		{Method: http.MethodGet, Path: "/api/platform/plans", Platform: true, Handler: listPlatformPlansHandler},
-		{Method: http.MethodPut, Path: "/api/platform/tenants/:id/subscription", Platform: true, AuditPermission: "platform", Handler: updatePlatformSubscriptionHandler},
-		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/impersonate", Platform: true, AuditPermission: "platform", Handler: impersonatePlatformTenantHandler},
-		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/export", Platform: true, AuditPermission: "platform", Handler: exportPlatformTenantHandler},
-		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/schedule-purge", Platform: true, AuditPermission: "platform", Handler: schedulePlatformPurgeHandler},
-		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/cancel-purge", Platform: true, AuditPermission: "platform", Handler: cancelPlatformPurgeHandler},
-		{Method: http.MethodPost, Path: "/api/platform/plans", Platform: true, AuditPermission: "platform", Handler: createPlatformPlanHandler},
-		{Method: http.MethodPut, Path: "/api/platform/plans/:id", Platform: true, AuditPermission: "platform", Handler: updatePlatformPlanHandler},
-		{Method: http.MethodPut, Path: "/api/platform/plans/:id/status", Platform: true, AuditPermission: "platform", Handler: updatePlatformPlanStatusHandler},
+		// Platform operator console. requirePlatform still gates the whole
+		// group; Permission declares the button node the startup sync creates
+		// so tenant/plan actions are manageable from the menu tree.
+		{Method: http.MethodGet, Path: "/api/platform/tenants", Platform: true, Permission: "platform:tenant:query", MenuCode: "platform_tenants", Handler: listPlatformTenantsHandler},
+		{Method: http.MethodPost, Path: "/api/platform/tenants", Platform: true, Permission: "platform:tenant:create", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: createPlatformTenantHandler},
+		{Method: http.MethodPut, Path: "/api/platform/tenants/:id/status", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: updatePlatformTenantStatusHandler},
+		{Method: http.MethodGet, Path: "/api/platform/plans", Platform: true, Permission: "platform:plan:query", MenuCode: "platform_plans", Handler: listPlatformPlansHandler},
+		{Method: http.MethodPut, Path: "/api/platform/tenants/:id/subscription", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: updatePlatformSubscriptionHandler},
+		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/impersonate", Platform: true, Permission: "platform:tenant:manage", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: impersonatePlatformTenantHandler},
+		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/export", Platform: true, Permission: "platform:tenant:manage", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: exportPlatformTenantHandler},
+		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/schedule-purge", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: schedulePlatformPurgeHandler},
+		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/cancel-purge", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: cancelPlatformPurgeHandler},
+		{Method: http.MethodPost, Path: "/api/platform/plans", Platform: true, Permission: "platform:plan:create", MenuCode: "platform_plans", AuditPermission: "platform", Handler: createPlatformPlanHandler},
+		{Method: http.MethodPut, Path: "/api/platform/plans/:id", Platform: true, Permission: "platform:plan:update", MenuCode: "platform_plans", AuditPermission: "platform", Handler: updatePlatformPlanHandler},
+		{Method: http.MethodPut, Path: "/api/platform/plans/:id/status", Platform: true, Permission: "platform:plan:update", MenuCode: "platform_plans", AuditPermission: "platform", Handler: updatePlatformPlanStatusHandler},
 		// Public: the login page reads the host tenant before anyone signs in.
 		{Method: http.MethodGet, Path: "/api/auth/tenant-context", Public: true, Handler: tenantContextHandler},
-		{Method: http.MethodPut, Path: "/api/platform/tenants/:id/slug", Platform: true, AuditPermission: "platform", Handler: setPlatformTenantSlugHandler},
-		{Method: http.MethodGet, Path: "/api/platform/tenants/:id/domains", Platform: true, Handler: listPlatformTenantDomainsHandler},
-		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/domains", Platform: true, AuditPermission: "platform", Handler: addPlatformTenantDomainHandler},
-		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/domains/:domainId/verify", Platform: true, AuditPermission: "platform", Handler: verifyPlatformTenantDomainHandler},
-		{Method: http.MethodDelete, Path: "/api/platform/tenants/:id/domains/:domainId", Platform: true, AuditPermission: "platform", Handler: removePlatformTenantDomainHandler},
+		{Method: http.MethodPut, Path: "/api/platform/tenants/:id/slug", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: setPlatformTenantSlugHandler},
+		{Method: http.MethodGet, Path: "/api/platform/tenants/:id/domains", Platform: true, Permission: "platform:tenant:query", MenuCode: "platform_tenants", Handler: listPlatformTenantDomainsHandler},
+		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/domains", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: addPlatformTenantDomainHandler},
+		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/domains/:domainId/verify", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: verifyPlatformTenantDomainHandler},
+		{Method: http.MethodDelete, Path: "/api/platform/tenants/:id/domains/:domainId", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: removePlatformTenantDomainHandler},
 
 		// ---- self-service signup ----
 		// Public by design: the whole point is that nobody has an account yet.
@@ -233,6 +234,7 @@ func Routes() []plugin.Route {
 		// can name the tenant they are joining. Accepting needs a session: the
 		// account is what the membership is attached to.
 		{Method: http.MethodGet, Path: "/api/auth/invites/:token", Public: true, RateLimit: sensitiveRateLimit, Handler: invitePreviewHandler},
+		{Method: http.MethodPost, Path: "/api/auth/invites/:token/register", Public: true, RateLimit: sensitiveRateLimit, Handler: registerInviteHandler},
 		{Method: http.MethodPost, Path: "/api/auth/invites/:token/accept", RateLimit: sensitiveRateLimit, Handler: acceptInviteHandler},
 
 		// ---- tenant membership ----
@@ -245,12 +247,13 @@ func Routes() []plugin.Route {
 		{Method: http.MethodPut, Path: "/api/tenant/members/:id", Permission: "system:member:update", MenuCode: "system_member", Handler: updateMemberHandler},
 		{Method: http.MethodDelete, Path: "/api/tenant/members/:id", Permission: "system:member:delete", MenuCode: "system_member", Handler: removeMemberHandler},
 		{Method: http.MethodGet, Path: "/api/tenant/invites", Permission: "system:member:query", MenuCode: "system_member", Handler: listInvitesHandler},
+		{Method: http.MethodGet, Path: "/api/tenant/invite-candidates", Permission: "system:member:invite", MenuCode: "system_member", Handler: listInviteCandidatesHandler},
 		{Method: http.MethodPost, Path: "/api/tenant/invites", Permission: "system:member:invite", MenuCode: "system_member", Handler: createInviteHandler},
 		{Method: http.MethodDelete, Path: "/api/tenant/invites/:id", Permission: "system:member:invite", MenuCode: "system_member", Handler: deleteInviteHandler},
 
 		// Console edit of the tenant's own fields. Code and slug have their own
 		// endpoints; this one is name and remark.
-		{Method: http.MethodPut, Path: "/api/platform/tenants/:id", Platform: true, AuditPermission: "platform", Handler: updatePlatformTenantHandler},
+		{Method: http.MethodPut, Path: "/api/platform/tenants/:id", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: updatePlatformTenantHandler},
 	}
 }
 

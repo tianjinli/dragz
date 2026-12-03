@@ -26,6 +26,47 @@ func TestNormalizeHost(t *testing.T) {
 	}
 }
 
+func TestNormalizeDomainEntry(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{in: "ABC.ZCXMT.COM.:5280", want: "abc.zcxmt.com:5280"},
+		{in: "192.168.1.1", want: "192.168.1.1"},
+		{in: "192.168.1.1:5280", want: "192.168.1.1:5280"},
+		{in: "::1", want: "::1"},
+		{in: "[::1]:5280", want: "[::1]:5280"},
+		{in: "abc:5280", want: "abc:5280"},
+	}
+	for _, tc := range cases {
+		if got := NormalizeDomainEntry(tc.in); got != tc.want {
+			t.Errorf("NormalizeDomainEntry(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestValidDomainHost(t *testing.T) {
+	valid := []string{
+		"abc", "abc.zcxmt.com", "abc.zcxmt.com:5280",
+		"192.168.1.1", "192.168.1.1:5280",
+		"::1", "[::1]:5280", "abc:5280",
+	}
+	for _, value := range valid {
+		if !ValidDomainHost(value) {
+			t.Errorf("ValidDomainHost(%q) = false, want true", value)
+		}
+	}
+	invalid := []string{
+		"", "abc..com", "abc:0", "abc:65536", "abc:port",
+		"[::1", "http://abc.com", "a_b.com",
+	}
+	for _, value := range invalid {
+		if ValidDomainHost(value) {
+			t.Errorf("ValidDomainHost(%q) = true, want false", value)
+		}
+	}
+}
+
 func TestSlugFromHost(t *testing.T) {
 	slug, ok := SlugFromHost("Acme.Localhost:443", "LocalHost.")
 	if !ok || slug != "acme" {

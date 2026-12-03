@@ -86,16 +86,6 @@ func TestOrderMenusRejectsBadType(t *testing.T) {
 	}
 }
 
-func TestOrderMenusRejectsBadScope(t *testing.T) {
-	_, err := OrderMenus([]MenuNode{{Code: "x", Scope: "everyone"}})
-	if !errors.Is(err, ErrMenuScopeInvalid) {
-		t.Fatalf("got %v, want ErrMenuScopeInvalid", err)
-	}
-	if got := NormalizeScope(""); got != "platform" {
-		t.Fatalf("empty scope normalised to %q, want platform", got)
-	}
-}
-
 func TestOrderMenusRejectsSelfParent(t *testing.T) {
 	_, err := OrderMenus([]MenuNode{{Code: "loop", ParentCode: "loop"}})
 	if !errors.Is(err, ErrMenuCycle) {

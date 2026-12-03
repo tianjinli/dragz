@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
   Button,
   Card,
   Form,
@@ -16,11 +15,10 @@ import {
   Typography,
   message,
 } from 'antd';
-import { Copy, Mail, Plus, ShieldCheck, Trash2, UserRoundPen } from 'lucide-react';
+import { Mail, Plus, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   createInvite,
-  inviteLink,
   listInvites,
   listMembers,
   removeMember,
@@ -33,6 +31,7 @@ import {
 import { listRolesApi, type ResourceRecord } from '@/api/system';
 import { FormDrawer } from '@/components/FormDrawer';
 import { formFieldTooltip, ValidatedFormItem } from '@/components/FormItemLabel';
+import { InviteIssuedModal } from '@/components/InviteIssuedModal';
 import { ListPagePanel } from '@/components/ListPagePanel';
 import { Page } from '@/components/Page';
 import { TableActionGroup, actionColumnWidth } from '@/components/TableActionGroup';
@@ -40,11 +39,6 @@ import { TablePanel } from '@/components/TablePanel';
 import { useAccessStore } from '@/stores/access';
 import { formatDateTime } from '@/utils/format-time';
 import { normalizeListColumns } from '@/utils/table-columns';
-
-interface MemberFormValues {
-  isTenantAdmin: boolean;
-  roleIds: number[];
-}
 
 interface InviteFormValues {
   email: string;
@@ -73,10 +67,8 @@ export function MemberPage() {
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<string>();
   const [tab, setTab] = useState('members');
-  const [memberTarget, setMemberTarget] = useState<Member>();
   const [inviteOpen, setInviteOpen] = useState(false);
   const [issued, setIssued] = useState<CreateInviteResult>();
-  const [memberForm] = Form.useForm<MemberFormValues>();
   const [inviteForm] = Form.useForm<InviteFormValues>();
 
   const load = useCallback(async () => {
@@ -112,24 +104,10 @@ export function MemberPage() {
     [roles],
   );
 
-  const memberInitialValues = useMemo<Record<string, unknown>>(() => {
-    if (!memberTarget) return { isTenantAdmin: false, roleIds: [] };
-    return {
-      isTenantAdmin: memberTarget.isTenantAdmin,
-      roleIds: memberTarget.roleCodes
-        .map((code) => roleIdByCode.get(code))
-        .filter((id): id is number => typeof id === 'number'),
-    };
-  }, [memberTarget, roleIdByCode]);
-
   const inviteInitialValues = useMemo<Record<string, unknown>>(
     () => ({ ttlHours: DEFAULT_INVITE_TTL_HOURS, isTenantAdmin: false }),
     [],
   );
-
-  const openMember = (row: Member) => {
-    setMemberTarget(row);
-  };
 
   const toggleStatus = async (row: Member, enabled: boolean) => {
     const key = `${row.userId}:status`;
@@ -145,27 +123,32 @@ export function MemberPage() {
     }
   };
 
-  const submitMember = async () => {
-    if (!memberTarget) return;
-    let values: MemberFormValues;
+  // 管理员标记与角色各自单独提交，互不覆盖（后端按字段做增量更新）。
+  const toggleTenantAdmin = async (row: Member, enabled: boolean) => {
+    const key = `${row.userId}:tenantAdmin`;
+    setPending(key);
     try {
-      values = await memberForm.validateFields();
-    } catch {
-      return;
-    }
-    setSaving(true);
-    try {
-      await updateMember(memberTarget.userId, {
-        isTenantAdmin: values.isTenantAdmin,
-        roleIds: values.roleIds ?? [],
-      });
+      await updateMember(row.userId, { isTenantAdmin: enabled });
       void message.success(t('system.members.updated'));
-      setMemberTarget(undefined);
       await load();
     } catch {
-      /* the request layer surfaces the message */
+      await load();
     } finally {
-      setSaving(false);
+      setPending(undefined);
+    }
+  };
+
+  const updateRoles = async (row: Member, roleIds: number[]) => {
+    const key = `${row.userId}:roles`;
+    setPending(key);
+    try {
+      await updateMember(row.userId, { roleIds });
+      void message.success(t('system.members.updated'));
+      await load();
+    } catch {
+      await load();
+    } finally {
+      setPending(undefined);
     }
   };
 
@@ -209,8 +192,9 @@ export function MemberPage() {
   };
 
   const confirmRevoke = (row: Invite) => {
+    const who = row.email || t('system.members.openInvite');
     Modal.confirm({
-      title: t('system.members.revokeConfirmTitle', { email: row.email }),
+      title: t('system.members.revokeConfirmTitle', { email: who }),
       okText: t('common.confirm'),
       okButtonProps: { danger: true },
       cancelText: t('common.cancel'),
@@ -220,15 +204,6 @@ export function MemberPage() {
         await load();
       },
     });
-  };
-
-  const copyToken = async (token: string) => {
-    try {
-      await navigator.clipboard.writeText(inviteLink(token));
-      void message.success(t('system.members.linkCopied'));
-    } catch {
-      void message.warning(t('system.members.copyFailed'));
-    }
   };
 
   return (
@@ -268,29 +243,40 @@ export function MemberPage() {
                   title: t('system.members.roles'),
                   key: 'roles',
                   width: 220,
-                  render: (_: unknown, row: Member) =>
-                    row.roleCodes.length > 0 ? (
-                      <Space size={4} wrap>
-                        {row.roleCodes.map((code) => (
-                          <Tag key={code}>{code}</Tag>
-                        ))}
-                      </Space>
-                    ) : (
-                      '—'
-                    ),
+                  render: (_: unknown, row: Member) => {
+                    const roleIds = row.roleCodes
+                      .map((code) => roleIdByCode.get(code))
+                      .filter((id): id is number => typeof id === 'number');
+                    return (
+                      <Select
+                        mode="multiple"
+                        options={roleOptions}
+                        placeholder={t('common.selectPlaceholder', { label: t('system.members.roles') })}
+                        size="small"
+                        style={{ width: '100%' }}
+                        value={roleIds}
+                        disabled={pending === `${row.userId}:roles`}
+                        loading={pending === `${row.userId}:roles`}
+                        maxTagCount="responsive"
+                        onChange={(next: number[]) => void updateRoles(row, next)}
+                      />
+                    );
+                  },
                 },
                 {
                   title: t('system.members.tenantAdmin'),
                   dataIndex: 'isTenantAdmin',
                   width: 130,
-                  render: (value: boolean) =>
-                    value ? (
-                      <Tag color="gold" icon={<ShieldCheck size={12} />}>
-                        {t('common.yes')}
-                      </Tag>
-                    ) : (
-                      '—'
-                    ),
+                  render: (value: boolean, row: Member) => (
+                    <Tooltip title={t('system.members.tenantAdminHint')}>
+                      <Switch
+                        checked={value}
+                        disabled={pending === `${row.userId}:tenantAdmin`}
+                        loading={pending === `${row.userId}:tenantAdmin`}
+                        onChange={(next) => void toggleTenantAdmin(row, next)}
+                      />
+                    </Tooltip>
+                  ),
                 },
                 {
                   title: t('common.status'),
@@ -309,15 +295,10 @@ export function MemberPage() {
                 {
                   title: t('common.actions'),
                   key: 'actions',
-                  width: actionColumnWidth(2),
+                  width: actionColumnWidth(1),
                   render: (_: unknown, row: Member) => (
                     <TableActionGroup
                       actions={[
-                        {
-                          icon: <UserRoundPen size={16} />,
-                          label: t('common.edit'),
-                          onClick: () => openMember(row),
-                        },
                         {
                           icon: <Trash2 size={16} />,
                           label: t('system.members.remove'),
@@ -353,7 +334,12 @@ export function MemberPage() {
               bordered
               className="list-page-table"
               columns={normalizeListColumns<Invite>([
-                { title: t('system.members.email'), dataIndex: 'email', width: 240 },
+                {
+                  title: t('system.members.email'),
+                  dataIndex: 'email',
+                  width: 240,
+                  render: (value: string) => value || '—',
+                },
                 {
                   title: t('common.status'),
                   dataIndex: 'status',
@@ -429,40 +415,6 @@ export function MemberPage() {
 
       <FormDrawer
         confirmLoading={saving}
-        form={memberForm}
-        initialValues={memberInitialValues}
-        open={!!memberTarget}
-        title={t('system.members.editTitle', { name: memberTarget?.displayName || memberTarget?.username || '' })}
-        onClose={() => setMemberTarget(undefined)}
-        onOk={() => void submitMember()}
-      >
-        <Form
-          key={memberTarget ? `member-${memberTarget.userId}` : 'member-closed'}
-          form={memberForm}
-          initialValues={memberInitialValues}
-          layout="vertical"
-          preserve={false}
-        >
-          <Form.Item
-            label={t('system.members.tenantAdmin')}
-            name="isTenantAdmin"
-            tooltip={formFieldTooltip(t('system.members.tenantAdminHint'))}
-            valuePropName="checked"
-          >
-            <Switch />
-          </Form.Item>
-          <Form.Item label={t('system.members.roles')} name="roleIds">
-            <Select
-              mode="multiple"
-              options={roleOptions}
-              placeholder={t('common.selectPlaceholder', { label: t('system.members.roles') })}
-            />
-          </Form.Item>
-        </Form>
-      </FormDrawer>
-
-      <FormDrawer
-        confirmLoading={saving}
         form={inviteForm}
         initialValues={inviteInitialValues}
         open={inviteOpen}
@@ -480,12 +432,13 @@ export function MemberPage() {
           <ValidatedFormItem
             label={t('system.members.email')}
             name="email"
+            tooltip={formFieldTooltip(t('system.members.emailHint'))}
             rules={[
-              { required: true, whitespace: true, message: t('system.members.emailRequired') },
+              { required: true, message: t('system.members.emailRequired') },
               { type: 'email', message: t('validation.email') },
             ]}
           >
-            <Input maxLength={255} prefix={<Mail size={14} />} />
+            <Input maxLength={255} prefix={<Mail size={14} />} placeholder={t('system.members.emailPlaceholder')} />
           </ValidatedFormItem>
           <ValidatedFormItem
             label={t('system.members.ttlHours')}
@@ -506,32 +459,11 @@ export function MemberPage() {
         </Form>
       </FormDrawer>
 
-      <Modal
-        footer={
-          <Button type="primary" onClick={() => setIssued(undefined)}>
-            {t('common.close')}
-          </Button>
-        }
+      <InviteIssuedModal
         open={!!issued}
-        title={t('system.members.inviteCreated')}
-        onCancel={() => setIssued(undefined)}
-      >
-        <Alert
-          showIcon
-          description={t('system.members.inviteTokenWarning')}
-          style={{ marginBottom: 16 }}
-          title={t('system.members.inviteTokenTitle')}
-          type="warning"
-        />
-        <Typography.Paragraph copyable={{ text: issued ? inviteLink(issued.token) : '' }} code>
-          {issued ? inviteLink(issued.token) : ''}
-        </Typography.Paragraph>
-        <Tooltip title={t('system.members.copyLink')}>
-          <Button icon={<Copy size={16} />} onClick={() => issued && void copyToken(issued.token)}>
-            {t('system.members.copyLink')}
-          </Button>
-        </Tooltip>
-      </Modal>
+        token={issued?.token}
+        onClose={() => setIssued(undefined)}
+      />
     </Page>
   );
 }

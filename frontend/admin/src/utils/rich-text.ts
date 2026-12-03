@@ -51,7 +51,7 @@ export function sanitizeRichText(value: unknown): string {
       'u',
       'ul',
     ],
-    ALLOWED_ATTR: ['alt', 'href', 'rel', 'start', 'target', 'title'],
+    ALLOWED_ATTR: ['alt', 'class', 'href', 'rel', 'start', 'target', 'title'],
     ALLOW_DATA_ATTR: false,
   });
 }

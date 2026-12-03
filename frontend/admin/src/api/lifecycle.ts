@@ -35,9 +35,18 @@ export type InviteStatus = 'pending' | 'accepted' | 'revoked' | 'expired';
 export interface InvitePreview {
   tenantName: string;
   email: string;
+  hasTargetUser?: boolean;
+  /** True when a live account already owns the invite email. */
+  emailRegistered?: boolean;
   status: InviteStatus;
   expiresAt: string;
   acceptedAt?: string | null;
+  passwordMinLength?: number;
+  /** Display facts for the landing page: who invited, which roles, where. */
+  inviterName?: string;
+  roleNames?: string[];
+  departmentName?: string;
+  isTenantAdmin?: boolean;
 }
 
 export interface Invite {
@@ -45,6 +54,8 @@ export interface Invite {
   tenantId: number;
   tenantName?: string;
   email: string;
+  invitedUserId?: number;
+  hasTargetUser?: boolean;
   roleIds: number[];
   departmentId?: number | null;
   isTenantAdmin: boolean;
@@ -59,12 +70,33 @@ export interface Invite {
   deliveryError?: string;
 }
 
+export interface InviteCandidate {
+  id: number;
+  username: string;
+  displayName: string;
+  email: string;
+}
+
 export interface CreateInviteInput {
   email: string;
   roleIds?: number[];
   departmentId?: number | null;
   isTenantAdmin?: boolean;
   ttlHours?: number;
+}
+
+export interface RegisterInviteInput {
+  username: string;
+  password: string;
+  displayName?: string;
+}
+
+export interface RegisterInviteResult {
+  accessToken: string;
+  tokenType: string;
+  expiresIn: number;
+  tenantId: number;
+  tenantName: string;
 }
 
 export interface CreateInviteResult {
@@ -104,6 +136,9 @@ export const registerTenant = (data: SignupInput) => apiPost<SignupResult>('/aut
 
 export const previewInvite = (token: string) => apiGet<InvitePreview>(`/auth/invites/${encodeURIComponent(token)}`);
 
+export const registerInvite = (token: string, data: RegisterInviteInput) =>
+  apiPost<RegisterInviteResult>(`/auth/invites/${encodeURIComponent(token)}/register`, data);
+
 export const acceptInvite = (token: string) =>
   apiPost<AcceptInviteResult>(`/auth/invites/${encodeURIComponent(token)}/accept`);
 
@@ -115,6 +150,9 @@ export const updateMember = (userId: number, data: MemberUpdate) =>
 export const removeMember = (userId: number) => apiDelete<{ success: boolean }>(`/tenant/members/${userId}`);
 
 export const listInvites = () => apiGet<Invite[]>('/tenant/invites');
+
+export const listInviteCandidates = (params?: { keyword?: string; limit?: number }) =>
+  apiGet<InviteCandidate[]>('/tenant/invite-candidates', { params });
 
 export const createInvite = (data: CreateInviteInput) => apiPost<CreateInviteResult>('/tenant/invites', data);
 

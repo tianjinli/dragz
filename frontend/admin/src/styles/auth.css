@@ -1381,6 +1381,190 @@
   color: var(--primary);
 }
 
+/* Invitation landing: status tag + title, a structured summary card of the
+   offer (inviter / email / identity / department / expiry), then one action.
+   Every state shares the same skeleton so the page reads at a glance. */
+.auth-invite-card .auth-title {
+  margin-bottom: 10px;
+}
+
+.auth-invite-card .auth-title h2 {
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.auth-invite-card .auth-title p {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  word-break: break-all;
+}
+
+.auth-invite-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.auth-invite-back {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-inline-start: -6px;
+  border-radius: 8px;
+  color: var(--muted);
+  transition: background 0.2s, color 0.2s;
+}
+
+.auth-invite-back:hover {
+  background: var(--surface-soft);
+  color: var(--text);
+}
+
+.auth-invite-status {
+  flex: 0 0 auto;
+  margin-inline: auto 0;
+}
+
+.auth-invite-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.auth-invite-details {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  overflow: hidden;
+}
+
+.auth-invite-detail-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 14px;
+}
+
+.auth-invite-detail-row + .auth-invite-detail-row {
+  border-top: 1px solid var(--border);
+}
+
+.auth-invite-detail-row dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  width: 104px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.auth-invite-detail-row dt svg {
+  flex: none;
+  color: color-mix(in srgb, var(--text) 45%, transparent);
+}
+
+.auth-invite-detail-row dd {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 1;
+  margin: 0;
+  min-width: 0;
+}
+
+.auth-invite-detail-value {
+  color: var(--text);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.auth-invite-notice {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  color: var(--text);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+
+.auth-invite-notice.is-terminal {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--muted);
+}
+
+.auth-invite-notice.is-error {
+  background: color-mix(in srgb, var(--ant-color-error, #cf1322) 8%, transparent);
+  color: var(--ant-color-error, #cf1322);
+}
+
+.auth-invite-hint {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+
+.auth-invite-message {
+  margin: 0 0 20px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
+.auth-invite-message.is-error {
+  color: var(--ant-color-error, #cf1322);
+}
+
+.auth-invite-register {
+  margin-top: 4px;
+}
+
+.auth-invite-register .ant-form-item {
+  margin-bottom: 12px;
+}
+
+.auth-invite-register .ant-form-item-label > label {
+  height: 40px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.auth-invite-register .ant-form-item-control-input {
+  min-height: 40px;
+}
+
+.auth-invite-card .auth-login-action-surface {
+  height: 40px;
+  min-height: 40px;
+  max-height: 40px;
+  margin-top: 4px;
+}
+
+.auth-invite-card .auth-login-submit {
+  height: 40px;
+  min-height: 40px;
+  max-height: 40px;
+  margin-top: 0;
+}
+
 /* 验证遮罩调淡：antd 默认 0.45 会把淡蓝表单压成脏灰，0.28 既能衬托弹窗，
    又保留表单内容清晰可辨；居中布局没有介绍侧，同样适用。 */
 .auth-captcha-root .ant-modal-mask {

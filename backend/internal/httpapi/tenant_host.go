@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"errors"
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -16,7 +15,8 @@ import (
 )
 
 // hostTenantHook runs on every route, after Localize and before Gate.
-// A platform host, or a host that does not resolve, leaves the context alone.
+// A reserved platform host, or a host that does not resolve, leaves the
+// context alone. A bound IP[:port] must resolve like any other domain.
 func hostTenantHook(appCtx *app.Context) func(next http.HandlerFunc) http.HandlerFunc {
 	return func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -25,7 +25,7 @@ func hostTenantHook(appCtx *app.Context) func(next http.HandlerFunc) http.Handle
 				return
 			}
 			host := store.NormalizeHost(r.Host)
-			if host == "" || isPlatformHost(appCtx, host) {
+			if host == "" || isConfiguredPlatformHost(appCtx, host) {
 				next(w, r)
 				return
 			}
@@ -43,14 +43,12 @@ func hostTenantHook(appCtx *app.Context) func(next http.HandlerFunc) http.Handle
 	}
 }
 
-// isPlatformHost is true for configured platform hosts and for any raw IP.
-// Those requests do not force a tenant.
-func isPlatformHost(appCtx *app.Context, host string) bool {
+// isConfiguredPlatformHost is true for localhost and the operator's explicit
+// platform hosts. Unlike isPlatformHost it does not reject every IP: an
+// IP[:port] is a valid tenant domain when the operator binds it.
+func isConfiguredPlatformHost(appCtx *app.Context, host string) bool {
 	host = store.NormalizeHost(host)
-	if host == "" || net.ParseIP(host) != nil {
-		return true
-	}
-	if host == "localhost" || host == "127.0.0.1" {
+	if host == "" || host == "localhost" || host == "127.0.0.1" {
 		return true
 	}
 	if appCtx == nil {
@@ -157,9 +155,13 @@ func addPlatformTenantDomainHandler(ctx *app.Context) http.HandlerFunc {
 		if !decode(w, r, &req) {
 			return
 		}
-		host := store.NormalizeHost(req.Host)
-		if !store.ValidDomainHost(host) || isPlatformHost(ctx, host) {
+		host := store.NormalizeDomainEntry(req.Host)
+		if !store.ValidDomainHost(host) {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.tenant_domain_invalid")
+			return
+		}
+		if isConfiguredPlatformHost(ctx, host) {
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.tenant_domain_reserved")
 			return
 		}
 		if ctx.Tenants == nil {

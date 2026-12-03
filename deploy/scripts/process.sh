@@ -37,6 +37,24 @@ cmdline_matches() {
     printf '%s\n' "$1" | grep -Eq -- "$2"
 }
 
+# kill_pid <signal> <pid>
+#   0 = signal delivered
+#   1 = process is already gone
+#   2 = EPERM: the process belongs to another user and cannot be signalled
+kill_pid() {
+    local sig="$1" pid="$2" err
+
+    err="$(kill -"$sig" "$pid" 2>&1)" && return 0
+
+    case "$err" in
+        *"not permitted"*|*"not allowed"*|*"Operation not permitted"*)
+            return 2
+            ;;
+    esac
+
+    return 1
+}
+
 # ---------------------------------------------------------------------------
 # Linux process and port detection
 # ---------------------------------------------------------------------------
@@ -196,6 +214,31 @@ stop_all() {
     fi
 
     pgids="$(collect_pgids "$pids")"
+
+    # Refuse to "wait" for processes this user cannot signal. kill(2) returns
+    # EPERM when the target belongs to another user; swallowing that error only
+    # burns 15s and then reports the misleading "did not exit" message.
+    local pid rc denied=""
+    while IFS= read -r pid; do
+        [ -n "$pid" ] || continue
+
+        rc=0
+        kill_pid 0 "$pid" || rc=$?
+
+        if [ "$rc" -eq 2 ]; then
+            denied+=" $pid"
+        fi
+    done <<< "$pids"
+
+    if [ -n "$denied" ]; then
+        local owners
+        owners="$(for pid in $denied; do
+            ps -p "$pid" -o user= 2>/dev/null || true
+        done | sort -u | tr '\n' ' ')"
+
+        die "$label is owned by ${owners% } but this shell runs as $(id -un); cannot signal PID(s):$denied
+     stop it as its owner (sudo kill $denied) or rerun this script with sudo"
+    fi
 
     log "stopping $label"
 

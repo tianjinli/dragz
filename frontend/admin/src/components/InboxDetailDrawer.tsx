@@ -56,7 +56,6 @@ export function InboxDetailDrawer({
     <Drawer
       className="inbox-detail-drawer"
       destroyOnHidden
-      footer={null}
       onClose={onClose}
       open={open}
       size={size}

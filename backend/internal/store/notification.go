@@ -6,8 +6,33 @@ import (
 	"errors"
 	"time"
 
+	"dragz-admin/backend/internal/pkg/ctxkey"
 	sqlcstore "dragz-admin/backend/internal/store/sqlc"
 )
+
+// withPlatformInbox runs fn on the platform identity so a user's personal
+// notifications are visible regardless of which tenant session is open.
+// Invite notices are written into the invitee's existing memberships (or the
+// invite tenant when they have none); listing must not be clipped by RLS.
+func (r *AuthRepository) withPlatformInbox(ctx context.Context, fn func(context.Context, *sqlcstore.Queries) error) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	db := r.platformHandle()
+	if db == nil {
+		return ErrNotFound
+	}
+	ctx = ctxkey.WithRLSBypass(ctxkey.WithoutTx(ctx), true)
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(ctx, sqlcstore.New(tx)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
 // Notification is one row in a user's in-app inbox.
 type Notification struct {
@@ -59,63 +84,80 @@ func (r *AuthRepository) ListMyNotifications(ctx context.Context, userID uint64,
 	filter := sqlcstore.CountMyNotificationsParams{
 		UserID: userID, UnreadOnly: unreadOnly, Channel: optionalString(channel),
 	}
-	total, err := r.queries.CountMyNotifications(ctx, filter)
-	if err != nil {
-		return nil, 0, err
-	}
-	rows, err := r.queries.ListMyNotifications(ctx, sqlcstore.ListMyNotificationsParams{
-		UserID: userID, UnreadOnly: unreadOnly, Channel: filter.Channel,
-		RowLimit: int32(pageSize), RowOffset: int32((page - 1) * pageSize),
+	var (
+		total int64
+		items []Notification
+	)
+	err := r.withPlatformInbox(ctx, func(ctx context.Context, q *sqlcstore.Queries) error {
+		var err error
+		total, err = q.CountMyNotifications(ctx, filter)
+		if err != nil {
+			return err
+		}
+		rows, err := q.ListMyNotifications(ctx, sqlcstore.ListMyNotificationsParams{
+			UserID: userID, UnreadOnly: unreadOnly, Channel: filter.Channel,
+			RowLimit: int32(pageSize), RowOffset: int32((page - 1) * pageSize),
+		})
+		if err != nil {
+			return err
+		}
+		items = make([]Notification, 0, len(rows))
+		for _, row := range rows {
+			items = append(items, notificationFromRow(row.ID, row.UserID, row.Channel, row.Title, row.Content, row.BizType, row.BizID, row.ReadAt, row.CreatedAt))
+		}
+		return nil
 	})
-	if err != nil {
-		return nil, 0, err
-	}
-	items := make([]Notification, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, notificationFromRow(row.ID, row.UserID, row.Channel, row.Title, row.Content, row.BizType, row.BizID, row.ReadAt, row.CreatedAt))
-	}
-	return items, total, nil
+	return items, total, err
 }
 
 // GetNotificationForUser loads one inbox row owned by the user.
 func (r *AuthRepository) GetNotificationForUser(ctx context.Context, id, userID uint64) (Notification, error) {
-	row, err := r.queries.GetNotificationForUser(ctx, sqlcstore.GetNotificationForUserParams{
-		ID: int64(id), UserID: userID,
+	var item Notification
+	err := r.withPlatformInbox(ctx, func(ctx context.Context, q *sqlcstore.Queries) error {
+		row, err := q.GetNotificationForUser(ctx, sqlcstore.GetNotificationForUserParams{
+			ID: int64(id), UserID: userID,
+		})
+		if err != nil {
+			return err
+		}
+		item = notificationFromRow(row.ID, row.UserID, row.Channel, row.Title, row.Content, row.BizType, row.BizID, row.ReadAt, row.CreatedAt)
+		return nil
 	})
-	if err != nil {
-		return Notification{}, err
-	}
-	return notificationFromRow(row.ID, row.UserID, row.Channel, row.Title, row.Content, row.BizType, row.BizID, row.ReadAt, row.CreatedAt), nil
+	return item, err
 }
 
 // MarkNotificationRead stamps read_at. Marking an already-read row is a no-op;
 // a row the user does not own is sql.ErrNoRows.
 func (r *AuthRepository) MarkNotificationRead(ctx context.Context, id, userID uint64) error {
-	affected, err := r.queries.MarkNotificationRead(ctx, sqlcstore.MarkNotificationReadParams{
-		ID: int64(id), UserID: userID,
-	})
-	if err != nil {
+	return r.withPlatformInbox(ctx, func(ctx context.Context, q *sqlcstore.Queries) error {
+		affected, err := q.MarkNotificationRead(ctx, sqlcstore.MarkNotificationReadParams{
+			ID: int64(id), UserID: userID,
+		})
+		if err != nil {
+			return err
+		}
+		if affected > 0 {
+			return nil
+		}
+		_, err = q.GetNotificationForUser(ctx, sqlcstore.GetNotificationForUserParams{
+			ID: int64(id), UserID: userID,
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
 		return err
-	}
-	if affected > 0 {
-		return nil
-	}
-	_, err = r.queries.GetNotificationForUser(ctx, sqlcstore.GetNotificationForUserParams{
-		ID: int64(id), UserID: userID,
 	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	return err
 }
 
 // MarkAllNotificationsRead stamps every unread row for the user.
 // An empty channel marks every channel.
 func (r *AuthRepository) MarkAllNotificationsRead(ctx context.Context, userID uint64, channel string) error {
-	_, err := r.queries.MarkAllNotificationsRead(ctx, sqlcstore.MarkAllNotificationsReadParams{
-		UserID: userID, Channel: optionalString(channel),
+	return r.withPlatformInbox(ctx, func(ctx context.Context, q *sqlcstore.Queries) error {
+		_, err := q.MarkAllNotificationsRead(ctx, sqlcstore.MarkAllNotificationsReadParams{
+			UserID: userID, Channel: optionalString(channel),
+		})
+		return err
 	})
-	return err
 }
 
 // UnreadMessageCounts adds the user's unread announcements to the unread inbox.
@@ -126,7 +168,12 @@ func (r *AuthRepository) UnreadMessageCounts(ctx context.Context, userID uint64)
 	if err != nil {
 		return UnreadMessageCounts{}, err
 	}
-	notifications, err := r.queries.CountUnreadNotifications(ctx, userID)
+	var notifications int64
+	err = r.withPlatformInbox(ctx, func(ctx context.Context, q *sqlcstore.Queries) error {
+		var err error
+		notifications, err = q.CountUnreadNotifications(ctx, userID)
+		return err
+	})
 	if err != nil {
 		return UnreadMessageCounts{}, err
 	}

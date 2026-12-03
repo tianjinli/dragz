@@ -127,11 +127,21 @@ func (m *ConfigMailer) loadConfig(ctx context.Context) (mailer.Config, error) {
 // an SMTP server, and a process restart mid-send leaves the invite "pending",
 // which the UI renders as still sending. A delivery failure never invalidates
 // the invitation — the admin copies the link manually instead.
-func (appCtx *Context) SendInviteMail(inviteID uint64, subject, body string) {
+// An empty to address skips SMTP and marks the invite skipped.
+func (appCtx *Context) SendInviteMail(inviteID uint64, to, subject, body string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
+	to = strings.TrimSpace(to)
+	if to == "" {
+		if err := appCtx.Tenants.MarkInviteDelivery(ctx, inviteID, store.InviteMailSkipped, ""); err != nil {
+			logx.Errorf("invite %d mail skipped but status write failed: %v", inviteID, err)
+		}
+		return
+	}
+
 	err := appCtx.Mailer.Send(ctx, mailer.Message{
+		To:       to,
 		Subject:  subject,
 		TextBody: body,
 	})

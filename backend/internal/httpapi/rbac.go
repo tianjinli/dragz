@@ -31,7 +31,6 @@ type saveRoleGrantsRequest struct {
 type saveMenuRequest struct {
 	ParentID  uint64 `json:"parentId"`
 	Type      string `json:"type"`
-	Scope     string `json:"scope"`
 	Name      string `json:"name"`
 	Code      string `json:"code"`
 	RouteName string `json:"routeName"`
@@ -43,6 +42,7 @@ type saveMenuRequest struct {
 	Path      string `json:"path"`
 	Sort      int    `json:"sort"`
 	Status    int8   `json:"status"`
+	Visible   *bool  `json:"visible"`
 }
 
 func listRolesHandler(ctx *app.Context) http.HandlerFunc {
@@ -438,13 +438,13 @@ func isAllowedMenuType(menuType string) bool {
 
 func menuInput(req saveMenuRequest) store.SaveMenuInput {
 	return store.SaveMenuInput{
-		ParentID: req.ParentID, Type: req.Type, Scope: strings.ToLower(strings.TrimSpace(req.Scope)),
+		ParentID: req.ParentID, Type: req.Type,
 		Name: strings.TrimSpace(req.Name), Code: strings.TrimSpace(req.Code),
 		RouteName: strings.TrimSpace(req.RouteName), RoutePath: strings.TrimSpace(req.RoutePath),
 		Component: strings.TrimSpace(req.Component), Redirect: strings.TrimSpace(req.Redirect),
 		Icon:   strings.TrimSpace(req.Icon),
 		Method: strings.ToUpper(strings.TrimSpace(req.Method)), Path: strings.TrimSpace(req.Path),
-		Sort: req.Sort, Status: req.Status,
+		Sort: req.Sort, Status: req.Status, Visible: req.Visible,
 	}
 }
 

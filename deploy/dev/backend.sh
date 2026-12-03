@@ -1,8 +1,14 @@
 
 #!/usr/bin/env bash
-# Restart one or more local Linux backend processes:
+# Rebuild and restart one or more local Linux backend processes:
 #   admin-api
 #   jobs-runner
+#
+# Services owned by a systemd unit (active or enabled) are rebuilt, then
+# restarted through `systemctl`, so this script and `systemctl restart`
+# converge on the same process instead of forking a second copy beside the
+# systemd-managed one. The binary is always rebuilt before restart: a plain
+# `systemctl restart` would otherwise keep running the old ELF.
 #
 # admin-ui is NOT handled here: the Vite dev server hot-reloads on every source
 # change, so it rarely needs a restart. Start or restart it with
@@ -99,6 +105,41 @@ check_infra() {
 # Start backend services
 # ---------------------------------------------------------------------------
 
+# build_backend <svc>
+#   Build a fresh Linux ELF into <svc>.new. Building to a separate file keeps
+#   the currently running binary intact if compilation fails.
+build_backend() {
+    local svc="$1" out="$RUNLOGS/$svc.new"
+
+    mkdir -p "$RUNLOGS"
+    ensure_go
+
+    log "building $svc"
+    (
+        cd "$BACKEND_DIR"
+        "$GO_BIN" build -buildvcs=false -o "$out" "./cmd/$svc"
+    ) || die "$svc build failed"
+
+    is_linux_elf "$out" \
+        || die "$out is not a Linux ELF; refusing to install"
+}
+
+# install_backend <svc>
+#   Atomically replace $RUNLOGS/<svc> with the freshly built binary. Callers
+#   must stop any running instance first (systemd or stop_all), otherwise
+#   replacing a running ELF fails with "Text file busy".
+install_backend() {
+    local svc="$1" src="$RUNLOGS/$svc.new" dst="$RUNLOGS/$svc"
+
+    [ -f "$src" ] || die "$src not found; build it first"
+
+    mv -f "$src" "$dst" \
+        || die "cannot install $dst"
+    chmod +x "$dst"
+
+    ok "$svc binary installed ($dst)"
+}
+
 start_backend() {
     local svc="$1"
     local pid_file="$RUNLOGS/$svc.pid"
@@ -106,20 +147,8 @@ start_backend() {
 
     mkdir -p "$RUNLOGS"
 
-    ensure_go
-
-    log "building $svc"
-
-    (
-        cd "$BACKEND_DIR"
-        "$GO_BIN" build -buildvcs=false -o "$RUNLOGS/$svc" "./cmd/$svc"
-    ) || die "$svc build failed"
-
-    [ -f "$RUNLOGS/$svc" ] \
-        || die "$RUNLOGS/$svc not found; build it first"
-
-    [ -x "$RUNLOGS/$svc" ] \
-        || chmod +x "$RUNLOGS/$svc"
+    build_backend "$svc"
+    install_backend "$svc"
 
     command -v setsid >/dev/null 2>&1 && detach=(setsid)
 
@@ -142,8 +171,88 @@ start_backend() {
 # Main
 # ---------------------------------------------------------------------------
 
+# systemd_unit_for <svc>
+#   Prints the unit name when <svc> has a systemd unit available, regardless of
+#   whether it is currently active. A stopped-but-enabled unit still counts:
+#   starting it via nohup here would create a second writer beside systemd.
+systemd_unit_for() {
+    local svc="$1" unit
+
+    command -v systemctl >/dev/null 2>&1 || return 1
+
+    unit="$(basename "$ROOT_DIR")-$svc.service"
+
+    # Prefer a unit that is actually loaded; fall back to the unit file being
+    # present (e.g. stopped but enabled/disabled).
+    systemctl cat "$unit" >/dev/null 2>&1 || return 1
+
+    printf '%s\n' "$unit"
+}
+
+# restart_via_systemd <svc> <unit>
+#   Delegate the restart to systemd and wait for the service to be usable.
+#   Uses sudo only when the current user is not root.
+restart_via_systemd() {
+    local svc="$1" unit="$2"
+    local -a ctl=()
+
+    if [ "$(id -u)" -eq 0 ]; then
+        ctl=(systemctl)
+    else
+        command -v sudo >/dev/null 2>&1 \
+            || die "$svc is managed by systemd ($unit) but sudo is unavailable; run: sudo systemctl restart $unit"
+        ctl=(sudo systemctl)
+    fi
+
+    log "$svc is managed by systemd ($unit); rebuilding before restart"
+
+    check_infra "$svc" "$(svc_config "$svc")"
+
+    build_backend "$svc"
+
+    # A running ELF cannot be replaced: stop first, install, then start.
+    log "stopping $unit before replacing $RUNLOGS/$svc"
+    "${ctl[@]}" stop "$unit" \
+        || die "systemctl stop $unit failed; inspect: journalctl -u $unit -n 50 --no-pager"
+
+    install_backend "$svc"
+
+    "${ctl[@]}" start "$unit" \
+        || die "systemctl start $unit failed; inspect: journalctl -u $unit -n 50 --no-pager"
+
+    case "$svc" in
+        admin-api)
+            wait_http \
+                "http://127.0.0.1:5280/api/health" \
+                90 \
+                "admin-api" \
+                || die "admin-api did not become healthy after systemd restart; inspect: journalctl -u $unit -n 50 --no-pager"
+            ;;
+        jobs-runner)
+            sleep 2
+            systemctl is-active --quiet "$unit" 2>/dev/null \
+                || die "jobs-runner is not active after systemd restart; inspect: journalctl -u $unit -n 50 --no-pager"
+            ;;
+    esac
+
+    ok "$svc restarted via systemd ($unit)"
+}
+
+svc_config() {
+    case "$1" in
+        admin-api)   printf '%s\n' "$API_CONFIG" ;;
+        jobs-runner) printf '%s\n' "$RUNNER_CONFIG" ;;
+    esac
+}
+
 restart_service() {
     local svc="$1"
+    local unit
+
+    if unit="$(systemd_unit_for "$svc")"; then
+        restart_via_systemd "$svc" "$unit"
+        return
+    fi
 
     case "$svc" in
         admin-api)
@@ -211,6 +320,10 @@ Services:
 
 Note:
   admin-ui (Vite dev server) hot-reloads and is managed by deploy/dev/frontend.sh.
+  Every service is rebuilt from the current working tree before restart.
+  Services with a systemd unit are stopped, reinstalled, then started via
+  systemctl (sudo when needed), so this script and `systemctl restart` share
+  one process instance running the latest binary.
 EOF
                 exit 0
                 ;;

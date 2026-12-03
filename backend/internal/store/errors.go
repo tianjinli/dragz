@@ -64,8 +64,6 @@ var (
 	// ErrMenuParentInvalid means a button was given a parent that cannot own
 	// one (a button, or a menu that does not exist).
 	ErrMenuParentInvalid = errors.New("button parent must be an existing directory or page")
-	// ErrMenuScopeInvalid means a menu scope is not platform, tenant or inherit.
-	ErrMenuScopeInvalid = errors.New("menu scope must be platform, tenant or inherit")
 	// ErrDictHasItems means a dictionary type is seeded or still has items.
 	ErrDictHasItems = errors.New("dictionary type is protected or has items")
 	// ErrDictCodeLocked means a system dictionary's code cannot change: item
@@ -121,6 +119,16 @@ var (
 	// ErrInviteEmailMismatch means the signed-in account does not own the
 	// address the invitation was sent to.
 	ErrInviteEmailMismatch = errors.New("invitation belongs to another email address")
+	// ErrInviteUserMismatch means the invitation was issued to a specific
+	// account and the signed-in user is someone else.
+	ErrInviteUserMismatch = errors.New("invitation belongs to another account")
+	// ErrInviteEmailRequired means create/register needs a non-empty invite email.
+	ErrInviteEmailRequired = errors.New("invitation email is required")
+	// ErrInviteEmailRegistered means the invite address already has an account;
+	// the visitor should sign in instead of registering under the invite.
+	ErrInviteEmailRegistered = errors.New("invitation email already registered")
+	// ErrAlreadyMember means the chosen account already belongs to the tenant.
+	ErrAlreadyMember = errors.New("user is already a tenant member")
 	// ErrLastTenantAdmin means the change would leave the tenant with no active
 	// administrator, which cannot be repaired from inside the tenant.
 	ErrLastTenantAdmin = errors.New("tenant must keep at least one administrator")

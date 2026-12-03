@@ -199,11 +199,11 @@ type SysMenu struct {
 	Icon      string       `json:"icon"`
 	Sort      int32        `json:"sort"`
 	Status    int16        `json:"status"`
+	Visible   bool         `json:"visible"`
 	PluginID  string       `json:"plugin_id"`
 	Method    string       `json:"method"`
 	Path      string       `json:"path"`
 	Managed   int16        `json:"managed"`
-	Scope     string       `json:"scope"`
 	CreatedAt time.Time    `json:"created_at"`
 	CreatedBy uint64       `json:"created_by"`
 	UpdatedAt time.Time    `json:"updated_at"`

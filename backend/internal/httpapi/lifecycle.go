@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"dragz-admin/backend/internal/app"
 	"dragz-admin/backend/internal/pkg/ctxkey"
 	apierrors "dragz-admin/backend/internal/pkg/errors"
+	pkgi18n "dragz-admin/backend/internal/pkg/i18n"
 	"dragz-admin/backend/internal/store"
 	"dragz-admin/backend/internal/validation"
 )
@@ -145,6 +147,8 @@ func writeSignupError(w http.ResponseWriter, r *http.Request, err error) {
 	switch store.ConstraintName(err) {
 	case "uk_user_username", "uk_user_username_live":
 		fail(w, r, http.StatusConflict, apierrors.CodeDuplicate, "errors.username_exists")
+	case "uk_user_email":
+		fail(w, r, http.StatusConflict, apierrors.CodeDuplicate, "errors.invite_email_registered")
 	case "uk_tenant_code":
 		fail(w, r, http.StatusConflict, apierrors.CodeDuplicate, "errors.tenant_code_exists")
 	case "uk_tenant_slug":
@@ -170,11 +174,21 @@ func deriveTenantCode(name string) string {
 }
 
 type invitePreviewResponse struct {
-	TenantName string     `json:"tenantName"`
-	Email      string     `json:"email"`
-	Status     string     `json:"status"`
-	ExpiresAt  time.Time  `json:"expiresAt"`
-	AcceptedAt *time.Time `json:"acceptedAt,omitempty"`
+	TenantName      string     `json:"tenantName"`
+	Email           string     `json:"email"`
+	HasTargetUser   bool       `json:"hasTargetUser"`
+	EmailRegistered bool       `json:"emailRegistered"`
+	Status          string     `json:"status"`
+	ExpiresAt       time.Time  `json:"expiresAt"`
+	AcceptedAt      *time.Time `json:"acceptedAt,omitempty"`
+	// PasswordMinLength lets the invite-register form match server policy.
+	PasswordMinLength int `json:"passwordMinLength"`
+	// Display facts so the landing page can show the whole offer at a glance:
+	// who invited, which roles the guest gets, and where they land.
+	InviterName    string   `json:"inviterName"`
+	RoleNames      []string `json:"roleNames"`
+	DepartmentName string   `json:"departmentName"`
+	IsTenantAdmin  bool     `json:"isTenantAdmin"`
 }
 
 // invitePreviewHandler resolves an invite link before the visitor has an
@@ -194,9 +208,28 @@ func invitePreviewHandler(ctx *app.Context) http.HandlerFunc {
 		if invite.Status == store.InvitePending && !invite.ExpiresAt.After(time.Now()) {
 			invite.Status = store.InviteExpired
 		}
+		emailRegistered := false
+		if email := strings.TrimSpace(invite.Email); email != "" && ctx.Auth != nil {
+			if _, findErr := ctx.Auth.FindActiveUserIDByEmail(r.Context(), email); findErr == nil {
+				emailRegistered = true
+			}
+		}
+		minLength := 0
+		if settings, settingsErr := ctx.Auth.LoginSecuritySettings(r.Context()); settingsErr == nil {
+			minLength = settings.PasswordMinLength
+		}
+		inviter, roleNames, department, namesErr := ctx.Tenants.InviteNames(r.Context(), invite)
+		if namesErr != nil {
+			// Display facts only: an unreadable name must not block the flow.
+			inviter, roleNames, department = "", nil, ""
+		}
 		ok(w, r, invitePreviewResponse{
 			TenantName: invite.TenantName, Email: invite.Email,
+			HasTargetUser: invite.HasTargetUser, EmailRegistered: emailRegistered,
 			Status: invite.Status, ExpiresAt: invite.ExpiresAt, AcceptedAt: invite.AcceptedAt,
+			PasswordMinLength: minLength,
+			InviterName:       inviter, RoleNames: roleNames,
+			DepartmentName: department, IsTenantAdmin: invite.IsTenantAdmin,
 		})
 	}
 }
@@ -204,6 +237,14 @@ func invitePreviewHandler(ctx *app.Context) http.HandlerFunc {
 type acceptInviteResponse struct {
 	TenantID   uint64 `json:"tenantId"`
 	TenantName string `json:"tenantName"`
+}
+
+type registerInviteRequest struct {
+	Username    string `json:"username"`
+	Password    string `json:"password"`
+	DisplayName string `json:"displayName"`
+	DeviceID    string `json:"deviceId"`
+	DeviceName  string `json:"deviceName"`
 }
 
 // acceptInviteHandler joins the signed-in account to the invite's tenant. The
@@ -226,6 +267,9 @@ func acceptInviteHandler(ctx *app.Context) http.HandlerFunc {
 		case errors.Is(err, store.ErrInviteEmailMismatch):
 			fail(w, r, http.StatusForbidden, apierrors.CodeForbidden, "errors.invite_email_mismatch")
 			return
+		case errors.Is(err, store.ErrInviteUserMismatch):
+			fail(w, r, http.StatusForbidden, apierrors.CodeForbidden, "errors.invite_user_mismatch")
+			return
 		case errors.Is(err, store.ErrInviteInvalid), errors.Is(err, store.ErrNotFound):
 			fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.invite_invalid")
 			return
@@ -237,6 +281,84 @@ func acceptInviteHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		ok(w, r, acceptInviteResponse{TenantID: invite.TenantID, TenantName: invite.TenantName})
+	}
+}
+
+// registerInviteHandler creates an account for a pending email invite and
+// returns a session already switched into that tenant.
+func registerInviteHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req registerInviteRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		req.Username = strings.TrimSpace(req.Username)
+		req.DisplayName = strings.TrimSpace(req.DisplayName)
+		if err := validation.ValidateUsername(req.Username); err != nil {
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.username_invalid")
+			return
+		}
+		settings, err := ctx.Auth.LoginSecuritySettings(r.Context())
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.password_policy_load_failed")
+			return
+		}
+		if err := validation.ValidatePassword(req.Password, req.Username, settings.PasswordMinLength); err != nil {
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.password_invalid")
+			return
+		}
+		hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.password_process_failed")
+			return
+		}
+		result, err := ctx.Tenants.RegisterAndAcceptInvite(r.Context(), store.RegisterInviteInput{
+			Token: pathvarValue(r, "token"), Username: req.Username,
+			PasswordHash: string(hash), DisplayName: req.DisplayName,
+		})
+		switch {
+		case errors.Is(err, store.ErrInviteEmailRegistered):
+			fail(w, r, http.StatusConflict, apierrors.CodeConflict, "errors.invite_email_registered")
+			return
+		case errors.Is(err, store.ErrInviteUserMismatch):
+			fail(w, r, http.StatusForbidden, apierrors.CodeForbidden, "errors.invite_user_mismatch")
+			return
+		case errors.Is(err, store.ErrInviteEmailRequired), errors.Is(err, store.ErrInviteInvalid), errors.Is(err, store.ErrNotFound):
+			fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.invite_invalid")
+			return
+		case errors.Is(err, store.ErrQuotaExceeded):
+			fail(w, r, http.StatusConflict, apierrors.CodeConflict, "errors.quota_exceeded")
+			return
+		case errors.Is(err, store.ErrDuplicateEntry):
+			writeSignupError(w, r, err)
+			return
+		case err != nil:
+			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
+			return
+		}
+		pair, err := ctx.Tokens.Issue(result.UserID, result.Username, result.TokenVersion, result.TenantID, 0)
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.token_issue_failed")
+			return
+		}
+		sessionID, err := ctx.Auth.SaveRefreshToken(r.Context(), result.UserID, result.TenantID, pair.RefreshHash, pair.RefreshFamilyID,
+			req.DeviceID, req.DeviceName, clientIP(r), r.UserAgent(), pair.RefreshExpiresAt)
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.session_create_failed")
+			return
+		}
+		if err := bindAccessSession(ctx, &pair, result.UserID, result.Username, result.TokenVersion, result.TenantID, sessionID); err != nil {
+			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.token_issue_failed")
+			return
+		}
+		_ = ctx.Auth.RecordLoginSuccess(r.Context(), result.UserID, result.TenantID, result.Username, clientIP(r), r.UserAgent())
+		writeRefreshCookie(w, ctx, pair.RefreshToken)
+		w.WriteHeader(http.StatusCreated)
+		resp := pairResponse(ctx, pair)
+		ok(w, r, map[string]any{
+			"accessToken": resp.AccessToken, "tokenType": resp.TokenType, "expiresIn": resp.ExpiresIn,
+			"tenantId": result.TenantID, "tenantName": result.TenantName,
+		})
 	}
 }
 
@@ -271,6 +393,10 @@ func createInviteHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		req.Email = strings.TrimSpace(req.Email)
+		if req.Email == "" {
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.email_required")
+			return
+		}
 		if err := validation.ValidateEmail(req.Email); err != nil {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.email_invalid")
 			return
@@ -281,28 +407,77 @@ func createInviteHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		ttl := time.Duration(req.TTLHours) * time.Hour
 		invite, token, err := ctx.Tenants.CreateInvite(r.Context(), store.InviteInput{
-			TenantID: tenantID, Email: req.Email, RoleIDs: req.RoleIDs,
-			DepartmentID: req.DepartmentID, TenantAdmin: req.IsTenantAdmin,
+			TenantID: tenantID, Email: req.Email,
+			RoleIDs: req.RoleIDs, DepartmentID: req.DepartmentID, TenantAdmin: req.IsTenantAdmin,
 			InvitedBy: userID, TTL: ttl,
 		})
-		if err != nil {
+		switch {
+		case errors.Is(err, store.ErrAlreadyMember):
+			fail(w, r, http.StatusConflict, apierrors.CodeConflict, "errors.already_member")
+			return
+		case errors.Is(err, store.ErrInviteEmailRequired):
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.email_required")
+			return
+		case err != nil:
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
 		w.WriteHeader(http.StatusCreated)
 		ok(w, r, createInviteResponse{Invite: invite, Token: token})
-		// Email delivery is best-effort and off the request path: the invite
-		// exists and is valid whether or not the mail goes out, so nothing
-		// below may fail the response. The outcome lands on the invite row
-		// (pending / sent / failed / skipped) for the admin UI.
-		baseURL := ctx.MailInviteBaseURL(r.Context())
-		if baseURL == "" {
-			_ = ctx.Tenants.MarkInviteDelivery(r.Context(), invite.ID, store.InviteMailSkipped, "")
-			return
-		}
-		_ = ctx.Tenants.MarkInviteDelivery(r.Context(), invite.ID, store.InviteMailPending, "")
-		go sendInviteEmail(ctx, baseURL, token, invite.ID, userID)
+		deliverInvite(ctx, r.Context(), invite, token, userID)
 	}
+}
+
+// deliverInvite fans out best-effort mail and in-app notification after the
+// invite row exists. Failures never invalidate the invitation — the admin
+// still has the one-time copy link from the create response.
+func deliverInvite(ctx *app.Context, reqCtx context.Context, invite store.Invite, token string, inviterID uint64) {
+	baseURL := ctx.MailInviteBaseURL(reqCtx)
+	link := "/auth/invite/" + token
+	if baseURL != "" {
+		link = inviteLinkURL(baseURL, token)
+	}
+	if invite.TenantName == "" || invite.ExpiresAt.IsZero() {
+		if full, err := ctx.Tenants.InviteByToken(reqCtx, token); err == nil {
+			if invite.TenantName == "" {
+				invite.TenantName = full.TenantName
+			}
+			if invite.ExpiresAt.IsZero() {
+				invite.ExpiresAt = full.ExpiresAt
+			}
+		}
+	}
+	notifyUserID := invite.InvitedUserID
+	if notifyUserID == 0 && strings.TrimSpace(invite.Email) != "" && ctx.Auth != nil {
+		if id, err := ctx.Auth.FindActiveUserIDByEmail(reqCtx, invite.Email); err == nil {
+			notifyUserID = id
+		}
+	}
+	if notifyUserID != 0 {
+		// Store message IDs + template data so list/detail localize per
+		// Accept-Language. Inbox detail renders RichTextContent; keep a
+		// same-origin path when mail.invite.baseUrl is unset.
+		data := map[string]any{
+			"Link":      html.EscapeString(link),
+			"ExpiresAt": invite.ExpiresAt.Format("2006-01-02 15:04"),
+		}
+		titleKey := "invite.notify.title_generic"
+		htmlKey := "invite.notify.html_generic"
+		if name := strings.TrimSpace(invite.TenantName); name != "" {
+			data["TenantName"] = html.EscapeString(name)
+			titleKey = "invite.notify.title"
+			htmlKey = "invite.notify.html"
+		}
+		title := pkgi18n.StoredMessage(titleKey, data)
+		content := pkgi18n.StoredMessage(htmlKey, data)
+		_ = ctx.Tenants.NotifyInviteUser(reqCtx, invite.TenantID, notifyUserID, invite.ID, title, content)
+	}
+	if strings.TrimSpace(invite.Email) == "" || baseURL == "" {
+		_ = ctx.Tenants.MarkInviteDelivery(reqCtx, invite.ID, store.InviteMailSkipped, "")
+		return
+	}
+	_ = ctx.Tenants.MarkInviteDelivery(reqCtx, invite.ID, store.InviteMailPending, "")
+	go sendInviteEmail(ctx, baseURL, token, invite.ID, inviterID)
 }
 
 // sendInviteEmail renders and delivers the invitation link on a background
@@ -317,6 +492,10 @@ func sendInviteEmail(ctx *app.Context, baseURL, token string, inviteID, inviterI
 	full, err := ctx.Tenants.InviteByToken(bgCtx, token)
 	if err != nil {
 		_ = ctx.Tenants.MarkInviteDelivery(bgCtx, inviteID, store.InviteMailFailed, "reload invite: "+err.Error())
+		return
+	}
+	if strings.TrimSpace(full.Email) == "" {
+		_ = ctx.Tenants.MarkInviteDelivery(bgCtx, inviteID, store.InviteMailSkipped, "")
 		return
 	}
 	inviter := ""
@@ -341,7 +520,7 @@ func sendInviteEmail(ctx *app.Context, baseURL, token string, inviteID, inviterI
 		inviterOrFallback(inviter), full.TenantName, inviteLinkURL(baseURL, token),
 		full.ExpiresAt.Format("2006-01-02 15:04"))
 
-	ctx.SendInviteMail(inviteID, subject, body)
+	ctx.SendInviteMail(inviteID, full.Email, subject, body)
 }
 
 func inviterOrFallback(name string) string {
@@ -354,6 +533,24 @@ func inviterOrFallback(name string) string {
 // inviteLinkURL mirrors the frontend inviteLink(): {origin}/auth/invite/{token}.
 func inviteLinkURL(baseURL, token string) string {
 	return strings.TrimRight(baseURL, "/") + "/auth/invite/" + token
+}
+
+func listInviteCandidatesHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		tenantID, okTenant := ctxkey.TenantIDFrom(r.Context())
+		if !okTenant || tenantID == 0 {
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.tenant_invalid")
+			return
+		}
+		items, err := ctx.Tenants.ListInviteCandidates(
+			r.Context(), tenantID, r.URL.Query().Get("keyword"), queryInt(r.URL.Query().Get("limit"), 20),
+		)
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
+			return
+		}
+		ok(w, r, items)
+	}
 }
 
 func listInvitesHandler(ctx *app.Context) http.HandlerFunc {

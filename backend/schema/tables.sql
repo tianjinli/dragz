@@ -119,6 +119,9 @@ CREATE TABLE sys_menu (
   icon VARCHAR(128) NOT NULL DEFAULT '',
   sort INT NOT NULL DEFAULT 0,
   status SMALLINT NOT NULL DEFAULT 1,
+  -- Sidebar visibility. FALSE keeps the row (and its permission buttons) in
+  -- sys_menu but removes it from the sidebar tree; it never revokes access.
+  visible BOOLEAN NOT NULL DEFAULT TRUE,
   -- Owning plugin. '' means a core menu, which is always visible; any other
   -- value is only visible while that plugin is enabled.
   plugin_id VARCHAR(16) NOT NULL DEFAULT '',
@@ -133,9 +136,10 @@ CREATE TABLE sys_menu (
   -- sync retires them when the route disappears. 0 = an ordinary row, including
   -- buttons an administrator created by hand, which the sync never touches.
   managed SMALLINT NOT NULL DEFAULT 0,
-  -- 'tenant' means a plan may bind this page; 'platform' is reserved for the
-  -- platform console (migrations/057_menu_scope.sql).
-  scope VARCHAR(16) NOT NULL DEFAULT 'platform',
+  -- '' inherits the parent's scope at read time (a fully empty chain is
+  -- optional); 'required' is always bound to every plan, 'optional' may be
+  -- bound, 'excluded' never enters a tenant plan (migrations/062).
+  scope VARCHAR(16) NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_by BIGINT NOT NULL DEFAULT 0,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -816,6 +820,7 @@ CREATE TABLE sys_tenant_invite (
   id BIGSERIAL PRIMARY KEY,
   tenant_id BIGINT NOT NULL,
   email VARCHAR(255) NOT NULL DEFAULT '',
+  invited_user_id BIGINT NULL,
   role_ids BIGINT[] NOT NULL DEFAULT '{}'::bigint[],
   department_id BIGINT NULL,
   is_tenant_admin BOOLEAN NOT NULL DEFAULT FALSE,
@@ -841,6 +846,10 @@ CREATE INDEX idx_tenant_invite_tenant ON sys_tenant_invite (tenant_id, id DESC);
 CREATE UNIQUE INDEX uk_tenant_invite_pending_email
   ON sys_tenant_invite (tenant_id, lower(email))
   WHERE status = 'pending' AND email <> '';
+
+CREATE INDEX idx_tenant_invite_pending_user
+  ON sys_tenant_invite (tenant_id, invited_user_id)
+  WHERE status = 'pending' AND invited_user_id IS NOT NULL;
 
 CREATE TABLE sys_plan (
   id BIGSERIAL,

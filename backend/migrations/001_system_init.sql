@@ -100,6 +100,8 @@ CREATE TABLE sys_menu (
   icon VARCHAR(128) NOT NULL DEFAULT '',
   sort INT NOT NULL DEFAULT 0,
   status SMALLINT NOT NULL DEFAULT 1,
+  -- Sidebar visibility; reintroduced by migrations/060 after 030 dropped it.
+  visible BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   deleted_at TIMESTAMPTZ NULL,
@@ -687,7 +689,7 @@ VALUES
   (20, 0, 'directory', '系统管理', 'settings', 'Settings', '/settings', '', 'lucide:settings', 20, 1, '/settings/dictionaries'),
   (21, 20, 'page', '字典管理', 'system_dict', 'SystemDict', '/settings/dictionaries', '/system/dict/index', 'lucide:book-key', 21, 1, ''),
   (24, 20, 'page', '翻译管理', 'system_translation', 'SystemTranslation', '/settings/translations', '/system/translation/index', 'lucide:languages', 22, 1, ''),
-  (41, 50, 'page', '文件管理', 'system_file', 'SystemFile', '/operations/files', '/system/file/index', 'lucide:files', 55, 1, ''),
+  (41, 20, 'page', '文件管理', 'system_file', 'SystemFile', '/settings/files', '/system/file/index', 'lucide:files', 26, 1, ''),
   (22, 20, 'page', '配置管理', 'system_config', 'SystemConfig', '/settings/config', '/system/config/index', 'lucide:sliders-horizontal', 24, 1, ''),
   (31, 20, 'page', '通知公告', 'system_notice', 'SystemNotice', '/settings/notices', '/system/notice/index', 'lucide:megaphone', 25, 1, ''),
   (50, 0, 'directory', '运维审计', 'operations', 'Operations', '/operations', '', 'lucide:shield', 50, 1, '/operations/online-users'),

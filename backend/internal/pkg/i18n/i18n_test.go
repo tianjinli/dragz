@@ -29,6 +29,44 @@ func TestStoredMessageRendersInReaderLanguage(t *testing.T) {
 	}
 }
 
+func TestInviteNotifyRendersInReaderLanguage(t *testing.T) {
+	translator, err := NewTranslator()
+	if err != nil {
+		t.Fatalf("NewTranslator: %v", err)
+	}
+	data := map[string]any{
+		"TenantName": "Acme",
+		"Link":       "/auth/invite/tok",
+		"ExpiresAt":  "2026-12-20 15:04",
+	}
+	title := StoredMessage("invite.notify.title", data)
+	body := StoredMessage("invite.notify.html", data)
+
+	zh := httptest.NewRequest("GET", "/", nil)
+	zh.Header.Set("Accept-Language", "zh")
+	if got := translator.LocalizeStored(zh, title); got != "邀请加入 Acme" {
+		t.Fatalf("zh title = %q", got)
+	}
+	zhBody := translator.LocalizeStored(zh, body)
+	for _, want := range []string{"您好，", "「Acme」", `href="/auth/invite/tok"`, "接受邀请", "2026-12-20 15:04", "系统团队"} {
+		if !strings.Contains(zhBody, want) {
+			t.Fatalf("zh body missing %q in %q", want, zhBody)
+		}
+	}
+
+	en := httptest.NewRequest("GET", "/", nil)
+	en.Header.Set("Accept-Language", "en")
+	if got := translator.LocalizeStored(en, title); got != "Invitation to Acme" {
+		t.Fatalf("en title = %q", got)
+	}
+	enBody := translator.LocalizeStored(en, body)
+	for _, want := range []string{"Hello,", "join Acme", `href="/auth/invite/tok"`, "Accept invitation", "The System Team"} {
+		if !strings.Contains(enBody, want) {
+			t.Fatalf("en body missing %q in %q", want, enBody)
+		}
+	}
+}
+
 func TestLocalizeStoredAcceptsBareKeyAndLegacyText(t *testing.T) {
 	translator, err := NewTranslator()
 	if err != nil {

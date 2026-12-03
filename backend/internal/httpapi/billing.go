@@ -49,15 +49,17 @@ func schedulePlatformPurgeHandler(ctx *app.Context) http.HandlerFunc {
 		if !decode(w, r, &req) {
 			return
 		}
-		if req.Days < 1 || req.Days > 3650 {
-			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
-			return
+		// Scheme 1: purge is always 30 days from the click. A body may omit
+		// days or send another value; the console always schedules 30.
+		days := 30
+		if req.Days > 0 && req.Days <= 3650 {
+			days = req.Days
 		}
 		if ctx.Tenants == nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
-		err := ctx.Tenants.ScheduleTenantPurge(r.Context(), id, req.Days)
+		err := ctx.Tenants.ScheduleTenantPurge(r.Context(), id, days)
 		if errors.Is(err, store.ErrProtected) {
 			fail(w, r, http.StatusConflict, apierrors.CodeProtected, "errors.tenant_protected")
 			return
@@ -70,7 +72,7 @@ func schedulePlatformPurgeHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
-		ok(w, r, map[string]any{"success": true, "days": req.Days})
+		ok(w, r, map[string]any{"success": true, "days": days})
 	}
 }
 

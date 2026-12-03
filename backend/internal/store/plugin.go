@@ -272,7 +272,10 @@ END $$`,
 	`ALTER TABLE sys_menu DROP COLUMN IF EXISTS external_url`,
 	`ALTER TABLE sys_menu DROP COLUMN IF EXISTS affix_tab`,
 	`ALTER TABLE sys_menu DROP COLUMN IF EXISTS keep_alive`,
-	`ALTER TABLE sys_menu DROP COLUMN IF EXISTS visible`,
+	// Sidebar visibility came back in migrations/060. Keep the bootstrap
+	// idempotent for databases that predate the migration; UPDATE is never
+	// issued here so an administrator's choice survives restarts.
+	`ALTER TABLE sys_menu ADD COLUMN IF NOT EXISTS visible BOOLEAN NOT NULL DEFAULT TRUE`,
 	// 1 = the row belongs to the route-table sync. Existing rows start at 0 and
 	// are flipped by the first sync, which is harmless: the sync only refuses to
 	// retire rows it owns, and everything it owns is re-declared on every boot.
@@ -1142,6 +1145,12 @@ ON CONFLICT (user_id) DO NOTHING`,
 	`ALTER TABLE sys_tenant_invite ADD COLUMN IF NOT EXISTS delivery_status VARCHAR(16) NOT NULL DEFAULT ''`,
 	`ALTER TABLE sys_tenant_invite ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMPTZ NULL`,
 	`ALTER TABLE sys_tenant_invite ADD COLUMN IF NOT EXISTS delivery_error VARCHAR(500) NOT NULL DEFAULT ''`,
+	// Optional target account for "pick an existing user" invites. Null means
+	// the link is open (any signed-in account may accept, subject to email).
+	`ALTER TABLE sys_tenant_invite ADD COLUMN IF NOT EXISTS invited_user_id BIGINT NULL`,
+	`CREATE INDEX IF NOT EXISTS idx_tenant_invite_pending_user
+  ON sys_tenant_invite (tenant_id, invited_user_id)
+  WHERE status = 'pending' AND invited_user_id IS NOT NULL`,
 	// System-level mail service (SMTP engine in platform/mailer). tenant_id 0
 	// keeps the rows platform-global; the password is SecretBox-encrypted by
 	// the config update handler like every other is_secret value.
@@ -1302,19 +1311,50 @@ WHERE p.code = 'platform' AND p.deleted_at IS NULL
   AND NOT EXISTS (
     SELECT 1 FROM sys_menu WHERE code = 'platform_plans' AND deleted_at IS NULL
   )`,
-	// Membership management lives under 平台管理. It must exist as a page
-	// before the permission sync runs, because system:member:* buttons
-	// declare MenuCode=system_member: an unresolvable parent would abort the
-	// boot with ErrMenuCodeTaken-style noise for a core route. Still granted
-	// via role_menu / tenant_admin allowlist so tenant admins can manage seats
-	// without needing ListAllVisibleMenus.
+	`INSERT INTO sys_menu
+  (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, visible, plugin_id)
+SELECT p.id, 'page', '执行日志', 'system_job_log', 'SystemJobLog', '/operations/job-logs', '/system/job/log/index', '', 'lucide:scroll-text', 55, 1, FALSE, ''
+FROM sys_menu p
+WHERE p.code = 'operations' AND p.deleted_at IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM sys_menu WHERE code = 'system_job_log' AND deleted_at IS NULL
+  )`,
+	// Membership management lives under 组织权限 (2026-12-03). A member is a
+	// seat inside the current tenant, so it belongs next to users, departments
+	// and roles — not under 平台管理, which is the platform operator's console.
+	// Leaving it there made the tenant sidebar render a half-empty 平台管理
+	// folder whose only visible child was 成员管理.
+	//
+	// It must exist as a page before the permission sync runs, because
+	// system:member:* buttons declare MenuCode=system_member: an unresolvable
+	// parent would abort the boot with ErrMenuCodeTaken-style noise for a core
+	// route. Still granted via role_menu / tenant_admin allowlist so tenant
+	// admins can manage seats without needing ListAllVisibleMenus.
 	`INSERT INTO sys_menu
   (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, plugin_id)
-SELECT p.id, 'page', '成员管理', 'system_member', 'SystemMember', '/platform/members', '/system/member/index', '', 'lucide:users-round', 73, 1, ''
+SELECT p.id, 'page', '成员管理', 'system_member', 'SystemMember', '/organization/members', '/system/member/index', '', 'lucide:users-round', 16, 1, ''
 FROM sys_menu p
-WHERE p.code = 'platform' AND p.deleted_at IS NULL
+WHERE p.code = 'organization' AND p.deleted_at IS NULL
   AND NOT EXISTS (
     SELECT 1 FROM sys_menu WHERE code = 'system_member' AND deleted_at IS NULL
+  )`,
+	// The single authority on where 成员管理 lives. Older installs may still
+	// hang it under 平台管理 from the 2026-11-28 seed, so re-parent those rows
+	// here instead of adding a second, opposed UPDATE further down this list.
+	`UPDATE sys_menu
+SET parent_id = (SELECT id FROM sys_menu WHERE code = 'organization' AND deleted_at IS NULL LIMIT 1),
+    route_path = '/organization/members',
+    sort = 16,
+    updated_at = NOW()
+WHERE code = 'system_member'
+  AND deleted_at IS NULL
+  AND EXISTS (SELECT 1 FROM sys_menu WHERE code = 'organization' AND deleted_at IS NULL)
+  AND (
+    parent_id IS DISTINCT FROM (
+      SELECT id FROM sys_menu WHERE code = 'organization' AND deleted_at IS NULL LIMIT 1
+    )
+    OR route_path IS DISTINCT FROM '/organization/members'
+    OR sort IS DISTINCT FROM 16
   )`,
 	`INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
 SELECT 1, 1, id FROM sys_menu
@@ -1756,6 +1796,17 @@ var retiredModuleStatements = []string{
 	`DELETE FROM sys_translation WHERE code = 'menu.platform_operators'`,
 	`DROP TABLE IF EXISTS sys_platform_operator`,
 	`ALTER TABLE sys_tenant_member DROP COLUMN IF EXISTS is_platform_operator`,
+	// 个人设置 (removed 2026-12-03). Profile, the password dialog and the inbox
+	// are opened from the header, never from the sidebar, so the hidden
+	// directory and its three pages are gone.
+	`DELETE FROM sys_role_menu WHERE menu_id IN (
+	  SELECT id FROM sys_menu
+	  WHERE code IN ('personal', 'profile', 'change_password', 'system_my_message')
+	)`,
+	`DELETE FROM sys_menu
+  WHERE code IN ('personal', 'profile', 'change_password', 'system_my_message')`,
+	`DELETE FROM sys_translation
+  WHERE code IN ('menu.personal', 'menu.profile', 'menu.change_password', 'menu.system_my_message')`,
 }
 
 // seedStatements are idempotent DML. They run after bootstrap, under the same
@@ -1771,9 +1822,9 @@ WHERE code = 'settings' AND deleted_at IS NULL AND name <> '系统管理'`,
 SET name = '配置管理', updated_at = NOW()
 WHERE code = 'system_config' AND deleted_at IS NULL AND name <> '配置管理'`,
 	`UPDATE sys_menu
-SET name = '插件管理', sort = 26, updated_at = NOW()
+SET name = '插件管理', sort = 27, updated_at = NOW()
 WHERE code = 'system_plugin' AND deleted_at IS NULL
-  AND (name <> '插件管理' OR sort <> 26)`,
+  AND (name <> '插件管理' OR sort <> 27)`,
 	// Ensure 运维审计 exists with the full "operations" code and routes
 	// (fresh installs seed it as id 50 / code operations; upgrades rename the
 	// former 安全审计 directory or the "ops" abbreviation in place).
@@ -1822,15 +1873,16 @@ WHERE NOT EXISTS (
   SELECT 1 FROM sys_translation t WHERE t.code = 'menu.operations' AND t.lang = 'en'
 )`,
 	// Re-parent and re-path pages under 系统管理 / 运维审计.
-	// 文件管理 belongs to 运维审计 (migrations/054), not 系统管理.
+	// 文件管理 belongs to 系统管理 (2026-12-03): it is tenant content, not an
+	// operator tool, so it sits next to 通知公告 and 参数配置.
 	`UPDATE sys_menu m
-SET parent_id = p.id, name = '文件管理', route_path = '/operations/files',
-    sort = 55, updated_at = NOW()
+SET parent_id = p.id, name = '文件管理', route_path = '/settings/files',
+    sort = 26, updated_at = NOW()
 FROM sys_menu p
 WHERE m.code = 'system_file' AND m.deleted_at IS NULL
-  AND p.code = 'operations' AND p.deleted_at IS NULL
+  AND p.code = 'settings' AND p.deleted_at IS NULL
   AND (m.parent_id <> p.id OR m.name <> '文件管理'
-       OR m.route_path <> '/operations/files' OR m.sort <> 55)`,
+       OR m.route_path <> '/settings/files' OR m.sort <> 26)`,
 	`UPDATE sys_translation SET value = 'File Management', updated_at = NOW()
 WHERE code = 'menu.system_file' AND lang = 'en' AND value <> 'File Management'`,
 	`UPDATE sys_menu m
@@ -1891,15 +1943,11 @@ ON CONFLICT DO NOTHING`,
   'menu.my_messages', 'menu.system_file_recycle', 'menu.system_storage',
   'menu.system_token', 'menu.system_error_log', 'menu.system_webhook'
 )`,
-	// 成员管理 → 平台管理 (2026-11-28). Re-parent existing rows that still hang
-	// under 组织权限 from the earlier membership seed.
-	`UPDATE sys_menu m
-SET parent_id = p.id, route_path = '/platform/members', route_name = 'SystemMember',
-    sort = 73, updated_at = NOW()
-FROM sys_menu p
-WHERE m.code = 'system_member' AND m.deleted_at IS NULL
-  AND p.code = 'platform' AND p.deleted_at IS NULL
-  AND (m.parent_id <> p.id OR m.route_path <> '/platform/members' OR m.sort <> 73)`,
+	// 成员管理 is re-parented once, in the membership seed above. There used to
+	// be a second UPDATE here pointing the other way (→ 平台管理, 2026-11-28);
+	// the two ran in sequence on every boot and fought each other, so the last
+	// one silently decided the outcome. Do not reintroduce a competing UPDATE:
+	// one menu, one owner.
 	`UPDATE sys_menu
 SET redirect = '/organization/users', updated_at = NOW()
 WHERE code = 'organization'
@@ -2106,50 +2154,16 @@ WHERE l.tenant_id = 0
   WITH CHECK (app_rls_bypass() OR tenant_id = app_current_tenant_id())`,
 
 	// ---------------------------------------------------------------------
-	// 057_menu_scope
+	// Menu scope retired (2026-12-03)
 	// ---------------------------------------------------------------------
-	// 'tenant' is the only scope a plan may bind. Defaulting to 'platform'
-	// keeps a newly declared menu from becoming tenant-visible by accident.
-	`ALTER TABLE sys_menu ADD COLUMN IF NOT EXISTS scope VARCHAR(16) NOT NULL DEFAULT 'platform'`,
-	`DO $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_menu_scope') THEN
-    ALTER TABLE sys_menu
-      ADD CONSTRAINT ck_menu_scope CHECK (scope IN ('platform', 'tenant'));
-  END IF;
-END
-$$`,
-	`UPDATE sys_menu
-SET scope = 'tenant'
-WHERE deleted_at IS NULL
-  AND (
-    id IN (SELECT menu_id FROM sys_plan_menu)
-    OR code = ANY(ARRAY[
-      'dashboard', 'system_member', 'system_department', 'system_position',
-      'system_role', 'system_config', 'system_notice', 'system_file',
-      'system_online', 'system_login_log', 'system_operation_log'
-    ])
-  )`,
-	`CREATE OR REPLACE FUNCTION app_check_plan_menu_scope() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM sys_menu m
-    WHERE m.id = NEW.menu_id
-      AND m.deleted_at IS NULL
-      AND m.type <> 'button'
-      AND m.scope = 'tenant'
-  ) THEN
-    RAISE EXCEPTION 'menu % is not tenant-selectable', NEW.menu_id
-      USING ERRCODE = '23514';
-  END IF;
-  RETURN NEW;
-END
-$$`,
+	// A plan may bind any live menu, so the scope column, its check, the
+	// effective-scope helper and the plan-menu trigger are all gone. Every
+	// statement is idempotent: after the first boot it matches nothing.
 	`DROP TRIGGER IF EXISTS trg_plan_menu_scope ON sys_plan_menu`,
-	`CREATE TRIGGER trg_plan_menu_scope
-  BEFORE INSERT OR UPDATE ON sys_plan_menu
-  FOR EACH ROW EXECUTE FUNCTION app_check_plan_menu_scope()`,
+	`DROP FUNCTION IF EXISTS app_check_plan_menu_scope()`,
+	`DROP FUNCTION IF EXISTS app_menu_effective_scope(bigint)`,
+	`ALTER TABLE sys_menu DROP CONSTRAINT IF EXISTS ck_menu_scope`,
+	`ALTER TABLE sys_menu DROP COLUMN IF EXISTS scope`,
 
 	// migrations/001_system_init.sql seeds rows with EXPLICIT ids, which leaves
 	// the owning sequence at its initial value. The first row created through

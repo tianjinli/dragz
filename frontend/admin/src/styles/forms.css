@@ -49,6 +49,17 @@
   min-width: 0;
 }
 
+/* Tenant expiry: the picker keeps its calendar icon; the subscription-term
+   button sits beside it, outside the input. */
+.tenant-expiry-control {
+  display: flex;
+  gap: 8px;
+}
+.tenant-expiry-control .tenant-expiry-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 /* ValidatedFormItem: no bottom error line; empty errors use placeholder. */
 .form-item-validated .ant-form-item-explain {
   display: none;
@@ -361,6 +372,7 @@
   color: var(--muted);
 }
 .dashboard-donut-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.dashboard-donut-empty { color: var(--muted); }
 /* 最近登录用户与两个分布图同高：卡片拉满行高，列表超出时内部滚动。 */
 .dashboard-equal-row > .ant-col > .ant-card {
   display: flex;

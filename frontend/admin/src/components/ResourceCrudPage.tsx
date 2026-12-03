@@ -176,9 +176,26 @@ export interface FieldConfig {
    */
   onChange?: (value: unknown, helpers: FieldChangeContext) => void;
   optionDependencies?: string[];
+  /**
+   * Dropdown selects only: value to adopt when the current one is no longer
+   * offered after `optionDependencies` change (e.g. scope=inherit is invalid
+   * once the menu type becomes a directory). A function picks from the fresh
+   * options; `{ value: undefined }` clears the field.
+   */
+  optionFallback?:
+    | { value?: unknown }
+    | ((available: readonly SelectOption[]) => unknown);
   optionLoader?: (context: FieldOptionLoaderContext) => Promise<SelectOption[]>;
   options?: SelectOption[];
   placeholder?: string;
+  /**
+   * Dynamic placeholder for selects (e.g. menu scope shows the parent's
+   * effective scope while the stored value stays empty for inherit).
+   * Reloaded with `optionDependencies`.
+   */
+  placeholderLoader?: (
+    context: FieldOptionLoaderContext,
+  ) => Promise<string | undefined>;
   remoteSearch?: boolean;
   required?: boolean;
   /** Keep required fixed-option selects as a dropdown instead of a segmented control. */
@@ -201,6 +218,8 @@ export interface FieldConfig {
    */
   suffix?: (context: FieldSuffixContext) => ReactNode;
   treeTitleRender?: (node: SelectTreeNode) => ReactNode;
+  /** TreeSelect: expand every branch when the dropdown opens (default true). */
+  treeDefaultExpandAll?: boolean;
   /** Show checkboxes in the tree dropdown; defaults to true when `mode` is multiple. */
   treeCheckable?: boolean;
   /** When checkable, parent and child selections do not cascade. */
@@ -743,7 +762,16 @@ export function ResourceCrudPage({
   const [createOverrides, setCreateOverrides] = useState<
     Record<string, unknown>
   >({});
+  // Baseline-only corrections (e.g. a scope fallback that drops `inherit` on
+  // a directory) must not change the keyed Form's createOverrides, or the
+  // form would remount and lose the operator's type/parent selection.
+  const [baselineOverrides, setBaselineOverrides] = useState<
+    Record<string, unknown>
+  >({});
   const [options, setOptions] = useState<Record<string, SelectOption[]>>({});
+  const [fieldPlaceholders, setFieldPlaceholders] = useState<
+    Record<string, string | undefined>
+  >({});
   const [optionSearch, setOptionSearch] = useState<Record<string, string>>({});
   const watchedValues = Form.useWatch([], form) as
     | Record<string, unknown>
@@ -899,6 +927,19 @@ export function ResourceCrudPage({
       }),
     ).then((entries) => {
       setOptions(Object.fromEntries(entries));
+      void Promise.all(
+        fields.map(async (field) => {
+          if (!field.placeholderLoader) return [field.key, undefined] as const;
+          const text = await field.placeholderLoader({
+            editing,
+            keyword: optionSearch[field.key],
+            values,
+          });
+          return [field.key, text] as const;
+        }),
+      ).then((placeholderEntries) => {
+        setFieldPlaceholders(Object.fromEntries(placeholderEntries));
+      });
       // A required single select renders as a Segmented, which highlights its
       // first option without the form ever learning about it. Adopt what the
       // operator sees, otherwise the drawer shows 目录 and saving still
@@ -908,6 +949,37 @@ export function ResourceCrudPage({
       // not survive behind an unselected control and be submitted.
       entries.forEach(([key, available]) => {
         const field = fields.find((item) => item.key === key);
+        if (
+          field &&
+          field.selectAsDropdown &&
+          field.type === "select" &&
+          "optionFallback" in field &&
+          available.length
+        ) {
+          // Select-backed fields keep a value only while the current
+          // dependencies still offer it. The menu scope field uses this to
+          // drop `inherit` when the type becomes a directory, and to restore
+          // it for pages/buttons.
+          const current = form.getFieldValue(key);
+          if (available.some((item) => item.value === current)) return;
+          const configured = field.optionFallback;
+          if (configured === undefined) return;
+          const next =
+            typeof configured === "function"
+              ? configured(available)
+              : configured.value;
+          form.setFieldValue(key, next);
+          if (editing) {
+            setEditing((prev) =>
+              !prev || Object.is(prev[key], next) ? prev : { ...prev, [key]: next },
+            );
+          } else {
+            setBaselineOverrides((prev) =>
+              Object.is(prev[key], next) ? prev : { ...prev, [key]: next },
+            );
+          }
+          return;
+        }
         if (
           !field?.required ||
           field.selectAsDropdown ||
@@ -1052,6 +1124,13 @@ export function ResourceCrudPage({
     },
     [createOverrides, defaults, fields, fillMinFromNowDefaults],
   );
+  const formInitialValues = useMemo(
+    () =>
+      editing
+        ? editValues
+        : { ...createValues, ...baselineOverrides },
+    [baselineOverrides, createValues, editValues, editing],
+  );
   const formValuesOf = useCallback(
     (record: ResourceRecord) => normalizeFormValues(record),
     [normalizeFormValues],
@@ -1068,6 +1147,7 @@ export function ResourceCrudPage({
   const openCreateWith = (overrides: Record<string, unknown>) => {
     const values = fillMinFromNowDefaults({ ...defaults, ...overrides });
     setCreateOverrides(overrides);
+    setBaselineOverrides({});
     setEditing(null);
     setOptionSearch({});
     form.resetFields();
@@ -1738,7 +1818,7 @@ export function ResourceCrudPage({
         confirmLoading={saving}
         destroyOnHidden={false}
         form={form}
-        initialValues={editing ? editValues : createValues}
+        initialValues={formInitialValues}
         onClose={() => setOpen(false)}
         onOk={save}
         open={open}
@@ -1758,7 +1838,7 @@ export function ResourceCrudPage({
           labelCol={{ span: 6 }}
           preserve={false}
           scrollToFirstError={SCROLL_TO_FIRST_ERROR}
-          initialValues={editing ? editValues : createValues}
+          initialValues={formInitialValues}
         >
           {fields
             .filter(
@@ -1770,7 +1850,9 @@ export function ResourceCrudPage({
               // A field may use a different control while creating: a key
               // picked from a list on create is locked to its value on edit.
               const type = editing ? field.type : (field.typeOnCreate ?? field.type);
-              const placeholder = resolveFieldPlaceholder(field, type);
+              const placeholder =
+                fieldPlaceholders[field.key] ||
+                resolveFieldPlaceholder(field, type);
               const control =
                 type === "number" ? (
                   <NumberStepper
@@ -1833,7 +1915,7 @@ export function ResourceCrudPage({
                           </span>
                         ),
                     )}
-                    treeDefaultExpandAll
+                    treeDefaultExpandAll={field.treeDefaultExpandAll !== false}
                     treeNodeFilterProp="label"
                     treeNodeLabelProp="label"
                     placeholder={placeholder}

@@ -343,12 +343,12 @@ function HourChart({ items, color, t }: {
 }
 
 /** Donut chart with a legend below it. */
-function DonutChart({ items, nameOf }: {
+function DonutChart({ items, nameOf, emptyLabel }: {
   items: DashboardAccessCount[];
   nameOf: (label: string) => string;
+  emptyLabel?: string;
 }) {
   const total = items.reduce((sum, item) => sum + num(item.count), 0);
-  if (!total) return <div className="dashboard-empty">—</div>;
   const radius = 62;
   const circumference = 2 * Math.PI * radius;
   let offset = 0;
@@ -356,7 +356,7 @@ function DonutChart({ items, nameOf }: {
     <div className="dashboard-donut-wrap">
       <svg className="dashboard-donut" viewBox="0 0 180 180" role="img">
         <circle cx="90" cy="90" r={radius} fill="none" stroke="var(--surface-soft)" strokeWidth="26" />
-        {items.map((item, index) => {
+        {total > 0 && items.map((item, index) => {
           const fraction = num(item.count) / total;
           const length = fraction * circumference;
           const dashOffset = -offset;
@@ -382,12 +382,14 @@ function DonutChart({ items, nameOf }: {
         <text x="90" y="104" textAnchor="middle" className="dashboard-donut-caption">TOTAL</text>
       </svg>
       <div className="dashboard-donut-legend">
-        {items.map((item, index) => (
+        {items.length ? items.map((item, index) => (
           <span key={item.label}>
             <i style={{ background: PALETTE[index % PALETTE.length] }} />
             {nameOf(item.label)}
           </span>
-        ))}
+        )) : (
+          <span className="dashboard-donut-empty">{emptyLabel ?? "—"}</span>
+        )}
       </div>
     </div>
   );
@@ -602,13 +604,21 @@ export function AnalyticsPage() {
             <Col xs={24} xl={8}>
               <Card className="dashboard-chart-card" title={t('pages.dashboard.terminals')}>
                 <div className="dashboard-card-desc">{t('pages.dashboard.terminalsDesc')}</div>
-                <DonutChart items={access.terminals} nameOf={deviceLabel} />
+                <DonutChart
+                  emptyLabel={t('pages.dashboard.noData')}
+                  items={access.terminals}
+                  nameOf={deviceLabel}
+                />
               </Card>
             </Col>
             <Col xs={24} xl={8}>
               <Card className="dashboard-chart-card" title={t('pages.dashboard.browsers')}>
                 <div className="dashboard-card-desc">{t('pages.dashboard.browsersDesc')}</div>
-                <DonutChart items={access.browsers} nameOf={browserLabel} />
+                <DonutChart
+                  emptyLabel={t('pages.dashboard.noData')}
+                  items={access.browsers}
+                  nameOf={browserLabel}
+                />
               </Card>
             </Col>
           </Row>

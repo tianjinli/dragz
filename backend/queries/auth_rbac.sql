@@ -73,6 +73,7 @@ WITH RECURSIVE visible_menu AS (
   LEFT JOIN sys_plugin p ON p.plugin_id = m.plugin_id
   WHERE m.parent_id = 0
     AND m.status = 1
+    AND m.visible = TRUE
     AND m.deleted_at IS NULL
     AND m.type <> 'button'
     AND (m.plugin_id = '' OR COALESCE(p.enabled, FALSE))
@@ -82,6 +83,7 @@ WITH RECURSIVE visible_menu AS (
   INNER JOIN visible_menu v ON c.parent_id = v.id
   LEFT JOIN sys_plugin p ON p.plugin_id = c.plugin_id
   WHERE c.status = 1
+    AND c.visible = TRUE
     AND c.deleted_at IS NULL
     AND c.type <> 'button'
     AND (c.plugin_id = '' OR COALESCE(p.enabled, FALSE))
@@ -108,6 +110,7 @@ WITH RECURSIVE granted_menus AS (
   LEFT JOIN sys_plugin p ON p.plugin_id = m.plugin_id
   WHERE ur.user_id = sqlc.arg(user_id)
     AND m.status = 1
+    AND m.visible = TRUE
     AND m.deleted_at IS NULL
     AND m.type <> 'button'
     AND r.status = 1
@@ -120,6 +123,7 @@ WITH RECURSIVE granted_menus AS (
   INNER JOIN granted_menus child ON child.parent_id = parent.id
   LEFT JOIN sys_plugin p ON p.plugin_id = parent.plugin_id
   WHERE parent.status = 1
+    AND parent.visible = TRUE
     AND parent.deleted_at IS NULL
     AND parent.type <> 'button'
     AND (parent.plugin_id = '' OR COALESCE(p.enabled, FALSE))
@@ -130,6 +134,7 @@ visible_menu AS (
   LEFT JOIN sys_plugin p ON p.plugin_id = m.plugin_id
   WHERE m.parent_id = 0
     AND m.status = 1
+    AND m.visible = TRUE
     AND m.deleted_at IS NULL
     AND m.type <> 'button'
     AND (m.plugin_id = '' OR COALESCE(p.enabled, FALSE))
@@ -139,6 +144,7 @@ visible_menu AS (
   INNER JOIN visible_menu v ON c.parent_id = v.id
   LEFT JOIN sys_plugin p ON p.plugin_id = c.plugin_id
   WHERE c.status = 1
+    AND c.visible = TRUE
     AND c.deleted_at IS NULL
     AND c.type <> 'button'
     AND (c.plugin_id = '' OR COALESCE(p.enabled, FALSE))

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/lib/pq"
 )
@@ -16,25 +17,27 @@ import (
 // tenant whose plan was never configured keeps the historical tenant_admin
 // pages instead of losing every menu.
 //
-// The bound contains the bound pages, their button children (which carry the
-// permission codes) and their ancestor directories (which make the tree
-// renderable). Ancestors are directories only: system_member hangs under the
-// platform directory, and walking up must grant that directory without pulling
-// in its other children.
+// Roots are the plan's own bindings — every live row, buttons included.
+// Descendants expand the children of a bound page; ancestors make the tree
+// renderable and pull in the page that owns a bound button.
 const menuBoundSQL = `
 WITH RECURSIVE
 plan_roots AS (
   SELECT m.id, m.parent_id
   FROM sys_plan_menu pm
   INNER JOIN sys_menu m ON m.id = pm.menu_id
-  WHERE pm.plan_id = $1 AND m.deleted_at IS NULL AND m.scope = 'tenant'
+  WHERE pm.plan_id = $1
+    AND m.deleted_at IS NULL
+),
+fallback_roots AS (
+  SELECT m.id, m.parent_id FROM sys_menu m
+  WHERE m.deleted_at IS NULL AND m.code = ANY($2)
+    AND NOT EXISTS (SELECT 1 FROM plan_roots)
 ),
 roots AS (
   SELECT id, parent_id FROM plan_roots
   UNION
-  SELECT m.id, m.parent_id FROM sys_menu m
-  WHERE m.deleted_at IS NULL AND m.code = ANY($2)
-    AND NOT EXISTS (SELECT 1 FROM plan_roots)
+  SELECT id, parent_id FROM fallback_roots
 ),
 descendants AS (
   SELECT id, parent_id FROM roots
@@ -61,7 +64,8 @@ type rowQuerier interface {
 }
 
 // resolveMenuBound returns the allowed menu ids for a plan. planID 0, or a plan
-// with no binding rows, falls back to tenantAdminPageCodes.
+// with no binding rows, falls back to tenantAdminPageCodes (and still includes
+// every required page via required_roots).
 func resolveMenuBound(ctx context.Context, q rowQuerier, planID uint64) ([]uint64, error) {
 	rows, err := q.QueryContext(ctx, menuBoundSQL, planID, pq.Array(tenantAdminPageCodes()))
 	if err != nil {
@@ -187,20 +191,31 @@ func replacePlanMenus(ctx context.Context, tx *Tx, planID uint64, menuIDs []uint
 INSERT INTO sys_plan_menu (plan_id, menu_id)
 SELECT $1, unnest($2::bigint[])
 ON CONFLICT (plan_id, menu_id) DO NOTHING`, planID, pq.Array(menuIDs))
+	return wrapPlanMenuConstraint(err)
+}
+
+func wrapPlanMenuConstraint(err error) error {
+	if err == nil {
+		return nil
+	}
+	var pqErr *pq.Error
+	if errors.As(err, &pqErr) &&
+		(pqErr.Code == "23514" || strings.Contains(pqErr.Message, "plan-selectable")) {
+		return fmt.Errorf("%w: %s", ErrPlanMenuInvalid, pqErr.Message)
+	}
 	return err
 }
 
-// validatePlanMenus refuses a binding that names an unknown menu, a button
-// (buttons are expanded from their page, not chosen), or a menu whose scope is
-// not 'tenant'. sys_menu.scope is the authority; the trigger on sys_plan_menu
-// is the last line of defence for writers that bypass this handler.
+// validatePlanMenus refuses a binding that names an unknown or deleted menu.
+// Every live row is bindable, buttons included: the plan is an upper bound, so
+// an operator may grant a single button without the rest of its page. Ancestors
+// are added when the bound is resolved, not here.
 func validatePlanMenus(ctx context.Context, tx *Tx, menuIDs []uint64) error {
 	if len(menuIDs) == 0 {
 		return nil
 	}
 	rows, err := tx.QueryContext(ctx, `
-SELECT id, type, scope
-FROM sys_menu
+SELECT id FROM sys_menu
 WHERE id = ANY($1::bigint[]) AND deleted_at IS NULL`, pq.Array(menuIDs))
 	if err != nil {
 		return err
@@ -208,19 +223,9 @@ WHERE id = ANY($1::bigint[]) AND deleted_at IS NULL`, pq.Array(menuIDs))
 	defer rows.Close()
 	found := make(map[uint64]struct{}, len(menuIDs))
 	for rows.Next() {
-		var (
-			id    uint64
-			kind  string
-			scope string
-		)
-		if err := rows.Scan(&id, &kind, &scope); err != nil {
+		var id uint64
+		if err := rows.Scan(&id); err != nil {
 			return err
-		}
-		if kind == "button" {
-			return fmt.Errorf("%w: menu %d is a button", ErrPlanMenuInvalid, id)
-		}
-		if scope != "tenant" {
-			return fmt.Errorf("%w: menu %d is not tenant-selectable", ErrPlanMenuInvalid, id)
 		}
 		found[id] = struct{}{}
 	}

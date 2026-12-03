@@ -7,6 +7,8 @@ export interface PlatformTenant {
   status: number;
   remark?: string;
   slug?: string;
+  /** Every custom host bound to the tenant; the primary slug is separate. */
+  domains?: string[];
   createdAt?: string;
   purgeAfter?: string | null;
   purgeStatus?: string;
@@ -14,6 +16,8 @@ export interface PlatformTenant {
   planId?: number;
   planName?: string;
   subscriptionStatus?: string;
+  /** Plan term end (subscription ended_at, or trial_ends_at fallback). */
+  expiresAt?: string | null;
   trialEndsAt?: string | null;
   /** Seat usage vs the plan's cap; a 0 limit means the plan does not cap seats. */
   seatsUsed?: number;
@@ -29,6 +33,7 @@ export interface PlatformTenantPage {
 
 export interface TenantListQuery {
   keyword?: string;
+  status?: number;
   page?: number;
   pageSize?: number;
 }
@@ -74,21 +79,39 @@ export interface ImpersonationToken {
 export const listTenants = (params?: TenantListQuery) =>
   apiGet<PlatformTenantPage>("/platform/tenants", { params });
 
+export interface CreateTenantResult {
+  tenant: PlatformTenant;
+  inviteToken: string;
+}
+
 export const createTenant = (data: {
   code: string;
   name: string;
   slug?: string;
   remark?: string;
   planId: number;
-  /** Opens the subscription as a 14-day trial instead of active. */
-  trial?: boolean;
-}) => apiPost<PlatformTenant>("/platform/tenants", data);
+  expiresAt: string;
+  status?: number;
+  adminEmail: string;
+}) => apiPost<CreateTenantResult>("/platform/tenants", data);
 
-export const updateTenant = (id: number, data: { name: string; remark?: string }) =>
-  apiPut<PlatformTenant>(`/platform/tenants/${id}`, data);
+export const updateTenant = (
+  id: number,
+  data: {
+    name: string;
+    remark?: string;
+    slug?: string;
+    planId: number;
+    expiresAt: string;
+    status?: number;
+  },
+) => apiPut<PlatformTenant>(`/platform/tenants/${id}`, data);
 
 export const updateTenantStatus = (id: number, status: number) =>
-  apiPut<{ success: boolean }>(`/platform/tenants/${id}/status`, { status });
+  apiPut<{ success: boolean; purgeCancelled?: boolean }>(
+    `/platform/tenants/${id}/status`,
+    { status },
+  );
 
 export const listPlans = (params?: { keyword?: string }) =>
   apiGet<PlatformPlan[]>("/platform/plans", { params });

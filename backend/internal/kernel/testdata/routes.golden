@@ -15,7 +15,7 @@
 #            同步前期已删代码残留的三条路由：GET /api/platform/tenants/:id/invoices、
 #            GET /api/platform/invoices、POST /api/billing/webhook/:provider。
 # 2026-11-23: 可观测性。GET /api/metrics（public，metrics.enabled 关闭时 404），公开路由 +1。
-#            成员管理页 system_member 挂在平台管理下，权限按钮独立成群（路由本身未变）。
+#            成员管理页 system_member 挂在组织权限下，权限按钮独立成群（路由本身未变）。
 # 2026-11-23: P1 自助闭环。自助注册 signup-status/register（public，限流 5/min）、
 #            邀请预览与接受（预览 public）、租户成员与邀请 6 条（system:member:*）、
 #            平台人员 3 条（auth=platform，不产生按钮）。

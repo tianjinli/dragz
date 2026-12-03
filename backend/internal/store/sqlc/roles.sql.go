@@ -25,7 +25,7 @@ func (q *Queries) CountMenuChildren(ctx context.Context, parentID uint64) (int64
 const createMenu = `-- name: CreateMenu :one
 INSERT INTO sys_menu
   (parent_id, type, name, code, route_name, route_path, component, redirect, icon,
-   method, path, managed, sort, status, created_by, updated_by, scope)
+   method, path, managed, sort, status, created_by, updated_by, visible)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0, $12, $13, $14, $14, $15)
 RETURNING id
 `
@@ -45,7 +45,7 @@ type CreateMenuParams struct {
 	Sort      int32  `json:"sort"`
 	Status    int16  `json:"status"`
 	CreatedBy uint64 `json:"created_by"`
-	Scope     string `json:"scope"`
+	Visible   bool   `json:"visible"`
 }
 
 // managed is hardcoded: anything the admin UI creates is a normal row. Only the
@@ -66,7 +66,7 @@ func (q *Queries) CreateMenu(ctx context.Context, arg CreateMenuParams) (int64, 
 		arg.Sort,
 		arg.Status,
 		arg.CreatedBy,
-		arg.Scope,
+		arg.Visible,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -250,7 +250,7 @@ func (q *Queries) ListCasbinPolicies(ctx context.Context) ([]ListCasbinPoliciesR
 
 const listMenuResources = `-- name: ListMenuResources :many
 SELECT id, parent_id, type, name, code, route_name,
-  route_path, component, redirect, icon, method, path, managed, sort, status, created_at, scope
+  route_path, component, redirect, icon, method, path, managed, sort, status, created_at, visible
 FROM sys_menu
 WHERE deleted_at IS NULL
 ORDER BY sort, id
@@ -273,7 +273,7 @@ type ListMenuResourcesRow struct {
 	Sort      int32     `json:"sort"`
 	Status    int16     `json:"status"`
 	CreatedAt time.Time `json:"created_at"`
-	Scope     string    `json:"scope"`
+	Visible   bool      `json:"visible"`
 }
 
 func (q *Queries) ListMenuResources(ctx context.Context) ([]ListMenuResourcesRow, error) {
@@ -302,7 +302,7 @@ func (q *Queries) ListMenuResources(ctx context.Context) ([]ListMenuResourcesRow
 			&i.Sort,
 			&i.Status,
 			&i.CreatedAt,
-			&i.Scope,
+			&i.Visible,
 		); err != nil {
 			return nil, err
 		}
@@ -493,7 +493,7 @@ UPDATE sys_menu SET parent_id = $1, type = $2, name = $3,
   code = $4, route_name = $5, route_path = $6, component = $7, redirect = $8, icon = $9,
   method = $10, path = $11,
   sort = $12, status = $13,
-  updated_by = $14, scope = $16
+  updated_by = $14, visible = $16
 WHERE id = $15 AND deleted_at IS NULL
 `
 
@@ -513,7 +513,7 @@ type UpdateMenuParams struct {
 	Status    int16  `json:"status"`
 	UpdatedBy uint64 `json:"updated_by"`
 	ID        int64  `json:"id"`
-	Scope     string `json:"scope"`
+	Visible   bool   `json:"visible"`
 }
 
 func (q *Queries) UpdateMenu(ctx context.Context, arg UpdateMenuParams) (int64, error) {
@@ -533,7 +533,7 @@ func (q *Queries) UpdateMenu(ctx context.Context, arg UpdateMenuParams) (int64, 
 		arg.Status,
 		arg.UpdatedBy,
 		arg.ID,
-		arg.Scope,
+		arg.Visible,
 	)
 	if err != nil {
 		return 0, err

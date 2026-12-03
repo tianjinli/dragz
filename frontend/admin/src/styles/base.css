@@ -513,6 +513,30 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
   border-inline-start: 0 !important;
 }
 
+/* Online-users token drawer: fill the panel and scroll inside the table body
+   (under a fixed header), never on the drawer body — otherwise rows paint
+   through the sticky thead while the outer scrollbar moves.
+   Ant puts Drawer className on .ant-drawer-content itself. */
+.token-list-drawer.ant-drawer-content,
+.token-list-drawer .ant-drawer-content {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.token-list-drawer .ant-drawer-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.token-list-drawer .list-table-main-wrapper {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+}
+
 .list-page-table .ant-table-header.ant-table-sticky-holder {
   z-index: 3;
   background: var(--surface-soft);

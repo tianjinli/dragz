@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"net"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -105,14 +106,61 @@ func SlugRejection(slug string) string {
 	}
 }
 
-// ValidDomainHost reports whether host is a normalized hostname we can store.
-func ValidDomainHost(host string) bool {
-	host = NormalizeHost(host)
-	if host == "" || len(host) > 255 || strings.Contains(host, "..") {
+// splitDomainEntry splits a console domain value in the `$1[:$2]` shape.
+// IPv6 with a port is written as "[::1]:5280"; a bare IPv6 has no brackets.
+func splitDomainEntry(value string) (host, port string) {
+	value = strings.TrimSpace(value)
+	if strings.HasPrefix(value, "[") {
+		if parsed, p, err := net.SplitHostPort(value); err == nil {
+			return parsed, p
+		}
+		if strings.HasSuffix(value, "]") {
+			return strings.TrimSuffix(strings.TrimPrefix(value, "["), "]"), ""
+		}
+		return value, ""
+	}
+	if strings.Count(value, ":") == 1 {
+		parts := strings.SplitN(value, ":", 2)
+		if parts[1] != "" {
+			return parts[0], parts[1]
+		}
+	}
+	return value, ""
+}
+
+// NormalizeDomainEntry lowercases a `$1[:$2]` entry and canonicalises its
+// port. Unlike NormalizeHost, it keeps the port so the console can show the
+// same value the operator entered.
+func NormalizeDomainEntry(value string) string {
+	host, port := splitDomainEntry(value)
+	host = strings.ToLower(strings.TrimSpace(host))
+	host = strings.TrimRight(host, ".")
+	port = strings.TrimSpace(port)
+	if port != "" && strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if port != "" {
+		return host + ":" + port
+	}
+	return host
+}
+
+// ValidDomainHost reports whether value is a storable `$1[:$2]` entry: an
+// IPv4/IPv6 address, a domain, or a subdomain, with an optional port.
+func ValidDomainHost(value string) bool {
+	entry := NormalizeDomainEntry(value)
+	host, port := splitDomainEntry(entry)
+	if host == "" || len(host) > 253 || strings.Contains(host, "..") {
 		return false
 	}
+	if port != "" {
+		number, err := strconv.Atoi(port)
+		if err != nil || number < 1 || number > 65535 {
+			return false
+		}
+	}
 	if net.ParseIP(host) != nil {
-		return false
+		return true
 	}
 	return domainHostPattern.MatchString(host)
 }
@@ -139,7 +187,9 @@ func (r *TenantRepository) ResolveByHost(ctx context.Context, host string) (uint
 SELECT t.id, t.slug, t.name
 FROM sys_tenant_domain d
 INNER JOIN sys_tenant t ON t.id = d.tenant_id
-WHERE d.host = $1 AND d.verified_at IS NOT NULL AND t.deleted_at IS NULL`, host)
+WHERE (d.host = $1 OR d.host LIKE $1 || ':%'
+       OR d.host = '[' || $1 || ']' OR d.host LIKE '[' || $1 || ']:%')
+  AND d.verified_at IS NOT NULL AND t.deleted_at IS NULL`, host)
 		matched, scanErr := scanResolvedTenant(row)
 		if scanErr == nil {
 			id, slug, name, found = matched.id, matched.slug, matched.name, true
@@ -259,7 +309,7 @@ ORDER BY id`, tenantID)
 // AddDomain stores an unverified host. A missing tenant is ErrNotFound.
 // A host already bound to any tenant is ErrDuplicateEntry.
 func (r *TenantRepository) AddDomain(ctx context.Context, tenantID uint64, host string) (TenantDomain, error) {
-	host = NormalizeHost(host)
+	host = NormalizeDomainEntry(host)
 	var item TenantDomain
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		exists, err := tenantExists(ctx, tx, tenantID)

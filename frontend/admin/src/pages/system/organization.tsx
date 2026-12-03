@@ -27,6 +27,11 @@ const sort = (): FieldConfig => ({
   numeric: true,
   type: "number",
 });
+const visible = (): FieldConfig => ({
+  key: "visible",
+  label: i18n.t("common.visible"),
+  type: "switch",
+});
 /** Created-at columns use the configured `system.dateTimeFormat`. */
 const createdAtColumn = (): ColumnConfig => ({
   title: i18n.t("common.createdAt"),
@@ -90,6 +95,14 @@ interface ResourceConfig {
   defaultValues?: Record<string, unknown>;
   endpoint: string;
   fields: FieldConfig[];
+  mapRecordValues?: (
+    values: Record<string, unknown>,
+    record: ResourceRecord,
+  ) => Record<string, unknown>;
+  mapSubmitValues?: (
+    values: Record<string, unknown>,
+    editing: ResourceRecord | null,
+  ) => Record<string, unknown>;
   options?: ResourceOptions;
   title: string;
 }
@@ -101,10 +114,17 @@ interface ResourceConfig {
  */
 function resource(config: () => ResourceConfig) {
   return function ResourcePage() {
-    const { code, columns, defaultValues, endpoint, fields, options, title } = useMemo(
-      config,
-      [config, i18n.language],
-    );
+    const {
+      code,
+      columns,
+      defaultValues,
+      endpoint,
+      fields,
+      mapRecordValues,
+      mapSubmitValues,
+      options,
+      title,
+    } = useMemo(config, [config, i18n.language]);
     const createCode = options?.manage ? `${code}:manage` : `${code}:create`;
     const updateCode = options?.manage ? `${code}:manage` : `${code}:update`;
     const deleteCode = options?.manage ? `${code}:manage` : `${code}:delete`;
@@ -119,6 +139,8 @@ function resource(config: () => ResourceConfig) {
         endpoint={endpoint}
         extraSearchFilters={options?.extraSearchFilters}
         fields={fields}
+        mapRecordValues={mapRecordValues}
+        mapSubmitValues={mapSubmitValues}
         paged={options?.paged}
         rowActions={options?.rowActions}
         searchMode={options?.searchMode}
@@ -290,29 +312,6 @@ const menuTypeLabels = (): Record<string, string> => ({
   page: i18n.t("system.org.menuType.page"),
   button: i18n.t("system.org.menuType.button"),
 });
-const menuScopeLabels = (): Record<string, string> => ({
-  inherit: i18n.t("system.org.menuScopeOptions.inherit"),
-  tenant: i18n.t("system.org.menuScopeOptions.tenant"),
-  platform: i18n.t("system.org.menuScopeOptions.platform"),
-});
-/** The API stores a concrete scope; an inherit display value is resolved from the parent chain. */
-function concreteMenuScope(menus: ResourceRecord[], menuId: unknown): string {
-  let current = menus.find((menu) => Number(menu.id) === Number(menuId));
-  const seen = new Set<number>();
-  while (
-    current &&
-    String(current.scope || "") === "inherit" &&
-    !seen.has(Number(current.id))
-  ) {
-    seen.add(Number(current.id));
-    current = menus.find(
-      (menu) => Number(menu.id) === Number(current?.parentId || 0),
-    );
-  }
-  return String(current?.scope || "platform") === "tenant"
-    ? "tenant"
-    : "platform";
-}
 /** The keyword box on the menu list searches names only (not permission codes). */
 const MENU_SEARCH_KEYS = ["name"] as const;
 /**
@@ -376,6 +375,7 @@ const menuParentField = (): FieldConfig => ({
   key: "parentId",
   label: i18n.t("system.org.parentMenu"),
   type: "tree-select",
+  treeDefaultExpandAll: false,
   optionLoader: async ({ editing }) => {
     const menus = await listMenusApi();
     const excluded = new Set<number>(
@@ -415,32 +415,6 @@ const menuTypeField = (): FieldConfig => ({
     }));
   },
 });
-const menuScopeField = (): FieldConfig => ({
-  key: "scope",
-  label: i18n.t("system.org.menuScope"),
-  hint: i18n.t("system.org.menuScopeHint"),
-  required: true,
-  type: "select",
-  selectAsDropdown: true,
-  dependencies: ["type"],
-  optionDependencies: ["parentId", "type"],
-  optionLoader: async ({ values }) => {
-    const menus = await listMenusApi();
-    const labels = menuScopeLabels();
-    const parentScope = concreteMenuScope(menus, values.parentId);
-    return [
-      {
-        value: "inherit",
-        label: `${labels.inherit}（${labels[parentScope]}）`,
-      },
-      { value: "tenant", label: labels.tenant },
-      { value: "platform", label: labels.platform },
-    ];
-  },
-  // A directory groups routes; it has no plan meaning of its own and always
-  // inherits, so the selector is deliberately absent for that type.
-  visibleWhen: (getFieldValue) => getFieldValue("type") !== "directory",
-});
 // Route-shaped fields only make sense for directories and pages.
 const routeOnly = (getFieldValue: (name: string) => unknown) =>
   getFieldValue("type") !== "button";
@@ -451,7 +425,7 @@ export const MenuPage = resource(() => ({
   title: i18n.t("system.org.menu"),
   endpoint: "/system/menus",
   code: "system:menu",
-  defaultValues: { scope: "inherit" },
+  defaultValues: { visible: true },
   columns: [
     {
       title: i18n.t("system.org.menuName"),
@@ -499,11 +473,17 @@ export const MenuPage = resource(() => ({
     },
     { title: i18n.t("common.sort"), dataIndex: "sort", width: 80 },
     { title: i18n.t("common.status"), dataIndex: "status", width: 100 },
+    {
+      title: i18n.t("common.visible"),
+      dataIndex: "visible",
+      width: 120,
+      render: (value) =>
+        value ? i18n.t("common.enabled") : i18n.t("common.hidden"),
+    },
   ],
   fields: [
     menuParentField(),
     menuTypeField(),
-    menuScopeField(),
     { key: "name", label: i18n.t("system.org.menuName"), required: true },
     {
       key: "code",
@@ -555,6 +535,7 @@ export const MenuPage = resource(() => ({
     },
     sort(),
     status(),
+    visible(),
   ],
   options: {
     deleteDisabled: isManagedButton,

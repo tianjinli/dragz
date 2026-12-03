@@ -12,6 +12,7 @@ import (
 	"dragz-admin/backend/internal/pkg/ctxkey"
 	apierrors "dragz-admin/backend/internal/pkg/errors"
 	"dragz-admin/backend/internal/store"
+	"dragz-admin/backend/internal/validation"
 )
 
 func requirePlatform(appCtx *app.Context, next http.HandlerFunc) http.HandlerFunc {
@@ -41,13 +42,22 @@ type createPlatformTenantRequest struct {
 	// PlanID is required: an operator that picks no plan would get whichever
 	// plan happens to sort first, which is not a decision they made.
 	PlanID uint64 `json:"planId"`
-	// Trial opens the subscription in the 14-day trial state instead of active.
-	Trial bool `json:"trial"`
+	// ExpiresAt is required: scheme 1 uses a concrete plan end instead of a
+	// trial switch. RFC3339 / date-time from the console DatePicker.
+	ExpiresAt time.Time `json:"expiresAt"`
+	// Status 0/1; nil means enabled.
+	Status *int16 `json:"status"`
+	// AdminEmail seeds the initial tenant-admin invite (required).
+	AdminEmail string `json:"adminEmail"`
 }
 
 type updatePlatformTenantRequest struct {
-	Name   string `json:"name"`
-	Remark string `json:"remark"`
+	Name      string    `json:"name"`
+	Slug      string    `json:"slug"`
+	Remark    string    `json:"remark"`
+	PlanID    uint64    `json:"planId"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	Status    *int16    `json:"status"`
 }
 
 type platformStatusRequest struct {
@@ -64,6 +74,18 @@ type platformImpersonateRequest struct {
 	Hours  int    `json:"hours"`
 }
 
+// parseStatusFilter reads the ?status= query value. Unlike queryInt (which is
+// meant for page/pageSize and rejects 0), status=0 is the "disabled" filter and
+// must be honoured; only 0 and 1 are valid, anything else means no filter.
+func parseStatusFilter(raw string) *int16 {
+	parsed, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 16)
+	if err != nil || (parsed != 0 && parsed != 1) {
+		return nil
+	}
+	value := int16(parsed)
+	return &value
+}
+
 func listPlatformTenantsHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if ctx.Tenants == nil {
@@ -72,7 +94,8 @@ func listPlatformTenantsHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		query := r.URL.Query()
 		page, pageSize := queryInt(query.Get("page"), 1), queryInt(query.Get("pageSize"), 20)
-		items, err := ctx.Tenants.ListPlatformTenants(r.Context(), query.Get("keyword"), page, pageSize)
+		statusFilter := parseStatusFilter(query.Get("status"))
+		items, err := ctx.Tenants.ListPlatformTenants(r.Context(), query.Get("keyword"), statusFilter, page, pageSize)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
@@ -91,7 +114,7 @@ func createPlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
 		req.Name = strings.TrimSpace(req.Name)
 		req.Remark = strings.TrimSpace(req.Remark)
 		if !validTenantCode(req.Code) || req.Name == "" || utf8.RuneCountInString(req.Name) > 128 ||
-			utf8.RuneCountInString(req.Remark) > 500 || req.PlanID == 0 {
+			utf8.RuneCountInString(req.Remark) > 500 || req.PlanID == 0 || req.ExpiresAt.IsZero() {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
 			return
 		}
@@ -102,22 +125,59 @@ func createPlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, message)
 			return
 		}
+		status := int16(1)
+		if req.Status != nil {
+			if *req.Status != 0 && *req.Status != 1 {
+				fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
+				return
+			}
+			status = *req.Status
+		}
 		if ctx.Tenants == nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
-		item, err := ctx.Tenants.CreatePlatformTenant(r.Context(), store.CreatePlatformTenantInput{
+		req.AdminEmail = strings.TrimSpace(req.AdminEmail)
+		if req.AdminEmail == "" {
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.email_required")
+			return
+		}
+		if err := validation.ValidateEmail(req.AdminEmail); err != nil {
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.email_invalid")
+			return
+		}
+		invitedBy, _ := currentUserID(r.Context())
+		result, err := ctx.Tenants.CreatePlatformTenant(r.Context(), store.CreatePlatformTenantInput{
 			Code: req.Code, Name: req.Name, Slug: slug, Remark: req.Remark,
-			PlanID: req.PlanID, Trial: req.Trial,
+			PlanID: req.PlanID, ExpiresAt: req.ExpiresAt, Status: status,
+			AdminEmail: req.AdminEmail, InvitedBy: invitedBy,
 		})
-		if errors.Is(err, store.ErrNotFound) {
+		switch {
+		case errors.Is(err, store.ErrAlreadyMember):
+			fail(w, r, http.StatusConflict, apierrors.CodeConflict, "errors.already_member")
+			return
+		case errors.Is(err, store.ErrInviteEmailRequired):
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.email_required")
+			return
+		case errors.Is(err, store.ErrNotFound):
 			fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.plan_not_found")
 			return
 		}
 		if writeTenantMutationError(w, r, err) {
 			return
 		}
-		ok(w, r, item)
+		if result.InviteToken != "" {
+			invite := store.Invite{
+				TenantID: result.Tenant.ID, TenantName: result.Tenant.Name,
+				Email: req.AdminEmail,
+			}
+			// Reload invite id for delivery bookkeeping when possible.
+			if full, err := ctx.Tenants.InviteByToken(r.Context(), result.InviteToken); err == nil {
+				invite = full
+			}
+			deliverInvite(ctx, r.Context(), invite, result.InviteToken, invitedBy)
+		}
+		ok(w, r, result)
 	}
 }
 
@@ -134,17 +194,40 @@ func updatePlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		req.Name = strings.TrimSpace(req.Name)
 		req.Remark = strings.TrimSpace(req.Remark)
-		if req.Name == "" || utf8.RuneCountInString(req.Name) > 128 || utf8.RuneCountInString(req.Remark) > 500 {
+		if req.Name == "" || utf8.RuneCountInString(req.Name) > 128 || utf8.RuneCountInString(req.Remark) > 500 ||
+			req.PlanID == 0 || req.ExpiresAt.IsZero() {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
 			return
+		}
+		slug := strings.ToLower(strings.TrimSpace(req.Slug))
+		if slug != "" {
+			if message := slugErrorKey(slug); message != "" {
+				fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, message)
+				return
+			}
+		}
+		status := int16(1)
+		if req.Status != nil {
+			if *req.Status != 0 && *req.Status != 1 {
+				fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
+				return
+			}
+			status = *req.Status
 		}
 		if ctx.Tenants == nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
-		item, err := ctx.Tenants.UpdatePlatformTenant(r.Context(), id, req.Name, req.Remark)
+		item, err := ctx.Tenants.UpdatePlatformTenant(r.Context(), id, store.UpdatePlatformTenantInput{
+			Name: req.Name, Slug: slug, Remark: req.Remark,
+			PlanID: req.PlanID, ExpiresAt: req.ExpiresAt, Status: status,
+		})
 		if errors.Is(err, store.ErrNotFound) {
 			fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.tenant_not_found")
+			return
+		}
+		if errors.Is(err, store.ErrDuplicateEntry) {
+			fail(w, r, http.StatusConflict, apierrors.CodeDuplicate, "errors.slug_taken")
 			return
 		}
 		if err != nil {
@@ -174,7 +257,7 @@ func updatePlatformTenantStatusHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
-		err := ctx.Tenants.UpdatePlatformTenantStatus(r.Context(), id, req.Status)
+		purgeCancelled, err := ctx.Tenants.UpdatePlatformTenantStatus(r.Context(), id, req.Status)
 		if errors.Is(err, store.ErrNotFound) {
 			fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.tenant_not_found")
 			return
@@ -183,7 +266,7 @@ func updatePlatformTenantStatusHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
-		ok(w, r, map[string]bool{"success": true})
+		ok(w, r, map[string]bool{"success": true, "purgeCancelled": purgeCancelled})
 	}
 }
 
@@ -322,7 +405,7 @@ type planWriteBody struct {
 	// pointer leaves the stored entitlement alone; 0 means "not limited".
 	Seats        *uint64 `json:"seats"`
 	StorageBytes *uint64 `json:"storageBytes"`
-	// Menus is the plan's menu binding: directories and pages only.
+	// Menus is the plan's menu binding: any live menu row, buttons included.
 	Menus *[]uint64 `json:"menus"`
 	// Quotas is the advanced area: extra quota.* keys.
 	Quotas *[]planEntitlementBody `json:"quotas"`
@@ -510,8 +593,8 @@ func normalizePlanWrite(body planWriteBody, creating bool) (store.PlanWrite, boo
 }
 
 // normalizePlanMenus dedupes the submitted menu ids and caps the list. Whether
-// each id is a live, non-platform, non-button menu is decided in the store,
-// where the same transaction writes the binding.
+// each id is a live menu is decided in the store, where the same transaction
+// writes the binding.
 func normalizePlanMenus(ids []uint64) ([]uint64, bool) {
 	if len(ids) > 500 {
 		return nil, false

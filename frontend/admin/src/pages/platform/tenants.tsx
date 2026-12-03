@@ -1,58 +1,44 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Alert,
   Button,
   Card,
+  DatePicker,
+  Dropdown,
   Form,
   Input,
-  InputNumber,
   Modal,
-  Popconfirm,
   Select,
   Space,
   Switch,
-  Table,
   Tag,
   Tooltip,
-  Typography,
   message,
 } from "antd";
-import {
-  CreditCard,
-  Download,
-  Globe,
-  KeyRound,
-  Pencil,
-  Plus,
-  Search,
-  TimerReset,
-  Undo2,
-} from "lucide-react";
+import dayjs, { type Dayjs } from "dayjs";
+import { CalendarRange, Pencil, Plus, RotateCcw, Search, TimerReset, Undo2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   addTenantDomain,
   cancelTenantPurge,
   createTenant,
-  exportTenant,
-  impersonateTenant,
   listPlans,
   listTenantDomains,
   listTenants,
   removeTenantDomain,
   scheduleTenantPurge,
   updateTenant,
-  updateTenantSlug,
   updateTenantStatus,
-  updateTenantSubscription,
-  verifyTenantDomain,
   type PlatformPlan,
   type PlatformTenant,
   type TenantDomain,
 } from "@/api/platform";
 import { FormDrawer } from "@/components/FormDrawer";
 import { formFieldTooltip, ValidatedFormItem } from "@/components/FormItemLabel";
+import { InviteIssuedModal } from "@/components/InviteIssuedModal";
 import { ListPagePanel } from "@/components/ListPagePanel";
+import { NameTags } from "@/components/NameTags";
 import { Page } from "@/components/Page";
+import { STATUS_OPTIONS } from "@/components/ResourceCrudPage";
 import { TableActionGroup, actionColumnWidth } from "@/components/TableActionGroup";
 import { TablePanel } from "@/components/TablePanel";
 import { useAccessStore } from "@/stores/access";
@@ -60,35 +46,23 @@ import { normalizeListColumns } from "@/utils/table-columns";
 import { formatDateTime } from "@/utils/format-time";
 import { SuperAdminDenied } from "./super-admin";
 
-interface CreateValues {
-  code: string;
+interface TenantFormValues {
+  /** Create-only: the code cannot be changed once the tenant exists. */
+  code?: string;
   name: string;
-  remark?: string;
   planId: number;
-  trial?: boolean;
-}
-
-interface EditValues {
-  name: string;
+  expiresAt: Dayjs;
+  /** `$1[:$2]` entries: IP / domain / subdomain with optional port. */
+  domains: string[];
+  status: number;
   remark?: string;
-}
-
-interface SubscriptionValues {
-  planId: number;
-  status: string;
-}
-
-interface ImpersonateValues {
-  hours: number;
-  reason: string;
-}
-
-interface PurgeValues {
-  days: number;
+  /** Create-only bootstrap invite (required email). */
+  adminEmail: string;
 }
 
 interface TenantQuery {
   keyword: string;
+  status?: number;
   page: number;
   pageSize: number;
 }
@@ -96,6 +70,133 @@ interface TenantQuery {
 const CODE_PATTERN = /^[A-Za-z0-9_-]+$/;
 const SLUG_PATTERN = /^[a-z][a-z0-9-]{1,62}$/;
 const RESERVED_SLUGS = new Set(["www", "api", "admin", "app", "static"]);
+const HOST_LABEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const PURGE_DAYS = 30;
+
+/** The built-in tenant is never purged and its status switch stays locked. */
+function isDefaultTenant(row: PlatformTenant) {
+  return row.id === 1 || row.code === "default";
+}
+
+/** Split `$1[:$2]`; IPv6 with a port must be written as `[::1]:5280`. */
+function splitDomainEntry(value: string) {
+  let host = value;
+  let port = "";
+  if (host.startsWith("[")) {
+    const matched = /^\[([^\]]+)\](?::(\d+))?$/.exec(host);
+    if (matched) {
+      host = matched[1];
+      port = matched[2] ?? "";
+    }
+  } else if ((host.match(/:/g) ?? []).length === 1) {
+    const [part, maybePort] = host.split(":");
+    if (maybePort !== "") {
+      host = part;
+      port = maybePort;
+    }
+  }
+  return { host, port };
+}
+
+/** Canonical form sent to the backend: lowercase host, port kept, IPv6 bracketed with port. */
+function normalizeDomainEntry(raw: string) {
+  const value = raw.trim().toLowerCase().replace(/\.+$/, "");
+  if (!value) return "";
+  const { host, port } = splitDomainEntry(value);
+  const canonicalHost = port && host.includes(":") ? `[${host}]` : host;
+  return port ? `${canonicalHost}:${port}` : canonicalHost;
+}
+
+function isValidIPv6(host: string) {
+  try {
+    return new URL(`http://[${host}]/`).hostname === `[${host}]`;
+  } catch {
+    return false;
+  }
+}
+
+function isValidDomainHost(host: string) {
+  if (host.includes(":")) return isValidIPv6(host);
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
+    return host.split(".").every((part) => Number(part) <= 255);
+  }
+  if (host.length > 253) return false;
+  return host.split(".").every((label) => HOST_LABEL_PATTERN.test(label));
+}
+
+function isValidDomainEntry(value: string) {
+  const entry = normalizeDomainEntry(value);
+  if (!entry) return false;
+  const { host, port } = splitDomainEntry(entry);
+  if (port) {
+    const number = Number(port);
+    if (!Number.isInteger(number) || number < 1 || number > 65535) return false;
+  }
+  return isValidDomainHost(host);
+}
+
+function slugFromDomainEntry(entry: string) {
+  const label = splitDomainEntry(entry).host.split(".")[0];
+  return SLUG_PATTERN.test(label) && !RESERVED_SLUGS.has(label) ? label : "";
+}
+
+function normalizeDomains(
+  values: string[] | undefined,
+  deriveSlugFromHost: boolean,
+) {
+  const entries = (values ?? [])
+    .map((value) => normalizeDomainEntry(value))
+    .filter(Boolean);
+  const first = entries[0] ?? "";
+  const firstIsSlug = SLUG_PATTERN.test(first) && !RESERVED_SLUGS.has(first);
+  // On create, a host in the first slot also seeds the slug from its first
+  // label. On edit it must not: removing the slug tag while leaving e.g.
+  // "baidu.com" would otherwise re-derive "baidu" and undo the deletion.
+  const derived = deriveSlugFromHost ? slugFromDomainEntry(first) : "";
+  return {
+    primary: firstIsSlug ? first : derived,
+    extras: firstIsSlug ? entries.slice(1) : entries,
+  };
+}
+
+/** Built-in subscription terms for the expiry field's preset menu. */
+const EXPIRY_PRESETS = [
+  {
+    key: "trial",
+    label: "platform.expiryPresetTrial",
+    resolve: () => dayjs().add(7, "day").startOf("day"),
+  },
+  {
+    key: "month",
+    label: "platform.expiryPresetMonth",
+    resolve: () => dayjs().add(1, "month").startOf("day"),
+  },
+  {
+    key: "quarter",
+    label: "platform.expiryPresetQuarter",
+    resolve: () => dayjs().add(3, "month").startOf("day"),
+  },
+  {
+    key: "year",
+    label: "platform.expiryPresetYear",
+    resolve: () => dayjs().add(12, "month").startOf("day"),
+  },
+  {
+    key: "twoYear",
+    label: "platform.expiryPresetTwoYear",
+    resolve: () => dayjs().add(24, "month").startOf("day"),
+  },
+  {
+    key: "lifetime",
+    label: "platform.expiryPresetLifetime",
+    resolve: () => dayjs("2999-12-31").startOf("day"),
+  },
+] as const;
+
+/** Date-only picker: always persist local midnight, never the previous UTC day. */
+function expiryIso(value: Dayjs | undefined): string {
+  return (value?.isValid() ? value : dayjs()).startOf("day").format("YYYY-MM-DDTHH:mm:ssZ");
+}
 
 export function PlatformTenantsPage() {
   const isSuperAdmin = useAccessStore((state) => !!state.userInfo?.isSuperAdmin);
@@ -110,30 +211,26 @@ function TenantConsole() {
   const [total, setTotal] = useState(0);
   const [query, setQuery] = useState<TenantQuery>({ keyword: "", page: 1, pageSize: 20 });
   const [keywordDraft, setKeywordDraft] = useState("");
+  const [statusDraft, setStatusDraft] = useState<number>();
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<string>();
   const [createOpen, setCreateOpen] = useState(false);
+  const [issuedToken, setIssuedToken] = useState<string>();
   const [editing, setEditing] = useState<PlatformTenant>();
-  const [subscriptionTarget, setSubscriptionTarget] = useState<PlatformTenant>();
-  const [impersonateTarget, setImpersonateTarget] = useState<PlatformTenant>();
-  const [purgeTarget, setPurgeTarget] = useState<PlatformTenant>();
-  const [domainTarget, setDomainTarget] = useState<PlatformTenant>();
-  const [domains, setDomains] = useState<TenantDomain[]>([]);
-  const [domainLoading, setDomainLoading] = useState(false);
-  const [hostDraft, setHostDraft] = useState("");
-  const [accessToken, setAccessToken] = useState<string>();
-  const [createForm] = Form.useForm<CreateValues>();
-  const [editForm] = Form.useForm<EditValues>();
-  const [subscriptionForm] = Form.useForm<SubscriptionValues>();
-  const [impersonateForm] = Form.useForm<ImpersonateValues>();
-  const [purgeForm] = Form.useForm<PurgeValues>();
-  const [slugForm] = Form.useForm<{ slug: string }>();
+  const [editingDomains, setEditingDomains] = useState<TenantDomain[]>([]);
+  const [createForm] = Form.useForm<TenantFormValues>();
+  const [editForm] = Form.useForm<TenantFormValues>();
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const page = await listTenants(query);
+      const page = await listTenants({
+        keyword: query.keyword,
+        status: query.status,
+        page: query.page,
+        pageSize: query.pageSize,
+      });
       setItems(page.items ?? []);
       setTotal(page.total ?? 0);
     } catch {
@@ -160,264 +257,153 @@ function TenantConsole() {
     void loadPlans();
   }, [loadPlans]);
 
-  /** Creating a tenant binds a plan; a disabled plan cannot be picked for it. */
   const assignablePlans = useMemo(
     () => plans.filter((plan) => plan.status === 1),
     [plans],
   );
 
+  const planOptions = useMemo(
+    () =>
+      (editing ? plans : assignablePlans).map((plan) => ({
+        label: `${plan.name} (${plan.code})`,
+        value: plan.id,
+        disabled: plan.status !== 1,
+      })),
+    [assignablePlans, editing, plans],
+  );
+
   const applySearch = () => {
-    setQuery((previous) => ({ ...previous, keyword: keywordDraft.trim(), page: 1 }));
+    setQuery((previous) => ({
+      ...previous,
+      keyword: keywordDraft.trim(),
+      status: statusDraft,
+      page: 1,
+    }));
   };
 
-  const subscriptionTag = (status?: string) => {
-    switch (status) {
-      case "active":
-        return <Tag color="success">{t("platform.statusActive")}</Tag>;
-      case "trial":
-        return <Tag color="processing">{t("platform.statusTrial")}</Tag>;
-      case "overdue":
-        return <Tag color="warning">{t("platform.statusOverdue")}</Tag>;
-      case "cancelled":
-        return <Tag>{t("platform.statusCancelled")}</Tag>;
-      default:
-        return <Tag>{t("platform.subscriptionNone")}</Tag>;
-    }
-  };
-
-  const toggleStatus = async (row: PlatformTenant, next: boolean) => {
-    const key = `${row.id}:status`;
-    setPending(key);
-    try {
-      await updateTenantStatus(row.id, next ? 1 : 0);
-      void message.success(t("platform.statusUpdated"));
-      await load();
-    } catch {
-      await load();
-    } finally {
-      setPending(undefined);
-    }
+  const resetSearch = () => {
+    setKeywordDraft("");
+    setStatusDraft(undefined);
+    setQuery({ keyword: "", page: 1, pageSize: query.pageSize });
   };
 
   const submitCreate = async () => {
-    let values: CreateValues;
+    let values: TenantFormValues;
     try {
       values = await createForm.validateFields();
     } catch {
       return;
     }
+    const { primary, extras } = normalizeDomains(values.domains, true);
     setSaving(true);
     try {
-      await createTenant({
-        code: values.code.trim(),
+      const created = await createTenant({
+        code: (values.code ?? "").trim(),
         name: values.name.trim(),
         remark: values.remark?.trim() ?? "",
+        slug: primary || undefined,
         planId: values.planId,
-        trial: !!values.trial,
+        expiresAt: expiryIso(values.expiresAt),
+        status: values.status,
+        adminEmail: values.adminEmail.trim(),
       });
+      const tenantId = created.tenant?.id;
+      for (const host of extras) {
+        if (tenantId) await addTenantDomain(tenantId, host);
+      }
       void message.success(t("platform.created"));
       setCreateOpen(false);
+      if (created.inviteToken) setIssuedToken(created.inviteToken);
       await load();
     } catch {
-      /* interceptor surfaces the message */
+      /* interceptor */
     } finally {
       setSaving(false);
     }
   };
 
+  const isPurgePending = (row: PlatformTenant) =>
+    row.purgeStatus === "pending_delete" && !!row.purgeAfter;
+
   const submitEdit = async () => {
     if (!editing) return;
-    let values: EditValues;
+    let values: TenantFormValues;
     try {
       values = await editForm.validateFields();
     } catch {
       return;
     }
+    const { primary, extras } = normalizeDomains(values.domains, false);
+    const enablingClearsPurge = values.status === 1 && isPurgePending(editing);
     setSaving(true);
     try {
       await updateTenant(editing.id, {
         name: values.name.trim(),
         remark: values.remark?.trim() ?? "",
+        slug: primary,
+        planId: values.planId,
+        expiresAt: expiryIso(values.expiresAt),
+        status: values.status,
       });
-      void message.success(t("platform.tenantUpdated"));
+      const existingHosts = new Set(editingDomains.map((domain) => domain.host));
+      for (const domain of editingDomains) {
+        if (!extras.includes(domain.host)) {
+          await removeTenantDomain(editing.id, domain.id);
+        }
+      }
+      for (const host of extras) {
+        if (!existingHosts.has(host)) await addTenantDomain(editing.id, host);
+      }
+      void message.success(
+        enablingClearsPurge
+          ? t("platform.purgeCancelledByEnable")
+          : t("platform.tenantUpdated"),
+      );
       setEditing(undefined);
       await load();
     } catch {
-      /* interceptor surfaces the message */
+      /* interceptor */
     } finally {
       setSaving(false);
     }
   };
 
-  const submitSubscription = async () => {
-    if (!subscriptionTarget) return;
-    let values: SubscriptionValues;
-    try {
-      values = await subscriptionForm.validateFields();
-    } catch {
-      return;
-    }
-    setSaving(true);
-    try {
-      await updateTenantSubscription(subscriptionTarget.id, {
-        planId: values.planId,
-        status: values.status,
-      });
-      void message.success(t("platform.subscriptionUpdated"));
-      setSubscriptionTarget(undefined);
-      await load();
-    } catch {
-      /* interceptor surfaces the message */
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const submitImpersonate = async () => {
-    if (!impersonateTarget) return;
-    let values: ImpersonateValues;
-    try {
-      values = await impersonateForm.validateFields();
-    } catch {
-      return;
-    }
-    setSaving(true);
-    try {
-      const issued = await impersonateTenant(impersonateTarget.id, {
-        reason: values.reason.trim(),
-        hours: values.hours,
-      });
-      setImpersonateTarget(undefined);
-      setAccessToken(issued.accessToken);
-    } catch {
-      /* interceptor surfaces the message */
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const downloadExport = async (row: PlatformTenant) => {
-    const key = `${row.id}:export`;
+  const toggleStatus = async (row: PlatformTenant, status: number) => {
+    if (isDefaultTenant(row)) return;
+    const key = `${row.id}:status`;
     setPending(key);
     try {
-      const snapshot = await exportTenant(row.id);
-      const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `${row.code || row.id}-export.json`;
-      anchor.click();
-      URL.revokeObjectURL(url);
-      void message.success(t("platform.exported"));
-    } catch {
-      /* interceptor surfaces the message */
+      const result = await updateTenantStatus(row.id, status);
+      if (status === 1 && result.purgeCancelled) {
+        void message.success(t("platform.purgeCancelledByEnable"));
+      } else {
+        void message.success(t("platform.statusUpdated"));
+      }
+      await load();
     } finally {
       setPending(undefined);
     }
   };
 
-  const submitPurge = async () => {
-    if (!purgeTarget) return;
-    let values: PurgeValues;
-    try {
-      values = await purgeForm.validateFields();
-    } catch {
-      return;
-    }
-    setSaving(true);
-    try {
-      await scheduleTenantPurge(purgeTarget.id, values.days);
-      void message.success(t("platform.purgeScheduled"));
-      setPurgeTarget(undefined);
-      await load();
-    } catch {
-      /* interceptor surfaces the message */
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const openDomains = async (row: PlatformTenant) => {
-    setDomainTarget(row);
-    setHostDraft("");
-    setDomainLoading(true);
-    try {
-      setDomains(await listTenantDomains(row.id));
-    } catch {
-      setDomains([]);
-    } finally {
-      setDomainLoading(false);
-    }
-  };
-
-  const refreshDomains = async (tenantId: number) => {
-    setDomains(await listTenantDomains(tenantId));
-  };
-
-  const submitSlug = async () => {
-    if (!domainTarget) return;
-    let values: { slug: string };
-    try {
-      values = await slugForm.validateFields();
-    } catch {
-      return;
-    }
-    setSaving(true);
-    try {
-      await updateTenantSlug(domainTarget.id, values.slug.trim());
-      void message.success(t("platform.slugUpdated"));
-      setDomainTarget(undefined);
-      await load();
-    } catch {
-      /* interceptor surfaces the message */
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const submitDomain = async () => {
-    if (!domainTarget) return;
-    const host = hostDraft.trim();
-    if (!host) return;
-    setSaving(true);
-    try {
-      await addTenantDomain(domainTarget.id, host);
-      void message.success(t("platform.domainAdded"));
-      setHostDraft("");
-      await refreshDomains(domainTarget.id);
-    } catch {
-      /* interceptor surfaces the message */
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const markDomainVerified = async (domainId: number) => {
-    if (!domainTarget) return;
-    setSaving(true);
-    try {
-      await verifyTenantDomain(domainTarget.id, domainId);
-      void message.success(t("platform.domainVerified"));
-      await refreshDomains(domainTarget.id);
-    } catch {
-      /* interceptor surfaces the message */
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const deleteDomain = async (domainId: number) => {
-    if (!domainTarget) return;
-    setSaving(true);
-    try {
-      await removeTenantDomain(domainTarget.id, domainId);
-      void message.success(t("platform.domainRemoved"));
-      await refreshDomains(domainTarget.id);
-    } catch {
-      /* interceptor surfaces the message */
-    } finally {
-      setSaving(false);
-    }
+  const confirmSchedulePurge = (row: PlatformTenant) => {
+    if (isDefaultTenant(row) || isPurgePending(row)) return;
+    Modal.confirm({
+      title: t("platform.schedulePurgeFor", { name: row.name }),
+      content: t("platform.schedulePurgeConfirm", { days: PURGE_DAYS }),
+      okText: t("common.confirm"),
+      cancelText: t("common.cancel"),
+      onOk: async () => {
+        const key = `${row.id}:purge`;
+        setPending(key);
+        try {
+          await scheduleTenantPurge(row.id, PURGE_DAYS);
+          void message.success(t("platform.purgeScheduled"));
+          await load();
+        } finally {
+          setPending(undefined);
+        }
+      },
+    });
   };
 
   const confirmCancelPurge = (row: PlatformTenant) => {
@@ -434,6 +420,38 @@ function TenantConsole() {
     });
   };
 
+  const openEdit = async (row: PlatformTenant) => {
+    try {
+      setEditingDomains(await listTenantDomains(row.id));
+    } catch {
+      setEditingDomains([]);
+    }
+    setEditing(row);
+  };
+
+  const createInitial: Partial<TenantFormValues> = {
+    status: 1,
+    planId: assignablePlans[0]?.id,
+    expiresAt: dayjs().add(1, "year").startOf("day"),
+    domains: [],
+  };
+
+  const editInitial: Partial<TenantFormValues> | undefined = editing
+    ? {
+        name: editing.name,
+        planId: editing.planId || assignablePlans[0]?.id,
+        expiresAt: editing.expiresAt
+          ? dayjs(editing.expiresAt).startOf("day")
+          : dayjs().add(1, "year").startOf("day"),
+        domains: [
+          ...(editing.slug ? [editing.slug] : []),
+          ...editingDomains.map((domain) => domain.host),
+        ],
+        status: editing.status,
+        remark: editing.remark ?? "",
+      }
+    : undefined;
+
   return (
     <Page title={t("platform.tenantsTitle")}>
       <Card className="table-card fit-list">
@@ -441,31 +459,46 @@ function TenantConsole() {
           title={t("platform.tenantsList")}
           toolbar={{
             actions: (
-              <Button type="primary" icon={<Plus size={16} />} onClick={() => setCreateOpen(true)}>
-                {t("common.add")}
-              </Button>
+              <Tooltip title={t("common.add")}>
+                <Button
+                  aria-label={t("common.add")}
+                  icon={<Plus size={16} />}
+                  type="primary"
+                  onClick={() => setCreateOpen(true)}
+                />
+              </Tooltip>
             ),
             search: (
               <Space wrap>
                 <Input
                   allowClear
                   placeholder={t("platform.tenantKeywordPlaceholder")}
-                  style={{ width: 240 }}
+                  style={{ width: 200 }}
                   value={keywordDraft}
-                  onChange={(event) => {
-                    setKeywordDraft(event.target.value);
-                    if (event.target.value === "") {
-                      setQuery((previous) => ({ ...previous, keyword: "", page: 1 }));
-                    }
-                  }}
+                  onChange={(event) => setKeywordDraft(event.target.value)}
                   onPressEnter={applySearch}
                 />
-                <Tooltip title={t("common.search")}>
+                <Select
+                  allowClear
+                  options={STATUS_OPTIONS()}
+                  placeholder={t("common.status")}
+                  style={{ width: 120 }}
+                  value={statusDraft}
+                  onChange={(value) => setStatusDraft(value)}
+                />
+                <Tooltip title={t("crud.query")}>
                   <Button
-                    aria-label={t("common.search")}
-                    type="primary"
+                    aria-label={t("crud.query")}
                     icon={<Search size={16} />}
+                    type="primary"
                     onClick={applySearch}
+                  />
+                </Tooltip>
+                <Tooltip title={t("common.reset")}>
+                  <Button
+                    aria-label={t("common.reset")}
+                    icon={<RotateCcw size={16} />}
+                    onClick={resetSearch}
                   />
                 </Tooltip>
               </Space>
@@ -490,114 +523,119 @@ function TenantConsole() {
             }}
             dataSource={items}
             columns={normalizeListColumns<PlatformTenant>([
-              { title: t("platform.id"), dataIndex: "id", width: 80 },
-              { title: t("platform.code"), dataIndex: "code", width: 160 },
-              { title: t("platform.slug"), dataIndex: "slug", width: 160 },
-              { title: t("common.name"), dataIndex: "name", width: 200 },
               {
-                title: t("platform.plan"),
-                key: "plan",
-                width: 220,
-                render: (_: unknown, row: PlatformTenant) => (
-                  <Space size={6} wrap>
-                    <span>{row.planName || t("platform.subscriptionNone")}</span>
-                    {subscriptionTag(row.subscriptionStatus)}
-                  </Space>
-                ),
+                title: t("platform.tenantName"),
+                dataIndex: "name",
+                width: 240,
+                render: (value: string, row: PlatformTenant) => {
+                  const purgePending = isPurgePending(row);
+                  return (
+                    <Space size={6} wrap>
+                      <span>{value}</span>
+                      {purgePending ? (
+                        <Tooltip
+                          title={t("platform.purgeAtTooltip", {
+                            time: formatDateTime(row.purgeAfter),
+                          })}
+                        >
+                          <Tag color="warning">{t("platform.purgePending")}</Tag>
+                        </Tooltip>
+                      ) : null}
+                    </Space>
+                  );
+                },
+              },
+              { title: t("platform.tenantCode"), dataIndex: "code", width: 140 },
+              { title: t("platform.plan"), dataIndex: "planName", width: 160 },
+              {
+                title: t("platform.expiresAt"),
+                dataIndex: "expiresAt",
+                width: 180,
+                render: (value: string | null | undefined) =>
+                  value ? formatDateTime(value) : null,
               },
               {
-                title: t("platform.seats"),
-                key: "seats",
-                width: 140,
+                title: t("platform.domain"),
+                key: "domains",
+                width: 240,
+                ellipsis: false,
                 render: (_: unknown, row: PlatformTenant) => {
-                  const used = row.seatsUsed ?? 0;
-                  const limit = row.seatsLimit ?? 0;
-                  return limit > 0
-                    ? `${used} / ${limit}`
-                    : `${used} / ${t("platform.unlimited")}`;
+                  // Show the primary slug first, then every custom host. The
+                  // editor uses the same slug + domains order. NameTags keeps
+                  // one line and folds overflow into a tooltip, like user roles.
+                  return (
+                    <NameTags
+                      value={[
+                        ...(row.slug ? [row.slug] : []),
+                        ...(row.domains ?? []),
+                      ]}
+                    />
+                  );
                 },
               },
               {
                 title: t("common.status"),
                 dataIndex: "status",
-                width: 120,
+                width: 100,
                 ellipsis: false,
-                render: (value: number, row: PlatformTenant) => (
-                  <Switch
-                    checked={value === 1}
-                    loading={pending === `${row.id}:status`}
-                    disabled={pending === `${row.id}:status`}
-                    onChange={(next) => void toggleStatus(row, next)}
-                  />
-                ),
-              },
-              {
-                title: t("platform.purgeAfter"),
-                dataIndex: "purgeAfter",
-                width: 200,
-                render: (_: unknown, row: PlatformTenant) => {
-                  if (!row.purgeAfter && !row.purgeStatus) return "—";
-                  const when = row.purgeAfter ? formatDateTime(row.purgeAfter) : "";
-                  const label =
-                    row.purgeStatus === "pending_delete"
-                      ? t("platform.purgePending")
-                      : row.purgeStatus;
-                  return [label, when].filter(Boolean).join(" ");
+                render: (value: number, row: PlatformTenant) => {
+                  const locked = isDefaultTenant(row);
+                  const key = `${row.id}:status`;
+                  const purgePending = isPurgePending(row);
+                  return (
+                    <Tooltip
+                      title={
+                        locked
+                          ? t("platform.defaultTenantStatusLocked")
+                          : purgePending
+                            ? t("platform.enableCancelsPurgeHint")
+                            : undefined
+                      }
+                    >
+                      <Switch
+                        checked={value === 1}
+                        disabled={locked || pending === key}
+                        loading={pending === key}
+                        onChange={(checked) => void toggleStatus(row, checked ? 1 : 0)}
+                      />
+                    </Tooltip>
+                  );
                 },
               },
+              { title: t("platform.remark"), dataIndex: "remark", width: 160 },
               {
                 title: t("common.actions"),
                 key: "actions",
-                width: actionColumnWidth(4),
+                width: actionColumnWidth(2),
                 ellipsis: false,
-                render: (_: unknown, row: PlatformTenant) => (
-                  <TableActionGroup
-                    actions={[
-                      {
-                        icon: <CreditCard size={16} />,
-                        label: t("platform.subscription"),
-                        onClick: () => setSubscriptionTarget(row),
-                      },
-                      {
-                        icon: <Pencil size={16} />,
-                        label: t("common.edit"),
-                        onClick: () => setEditing(row),
-                      },
-                      {
-                        icon: <KeyRound size={16} />,
-                        label: t("platform.impersonate"),
-                        onClick: () => setImpersonateTarget(row),
-                      },
-                      {
-                        icon: <Globe size={16} />,
-                        label: t("platform.domains"),
-                        inMore: true,
-                        onClick: () => void openDomains(row),
-                      },
-                      {
-                        icon: <Download size={16} />,
-                        label: t("platform.export"),
-                        inMore: true,
-                        disabled: pending === `${row.id}:export`,
-                        onClick: () => void downloadExport(row),
-                      },
-                      {
-                        icon: <TimerReset size={16} />,
-                        label: t("platform.schedulePurge"),
-                        inMore: true,
-                        disabled: row.id === 1,
-                        onClick: () => setPurgeTarget(row),
-                      },
-                      {
-                        icon: <Undo2 size={16} />,
-                        label: t("platform.cancelPurge"),
-                        inMore: true,
-                        disabled: row.id === 1 || row.purgeStatus !== "pending_delete",
-                        onClick: () => confirmCancelPurge(row),
-                      },
-                    ]}
-                  />
-                ),
+                render: (_: unknown, row: PlatformTenant) => {
+                  const purgePending = isPurgePending(row);
+                  return (
+                    <TableActionGroup
+                      actions={[
+                        {
+                          icon: <Pencil size={16} />,
+                          label: t("common.edit"),
+                          onClick: () => openEdit(row),
+                        },
+                        purgePending
+                          ? {
+                              icon: <Undo2 size={16} />,
+                              label: t("platform.cancelPurge"),
+                              onClick: () => confirmCancelPurge(row),
+                            }
+                          : {
+                              icon: <TimerReset size={16} />,
+                              label: t("platform.schedulePurge"),
+                              disabled:
+                                isDefaultTenant(row) ||
+                                pending === `${row.id}:purge`,
+                              onClick: () => confirmSchedulePurge(row),
+                            },
+                      ]}
+                    />
+                  );
+                },
               },
             ])}
           />
@@ -607,348 +645,240 @@ function TenantConsole() {
       <FormDrawer
         confirmLoading={saving}
         form={createForm}
-        initialValues={{ trial: false, planId: assignablePlans[0]?.id }}
+        initialValues={createInitial}
         open={createOpen}
         title={t("platform.createTenant")}
+        width={720}
         onClose={() => setCreateOpen(false)}
         onOk={() => void submitCreate()}
       >
-        <Form
-          key={createOpen ? "create-open" : "create-closed"}
+        <TenantFields
           form={createForm}
-          initialValues={{ trial: false, planId: assignablePlans[0]?.id }}
-          layout="vertical"
-          preserve={false}
-        >
-          <ValidatedFormItem
-            name="code"
-            label={t("platform.code")}
-            rules={[
-              { required: true, whitespace: true, message: t("platform.codeRequired") },
-              { max: 64, message: t("platform.codeInvalid") },
-              { pattern: CODE_PATTERN, message: t("platform.codeInvalid") },
-            ]}
-          >
-            <Input maxLength={64} />
-          </ValidatedFormItem>
-          <ValidatedFormItem
-            name="name"
-            label={t("common.name")}
-            rules={[
-              { required: true, whitespace: true, message: t("platform.nameRequired") },
-              { max: 128, message: t("platform.nameRequired") },
-            ]}
-          >
-            <Input maxLength={128} />
-          </ValidatedFormItem>
-          <ValidatedFormItem
-            name="planId"
-            label={t("platform.plan")}
-            placeholderKind="select"
-            tooltip={formFieldTooltip(t("platform.planHint"))}
-            rules={[{ required: true, message: t("platform.planRequired") }]}
-          >
-            <Select
-              options={assignablePlans.map((plan) => ({
-                label: `${plan.name} (${plan.code})`,
-                value: plan.id,
-              }))}
-            />
-          </ValidatedFormItem>
-          <Form.Item
-            name="trial"
-            label={t("platform.startAsTrial")}
-            tooltip={t("platform.startAsTrialHint")}
-            valuePropName="checked"
-          >
-            <Switch />
-          </Form.Item>
-          <Form.Item
-            name="remark"
-            label={t("platform.remark")}
-            rules={[{ max: 500, message: t("platform.remarkTooLong") }]}
-          >
-            <Input.TextArea
-              maxLength={500}
-              placeholder={t("common.inputPlaceholder", { label: t("platform.remark") })}
-              rows={3}
-              showCount
-            />
-          </Form.Item>
-        </Form>
+          formKey={createOpen ? "create-open" : "create-closed"}
+          initialValues={createInitial}
+          planOptions={planOptions}
+          codeEditable
+          showAdminInvite
+        />
       </FormDrawer>
 
       <FormDrawer
         confirmLoading={saving}
         form={editForm}
-        initialValues={{ name: editing?.name, remark: editing?.remark ?? "" }}
+        initialValues={editInitial}
         open={!!editing}
         title={t("platform.editTenant")}
+        width={720}
         onClose={() => setEditing(undefined)}
         onOk={() => void submitEdit()}
       >
-        <Form
-          key={editing ? `edit-${editing.id}` : "edit-closed"}
-          form={editForm}
-          initialValues={{ name: editing?.name, remark: editing?.remark ?? "" }}
-          layout="vertical"
-          preserve={false}
-        >
-          <ValidatedFormItem
-            name="name"
-            label={t("common.name")}
-            rules={[
-              { required: true, whitespace: true, message: t("platform.nameRequired") },
-              { max: 128, message: t("platform.nameRequired") },
-            ]}
-          >
-            <Input maxLength={128} />
-          </ValidatedFormItem>
-          <Form.Item
-            name="remark"
-            label={t("platform.remark")}
-            rules={[{ max: 500, message: t("platform.remarkTooLong") }]}
-          >
-            <Input.TextArea
-              maxLength={500}
-              placeholder={t("common.inputPlaceholder", { label: t("platform.remark") })}
-              rows={3}
-              showCount
-            />
-          </Form.Item>
-        </Form>
-      </FormDrawer>
-
-      <FormDrawer
-        confirmLoading={saving}
-        form={subscriptionForm}
-        initialValues={{
-          status: subscriptionTarget?.subscriptionStatus || "active",
-          planId: subscriptionTarget?.planId || plans[0]?.id,
-        }}
-        open={!!subscriptionTarget}
-        title={t("platform.subscriptionFor", { name: subscriptionTarget?.name ?? "" })}
-        onClose={() => setSubscriptionTarget(undefined)}
-        onOk={() => void submitSubscription()}
-      >
-        <Form
-          key={subscriptionTarget ? `subscription-${subscriptionTarget.id}` : "subscription-closed"}
-          form={subscriptionForm}
-          layout="vertical"
-          preserve={false}
-          initialValues={{
-            status: subscriptionTarget?.subscriptionStatus || "active",
-            planId: subscriptionTarget?.planId || plans[0]?.id,
-          }}
-        >
-          <ValidatedFormItem
-            name="planId"
-            label={t("platform.plan")}
-            placeholderKind="select"
-            rules={[{ required: true, message: t("platform.planRequired") }]}
-          >
-            <Select
-              options={plans.map((plan) => ({
-                label: `${plan.name} (${plan.code})`,
-                value: plan.id,
-              }))}
-            />
-          </ValidatedFormItem>
-          <ValidatedFormItem
-            name="status"
-            label={t("platform.subscriptionStatus")}
-            placeholderKind="select"
-            tooltip={formFieldTooltip(t("platform.subscriptionHint"))}
-            rules={[{ required: true, message: t("platform.subscriptionStatus") }]}
-          >
-            <Select
-              options={[
-                { label: t("platform.statusActive"), value: "active" },
-                { label: t("platform.statusTrial"), value: "trial" },
-                { label: t("platform.statusOverdue"), value: "overdue" },
-                { label: t("platform.statusCancelled"), value: "cancelled" },
-              ]}
-            />
-          </ValidatedFormItem>
-        </Form>
-      </FormDrawer>
-
-      <FormDrawer
-        confirmLoading={saving}
-        form={impersonateForm}
-        initialValues={{ hours: 1 }}
-        open={!!impersonateTarget}
-        title={t("platform.impersonateFor", { name: impersonateTarget?.name ?? "" })}
-        onClose={() => setImpersonateTarget(undefined)}
-        onOk={() => void submitImpersonate()}
-      >
-        <Form
-          key={impersonateTarget ? `impersonate-${impersonateTarget.id}` : "impersonate-closed"}
-          form={impersonateForm}
-          layout="vertical"
-          preserve={false}
-          initialValues={{ hours: 1 }}
-        >
-          <ValidatedFormItem
-            name="reason"
-            label={t("platform.reason")}
-            rules={[
-              { required: true, whitespace: true, message: t("platform.reasonRequired") },
-              { max: 500, message: t("platform.reasonRequired") },
-            ]}
-          >
-            <Input.TextArea maxLength={500} rows={3} />
-          </ValidatedFormItem>
-          <ValidatedFormItem
-            name="hours"
-            label={t("platform.hours")}
-            rules={[
-              { required: true, message: t("platform.hoursRange") },
-              { type: "number", min: 1, max: 24, message: t("platform.hoursRange") },
-            ]}
-          >
-            <InputNumber className="full-width" min={1} max={24} precision={0} />
-          </ValidatedFormItem>
-        </Form>
-      </FormDrawer>
-
-      <FormDrawer
-        confirmLoading={saving}
-        form={purgeForm}
-        initialValues={{ days: 7 }}
-        open={!!purgeTarget}
-        title={t("platform.schedulePurgeFor", { name: purgeTarget?.name ?? "" })}
-        onClose={() => setPurgeTarget(undefined)}
-        onOk={() => void submitPurge()}
-      >
-        <Form
-          key={purgeTarget ? `purge-${purgeTarget.id}` : "purge-closed"}
-          form={purgeForm}
-          layout="vertical"
-          preserve={false}
-          initialValues={{ days: 7 }}
-        >
-          <ValidatedFormItem
-            name="days"
-            label={t("platform.purgeDays")}
-            rules={[
-              { required: true, message: t("platform.purgeDaysRange") },
-              { type: "number", min: 1, max: 3650, message: t("platform.purgeDaysRange") },
-            ]}
-          >
-            <InputNumber className="full-width" min={1} max={3650} precision={0} />
-          </ValidatedFormItem>
-        </Form>
-      </FormDrawer>
-
-      <FormDrawer
-        confirmLoading={saving}
-        form={slugForm}
-        initialValues={{ slug: domainTarget?.slug ?? "" }}
-        open={!!domainTarget}
-        title={t("platform.domainsFor", { name: domainTarget?.name ?? "" })}
-        onClose={() => setDomainTarget(undefined)}
-        onOk={() => void submitSlug()}
-      >
-        <Form
-          key={domainTarget ? `domains-${domainTarget.id}` : "domains-closed"}
-          form={slugForm}
-          initialValues={{ slug: domainTarget?.slug ?? "" }}
-          layout="vertical"
-          preserve={false}
-        >
-          <ValidatedFormItem
-            name="slug"
-            label={t("platform.slug")}
-            rules={[
-              { required: true, whitespace: true, message: t("platform.slugInvalid") },
-              {
-                validator: async (_, value: string) => {
-                  const slug = (value ?? "").trim();
-                  if (!SLUG_PATTERN.test(slug) || RESERVED_SLUGS.has(slug)) {
-                    throw new Error(t("platform.slugInvalid"));
-                  }
-                },
-              },
-            ]}
-          >
-            <Input maxLength={63} />
-          </ValidatedFormItem>
-        </Form>
-        <Space.Compact className="full-width" style={{ marginBottom: 16 }}>
-          <Input
-            maxLength={255}
-            placeholder={t("platform.hostPlaceholder")}
-            value={hostDraft}
-            onChange={(event) => setHostDraft(event.target.value)}
-            onPressEnter={() => void submitDomain()}
+        {editInitial ? (
+          <TenantFields
+            form={editForm}
+            formKey={editing ? `edit-${editing.id}` : "edit-closed"}
+            initialValues={editInitial}
+            planOptions={planOptions}
+            codeEditable={false}
+            enableCancelsPurge={editing ? isPurgePending(editing) : false}
           />
-          <Button disabled={!hostDraft.trim() || saving} onClick={() => void submitDomain()}>
-            {t("platform.addDomain")}
-          </Button>
-        </Space.Compact>
-        <Table<TenantDomain>
-          className="fit-list"
-          columns={[
-            { title: t("platform.host"), dataIndex: "host" },
-            {
-              title: t("common.status"),
-              dataIndex: "verifiedAt",
-              width: 120,
-              render: (value: string | null | undefined) =>
-                value ? <Tag color="success">{t("platform.verified")}</Tag> : <Tag>{t("platform.unverified")}</Tag>,
-            },
-            {
-              title: t("common.actions"),
-              key: "actions",
-              width: 200,
-              render: (_: unknown, row: TenantDomain) => (
-                <Space>
-                  <Button disabled={!!row.verifiedAt || saving} size="small" onClick={() => void markDomainVerified(row.id)}>
-                    {t("platform.verify")}
-                  </Button>
-                  <Popconfirm
-                    cancelText={t("common.cancel")}
-                    okText={t("common.confirm")}
-                    title={t("platform.removeDomainConfirm", { host: row.host })}
-                    onConfirm={() => deleteDomain(row.id)}
-                  >
-                    <Button danger disabled={saving} size="small">
-                      {t("platform.removeDomain")}
-                    </Button>
-                  </Popconfirm>
-                </Space>
-              ),
-            },
-          ]}
-          dataSource={domains}
-          loading={domainLoading}
-          pagination={false}
-          rowKey="id"
-          size="small"
-        />
+        ) : null}
       </FormDrawer>
 
-      <Modal
-        open={accessToken !== undefined}
-        title={t("platform.tokenTitle")}
-        onCancel={() => setAccessToken(undefined)}
-        footer={
-          <Button type="primary" onClick={() => setAccessToken(undefined)}>
-            {t("common.close")}
-          </Button>
-        }
-      >
-        <Alert
-          type="warning"
-          showIcon
-          message={t("platform.tokenWarning")}
-          style={{ marginBottom: 16 }}
-        />
-        <Typography.Paragraph copyable code>
-          {accessToken}
-        </Typography.Paragraph>
-      </Modal>
+      <InviteIssuedModal
+        open={!!issuedToken}
+        token={issuedToken}
+        onClose={() => setIssuedToken(undefined)}
+      />
     </Page>
+  );
+}
+
+/**
+ * Date-only picker plus a separate subscription-term button. The button stays
+ * outside the picker so the picker keeps its own calendar icon, and Form.Item
+ * still writes the selected Dayjs through the forwarded value/onChange props.
+ */
+function ExpiryControl({
+  id,
+  onPreset,
+  onChange,
+  value,
+}: {
+  id?: string;
+  onPreset: (key: string) => void;
+  onChange?: (value: Dayjs | null) => void;
+  value?: Dayjs | null;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="tenant-expiry-control">
+      <DatePicker
+        className="tenant-expiry-input"
+        format="YYYY-MM-DD"
+        id={id}
+        onChange={onChange}
+        placeholder={t("common.selectPlaceholder", { label: t("platform.expiresAt") })}
+        value={value}
+      />
+      <Dropdown
+        menu={{
+          items: EXPIRY_PRESETS.map((preset) => ({
+            key: preset.key,
+            label: t(preset.label),
+          })),
+          onClick: ({ key }) => onPreset(key),
+        }}
+        placement="bottomRight"
+        trigger={["click"]}
+      >
+        <Button
+          aria-label={t("platform.expiryPreset")}
+          icon={<CalendarRange size={14} />}
+          title={t("platform.expiryPreset")}
+        />
+      </Dropdown>
+    </div>
+  );
+}
+
+function TenantFields({
+  form,
+  formKey,
+  initialValues,
+  planOptions,
+  codeEditable,
+  enableCancelsPurge = false,
+  showAdminInvite = false,
+}: {
+  form: ReturnType<typeof Form.useForm<TenantFormValues>>[0];
+  formKey: string;
+  initialValues: Partial<TenantFormValues>;
+  planOptions: Array<{ label: string; value: number; disabled?: boolean }>;
+  codeEditable: boolean;
+  enableCancelsPurge?: boolean;
+  showAdminInvite?: boolean;
+}) {
+  const { t } = useTranslation();
+  const applyExpiryPreset = (key: string) => {
+    const preset = EXPIRY_PRESETS.find((item) => item.key === key);
+    if (!preset) return;
+    form.setFieldsValue({ expiresAt: preset.resolve() });
+  };
+  return (
+    <Form
+      key={formKey}
+      form={form}
+      initialValues={initialValues}
+      labelAlign="left"
+      labelCol={{ flex: "0 0 96px" }}
+      layout="horizontal"
+      preserve={false}
+      wrapperCol={{ flex: "1 1 auto" }}
+    >
+      <ValidatedFormItem
+        name="name"
+        label={t("platform.tenantName")}
+        rules={[
+          { required: true, whitespace: true, message: t("platform.nameRequired") },
+          { max: 128, message: t("platform.nameRequired") },
+        ]}
+      >
+        <Input maxLength={128} />
+      </ValidatedFormItem>
+      {codeEditable ? (
+        <ValidatedFormItem
+          name="code"
+          label={t("platform.tenantCode")}
+          rules={[
+            { required: true, whitespace: true, message: t("platform.codeRequired") },
+            { max: 64, message: t("platform.codeInvalid") },
+            { pattern: CODE_PATTERN, message: t("platform.codeInvalid") },
+          ]}
+        >
+          <Input maxLength={64} />
+        </ValidatedFormItem>
+      ) : null}
+      <ValidatedFormItem
+        name="planId"
+        label={t("platform.plan")}
+        placeholderKind="select"
+        rules={[{ required: true, message: t("platform.planRequired") }]}
+      >
+        <Select options={planOptions} />
+      </ValidatedFormItem>
+      <ValidatedFormItem
+        name="expiresAt"
+        label={t("platform.expiresAt")}
+        rules={[{ required: true, message: t("platform.expiresAtRequired") }]}
+        showErrors
+      >
+        <ExpiryControl onPreset={applyExpiryPreset} />
+      </ValidatedFormItem>
+      <ValidatedFormItem
+        name="domains"
+        label={t("platform.domain")}
+        tooltip={formFieldTooltip(t("platform.domainHint"))}
+        rules={[
+          {
+            validator: async (_, values: string[] | undefined) => {
+              const entries = (values ?? [])
+                .map((value) => normalizeDomainEntry(value))
+                .filter(Boolean);
+              if (entries.length === 0) return;
+              for (const entry of entries) {
+                if (!isValidDomainEntry(entry)) {
+                  throw new Error(t("platform.domainInvalid"));
+                }
+              }
+              if (new Set(entries).size !== entries.length) {
+                throw new Error(t("platform.domainInvalid"));
+              }
+            },
+          },
+        ]}
+        showErrors
+      >
+        <Select
+          mode="tags"
+          placeholder={t("platform.domainPlaceholder")}
+          tokenSeparators={[",", " ", "\n"]}
+        />
+      </ValidatedFormItem>
+      <Form.Item
+        name="status"
+        label={t("common.status")}
+        extra={enableCancelsPurge ? t("platform.enableCancelsPurgeHint") : undefined}
+        valuePropName="checked"
+        getValueFromEvent={(checked: boolean) => (checked ? 1 : 0)}
+        getValueProps={(value: number) => ({ checked: value === 1 })}
+      >
+        <Switch />
+      </Form.Item>
+      <Form.Item
+        name="remark"
+        label={t("platform.remark")}
+        rules={[{ max: 500, message: t("platform.remarkTooLong") }]}
+      >
+        <Input.TextArea
+          maxLength={500}
+          placeholder={t("platform.remarkPlaceholder")}
+          rows={3}
+          showCount
+        />
+      </Form.Item>
+      {showAdminInvite ? (
+        <ValidatedFormItem
+          name="adminEmail"
+          label={t("platform.adminEmail")}
+          tooltip={formFieldTooltip(t("platform.adminEmailHint"))}
+          rules={[
+            { required: true, message: t("platform.adminEmailRequired") },
+            { type: "email", message: t("validation.email") },
+          ]}
+        >
+          <Input maxLength={255} placeholder={t("platform.adminEmailPlaceholder")} />
+        </ValidatedFormItem>
+      ) : null}
+    </Form>
   );
 }

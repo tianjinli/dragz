@@ -9,10 +9,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	sqlcstore "dragz-admin/backend/internal/store/sqlc"
+
+	"github.com/lib/pq"
 )
 
 // This file is the tenant lifecycle: self-service signup, invitations,
@@ -60,6 +63,11 @@ type Invite struct {
 	TenantID      uint64     `json:"tenantId"`
 	TenantName    string     `json:"tenantName,omitempty"`
 	Email         string     `json:"email"`
+	// InvitedUserID is legacy (email invites leave it zero). Older rows may
+	// still bind a specific account; AcceptInvite keeps that check.
+	InvitedUserID uint64 `json:"invitedUserId,omitempty"`
+	// HasTargetUser is derived for preview of legacy user-targeted invites.
+	HasTargetUser bool       `json:"hasTargetUser,omitempty"`
 	RoleIDs       []int64    `json:"roleIds"`
 	DepartmentID  *uint64    `json:"departmentId,omitempty"`
 	IsTenantAdmin bool       `json:"isTenantAdmin"`
@@ -93,13 +101,14 @@ const (
 
 // InviteInput creates one invitation.
 type InviteInput struct {
-	TenantID     uint64
-	Email        string
-	RoleIDs      []int64
-	DepartmentID *uint64
-	TenantAdmin  bool
-	InvitedBy    uint64
-	TTL          time.Duration
+	TenantID      uint64
+	Email         string
+	InvitedUserID uint64
+	RoleIDs       []int64
+	DepartmentID  *uint64
+	TenantAdmin   bool
+	InvitedBy     uint64
+	TTL           time.Duration
 }
 
 // Member is one membership row joined with the global account.
@@ -196,12 +205,14 @@ type provisionResult struct {
 
 // ProvisionPlan is how a new tenant is put on a plan.
 //
-// ID wins over Code. Both zero means "the lowest-sorted active plan". Trial
-// starts the subscription in the 14-day trial state instead of active.
+// ID wins over Code. Both zero means "the lowest-sorted active plan". ExpiresAt
+// opens an active subscription that ends at that instant. Trial (signup) opens
+// a 14-day trial when ExpiresAt is zero.
 type ProvisionPlan struct {
-	ID    uint64
-	Code  string
-	Trial bool
+	ID        uint64
+	Code      string
+	Trial     bool
+	ExpiresAt time.Time
 }
 
 // provisionTenant seeds a new tenant. It is used by both self-service signup
@@ -230,7 +241,7 @@ RETURNING id`, tenantID).Scan(&out.adminRoleID)
 	if err := grantTenantAdminRoleMenus(ctx, tx, tenantID, out.adminRoleID, planID); err != nil {
 		return out, err
 	}
-	if err := provisionSubscription(ctx, tx, tenantID, planID, plan.Trial); err != nil {
+	if err := provisionSubscription(ctx, tx, tenantID, planID, plan.Trial, plan.ExpiresAt); err != nil {
 		return out, err
 	}
 	return out, nil
@@ -276,7 +287,7 @@ SELECT id FROM sys_plan WHERE status = 1 ORDER BY sort, id LIMIT 1`).Scan(&id)
 // plan's quota rows. Quotas come from the live catalogue, not a snapshot: a
 // catalogue edit is meant to reach existing tenants, and a new tenant has no
 // history to protect.
-func provisionSubscription(ctx context.Context, tx *Tx, tenantID, planID uint64, trial bool) error {
+func provisionSubscription(ctx context.Context, tx *Tx, tenantID, planID uint64, trial bool, expiresAt time.Time) error {
 	if planID == 0 {
 		return nil
 	}
@@ -286,15 +297,18 @@ func provisionSubscription(ctx context.Context, tx *Tx, tenantID, planID uint64,
 	}
 	status := SubscriptionActive
 	var trialEnds sql.NullTime
-	if trial {
+	var endedAt sql.NullTime
+	if !expiresAt.IsZero() {
+		endedAt = sql.NullTime{Time: expiresAt.UTC(), Valid: true}
+	} else if trial {
 		status = SubscriptionTrial
 		trialEnds = sql.NullTime{Time: time.Now().Add(14 * 24 * time.Hour), Valid: true}
 	}
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO sys_tenant_subscription
-  (tenant_id, plan_id, status, trial_ends_at, plan_version_id, plan_snapshot)
-VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
-		tenantID, planID, status, trialEnds, versionID, string(snapshot)); err != nil {
+  (tenant_id, plan_id, status, trial_ends_at, ended_at, plan_version_id, plan_snapshot)
+VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+		tenantID, planID, status, trialEnds, endedAt, versionID, string(snapshot)); err != nil {
 		return err
 	}
 	return applyPlanQuotas(ctx, sqlcstore.New(tx), tenantID, planID)
@@ -402,56 +416,86 @@ SET limit_value = EXCLUDED.limit_value, updated_at = NOW()`,
 // CreateInvite issues one invitation and returns the plaintext token. Only the
 // hash is stored; the caller must show the token once.
 func (r *TenantRepository) CreateInvite(ctx context.Context, in InviteInput) (Invite, string, error) {
+	var (
+		invite Invite
+		token  string
+	)
+	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
+		var err error
+		invite, token, err = createInviteTx(ctx, tx, in)
+		return err
+	})
+	if err != nil {
+		return Invite{}, "", err
+	}
+	return invite, token, nil
+}
+
+// createInviteTx inserts one invite inside an open platform transaction.
+// Invites are email-bound: empty email is rejected so accept/register can
+// always match the visitor to the address on the invitation.
+func createInviteTx(ctx context.Context, tx *Tx, in InviteInput) (Invite, string, error) {
 	token, err := newInviteToken()
 	if err != nil {
 		return Invite{}, "", err
 	}
 	email := strings.TrimSpace(in.Email)
+	if email == "" {
+		return Invite{}, "", ErrInviteEmailRequired
+	}
 	ttl := in.TTL
 	if ttl <= 0 {
 		ttl = 7 * 24 * time.Hour
 	}
 	var invite Invite
-	err = r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		// Re-inviting the same address replaces the previous link instead of
-		// leaving two valid tokens for one seat.
-		if email != "" {
-			if _, err := tx.ExecContext(ctx, `
+	// Reject when the address already belongs to a member of this tenant.
+	var alreadyMember bool
+	if err := tx.QueryRowContext(ctx, `
+SELECT EXISTS (
+  SELECT 1
+  FROM sys_user u
+  INNER JOIN sys_tenant_member m ON m.user_id = u.id AND m.tenant_id = $1
+  WHERE lower(u.email) = lower($2) AND u.deleted_at IS NULL
+)`, in.TenantID, email).Scan(&alreadyMember); err != nil {
+		return Invite{}, "", err
+	}
+	if alreadyMember {
+		return Invite{}, "", ErrAlreadyMember
+	}
+	// Re-inviting the same address replaces the previous link instead of
+	// leaving two valid tokens for one seat.
+	if _, err := tx.ExecContext(ctx, `
 UPDATE sys_tenant_invite SET status = 'revoked', updated_by = $3
 WHERE tenant_id = $1 AND lower(email) = lower($2) AND status = 'pending'`,
-				in.TenantID, email, in.InvitedBy); err != nil {
-				return err
-			}
-		}
-		var department sql.NullInt64
-		if in.DepartmentID != nil {
-			department = sql.NullInt64{Int64: int64(*in.DepartmentID), Valid: true}
-		}
-		admin := in.TenantAdmin
-		err := tx.QueryRowContext(ctx, `
-INSERT INTO sys_tenant_invite
-  (tenant_id, email, role_ids, department_id, is_tenant_admin, token_hash, status, invited_by, expires_at,
-   created_by, updated_by)
-VALUES ($1, $2, $3::bigint[], $4, $5, $6, 'pending', $7, $8, $7, $7)
-RETURNING id, tenant_id, email, role_ids, department_id, is_tenant_admin, status,
-          invited_by, expires_at, accepted_by, accepted_at, created_at`,
-			in.TenantID, email, int64Array(in.RoleIDs), department, admin,
-			HashInviteToken(token), in.InvitedBy, time.Now().Add(ttl)).
-			Scan(&invite.ID, &invite.TenantID, &invite.Email, &invite.RoleIDs, &department,
-				&admin, &invite.Status, &invite.InvitedBy, &invite.ExpiresAt,
-				&invite.AcceptedBy, &invite.AcceptedAt, &invite.CreatedAt)
-		if err != nil {
-			return wrapDuplicate(err)
-		}
-		invite.DepartmentID = nullInt64Ptr(department)
-		invite.IsTenantAdmin = admin
-		if invite.RoleIDs == nil {
-			invite.RoleIDs = []int64{}
-		}
-		return nil
-	})
-	if err != nil {
+		in.TenantID, email, in.InvitedBy); err != nil {
 		return Invite{}, "", err
+	}
+	var department sql.NullInt64
+	if in.DepartmentID != nil {
+		department = sql.NullInt64{Int64: int64(*in.DepartmentID), Valid: true}
+	}
+	admin := in.TenantAdmin
+	var invitedUser sql.NullInt64
+	err = tx.QueryRowContext(ctx, `
+INSERT INTO sys_tenant_invite
+  (tenant_id, email, invited_user_id, role_ids, department_id, is_tenant_admin, token_hash, status, invited_by, expires_at,
+   created_by, updated_by)
+VALUES ($1, $2, $3, $4::bigint[], $5, $6, $7, 'pending', $8, $9, $8, $8)
+RETURNING id, tenant_id, email, COALESCE(invited_user_id, 0), role_ids, department_id, is_tenant_admin, status,
+          invited_by, expires_at, accepted_by, accepted_at, created_at`,
+		in.TenantID, email, invitedUser, int64Array(in.RoleIDs), department, admin,
+		HashInviteToken(token), in.InvitedBy, time.Now().Add(ttl)).
+		Scan(&invite.ID, &invite.TenantID, &invite.Email, &invite.InvitedUserID, pq.Array(&invite.RoleIDs), &department,
+			&admin, &invite.Status, &invite.InvitedBy, &invite.ExpiresAt,
+			&invite.AcceptedBy, &invite.AcceptedAt, &invite.CreatedAt)
+	if err != nil {
+		return Invite{}, "", wrapDuplicate(err)
+	}
+	invite.DepartmentID = nullInt64Ptr(department)
+	invite.IsTenantAdmin = admin
+	invite.HasTargetUser = invite.InvitedUserID != 0
+	if invite.RoleIDs == nil {
+		invite.RoleIDs = []int64{}
 	}
 	return invite, token, nil
 }
@@ -463,7 +507,7 @@ func (r *TenantRepository) ListInvites(ctx context.Context, tenantID uint64) ([]
 	var items []Invite
 	err := r.sessionTx(ctx, func(ctx context.Context, tx *Tx) error {
 		rows, err := tx.QueryContext(ctx, `
-SELECT i.id, i.tenant_id, i.email, i.role_ids, i.department_id, i.is_tenant_admin,
+SELECT i.id, i.tenant_id, i.email, COALESCE(i.invited_user_id, 0), i.role_ids, i.department_id, i.is_tenant_admin,
        i.status, i.invited_by, i.expires_at, i.accepted_by, i.accepted_at, i.created_at,
        i.delivery_status, i.delivered_at, i.delivery_error
 FROM sys_tenant_invite i
@@ -533,7 +577,7 @@ func (r *TenantRepository) InviteByToken(ctx context.Context, token string) (Inv
 	var invite Invite
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		row := tx.QueryRowContext(ctx, `
-SELECT i.id, i.tenant_id, t.name, i.email, i.role_ids, i.department_id, i.is_tenant_admin,
+SELECT i.id, i.tenant_id, t.name, i.email, COALESCE(i.invited_user_id, 0), i.role_ids, i.department_id, i.is_tenant_admin,
        i.status, i.invited_by, i.expires_at, i.accepted_by, i.accepted_at, i.created_at
 FROM sys_tenant_invite i
 INNER JOIN sys_tenant t ON t.id = i.tenant_id
@@ -545,6 +589,51 @@ WHERE i.token_hash = $1`, HashInviteToken(token))
 	return invite, err
 }
 
+// InviteNames resolves the display facts an invite landing page shows: who
+// sent it, which roles the guest would get, and the target department. All
+// lookups filter by the invite's tenant explicitly because this runs on the
+// platform connection (the visitor has no session). A missing row yields an
+// empty string rather than an error: the landing page degrades gracefully.
+func (r *TenantRepository) InviteNames(ctx context.Context, invite Invite) (inviter string, roles []string, department string, err error) {
+	err = r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
+		_ = tx.QueryRowContext(ctx, `
+SELECT COALESCE(NULLIF(u.display_name, ''), u.username)
+FROM sys_user u
+WHERE u.id = $1 AND u.deleted_at IS NULL`, invite.InvitedBy).Scan(&inviter)
+
+		roleIDs := make([]int64, 0, len(invite.RoleIDs))
+		roleIDs = append(roleIDs, invite.RoleIDs...)
+		rows, qErr := tx.QueryContext(ctx, `
+SELECT name FROM sys_role
+WHERE tenant_id = $1 AND id = ANY($2) AND deleted_at IS NULL
+ORDER BY sort, id`, invite.TenantID, pq.Array(roleIDs))
+		if qErr != nil {
+			return qErr
+		}
+		defer rows.Close()
+		roles = make([]string, 0, len(roleIDs))
+		for rows.Next() {
+			var name string
+			if sErr := rows.Scan(&name); sErr != nil {
+				return sErr
+			}
+			roles = append(roles, name)
+		}
+		if qErr := rows.Err(); qErr != nil {
+			return qErr
+		}
+
+		if invite.DepartmentID != nil && *invite.DepartmentID != 0 {
+			_ = tx.QueryRowContext(ctx, `
+SELECT name FROM sys_department
+WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL`,
+				invite.TenantID, *invite.DepartmentID).Scan(&department)
+		}
+		return nil
+	})
+	return inviter, roles, department, err
+}
+
 // AcceptInvite turns a pending invitation into a membership for userID.
 //
 // It is idempotent: accepting twice (a double-clicked link, a retried request)
@@ -554,7 +643,7 @@ func (r *TenantRepository) AcceptInvite(ctx context.Context, token string, userI
 	var invite Invite
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		row := tx.QueryRowContext(ctx, `
-SELECT i.id, i.tenant_id, t.name, i.email, i.role_ids, i.department_id, i.is_tenant_admin,
+SELECT i.id, i.tenant_id, t.name, i.email, COALESCE(i.invited_user_id, 0), i.role_ids, i.department_id, i.is_tenant_admin,
        i.status, i.invited_by, i.expires_at, i.accepted_by, i.accepted_at, i.created_at
 FROM sys_tenant_invite i
 INNER JOIN sys_tenant t ON t.id = i.tenant_id
@@ -579,7 +668,11 @@ FOR UPDATE OF i`, HashInviteToken(token))
 		if invite.Status != InvitePending || !invite.ExpiresAt.After(time.Now()) {
 			return ErrInviteInvalid
 		}
-		if invite.Email != "" && userEmail != "" && !strings.EqualFold(invite.Email, userEmail) {
+		if invite.InvitedUserID != 0 && invite.InvitedUserID != userID {
+			return ErrInviteUserMismatch
+		}
+		// Email invites require an exact address match (empty account email fails).
+		if invite.Email != "" && (userEmail == "" || !strings.EqualFold(invite.Email, userEmail)) {
 			return ErrInviteEmailMismatch
 		}
 		// Re-check membership: the seat is only consumed for a new member.
@@ -629,6 +722,118 @@ WHERE id = $1 AND status = 'pending'`, invite.ID, userID); err != nil {
 		return nil
 	})
 	return invite, err
+}
+
+// RegisterInviteInput creates a global account under a pending email invite and
+// accepts that invite in the same transaction.
+type RegisterInviteInput struct {
+	Token        string
+	Username     string
+	PasswordHash string
+	DisplayName  string
+}
+
+// RegisterInviteResult is enough for the HTTP layer to mint a session already
+// bound to the invite's tenant.
+type RegisterInviteResult struct {
+	UserID       uint64
+	Username     string
+	TokenVersion int64
+	TenantID     uint64
+	TenantName   string
+}
+
+// RegisterAndAcceptInvite creates the invitee's account (email locked to the
+// invitation) and joins the tenant. Legacy user-targeted invites cannot use
+// this path — those visitors must sign in as the selected account.
+func (r *TenantRepository) RegisterAndAcceptInvite(ctx context.Context, in RegisterInviteInput) (RegisterInviteResult, error) {
+	username := strings.TrimSpace(in.Username)
+	displayName := strings.TrimSpace(in.DisplayName)
+	if username == "" || in.PasswordHash == "" || strings.TrimSpace(in.Token) == "" {
+		return RegisterInviteResult{}, ErrNotFound
+	}
+	if displayName == "" {
+		displayName = username
+	}
+	var out RegisterInviteResult
+	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
+		row := tx.QueryRowContext(ctx, `
+SELECT i.id, i.tenant_id, t.name, i.email, COALESCE(i.invited_user_id, 0), i.role_ids, i.department_id, i.is_tenant_admin,
+       i.status, i.invited_by, i.expires_at, i.accepted_by, i.accepted_at, i.created_at
+FROM sys_tenant_invite i
+INNER JOIN sys_tenant t ON t.id = i.tenant_id
+WHERE i.token_hash = $1
+FOR UPDATE OF i`, HashInviteToken(in.Token))
+		invite, err := scanInviteWithTenant(row)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrInviteInvalid
+		}
+		if err != nil {
+			return err
+		}
+		if invite.Status != InvitePending || !invite.ExpiresAt.After(time.Now()) {
+			return ErrInviteInvalid
+		}
+		email := strings.TrimSpace(invite.Email)
+		if email == "" {
+			return ErrInviteEmailRequired
+		}
+		if invite.InvitedUserID != 0 {
+			return ErrInviteUserMismatch
+		}
+		var existingID uint64
+		err = tx.QueryRowContext(ctx, `
+SELECT id FROM sys_user
+WHERE lower(email) = lower($1) AND deleted_at IS NULL
+LIMIT 1`, email).Scan(&existingID)
+		if err == nil {
+			return ErrInviteEmailRegistered
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err := tx.QueryRowContext(ctx, `
+INSERT INTO sys_user (username, password_hash, display_name, email, status, must_change_password)
+VALUES ($1, $2, $3, $4, 1, 0)
+RETURNING id`, username, in.PasswordHash, displayName, email).Scan(&out.UserID); err != nil {
+			return wrapDuplicate(err)
+		}
+		out.Username = username
+		out.TenantID = invite.TenantID
+		out.TenantName = invite.TenantName
+
+		if err := consumeSeat(ctx, tx, invite.TenantID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, status,
+  created_by, updated_by)
+VALUES ($1, $2, $3, $4, 1, $5, $5)`,
+			invite.TenantID, out.UserID, nullableUint64(invite.DepartmentID), invite.IsTenantAdmin, out.UserID); err != nil {
+			return err
+		}
+		for _, roleID := range invite.RoleIDs {
+			if _, err := tx.ExecContext(ctx, `
+INSERT INTO sys_user_role (tenant_id, user_id, role_id, created_by)
+VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, role_id) DO NOTHING`,
+				invite.TenantID, out.UserID, roleID, out.UserID); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `
+UPDATE sys_user SET department_id = COALESCE(department_id, $2)
+WHERE id = $1`, out.UserID, nullableUint64(invite.DepartmentID)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+UPDATE sys_tenant_invite
+SET status = 'accepted', accepted_by = $2, accepted_at = NOW(), updated_by = $2
+WHERE id = $1 AND status = 'pending'`, invite.ID, out.UserID); err != nil {
+			return err
+		}
+		return nil
+	})
+	return out, err
 }
 
 // ExpireInvites moves pending invitations past their expiry to expired. It is
@@ -974,7 +1179,7 @@ func scanInvite(scanner interface{ Scan(...any) error }) (Invite, error) {
 		dept sql.NullInt64
 		adm  bool
 	)
-	err := scanner.Scan(&item.ID, &item.TenantID, &item.Email, &item.RoleIDs, &dept,
+	err := scanner.Scan(&item.ID, &item.TenantID, &item.Email, &item.InvitedUserID, pq.Array(&item.RoleIDs), &dept,
 		&adm, &item.Status, &item.InvitedBy, &item.ExpiresAt, &item.AcceptedBy,
 		&item.AcceptedAt, &item.CreatedAt)
 	if err != nil {
@@ -982,6 +1187,7 @@ func scanInvite(scanner interface{ Scan(...any) error }) (Invite, error) {
 	}
 	item.DepartmentID = nullInt64Ptr(dept)
 	item.IsTenantAdmin = adm
+	item.HasTargetUser = item.InvitedUserID != 0
 	if item.RoleIDs == nil {
 		item.RoleIDs = []int64{}
 	}
@@ -996,7 +1202,7 @@ func scanInviteWithTenant(scanner interface{ Scan(...any) error }) (Invite, erro
 		accepted sql.NullInt64
 		at       sql.NullTime
 	)
-	err := scanner.Scan(&item.ID, &item.TenantID, &item.TenantName, &item.Email, &item.RoleIDs,
+	err := scanner.Scan(&item.ID, &item.TenantID, &item.TenantName, &item.Email, &item.InvitedUserID, pq.Array(&item.RoleIDs),
 		&dept, &adm, &item.Status, &item.InvitedBy, &item.ExpiresAt, &accepted, &at, &item.CreatedAt)
 	if err != nil {
 		return Invite{}, err
@@ -1005,6 +1211,7 @@ func scanInviteWithTenant(scanner interface{ Scan(...any) error }) (Invite, erro
 	item.AcceptedBy = nullInt64Ptr(accepted)
 	item.AcceptedAt = nullTimePtr(at)
 	item.IsTenantAdmin = adm
+	item.HasTargetUser = item.InvitedUserID != 0
 	if item.RoleIDs == nil {
 		item.RoleIDs = []int64{}
 	}
@@ -1022,7 +1229,7 @@ func scanInviteWithDelivery(scanner interface{ Scan(...any) error }) (Invite, er
 		at       sql.NullTime
 		at2      sql.NullTime
 	)
-	err := scanner.Scan(&item.ID, &item.TenantID, &item.Email, &item.RoleIDs,
+	err := scanner.Scan(&item.ID, &item.TenantID, &item.Email, &item.InvitedUserID, pq.Array(&item.RoleIDs),
 		&dept, &adm, &item.Status, &item.InvitedBy, &item.ExpiresAt, &accepted, &at, &item.CreatedAt,
 		&item.DeliveryStatus, &at2, &item.DeliveryError)
 	if err != nil {
@@ -1033,8 +1240,86 @@ func scanInviteWithDelivery(scanner interface{ Scan(...any) error }) (Invite, er
 	item.AcceptedAt = nullTimePtr(at)
 	item.DeliveredAt = nullTimePtr(at2)
 	item.IsTenantAdmin = adm
+	item.HasTargetUser = item.InvitedUserID != 0
 	if item.RoleIDs == nil {
 		item.RoleIDs = []int64{}
 	}
 	return item, nil
+}
+
+// InviteCandidate is one global account that can be invited into a tenant.
+type InviteCandidate struct {
+	ID          uint64 `json:"id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"displayName"`
+	Email       string `json:"email"`
+}
+
+// ListInviteCandidates returns active accounts that are not yet members of the
+// tenant. Keyword matches username, display name or email.
+func (r *TenantRepository) ListInviteCandidates(ctx context.Context, tenantID uint64, keyword string, limit int) ([]InviteCandidate, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	keyword = strings.TrimSpace(keyword)
+	var items []InviteCandidate
+	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
+		rows, err := tx.QueryContext(ctx, `
+SELECT u.id, u.username, COALESCE(u.display_name, ''), COALESCE(u.email, '')
+FROM sys_user u
+WHERE u.deleted_at IS NULL AND u.status = 1
+  AND NOT EXISTS (
+    SELECT 1 FROM sys_tenant_member m
+    WHERE m.tenant_id = $1 AND m.user_id = u.id
+  )
+  AND (
+    $2 = '' OR u.username ILIKE '%' || $2 || '%'
+    OR COALESCE(u.display_name, '') ILIKE '%' || $2 || '%'
+    OR COALESCE(u.email, '') ILIKE '%' || $2 || '%'
+  )
+ORDER BY u.username
+LIMIT $3`, tenantID, keyword, limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		items = make([]InviteCandidate, 0)
+		for rows.Next() {
+			var item InviteCandidate
+			if err := rows.Scan(&item.ID, &item.Username, &item.DisplayName, &item.Email); err != nil {
+				return err
+			}
+			items = append(items, item)
+		}
+		return rows.Err()
+	})
+	return items, err
+}
+
+// NotifyInviteUser writes one in-app notification with the invite link.
+// The personal inbox is listed cross-tenant by user_id, so fanning out one
+// row per membership only duplicates the same invite in the drawer.
+func (r *TenantRepository) NotifyInviteUser(ctx context.Context, inviteTenantID, userID, inviteID uint64, title, content string) error {
+	if userID == 0 {
+		return nil
+	}
+	bizID := strconv.FormatUint(inviteID, 10)
+	return r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
+		var existingID int64
+		err := tx.QueryRowContext(ctx, `
+SELECT id FROM sys_notification
+WHERE user_id = $1 AND biz_type = 'tenant_invite' AND biz_id = $2
+LIMIT 1`, userID, bizID).Scan(&existingID)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `
+INSERT INTO sys_notification (tenant_id, user_id, channel, title, content, biz_type, biz_id)
+VALUES ($1, $2, 'invite', $3, $4, 'tenant_invite', $5)`,
+			inviteTenantID, userID, title, content, bizID)
+		return err
+	})
 }
