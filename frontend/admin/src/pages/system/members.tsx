@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Button,
   Card,
+  DatePicker,
   Form,
   Input,
   InputNumber,
@@ -12,10 +13,10 @@ import {
   Tabs,
   Tag,
   Tooltip,
-  Typography,
   message,
 } from 'antd';
-import { Mail, Plus, Trash2 } from 'lucide-react';
+import type { Dayjs } from 'dayjs';
+import { Pencil, RotateCcw, Search, Trash2, UserPlus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   createInvite,
@@ -28,7 +29,7 @@ import {
   type Invite,
   type Member,
 } from '@/api/lifecycle';
-import { listRolesApi, type ResourceRecord } from '@/api/system';
+import { listDepartmentsApi, listPositionsApi, listRolesApi, type ResourceRecord } from '@/api/system';
 import { FormDrawer } from '@/components/FormDrawer';
 import { formFieldTooltip, ValidatedFormItem } from '@/components/FormItemLabel';
 import { InviteIssuedModal } from '@/components/InviteIssuedModal';
@@ -37,6 +38,7 @@ import { Page } from '@/components/Page';
 import { TableActionGroup, actionColumnWidth } from '@/components/TableActionGroup';
 import { TablePanel } from '@/components/TablePanel';
 import { useAccessStore } from '@/stores/access';
+import { DEFAULT_INVITE_TTL_HOURS, useSystemConfigStore } from '@/stores/system-config';
 import { formatDateTime } from '@/utils/format-time';
 import { normalizeListColumns } from '@/utils/table-columns';
 
@@ -44,9 +46,50 @@ interface InviteFormValues {
   email: string;
   ttlHours: number;
   isTenantAdmin: boolean;
+  roleIds: number[];
+  departmentId?: number;
+  positionIds?: number[];
 }
 
-const DEFAULT_INVITE_TTL_HOURS = 72;
+interface MemberEditValues {
+  roleIds: number[];
+  departmentId?: number;
+  isTenantAdmin: boolean;
+  enabled: boolean;
+}
+
+/** Client-side filters over the membership list (it is not paginated). */
+interface MemberFilters {
+  keyword: string;
+  status?: number;
+  joinedFrom?: string;
+  joinedTo?: string;
+}
+
+const EMPTY_FILTERS: MemberFilters = { keyword: '' };
+
+/** Indented flat options from the department list (parentId-keyed records). */
+function departmentOptions(items: ResourceRecord[]) {
+  const byParent = new Map<number, ResourceRecord[]>();
+  items.forEach((item) => {
+    const parentId = Number(item.parentId ?? 0);
+    const bucket = byParent.get(parentId) ?? [];
+    bucket.push(item);
+    byParent.set(parentId, bucket);
+  });
+  const options: { label: string; value: number }[] = [];
+  const walk = (parentId: number, depth: number) => {
+    (byParent.get(parentId) ?? [])
+      .slice()
+      .sort((a, b) => Number(a.sort ?? 0) - Number(b.sort ?? 0) || Number(a.id) - Number(b.id))
+      .forEach((item) => {
+        options.push({ label: `${'\u3000'.repeat(depth)}${item.name ?? item.code ?? item.id}`, value: Number(item.id) });
+        walk(Number(item.id), depth + 1);
+      });
+  };
+  walk(0, 0);
+  return options.length ? options : items.map((item) => ({ label: String(item.name ?? item.id), value: Number(item.id) }));
+}
 
 /**
  * Tenant membership: who is in this tenant, and who has been invited.
@@ -63,13 +106,21 @@ export function MemberPage() {
   const [members, setMembers] = useState<Member[]>([]);
   const [invites, setInvites] = useState<Invite[]>([]);
   const [roles, setRoles] = useState<ResourceRecord[]>([]);
+  const [departments, setDepartments] = useState<ResourceRecord[]>([]);
+  const [positions, setPositions] = useState<ResourceRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [pending, setPending] = useState<string>();
   const [tab, setTab] = useState('members');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [issued, setIssued] = useState<CreateInviteResult>();
   const [inviteForm] = Form.useForm<InviteFormValues>();
+  // Search drafts vs applied filters: the table only changes on 查询/重置,
+  // matching the platform list pages.
+  const [draft, setDraft] = useState<MemberFilters>(EMPTY_FILTERS);
+  const [joinedRange, setJoinedRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
+  const [filters, setFilters] = useState<MemberFilters>(EMPTY_FILTERS);
+  const [editing, setEditing] = useState<Member>();
+  const [editForm] = Form.useForm<MemberEditValues>();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -87,10 +138,16 @@ export function MemberPage() {
     void listRolesApi()
       .then(setRoles)
       .catch(() => setRoles([]));
+    void listDepartmentsApi()
+      .then(setDepartments)
+      .catch(() => setDepartments([]));
+    void listPositionsApi({ page: 1, pageSize: 500 })
+      .then((result) => setPositions(result.items ?? []))
+      .catch(() => setPositions([]));
   }, [load]);
 
-  // A member only knows its role codes (the row is a join with the account), so
-  // the edit drawer maps codes back to ids to preselect the role picker.
+  // A member row carries role codes; the edit drawer maps them back to ids to
+  // preselect the role picker.
   const roleIdByCode = useMemo(() => {
     const index = new Map<string, number>();
     roles.forEach((role) => {
@@ -103,52 +160,109 @@ export function MemberPage() {
     () => roles.map((role) => ({ label: String(role.name ?? role.code ?? role.id), value: Number(role.id) })),
     [roles],
   );
-
-  const inviteInitialValues = useMemo<Record<string, unknown>>(
-    () => ({ ttlHours: DEFAULT_INVITE_TTL_HOURS, isTenantAdmin: false }),
-    [],
+  const roleNameById = useMemo(() => {
+    const index = new Map<number, string>();
+    roles.forEach((role) => index.set(Number(role.id), String(role.name ?? role.code ?? role.id)));
+    return index;
+  }, [roles]);
+  const deptOptions = useMemo(() => departmentOptions(departments), [departments]);
+  const deptNameById = useMemo(() => {
+    const index = new Map<number, string>();
+    departments.forEach((item) => index.set(Number(item.id), String(item.name ?? item.code ?? item.id)));
+    return index;
+  }, [departments]);
+  const positionOptions = useMemo(
+    () => positions.map((item) => ({ label: String(item.name ?? item.code ?? item.id), value: Number(item.id) })),
+    [positions],
   );
+  const positionNameById = useMemo(() => {
+    const index = new Map<number, string>();
+    positions.forEach((item) => index.set(Number(item.id), String(item.name ?? item.code ?? item.id)));
+    return index;
+  }, [positions]);
 
-  const toggleStatus = async (row: Member, enabled: boolean) => {
-    const key = `${row.userId}:status`;
-    setPending(key);
-    try {
-      await updateMember(row.userId, { status: enabled ? 1 : 0 });
-      void message.success(t('system.members.statusUpdated'));
-      await load();
-    } catch {
-      await load();
-    } finally {
-      setPending(undefined);
-    }
+  const inviteTtlHours = useSystemConfigStore((state) => {
+    const raw = Number(state.values['security.inviteTtlHours']);
+    return Number.isFinite(raw) && raw > 0 && raw <= 24 * 30
+      ? raw
+      : DEFAULT_INVITE_TTL_HOURS;
+  });
+  const inviteInitialValues = useMemo<Record<string, unknown>>(
+    () => ({ ttlHours: inviteTtlHours, isTenantAdmin: false, roleIds: [], positionIds: [] }),
+    [inviteTtlHours],
+  );
+  const adminRoleId = roleIdByCode.get('tenant_admin');
+
+  const pinAdminRole = (roleIds: number[] | undefined, enabled: boolean) => {
+    const ids = Array.isArray(roleIds) ? [...roleIds] : [];
+    if (!enabled || typeof adminRoleId !== 'number') return ids;
+    return ids.includes(adminRoleId) ? ids : [...ids, adminRoleId];
   };
 
-  // 管理员标记与角色各自单独提交，互不覆盖（后端按字段做增量更新）。
-  const toggleTenantAdmin = async (row: Member, enabled: boolean) => {
-    const key = `${row.userId}:tenantAdmin`;
-    setPending(key);
-    try {
-      await updateMember(row.userId, { isTenantAdmin: enabled });
-      void message.success(t('system.members.updated'));
-      await load();
-    } catch {
-      await load();
-    } finally {
-      setPending(undefined);
-    }
+  const applySearch = () => {
+    setFilters({
+      keyword: draft.keyword.trim(),
+      status: draft.status,
+      joinedFrom: joinedRange?.[0]?.startOf('day').toISOString(),
+      joinedTo: joinedRange?.[1]?.endOf('day').toISOString(),
+    });
+  };
+  const resetSearch = () => {
+    setDraft(EMPTY_FILTERS);
+    setJoinedRange(null);
+    setFilters(EMPTY_FILTERS);
   };
 
-  const updateRoles = async (row: Member, roleIds: number[]) => {
-    const key = `${row.userId}:roles`;
-    setPending(key);
+  const visibleMembers = useMemo(() => {
+    const keyword = filters.keyword.toLowerCase();
+    return members.filter((row) => {
+      if (keyword) {
+        const haystack = `${row.username} ${row.mobile} ${row.email}`.toLowerCase();
+        if (!haystack.includes(keyword)) return false;
+      }
+      if (filters.status !== undefined && row.status !== filters.status) return false;
+      if (filters.joinedFrom && new Date(row.createdAt) < new Date(filters.joinedFrom)) return false;
+      if (filters.joinedTo && new Date(row.createdAt) > new Date(filters.joinedTo)) return false;
+      return true;
+    });
+  }, [members, filters]);
+
+  const openEdit = (row: Member) => {
+    setEditing(row);
+    editForm.setFieldsValue({
+      roleIds: row.roleCodes
+        .map((code) => roleIdByCode.get(code))
+        .filter((id): id is number => typeof id === 'number'),
+      departmentId: row.departmentId ?? undefined,
+      isTenantAdmin: row.isTenantAdmin,
+      enabled: row.status === 1,
+    });
+  };
+
+  const submitEdit = async () => {
+    if (!editing) return;
+    const values = await editForm.validateFields();
+    // Product rule: is_tenant_admin keeps the built-in tenant_admin role.
+    const adminRoleId = roleIdByCode.get('tenant_admin');
+    const roleIds =
+      values.isTenantAdmin && typeof adminRoleId === 'number' && !values.roleIds.includes(adminRoleId)
+        ? [...values.roleIds, adminRoleId]
+        : values.roleIds;
+    setSaving(true);
     try {
-      await updateMember(row.userId, { roleIds });
+      await updateMember(editing.userId, {
+        roleIds,
+        departmentId: values.departmentId,
+        isTenantAdmin: values.isTenantAdmin,
+        status: values.enabled ? 1 : 0,
+      });
       void message.success(t('system.members.updated'));
+      setEditing(undefined);
       await load();
     } catch {
-      await load();
+      /* the request layer surfaces the message */
     } finally {
-      setPending(undefined);
+      setSaving(false);
     }
   };
 
@@ -174,12 +288,17 @@ export function MemberPage() {
     } catch {
       return;
     }
+    const roleIds = pinAdminRole(values.roleIds, values.isTenantAdmin);
     setSaving(true);
     try {
       const result = await createInvite({
         email: values.email.trim(),
-        ttlHours: values.ttlHours,
+        // TTL is always taken from system config; the form field is read-only.
+        ttlHours: inviteTtlHours,
         isTenantAdmin: values.isTenantAdmin,
+        roleIds,
+        departmentId: values.departmentId,
+        positionIds: values.positionIds,
       });
       setInviteOpen(false);
       setIssued(result);
@@ -220,85 +339,129 @@ export function MemberPage() {
         {tab === 'members' ? (
           <ListPagePanel
             title={t('system.members.membersTitle')}
+            toolbar={{
+              search: (
+                <Space wrap>
+                  <Input
+                    allowClear
+                    placeholder={t('system.members.keywordPlaceholder')}
+                    style={{ width: 220 }}
+                    value={draft.keyword}
+                    onChange={(event) => setDraft((prev) => ({ ...prev, keyword: event.target.value }))}
+                    onPressEnter={applySearch}
+                  />
+                  <Select
+                    allowClear
+                    options={[
+                      { label: t('common.enabled'), value: 1 },
+                      { label: t('common.disabled'), value: 0 },
+                    ]}
+                    placeholder={t('common.status')}
+                    style={{ width: 120 }}
+                    value={draft.status}
+                    onChange={(value) => setDraft((prev) => ({ ...prev, status: value }))}
+                  />
+                  <DatePicker.RangePicker
+                    allowClear
+                    placeholder={[t('system.members.joinedAt'), t('system.members.joinedAt')]}
+                    style={{ width: 244 }}
+                    value={joinedRange}
+                    onChange={(range) => setJoinedRange(range)}
+                  />
+                  <Tooltip title={t('crud.query')}>
+                    <Button aria-label={t('crud.query')} icon={<Search size={16} />} type="primary" onClick={applySearch} />
+                  </Tooltip>
+                  <Tooltip title={t('common.reset')}>
+                    <Button aria-label={t('common.reset')} icon={<RotateCcw size={16} />} onClick={resetSearch} />
+                  </Tooltip>
+                </Space>
+              ),
+            }}
           >
             <TablePanel
               bordered
               className="list-page-table"
               columns={normalizeListColumns<Member>([
-                { title: t('system.members.userId'), dataIndex: 'userId', width: 100 },
+                { title: t('system.members.account'), dataIndex: 'username', width: 150 },
                 {
-                  title: t('system.members.account'),
-                  key: 'account',
-                  width: 220,
-                  render: (_: unknown, row: Member) => (
-                    <Space size={6} wrap>
-                      <span>{row.displayName || row.username}</span>
-                      <Typography.Text type="secondary">{row.username}</Typography.Text>
-                    </Space>
-                  ),
+                  title: t('system.members.name'),
+                  dataIndex: 'displayName',
+                  width: 150,
+                  render: (value: string) => value || '—',
+                },
+                {
+                  title: t('system.members.mobile'),
+                  dataIndex: 'mobile',
+                  width: 140,
+                  render: (value: string) => value || '—',
                 },
                 { title: t('system.members.email'), dataIndex: 'email', width: 220 },
-                { title: t('system.members.mobile'), dataIndex: 'mobile', width: 150 },
                 {
                   title: t('system.members.roles'),
                   key: 'roles',
                   width: 220,
                   render: (_: unknown, row: Member) => {
-                    const roleIds = row.roleCodes
-                      .map((code) => roleIdByCode.get(code))
-                      .filter((id): id is number => typeof id === 'number');
+                    const names = row.roleNames?.length ? row.roleNames : row.roleCodes;
+                    if (!names.length) return '—';
                     return (
-                      <Select
-                        mode="multiple"
-                        options={roleOptions}
-                        placeholder={t('common.selectPlaceholder', { label: t('system.members.roles') })}
-                        size="small"
-                        style={{ width: '100%' }}
-                        value={roleIds}
-                        disabled={pending === `${row.userId}:roles`}
-                        loading={pending === `${row.userId}:roles`}
-                        maxTagCount="responsive"
-                        onChange={(next: number[]) => void updateRoles(row, next)}
-                      />
+                      <Space size={4} wrap>
+                        {names.map((name) => (
+                          <Tag key={name}>{name}</Tag>
+                        ))}
+                      </Space>
                     );
                   },
                 },
                 {
-                  title: t('system.members.tenantAdmin'),
-                  dataIndex: 'isTenantAdmin',
-                  width: 130,
-                  render: (value: boolean, row: Member) => (
-                    <Tooltip title={t('system.members.tenantAdminHint')}>
-                      <Switch
-                        checked={value}
-                        disabled={pending === `${row.userId}:tenantAdmin`}
-                        loading={pending === `${row.userId}:tenantAdmin`}
-                        onChange={(next) => void toggleTenantAdmin(row, next)}
-                      />
-                    </Tooltip>
-                  ),
+                  title: t('system.members.department'),
+                  dataIndex: 'deptName',
+                  width: 150,
+                  render: (value: string) => value || '—',
+                },
+                {
+                  title: t('system.members.post'),
+                  key: 'post',
+                  width: 180,
+                  render: (_: unknown, row: Member) => {
+                    const names = row.postNames ?? [];
+                    if (!names.length) return '—';
+                    return (
+                      <Space size={4} wrap>
+                        {names.map((name) => (
+                          <Tag key={name}>{name}</Tag>
+                        ))}
+                      </Space>
+                    );
+                  },
                 },
                 {
                   title: t('common.status'),
                   dataIndex: 'status',
-                  width: 110,
-                  render: (value: number, row: Member) => (
-                    <Switch
-                      checked={value === 1}
-                      disabled={pending === `${row.userId}:status` || row.userId === currentUserId}
-                      loading={pending === `${row.userId}:status`}
-                      onChange={(next) => void toggleStatus(row, next)}
-                    />
+                  width: 100,
+                  render: (value: number) => (
+                    <Tag color={value === 1 ? 'success' : 'default'}>
+                      {value === 1 ? t('common.enabled') : t('common.disabled')}
+                    </Tag>
                   ),
                 },
-                { title: t('system.members.joinedAt'), dataIndex: 'createdAt', width: 180, render: (value: string) => formatDateTime(value) },
+                {
+                  title: t('system.members.joinedAt'),
+                  dataIndex: 'createdAt',
+                  width: 180,
+                  render: (value: string) => formatDateTime(value),
+                },
                 {
                   title: t('common.actions'),
                   key: 'actions',
-                  width: actionColumnWidth(1),
+                  width: actionColumnWidth(2),
                   render: (_: unknown, row: Member) => (
                     <TableActionGroup
                       actions={[
+                        {
+                          icon: <Pencil size={16} />,
+                          label: t('common.edit'),
+                          onClick: () => openEdit(row),
+                        },
                         {
                           icon: <Trash2 size={16} />,
                           label: t('system.members.remove'),
@@ -311,7 +474,7 @@ export function MemberPage() {
                   ),
                 },
               ])}
-              dataSource={members}
+              dataSource={visibleMembers}
               loading={loading}
               pagination={false}
               rowKey="userId"
@@ -324,9 +487,14 @@ export function MemberPage() {
             title={t('system.members.invitesTitle')}
             toolbar={{
               actions: (
-                <Button icon={<Plus size={16} />} type="primary" onClick={() => setInviteOpen(true)}>
-                  {t('system.members.invite')}
-                </Button>
+                <Tooltip title={t('system.members.invite')}>
+                  <Button
+                    aria-label={t('system.members.invite')}
+                    icon={<UserPlus size={16} />}
+                    type="primary"
+                    onClick={() => setInviteOpen(true)}
+                  />
+                </Tooltip>
               ),
             }}
           >
@@ -337,52 +505,72 @@ export function MemberPage() {
                 {
                   title: t('system.members.email'),
                   dataIndex: 'email',
-                  width: 240,
-                  render: (value: string) => value || '—',
+                  width: 220,
+                  render: (value: string) => value || null,
                 },
                 {
-                  title: t('common.status'),
-                  dataIndex: 'status',
-                  width: 120,
-                  render: (value: Invite['status']) => (
-                    <Tag color={value === 'pending' ? 'processing' : value === 'accepted' ? 'success' : 'default'}>
-                      {t(`invite.status.${value}`)}
-                    </Tag>
-                  ),
-                },
-                {
-                  title: t('system.members.tenantAdmin'),
-                  dataIndex: 'isTenantAdmin',
-                  width: 110,
-                  render: (value: boolean) => (value ? t('common.yes') : t('common.no')),
-                },
-                {
-                  title: t('system.members.delivery'),
-                  dataIndex: 'deliveryStatus',
-                  width: 120,
-                  render: (value?: string, row?: Invite) => {
-                    const status = value || 'none';
-                    const label = t(`system.members.delivery.${status}`);
-                    if (status === 'failed' && row?.deliveryError) {
-                      return (
-                        <Tooltip title={row.deliveryError}>
-                          <Tag color="error">{label}</Tag>
-                        </Tooltip>
-                      );
-                    }
-                    const color =
-                      status === 'sent' ? 'success' : status === 'pending' ? 'processing' : status === 'failed' ? 'error' : 'default';
-                    return <Tag color={color}>{label}</Tag>;
+                  title: t('system.members.roles'),
+                  key: 'roles',
+                  width: 220,
+                  render: (_: unknown, row: Invite) => {
+                    const names = (row.roleIds ?? [])
+                      .map((id) => roleNameById.get(Number(id)))
+                      .filter((name): name is string => !!name);
+                    if (!names.length) return null;
+                    return (
+                      <Space size={4} wrap>
+                        {names.map((name) => (
+                          <Tag key={name}>{name}</Tag>
+                        ))}
+                      </Space>
+                    );
                   },
                 },
-                { title: t('invite.expiresAt'), dataIndex: 'expiresAt', width: 180, render: (value: string) => formatDateTime(value) },
+                {
+                  title: t('system.members.department'),
+                  key: 'department',
+                  width: 150,
+                  render: (_: unknown, row: Invite) => {
+                    if (!row.departmentId) return null;
+                    return deptNameById.get(Number(row.departmentId)) || null;
+                  },
+                },
+                {
+                  title: t('system.members.post'),
+                  key: 'post',
+                  width: 180,
+                  render: (_: unknown, row: Invite) => {
+                    const names = (row.positionIds ?? [])
+                      .map((id) => positionNameById.get(Number(id)))
+                      .filter((name): name is string => !!name);
+                    if (!names.length) return null;
+                    return (
+                      <Space size={4} wrap>
+                        {names.map((name) => (
+                          <Tag key={name}>{name}</Tag>
+                        ))}
+                      </Space>
+                    );
+                  },
+                },
+                {
+                  title: t('system.members.expiresAt'),
+                  dataIndex: 'expiresAt',
+                  width: 180,
+                  render: (value: string) => (value ? formatDateTime(value) : null),
+                },
                 {
                   title: t('system.members.acceptedAt'),
                   dataIndex: 'acceptedAt',
                   width: 180,
-                  render: (value?: string | null) => (value ? formatDateTime(value) : '—'),
+                  render: (value?: string | null) => (value ? formatDateTime(value) : null),
                 },
-                { title: t('common.createdAt'), dataIndex: 'createdAt', width: 180, render: (value: string) => formatDateTime(value) },
+                {
+                  title: t('common.createdAt'),
+                  dataIndex: 'createdAt',
+                  width: 180,
+                  render: (value: string) => (value ? formatDateTime(value) : null),
+                },
                 {
                   title: t('common.actions'),
                   key: 'actions',
@@ -415,6 +603,61 @@ export function MemberPage() {
 
       <FormDrawer
         confirmLoading={saving}
+        form={editForm}
+        open={!!editing}
+        title={t('system.members.editTitle', { name: editing?.displayName || editing?.username || '' })}
+        onClose={() => setEditing(undefined)}
+        onOk={() => void submitEdit()}
+      >
+        {editing ? (
+          <Form key={editing.userId} form={editForm} layout="vertical" preserve={false}>
+            <ValidatedFormItem
+              label={t('system.members.roles')}
+              name="roleIds"
+              rules={[{ required: true, message: t('system.members.rolesRequired') }]}
+            >
+              <Select
+                mode="multiple"
+                options={roleOptions.map((opt) => ({
+                  ...opt,
+                  // Keep the built-in admin role pinned while the switch is on.
+                  disabled:
+                    !!editForm.getFieldValue('isTenantAdmin') &&
+                    typeof roleIdByCode.get('tenant_admin') === 'number' &&
+                    opt.value === roleIdByCode.get('tenant_admin'),
+                }))}
+                placeholder={t('common.selectPlaceholder', { label: t('system.members.roles') })}
+                maxTagCount="responsive"
+              />
+            </ValidatedFormItem>
+            <ValidatedFormItem label={t('system.members.department')} name="departmentId">
+              <Select
+                allowClear
+                options={deptOptions}
+                placeholder={t('common.selectPlaceholder', { label: t('system.members.department') })}
+              />
+            </ValidatedFormItem>
+            <Form.Item
+              label={t('system.members.tenantAdmin')}
+              name="isTenantAdmin"
+              tooltip={formFieldTooltip(t('system.members.tenantAdminHint'))}
+              valuePropName="checked"
+            >
+              <Switch disabled={editing.userId === currentUserId} />
+            </Form.Item>
+            <Form.Item label={t('common.status')} name="enabled" valuePropName="checked">
+              <Switch
+                checkedChildren={t('common.enabled')}
+                disabled={editing.userId === currentUserId}
+                unCheckedChildren={t('common.disabled')}
+              />
+            </Form.Item>
+          </Form>
+        ) : null}
+      </FormDrawer>
+
+      <FormDrawer
+        confirmLoading={saving}
         form={inviteForm}
         initialValues={inviteInitialValues}
         open={inviteOpen}
@@ -426,8 +669,11 @@ export function MemberPage() {
           key={inviteOpen ? 'invite-open' : 'invite-closed'}
           form={inviteForm}
           initialValues={inviteInitialValues}
-          layout="vertical"
+          labelAlign="left"
+          labelCol={{ flex: '0 0 112px' }}
+          layout="horizontal"
           preserve={false}
+          wrapperCol={{ flex: '1 1 auto' }}
         >
           <ValidatedFormItem
             label={t('system.members.email')}
@@ -438,15 +684,14 @@ export function MemberPage() {
               { type: 'email', message: t('validation.email') },
             ]}
           >
-            <Input maxLength={255} prefix={<Mail size={14} />} placeholder={t('system.members.emailPlaceholder')} />
+            <Input maxLength={255} placeholder={t('system.members.emailPlaceholder')} />
           </ValidatedFormItem>
           <ValidatedFormItem
             label={t('system.members.ttlHours')}
             name="ttlHours"
             tooltip={formFieldTooltip(t('system.members.ttlHint'))}
-            rules={[{ type: 'number', min: 1, max: 24 * 30, message: t('system.members.ttlRange') }]}
           >
-            <InputNumber className="full-width" max={24 * 30} min={1} precision={0} />
+            <InputNumber className="full-width" disabled precision={0} />
           </ValidatedFormItem>
           <Form.Item
             label={t('system.members.tenantAdmin')}
@@ -454,8 +699,57 @@ export function MemberPage() {
             tooltip={formFieldTooltip(t('system.members.tenantAdminHint'))}
             valuePropName="checked"
           >
-            <Switch />
+            <Switch
+              onChange={(enabled) => {
+                inviteForm.setFieldsValue({
+                  isTenantAdmin: enabled,
+                  roleIds: pinAdminRole(inviteForm.getFieldValue('roleIds'), enabled),
+                });
+              }}
+            />
           </Form.Item>
+          <Form.Item noStyle shouldUpdate={(prev, next) => prev.isTenantAdmin !== next.isTenantAdmin}>
+            {() => {
+              const adminOn = !!inviteForm.getFieldValue('isTenantAdmin');
+              return (
+                <ValidatedFormItem
+                  label={t('system.members.roles')}
+                  name="roleIds"
+                  rules={[{ required: true, message: t('system.members.rolesRequired') }]}
+                >
+                  <Select
+                    mode="multiple"
+                    options={roleOptions.map((opt) => ({
+                      ...opt,
+                      disabled:
+                        adminOn && typeof adminRoleId === 'number' && opt.value === adminRoleId,
+                    }))}
+                    placeholder={t('common.selectPlaceholder', { label: t('system.members.roles') })}
+                    maxTagCount="responsive"
+                    onChange={(next: number[]) => {
+                      inviteForm.setFieldsValue({ roleIds: pinAdminRole(next, adminOn) });
+                    }}
+                  />
+                </ValidatedFormItem>
+              );
+            }}
+          </Form.Item>
+          <ValidatedFormItem label={t('system.members.department')} name="departmentId">
+            <Select
+              allowClear
+              options={deptOptions}
+              placeholder={t('common.selectPlaceholder', { label: t('system.members.department') })}
+            />
+          </ValidatedFormItem>
+          <ValidatedFormItem label={t('system.members.post')} name="positionIds">
+            <Select
+              allowClear
+              mode="multiple"
+              options={positionOptions}
+              placeholder={t('common.selectPlaceholder', { label: t('system.members.post') })}
+              maxTagCount="responsive"
+            />
+          </ValidatedFormItem>
         </Form>
       </FormDrawer>
 

@@ -18,13 +18,13 @@ func TestScanInviteDecodesPostgresArray(t *testing.T) {
 	}
 	defer db.Close()
 
-	cols := []string{"id", "tenant_id", "email", "invited_user_id", "role_ids", "department_id",
+	cols := []string{"id", "tenant_id", "email", "invited_user_id", "role_ids", "department_id", "position_ids",
 		"is_tenant_admin", "status", "invited_by", "expires_at", "accepted_by", "accepted_at", "created_at"}
 	now := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
 	rows := sqlmock.NewRows(cols).
-		AddRow(int64(1), int64(2), "a@example.com", int64(3), "{11,12}", nil, true,
+		AddRow(int64(1), int64(2), "a@example.com", int64(3), "{11,12}", nil, "{21}", true,
 			"pending", int64(4), now, nil, nil, now).
-		AddRow(int64(2), int64(2), "", int64(0), "{}", nil, false,
+		AddRow(int64(2), int64(2), "", int64(0), "{}", nil, "{}", false,
 			"pending", int64(4), now, nil, nil, now)
 	mock.ExpectQuery(`SELECT .* FROM sys_tenant_invite`).WillReturnRows(rows)
 

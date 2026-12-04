@@ -487,7 +487,9 @@ describe('ConfigPage form layout', () => {
 
     await screen.findByText('网站配置');
     expect((await screen.findAllByText('基础设置')).length).toBeGreaterThan(0);
-    expect(screen.getByText('底栏显示')).toBeInTheDocument();
+    const hintButton = screen.getByRole('button', { name: '字段说明' });
+    fireEvent.mouseEnter(hintButton);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('底栏显示');
 
     fireEvent.change(await screen.findByLabelText('公司名'), { target: { value: 'new-name' } });
     fireEvent.change(screen.getByLabelText('保留数量'), { target: { value: '8' } });

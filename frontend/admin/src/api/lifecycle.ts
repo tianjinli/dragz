@@ -58,6 +58,7 @@ export interface Invite {
   hasTargetUser?: boolean;
   roleIds: number[];
   departmentId?: number | null;
+  positionIds?: number[];
   isTenantAdmin: boolean;
   status: InviteStatus;
   invitedBy: number;
@@ -79,8 +80,9 @@ export interface InviteCandidate {
 
 export interface CreateInviteInput {
   email: string;
-  roleIds?: number[];
+  roleIds: number[];
   departmentId?: number | null;
+  positionIds?: number[];
   isTenantAdmin?: boolean;
   ttlHours?: number;
 }
@@ -112,9 +114,12 @@ export interface Member {
   email: string;
   mobile: string;
   departmentId?: number | null;
+  deptName?: string;
   isTenantAdmin: boolean;
   status: number;
   roleCodes: string[];
+  roleNames?: string[];
+  postNames?: string[];
   createdAt: string;
 }
 

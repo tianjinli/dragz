@@ -823,6 +823,7 @@ CREATE TABLE sys_tenant_invite (
   invited_user_id BIGINT NULL,
   role_ids BIGINT[] NOT NULL DEFAULT '{}'::bigint[],
   department_id BIGINT NULL,
+  position_ids BIGINT[] NOT NULL DEFAULT '{}'::bigint[],
   is_tenant_admin BOOLEAN NOT NULL DEFAULT FALSE,
 
   token_hash CHAR(64) NOT NULL,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -295,6 +296,23 @@ func (r *AuthRepository) UpdateUser(ctx context.Context, userID uint64, input Sa
 	}
 	if err := replaceUserRelations(ctx, q, userID, input.RoleIDs, input.PositionIDs); err != nil {
 		return err
+	}
+	// Users page role replace bypasses UpdateMember; keep the built-in
+	// tenant_admin grant tied to is_tenant_admin so an admin edit cannot
+	// empty the sidebar.
+	if tenantID, ok := ctxkey.TenantIDFrom(ctx); ok && tenantID != 0 {
+		var admin bool
+		err := tx.QueryRowContext(ctx, `
+SELECT is_tenant_admin FROM sys_tenant_member
+WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&admin)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err == nil {
+			if err := syncTenantAdminRoleGrant(ctx, tx, tenantID, userID, admin); err != nil {
+				return err
+			}
+		}
 	}
 	if err := r.syncMemberDepartment(ctx, q, userID, input.DepartmentID); err != nil {
 		return err

@@ -370,6 +370,7 @@ type createInviteRequest struct {
 	Email         string  `json:"email"`
 	RoleIDs       []int64 `json:"roleIds"`
 	DepartmentID  *uint64 `json:"departmentId"`
+	PositionIDs   []int64 `json:"positionIds"`
 	IsTenantAdmin bool    `json:"isTenantAdmin"`
 	TTLHours      int     `json:"ttlHours"`
 }
@@ -401,15 +402,19 @@ func createInviteHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.email_invalid")
 			return
 		}
-		if req.TTLHours < 0 || req.TTLHours > 24*30 {
+		// Roles are required; tenant-admin invites still need an explicit set
+		// (the store merges the built-in admin role when the flag is on).
+		if len(req.RoleIDs) == 0 && !req.IsTenantAdmin {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
 			return
 		}
+		// TTL always comes from platform config; client values are ignored.
+		req.TTLHours = configIntWithDefault(r.Context(), ctx.Auth, "security.inviteTtlHours", 72, 1, 24*30)
 		ttl := time.Duration(req.TTLHours) * time.Hour
 		invite, token, err := ctx.Tenants.CreateInvite(r.Context(), store.InviteInput{
 			TenantID: tenantID, Email: req.Email,
-			RoleIDs: req.RoleIDs, DepartmentID: req.DepartmentID, TenantAdmin: req.IsTenantAdmin,
-			InvitedBy: userID, TTL: ttl,
+			RoleIDs: req.RoleIDs, DepartmentID: req.DepartmentID, PositionIDs: req.PositionIDs,
+			TenantAdmin: req.IsTenantAdmin, InvitedBy: userID, TTL: ttl,
 		})
 		switch {
 		case errors.Is(err, store.ErrAlreadyMember):
@@ -424,14 +429,16 @@ func createInviteHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		w.WriteHeader(http.StatusCreated)
 		ok(w, r, createInviteResponse{Invite: invite, Token: token})
-		deliverInvite(ctx, r.Context(), invite, token, userID)
+		deliverInvite(ctx, r.Context(), invite, token, userID, false)
 	}
 }
 
 // deliverInvite fans out best-effort mail and in-app notification after the
 // invite row exists. Failures never invalidate the invitation — the admin
-// still has the one-time copy link from the create response.
-func deliverInvite(ctx *app.Context, reqCtx context.Context, invite store.Invite, token string, inviterID uint64) {
+// still has the one-time copy link from the create response. wait=true sends
+// inline so a caller that must report the outcome gets sent/failed/skipped
+// instead of the in-flight "pending" status.
+func deliverInvite(ctx *app.Context, reqCtx context.Context, invite store.Invite, token string, inviterID uint64, wait bool) string {
 	baseURL := ctx.MailInviteBaseURL(reqCtx)
 	link := "/auth/invite/" + token
 	if baseURL != "" {
@@ -474,17 +481,21 @@ func deliverInvite(ctx *app.Context, reqCtx context.Context, invite store.Invite
 	}
 	if strings.TrimSpace(invite.Email) == "" || baseURL == "" {
 		_ = ctx.Tenants.MarkInviteDelivery(reqCtx, invite.ID, store.InviteMailSkipped, "")
-		return
+		return store.InviteMailSkipped
 	}
 	_ = ctx.Tenants.MarkInviteDelivery(reqCtx, invite.ID, store.InviteMailPending, "")
+	if wait {
+		return sendInviteEmail(ctx, baseURL, token, invite.ID, inviterID)
+	}
 	go sendInviteEmail(ctx, baseURL, token, invite.ID, inviterID)
+	return store.InviteMailPending
 }
 
 // sendInviteEmail renders and delivers the invitation link on a background
 // context; a process restart mid-send leaves the invite "pending", which the
 // UI renders as still sending. A delivery failure never invalidates the
 // invitation — the admin copies the one-time link by hand instead.
-func sendInviteEmail(ctx *app.Context, baseURL, token string, inviteID, inviterID uint64) {
+func sendInviteEmail(ctx *app.Context, baseURL, token string, inviteID, inviterID uint64) string {
 	bgCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
@@ -492,11 +503,11 @@ func sendInviteEmail(ctx *app.Context, baseURL, token string, inviteID, inviterI
 	full, err := ctx.Tenants.InviteByToken(bgCtx, token)
 	if err != nil {
 		_ = ctx.Tenants.MarkInviteDelivery(bgCtx, inviteID, store.InviteMailFailed, "reload invite: "+err.Error())
-		return
+		return store.InviteMailFailed
 	}
 	if strings.TrimSpace(full.Email) == "" {
 		_ = ctx.Tenants.MarkInviteDelivery(bgCtx, inviteID, store.InviteMailSkipped, "")
-		return
+		return store.InviteMailSkipped
 	}
 	inviter := ""
 	if user, err := ctx.Auth.FindUserByID(bgCtx, inviterID); err == nil {
@@ -520,7 +531,7 @@ func sendInviteEmail(ctx *app.Context, baseURL, token string, inviteID, inviterI
 		inviterOrFallback(inviter), full.TenantName, inviteLinkURL(baseURL, token),
 		full.ExpiresAt.Format("2006-01-02 15:04"))
 
-	ctx.SendInviteMail(inviteID, full.Email, subject, body)
+	return ctx.SendInviteMailWithStatus(inviteID, full.Email, subject, body)
 }
 
 func inviterOrFallback(name string) string {

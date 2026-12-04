@@ -21,7 +21,7 @@ import {
   message,
 } from "antd";
 import dayjs from "dayjs";
-import { Check, Eye, Pencil, PlugZap, Plus, Save, Trash2, CalendarClock } from "lucide-react";
+import { CalendarClock, Check, Eye, Pencil, PlugZap, Plus, Save, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import i18n from "@/i18n";
 import {
@@ -40,7 +40,7 @@ import {
 } from "@/api/system";
 import { Page } from "@/components/Page";
 import { FormDrawer } from "@/components/FormDrawer";
-import { formFieldTooltip, ValidatedFormItem } from "@/components/FormItemLabel";
+import { FormFieldHintDisclosure, formFieldTooltip, ValidatedFormItem } from "@/components/FormItemLabel";
 import { ResourceCrudPage } from "@/components/ResourceCrudPage";
 import { SCROLL_TO_FIRST_ERROR } from "@/constants/forms";
 import { normalizeListColumns } from "@/utils/table-columns";
@@ -67,6 +67,8 @@ const CONFIG_UNITS: Record<string, string> = {
   "security.login.maxAttempts": "system.settings.config.units.times",
   "security.login.lockMinutes": "system.settings.config.units.minutes",
   "security.password.minLength": "system.settings.config.units.chars",
+  "system.scheduledPurgeDays": "system.settings.config.units.days",
+  "security.inviteTtlHours": "system.settings.config.units.hours",
 };
 
 /** Config keys rendered as a segmented control (value is a numeric enum). */
@@ -89,9 +91,11 @@ const CONFIG_KEY_ORDER = [
   "system.icp",
   "system.icpLink",
   "security.captcha.type",
+  "security.password.minLength",
   "security.login.maxAttempts",
   "security.login.lockMinutes",
-  "security.password.minLength",
+  "security.inviteTtlHours",
+  "system.scheduledPurgeDays",
 ] as const;
 
 /** Preset patterns offered beside the date-time format field. */
@@ -109,6 +113,14 @@ const DATE_TIME_FORMAT_PRESETS = [
 /** Config keys retired from the settings form; kept out of the UI even if a
  * legacy row still exists in an older database. */
 const HIDDEN_CONFIG_KEYS = new Set(["security.captcha.enabled", "system.name"]);
+
+/** Self-explanatory fields whose backend description should not show a help icon. */
+const CONFIG_NO_HELP_KEYS = new Set([
+  "security.captcha.type",
+  "security.login.maxAttempts",
+  "security.login.lockMinutes",
+  "security.password.minLength",
+]);
 
 /** ICP filing fields only apply to Chinese deployments / UI locale. */
 const CHINESE_ONLY_CONFIG_KEYS = new Set(["system.icp", "system.icpLink"]);
@@ -914,7 +926,9 @@ function ConfigField({
   const [formatPresetsOpen, setFormatPresetsOpen] = useState(false);
   const key = String(row.key);
   const label = String(row.name || key);
-  const hint = String(row.remark || row.description || "");
+  const hint = CONFIG_NO_HELP_KEYS.has(key)
+    ? ""
+    : String(row.remark || row.description || "");
   const inputId = `config-${key}`;
   const type = configType(row);
   const unit = CONFIG_UNITS[key];
@@ -1025,14 +1039,18 @@ function ConfigField({
   }
   return (
     <div className="config-form-field">
-      <label className="config-form-label" htmlFor={inputId}>
-        {type !== "boolean" ? (
-          <span aria-hidden className="config-form-required">*</span>
-        ) : null}
-        {label}
-      </label>
-      {control}
-      {hint ? <div className="config-form-hint">{hint}</div> : null}
+      <div className="config-form-label-wrap">
+        <span className="form-label-with-hint">
+          <label className="config-form-label" htmlFor={inputId}>
+            {type !== "boolean" ? (
+              <span aria-hidden className="config-form-required">*</span>
+            ) : null}
+            {label}
+          </label>
+          {hint ? <FormFieldHintDisclosure hint={hint} /> : null}
+        </span>
+      </div>
+      <div className="config-form-control">{control}</div>
     </div>
   );
 }

@@ -1151,6 +1151,24 @@ ON CONFLICT (user_id) DO NOTHING`,
 	`CREATE INDEX IF NOT EXISTS idx_tenant_invite_pending_user
   ON sys_tenant_invite (tenant_id, invited_user_id)
   WHERE status = 'pending' AND invited_user_id IS NOT NULL`,
+	`ALTER TABLE sys_tenant_invite
+  ADD COLUMN IF NOT EXISTS position_ids BIGINT[] NOT NULL DEFAULT '{}'::bigint[]`,
+	// Heal flag-only tenant admins: is_tenant_admin without the built-in
+	// tenant_admin role left the sidebar empty. Idempotent for fresh installs.
+	`INSERT INTO sys_user_role (tenant_id, user_id, role_id, created_by)
+SELECT m.tenant_id, m.user_id, r.id, 0
+FROM sys_tenant_member m
+INNER JOIN sys_role r
+  ON r.tenant_id = m.tenant_id
+ AND r.code = 'tenant_admin'
+ AND r.deleted_at IS NULL
+WHERE m.is_tenant_admin = TRUE
+  AND NOT EXISTS (
+    SELECT 1
+    FROM sys_user_role ur
+    WHERE ur.user_id = m.user_id
+      AND ur.role_id = r.id
+  )`,
 	// System-level mail service (SMTP engine in platform/mailer). tenant_id 0
 	// keeps the rows platform-global; the password is SecretBox-encrypted by
 	// the config update handler like every other is_secret value.

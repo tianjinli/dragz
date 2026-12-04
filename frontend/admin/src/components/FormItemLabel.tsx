@@ -59,7 +59,7 @@ function placeHint(anchor: DOMRect, popup: DOMRect): HintPlacement {
  * inside drawers/modals, so an inline absolutely-positioned bubble used to be
  * clipped or covered by neighbouring controls.
  */
-function FormFieldHintDisclosure({ hint }: { hint: string }) {
+export function FormFieldHintDisclosure({ hint }: { hint: string }) {
   const [open, setOpen] = useState(false);
   const [placement, setPlacement] = useState<HintPlacement | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);

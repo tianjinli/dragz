@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -108,6 +109,20 @@ func updateConfigHandler(ctx *app.Context) http.HandlerFunc {
 			kind, parseErr := strconv.Atoi(strings.TrimSpace(req.Value))
 			if parseErr != nil || kind < 0 || kind > 3 {
 				fail(w, r, http.StatusBadRequest, 40001, "errors.captcha_type_invalid")
+				return
+			}
+		}
+		minValue, maxValue, bounded := 0, 0, false
+		switch key {
+		case "system.scheduledPurgeDays":
+			minValue, maxValue, bounded = 1, 3650, true
+		case "security.inviteTtlHours":
+			minValue, maxValue, bounded = 1, 720, true
+		}
+		if bounded {
+			number, parseErr := strconv.Atoi(strings.TrimSpace(req.Value))
+			if parseErr != nil || number < minValue || number > maxValue {
+				fail(w, r, http.StatusBadRequest, 40001, "errors.validation")
 				return
 			}
 		}
@@ -343,6 +358,23 @@ func deleteStorageConfigHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		ok(w, r, map[string]bool{"success": true})
 	}
+}
+
+// configIntWithDefault reads a numeric sys_config value inside [min, max].
+// Missing, malformed or out-of-range values keep the caller's built-in default.
+func configIntWithDefault(ctx context.Context, repo *store.AuthRepository, key string, fallback, min, max int) int {
+	if repo == nil {
+		return fallback
+	}
+	value, err := repo.ConfigValue(ctx, key)
+	if err != nil {
+		return fallback
+	}
+	parsed, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil || parsed < min || parsed > max {
+		return fallback
+	}
+	return parsed
 }
 
 func validateConfigValue(valueType, value string) bool {
