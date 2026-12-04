@@ -165,9 +165,6 @@ func TestAcceptInviteEnsuresTenantAdminRole(t *testing.T) {
 	mock.ExpectExec(`INSERT INTO sys_user_role`).
 		WithArgs(uint64(3), uint64(42), uint64(88), uint64(0)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(`UPDATE sys_user SET department_id`).
-		WithArgs(uint64(42), sql.NullInt64{}).
-		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`UPDATE sys_tenant_invite`).
 		WithArgs(uint64(10), uint64(42)).
 		WillReturnResult(sqlmock.NewResult(0, 1))

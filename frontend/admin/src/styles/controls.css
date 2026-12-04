@@ -490,6 +490,18 @@
   width: 20px;
   height: 20px;
 }
+.default-avatar-initial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+.user-avatar-initial {
+  font-weight: 600;
+  line-height: 1;
+}
 .user-avatar {
   position: relative;
   display: inline-flex;
@@ -517,18 +529,21 @@
   color: var(--text);
   stroke: currentColor;
 }
-.user-avatar::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  z-index: 1;
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--surface);
+/* 列表头像：flex 容器保证在行内垂直居中，可点击全屏放大预览。 */
+.user-avatar-cell {
+  display: flex;
+  min-height: 28px;
+  align-items: center;
+}
+.user-avatar-preview {
+  display: flex;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
-  background: #22c55e;
-  box-sizing: content-box;
+  background: transparent;
+  cursor: zoom-in;
 }
 .user-avatar-trigger {
   display: inline-flex;
@@ -622,12 +637,6 @@
 }
 .user-dropdown-profile .user-avatar {
   flex: none;
-}
-.user-dropdown-profile .user-avatar::after {
-  right: 2px;
-  bottom: -1px;
-  width: 10px;
-  height: 10px;
 }
 .user-dropdown-meta {
   flex: 1;

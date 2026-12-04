@@ -292,7 +292,9 @@ describe('JobPage', () => {
     expect(document.getElementById('timeoutSeconds')).toHaveValue('60');
     expect(document.getElementById('maxRetries')).toHaveValue('1');
     expect(document.getElementById('payload')).toHaveValue('{}');
-    expect(document.querySelector('.ant-segmented-item-selected')).toHaveTextContent('启用');
+    const statusSwitch = within(screen.getByRole('dialog')).getByRole('switch');
+    expect(statusSwitch).toHaveTextContent('启用');
+    expect(statusSwitch).toHaveAttribute('aria-checked', 'true');
 
     await fillValidJob();
     fireEvent.change(document.getElementById('timeoutSeconds')!, { target: { value: '90' } });
@@ -427,7 +429,9 @@ describe('JobPage', () => {
     expect(screen.getByPlaceholderText('例如：{"key": "value"}')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('请输入超时秒数')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('请输入重试次数')).toBeInTheDocument();
-    expect(document.querySelector('.ant-segmented-item-selected')).toHaveTextContent('启用');
+    const statusSwitch = within(screen.getByRole('dialog')).getByRole('switch');
+    expect(statusSwitch).toHaveTextContent('启用');
+    expect(statusSwitch).toHaveAttribute('aria-checked', 'true');
   });
 
   it('builds a cron expression from the visual custom editor', async () => {

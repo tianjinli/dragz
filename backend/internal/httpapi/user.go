@@ -203,7 +203,9 @@ func createUserHandler(ctx *app.Context) http.HandlerFunc {
 		if !valid {
 			return
 		}
-		if !scope.All && (req.DepartmentID == nil || !scope.AllowsDepartment(*req.DepartmentID)) {
+		// Department is now assigned in member management, so account creation
+		// may leave it empty. Only reject a department the caller cannot reach.
+		if !scope.All && req.DepartmentID != nil && !scope.AllowsDepartment(*req.DepartmentID) {
 			fail(w, r, http.StatusForbidden, 40302, "errors.user_create_scope")
 			return
 		}

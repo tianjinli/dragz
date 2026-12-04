@@ -101,8 +101,8 @@ WHERE f.deleted_at IS NULL
   AND (sqlc.narg('uploader_pattern')::text IS NULL OR (
     u.display_name LIKE sqlc.narg('uploader_pattern') ESCAPE '\'
     OR u.username LIKE sqlc.narg('uploader_pattern') ESCAPE '\'))
-  AND (sqlc.narg('created_from')::timestamptz IS NULL OR f.created_at >= sqlc.narg('created_from'))
-  AND (sqlc.narg('created_to')::timestamptz IS NULL OR f.created_at <= sqlc.narg('created_to'))
+  AND (sqlc.narg('created_from')::timestamptz IS NULL OR f.uploaded_at >= sqlc.narg('created_from'))
+  AND (sqlc.narg('created_to')::timestamptz IS NULL OR f.uploaded_at <= sqlc.narg('created_to'))
   AND (sqlc.narg('file_category')::text IS NULL OR (
     (sqlc.narg('file_category') = 'image' AND f.mime_type LIKE 'image/%')
     OR (sqlc.narg('file_category') = 'document' AND (
@@ -169,8 +169,8 @@ WHERE f.deleted_at IS NULL
   AND (sqlc.narg('uploader_pattern')::text IS NULL OR (
     u.display_name LIKE sqlc.narg('uploader_pattern') ESCAPE '\'
     OR u.username LIKE sqlc.narg('uploader_pattern') ESCAPE '\'))
-  AND (sqlc.narg('created_from')::timestamptz IS NULL OR f.created_at >= sqlc.narg('created_from'))
-  AND (sqlc.narg('created_to')::timestamptz IS NULL OR f.created_at <= sqlc.narg('created_to'))
+  AND (sqlc.narg('created_from')::timestamptz IS NULL OR f.uploaded_at >= sqlc.narg('created_from'))
+  AND (sqlc.narg('created_to')::timestamptz IS NULL OR f.uploaded_at <= sqlc.narg('created_to'))
   AND (sqlc.narg('file_category')::text IS NULL OR (
     (sqlc.narg('file_category') = 'image' AND f.mime_type LIKE 'image/%')
     OR (sqlc.narg('file_category') = 'document' AND (

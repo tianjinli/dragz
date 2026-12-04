@@ -13,7 +13,10 @@ WHERE n.deleted_at IS NULL AND n.status = 'published' AND n.publish_at <= NOW()
   AND (n.target_type = 'all'
     OR (n.target_type = 'user' AND COALESCE(n.target_ids, '[]'::jsonb) @> jsonb_build_array(sqlc.arg(user_id)::bigint))
     OR (n.target_type = 'department' AND EXISTS(
-      SELECT 1 FROM sys_user u WHERE u.id = sqlc.arg(user_id) AND COALESCE(n.target_ids, '[]'::jsonb) @> jsonb_build_array(u.department_id)))
+      SELECT 1 FROM sys_tenant_member m
+      WHERE m.user_id = sqlc.arg(user_id) AND m.tenant_id = n.tenant_id
+        AND m.department_id IS NOT NULL
+        AND COALESCE(n.target_ids, '[]'::jsonb) @> jsonb_build_array(m.department_id)))
     OR (n.target_type = 'role' AND EXISTS(
       SELECT 1 FROM sys_user_role ur WHERE ur.user_id = sqlc.arg(user_id) AND COALESCE(n.target_ids, '[]'::jsonb) @> jsonb_build_array(ur.role_id))))
   AND (NOT sqlc.arg('unread_only')::boolean OR NOT EXISTS (
@@ -88,7 +91,10 @@ WHERE n.deleted_at IS NULL AND n.status = 'published' AND n.publish_at <= NOW()
   AND (n.target_type = 'all'
     OR (n.target_type = 'user' AND COALESCE(n.target_ids, '[]'::jsonb) @> jsonb_build_array(sqlc.arg(user_id)::bigint))
     OR (n.target_type = 'department' AND EXISTS(
-      SELECT 1 FROM sys_user u2 WHERE u2.id = sqlc.arg(user_id) AND COALESCE(n.target_ids, '[]'::jsonb) @> jsonb_build_array(u2.department_id)))
+      SELECT 1 FROM sys_tenant_member m
+      WHERE m.user_id = sqlc.arg(user_id) AND m.tenant_id = n.tenant_id
+        AND m.department_id IS NOT NULL
+        AND COALESCE(n.target_ids, '[]'::jsonb) @> jsonb_build_array(m.department_id)))
     OR (n.target_type = 'role' AND EXISTS(
       SELECT 1 FROM sys_user_role ur WHERE ur.user_id = sqlc.arg(user_id) AND COALESCE(n.target_ids, '[]'::jsonb) @> jsonb_build_array(ur.role_id))))
   AND (NOT sqlc.arg('unread_only')::boolean OR NOT EXISTS (
@@ -137,7 +143,10 @@ SELECT EXISTS(
     AND (n.target_type = 'all'
       OR (n.target_type = 'user' AND COALESCE(n.target_ids, '[]'::jsonb) @> jsonb_build_array(sqlc.arg(user_id)::bigint))
       OR (n.target_type = 'department' AND EXISTS(
-        SELECT 1 FROM sys_user u WHERE u.id = sqlc.arg(user_id) AND COALESCE(n.target_ids, '[]'::jsonb) @> jsonb_build_array(u.department_id)))
+        SELECT 1 FROM sys_tenant_member m
+        WHERE m.user_id = sqlc.arg(user_id) AND m.tenant_id = n.tenant_id
+          AND m.department_id IS NOT NULL
+          AND COALESCE(n.target_ids, '[]'::jsonb) @> jsonb_build_array(m.department_id)))
       OR (n.target_type = 'role' AND EXISTS(
         SELECT 1 FROM sys_user_role ur WHERE ur.user_id = sqlc.arg(user_id) AND COALESCE(n.target_ids, '[]'::jsonb) @> jsonb_build_array(ur.role_id))))
 );

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -67,6 +67,7 @@ vi.mock('@/api/system', () => ({
   listResourceApi: apiMocks.listResourceApi,
   listRolesApi: apiMocks.listRolesApi,
   saveRoleGrantsApi: apiMocks.saveRoleGrantsApi,
+  storageFileContentUrl: (id: number) => `/api/system/files/${id}/content`,
   updateResourceApi: apiMocks.updateResourceApi,
   updateResourceStatusApi: apiMocks.updateResourceStatusApi,
 }));
@@ -212,93 +213,15 @@ describe('UserPage query form', () => {
     await waitFor(() => expect(listResourceApi).toHaveBeenCalledWith('/system/users', expect.objectContaining({ page: 1, pageSize: 20 })));
   });
 
-  it('expands every department that has children by default', async () => {
-    render(<UserPage />);
-
-    const parent = (await screen.findByText('研发部')).closest('.ant-tree-treenode');
-    expect(parent).toHaveAttribute('aria-expanded', 'true');
-  });
-
-  it('resizes, hides the divider when collapsed, and restores the department tree', async () => {
-    const { container } = render(<UserPage />);
-    await screen.findByText('研发部');
-
-    expect(screen.queryByRole('button', { name: '钉住' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '取消钉住' })).not.toBeInTheDocument();
-    const resizer = screen.getByRole('separator', { name: '拖动调整部门树宽度' });
-    expect(container.querySelector('.department-side-panel-resize-grip')).toBeNull();
-    fireEvent.pointerDown(resizer, { button: 0, clientX: 300, pointerId: 1 });
-    fireEvent.pointerMove(resizer, { clientX: 380, pointerId: 1 });
-    fireEvent.pointerUp(resizer, { clientX: 380, pointerId: 1 });
-
-    const treeCard = container.querySelector('.department-tree-card');
-    expect(container.querySelector('.user-list-layout')).toHaveStyle({ '--side-panel-width': '322px' });
-    expect(document.body.style.cursor).toBe('');
-
-    fireEvent.click(screen.getByRole('button', { name: '收起部门树' }));
-    expect(container.querySelector('.user-list-layout')).toHaveClass('is-side-panel-collapsed');
-    expect(treeCard).toHaveAttribute('aria-hidden', 'true');
-    expect(screen.queryByRole('separator')).not.toBeInTheDocument();
-    // 收起态的横线靠这个 class 在 CSS 里隐藏
-    expect(container.querySelector('.department-side-panel-resizer')).toHaveClass('is-side-panel-collapsed');
-
-    fireEvent.click(screen.getByRole('button', { name: '展开部门树' }));
-    expect(container.querySelector('.user-list-layout')).not.toHaveClass('is-side-panel-collapsed');
-    expect(container.querySelector('.user-list-layout')).toHaveStyle({ '--side-panel-width': '322px' });
-    expect(screen.getByText('研发部')).toBeInTheDocument();
-    expect(screen.getByRole('separator', { name: '拖动调整部门树宽度' })).toBeInTheDocument();
-    expect(listDepartmentsApi).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows the hidden role and position tag count and restores all tags when wide', async () => {
-    const names = ['角色一', '角色二', '角色三', '角色四', '角色五'];
+  it('opens the fullscreen image preview when clicking a list avatar', async () => {
     mockUsersList({
-      items: [{ id: 9, username: 'alice', roleNames: names.join(','), positionNames: names.join(',') }],
+      items: [{ id: 9, username: 'alice', displayName: 'Alice', avatarFileId: 12, status: 1 }],
       total: 1,
     });
     render(<UserPage />);
-    await screen.findByText('alice');
 
-    const cells = Array.from(document.querySelectorAll<HTMLElement>('.list-tag-cell'));
-    expect(cells).toHaveLength(2);
-    for (const cell of cells) {
-      Object.defineProperty(cell, 'clientWidth', { configurable: true, value: 140 });
-      const measured = Array.from(cell.querySelector('.list-tag-measure')!.children) as HTMLElement[];
-      measured.forEach((element) => {
-        const width = element.textContent?.startsWith('+') ? 34 : 60;
-        element.getBoundingClientRect = () => ({
-          width, height: 22, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 22,
-          toJSON: () => ({}),
-        });
-      });
-    }
-    await act(async () => {
-      resizeObserverCallbacks.forEach((callback) => callback([], {} as ResizeObserver));
-    });
-
-    for (const cell of cells) {
-      const visibleTags = Array.from(cell.querySelectorAll(':scope > .ant-tag'));
-      expect(visibleTags.map((tag) => tag.textContent)).toEqual(['角色一', '+4']);
-      // 悬浮提示里以同样的彩色标签展示被隐藏的名字，而不是纯文本 title。
-      const overflow = cell.querySelector('.list-tag-overflow')!;
-      expect(overflow).not.toHaveAttribute('title');
-      fireEvent.mouseEnter(overflow);
-      await waitFor(() => {
-        const tooltipTags = Array.from(document.querySelectorAll('.ant-tooltip .ant-tag'));
-        expect(tooltipTags.map((tag) => tag.textContent)).toEqual(['角色二', '角色三', '角色四', '角色五']);
-        expect(tooltipTags.every((tag) => /(^|\s)ant-tag-[a-z]+/.test(tag.className))).toBe(true);
-      });
-      fireEvent.mouseLeave(overflow);
-    }
-
-    cells.forEach((cell) => Object.defineProperty(cell, 'clientWidth', { configurable: true, value: 1000 }));
-    await act(async () => {
-      resizeObserverCallbacks.forEach((callback) => callback([], {} as ResizeObserver));
-    });
-    for (const cell of cells) {
-      const visibleTags = Array.from(cell.querySelectorAll(':scope > .ant-tag'));
-      expect(visibleTags.map((tag) => tag.textContent)).toEqual(names);
-    }
+    fireEvent.click(await screen.findByRole('button', { name: '预览' }));
+    expect(await screen.findByRole('dialog', { name: '预览' })).toBeInTheDocument();
   });
 
   it('leaves cells with missing list data blank', async () => {
@@ -333,17 +256,9 @@ describe('UserPage query form', () => {
     expect(screen.getByPlaceholderText('结束日期')).toHaveAttribute('readonly');
   });
 
-  it('submits the selected department and disabled status', async () => {
+  it('submits the selected disabled status', async () => {
     render(<UserPage />);
-    await waitFor(() => expect(listDepartmentsApi).toHaveBeenCalled());
-
-    fireEvent.click(await screen.findByText('研发部'));
-    await waitFor(() =>
-      expect(listResourceApi).toHaveBeenCalledWith(
-        '/system/users',
-        expect.objectContaining({ departmentId: 3 }),
-      ),
-    );
+    await waitFor(() => expect(listResourceApi).toHaveBeenCalled());
 
     const toolbar = screen.getByRole('search');
     fireEvent.mouseDown(within(toolbar).getByRole('combobox'));
@@ -353,7 +268,7 @@ describe('UserPage query form', () => {
     await waitFor(() =>
       expect(listResourceApi).toHaveBeenLastCalledWith(
         '/system/users',
-        expect.objectContaining({ departmentId: 3, page: 1, pageSize: 20, status: 0 }),
+        expect.objectContaining({ page: 1, pageSize: 20, status: 0 }),
       ),
     );
   });
@@ -361,7 +276,6 @@ describe('UserPage query form', () => {
   it('shows resting placeholders on the create-user form fields', async () => {
     render(<UserPage />);
     await waitForUserPageReady();
-    await waitFor(() => expect(listDepartmentsApi).toHaveBeenCalled());
 
     await openCreateUserDrawer();
 
@@ -370,17 +284,12 @@ describe('UserPage query form', () => {
     expect(screen.getByPlaceholderText('请输入姓名')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('请输入手机号')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('请输入邮箱')).toBeInTheDocument();
-    await waitFor(() => expect(listRolesApi).toHaveBeenCalled());
-    await waitFor(() => expect(listPositionsApi).toHaveBeenCalled());
-    expect(screen.getByText('请选择角色')).toBeInTheDocument();
-    expect(screen.getByText('请选择岗位')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('请输入备注')).toBeInTheDocument();
   });
 
   it('shows why an already-typed value was rejected when saving a user', async () => {
     render(<UserPage />);
     await waitForUserPageReady();
-    await waitFor(() => expect(listDepartmentsApi).toHaveBeenCalled());
 
     await openCreateUserDrawer();
     fireEvent.change(screen.getByLabelText('账号', { selector: 'input' }), { target: { value: 'admin1' } });
@@ -393,35 +302,6 @@ describe('UserPage query form', () => {
     // reason has to render as the field's error line.
     expect(await screen.findByText('请输入 11 位中国大陆手机号')).toBeInTheDocument();
     expect(createResourceApi).not.toHaveBeenCalled();
-  });
-
-  it('prefills the selected department when creating a user', async () => {
-    render(<UserPage />);
-    await waitForUserPageReady();
-    await waitFor(() => expect(listDepartmentsApi).toHaveBeenCalled());
-
-    fireEvent.click(await screen.findByText('研发部'));
-    await openCreateUserDrawer();
-    fireEvent.change(screen.getByLabelText('账号', { selector: 'input' }), { target: { value: 'admin1' } });
-    fireEvent.change(screen.getByLabelText('密码', { selector: 'input' }), { target: { value: 'StrongPwd1!' } });
-    fireEvent.change(screen.getByLabelText('姓名', { selector: 'input' }), { target: { value: '管理员' } });
-    fireEvent.click(screen.getByRole('button', { name: '保存' }));
-
-    await waitFor(() => expect(createResourceApi).toHaveBeenCalledWith('/system/users', expect.objectContaining({ departmentId: 3 })));
-  });
-
-  it('keeps department empty when no department is selected before creating', async () => {
-    render(<UserPage />);
-    await waitForUserPageReady();
-    await waitFor(() => expect(listDepartmentsApi).toHaveBeenCalled());
-
-    await openCreateUserDrawer();
-    fireEvent.change(screen.getByLabelText('账号', { selector: 'input' }), { target: { value: 'admin1' } });
-    fireEvent.change(screen.getByLabelText('密码', { selector: 'input' }), { target: { value: 'StrongPwd1!' } });
-    fireEvent.change(screen.getByLabelText('姓名', { selector: 'input' }), { target: { value: '管理员' } });
-    fireEvent.click(screen.getByRole('button', { name: '保存' }));
-
-    await waitFor(() => expect(createResourceApi).toHaveBeenCalledWith('/system/users', expect.not.objectContaining({ departmentId: expect.anything() })));
   });
 
   it('opens the edit drawer with the selected row while user details load', async () => {
@@ -439,19 +319,28 @@ describe('UserPage query form', () => {
     resolveUserDetail({ id: 9, username: 'alice', displayName: 'Alice', status: 1 });
   });
 
-  it('uses user detail department when editing instead of the selected department', async () => {
+  it('does not send role, department or position fields when editing a user', async () => {
     mockUsersList({ items: [{ id: 9, username: 'alice', displayName: 'Alice', status: 1 }], total: 1 });
-    getResourceApi.mockResolvedValue({ id: 9, username: 'alice', displayName: 'Alice', departmentId: 4, gender: 0, status: 1, mustChangePassword: true, roleIds: [], positionIds: [] });
+    getResourceApi.mockResolvedValue({ id: 9, username: 'alice', displayName: 'Alice', gender: 0, status: 1, mustChangePassword: true });
 
     render(<UserPage />);
-    await waitFor(() => expect(listDepartmentsApi).toHaveBeenCalled());
-    fireEvent.click(await screen.findByText('研发部'));
+    await waitForUserPageReady();
     fireEvent.click(await screen.findByRole('button', { name: '修改' }));
     await waitFor(() => expect(getResourceApi).toHaveBeenCalledWith('/system/users/9'));
-    await waitFor(() => expect(Array.from(document.querySelectorAll('#status')).some((element) => element.getAttribute('aria-checked') === 'true')).toBe(true));
+    await waitFor(() => expect(screen.getByLabelText('姓名')).toHaveValue('Alice'));
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
-    await waitFor(() => expect(updateResourceApi).toHaveBeenCalledWith('/system/users', 9, expect.objectContaining({ departmentId: 4, status: 1 })));
+    await waitFor(() =>
+      expect(updateResourceApi).toHaveBeenCalledWith(
+        '/system/users',
+        9,
+        expect.not.objectContaining({
+          departmentId: expect.anything(),
+          roleIds: expect.anything(),
+          positionIds: expect.anything(),
+        }),
+      ),
+    );
   });
 
   it('toggles user status through the dedicated endpoint', async () => {
@@ -466,92 +355,6 @@ describe('UserPage query form', () => {
     await waitFor(() => expect(updateResourceStatusApi).toHaveBeenCalledWith('/system/users', 9, 0));
     expect(getResourceApi).not.toHaveBeenCalled();
     expect(updateResourceApi).not.toHaveBeenCalled();
-  });
-
-  it('marks disabled departments and positions as not selectable in the user form', async () => {
-    listDepartmentsApi.mockResolvedValue([
-      { id: 3, name: '研发部', parentId: 0, status: 1 },
-      { id: 5, name: '已停用部门', parentId: 0, status: 0 },
-    ]);
-    listPositionsApi.mockResolvedValue({
-      items: [
-        { id: 11, name: '工程师', status: 1 },
-        { id: 12, name: '已停用岗位', status: 0 },
-      ],
-    });
-
-    render(<UserPage />);
-    await waitFor(() => expect(listDepartmentsApi).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole('button', { name: /^新增$/ }));
-    await screen.findByLabelText('部门');
-
-    fireEvent.mouseDown(screen.getByLabelText('部门'));
-    await waitFor(() => expect(document.querySelector('.department-tree-select-dropdown .ant-select-tree-treenode')).toBeTruthy());
-    const departmentNodes = Array.from(document.querySelectorAll('.department-tree-select-dropdown .ant-select-tree-treenode'));
-    const disabledDepartment = departmentNodes.find((node) => node.textContent?.includes('已停用部门'));
-    const enabledDepartment = departmentNodes.find((node) => node.textContent?.includes('研发部'));
-    expect(disabledDepartment).toHaveClass('ant-select-tree-treenode-disabled');
-    expect(enabledDepartment).not.toHaveClass('ant-select-tree-treenode-disabled');
-
-    fireEvent.mouseDown(screen.getByLabelText('岗位'));
-    await waitFor(() => expect(document.querySelector('.ant-select-item-option')).toBeTruthy());
-    const positionOptions = Array.from(document.querySelectorAll('.ant-select-item-option'));
-    const disabledPosition = positionOptions.find((node) => node.textContent?.includes('已停用岗位'));
-    const enabledPosition = positionOptions.find((node) => node.textContent?.includes('工程师'));
-    expect(disabledPosition).toHaveClass('ant-select-item-option-disabled');
-    expect(enabledPosition).not.toHaveClass('ant-select-item-option-disabled');
-  });
-
-  it('keeps a currently assigned disabled department when editing', async () => {
-    listDepartmentsApi.mockResolvedValue([
-      { id: 3, name: '研发部', parentId: 0, status: 1 },
-      { id: 5, name: '已停用部门', parentId: 0, status: 0 },
-    ]);
-    mockUsersList({ items: [{ id: 9, username: 'alice', displayName: 'Alice', departmentId: 5, status: 1 }], total: 1 });
-    getResourceApi.mockResolvedValue({
-      id: 9,
-      username: 'alice',
-      displayName: 'Alice',
-      departmentId: 5,
-      gender: 0,
-      status: 1,
-      mustChangePassword: true,
-      roleIds: [],
-      positionIds: [],
-    });
-
-    render(<UserPage />);
-    await waitFor(() => expect(listDepartmentsApi).toHaveBeenCalled());
-    fireEvent.click(await screen.findByRole('button', { name: '修改' }));
-    await waitFor(() => expect(getResourceApi).toHaveBeenCalledWith('/system/users/9'));
-    fireEvent.mouseDown(screen.getByLabelText('部门'));
-    await waitFor(() => expect(document.querySelector('.department-tree-select-dropdown .ant-select-tree-treenode')).toBeTruthy());
-    const currentDepartment = Array.from(document.querySelectorAll('.department-tree-select-dropdown .ant-select-tree-treenode'))
-      .find((node) => node.textContent?.includes('已停用部门'));
-    expect(currentDepartment).toBeTruthy();
-    expect(currentDepartment).not.toHaveClass('ant-select-tree-treenode-disabled');
-    fireEvent.click(screen.getByRole('button', { name: '保存' }));
-
-    await waitFor(() => expect(updateResourceApi).toHaveBeenCalledWith('/system/users', 9, expect.objectContaining({ departmentId: 5 })));
-  });
-
-  it('does not prefill a disabled department when creating a user', async () => {
-    listDepartmentsApi.mockResolvedValue([
-      { id: 3, name: '研发部', parentId: 0, status: 1 },
-      { id: 5, name: '已停用部门', parentId: 0, status: 0 },
-    ]);
-
-    render(<UserPage />);
-    await waitForUserPageReady();
-    await waitFor(() => expect(listDepartmentsApi).toHaveBeenCalled());
-    fireEvent.click(await screen.findByText('已停用部门'));
-    await openCreateUserDrawer();
-    fireEvent.change(screen.getByLabelText('账号', { selector: 'input' }), { target: { value: 'admin1' } });
-    fireEvent.change(screen.getByLabelText('密码', { selector: 'input' }), { target: { value: 'StrongPwd1!' } });
-    fireEvent.change(screen.getByLabelText('姓名', { selector: 'input' }), { target: { value: '管理员' } });
-    fireEvent.click(screen.getByRole('button', { name: '保存' }));
-
-    await waitFor(() => expect(createResourceApi).toHaveBeenCalledWith('/system/users', expect.not.objectContaining({ departmentId: expect.anything() })));
   });
 
   it('disables password reset for the built-in super admin only', async () => {

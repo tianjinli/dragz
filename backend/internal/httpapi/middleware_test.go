@@ -42,13 +42,13 @@ func TestAuthenticateAcceptsValidAccessToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("issue token: %v", err)
 	}
-	mock.ExpectQuery("SELECT id, department_id, username").
+	mock.ExpectQuery("SELECT id, username").
 		WithArgs(int64(42)).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "department_id", "username", "password_hash", "display_name", "email", "mobile",
+			"id", "username", "password_hash", "display_name", "email", "mobile",
 			"status", "is_super_admin", "must_change_password", "failed_login_count", "locked_until", "token_version", "avatar_file_id",
 			"gender", "created_at", "updated_at", "last_login_at", "password_changed_at",
-		}).AddRow(42, 1, "admin", "hash", "Admin", "", "", 1, 1, 0, 0, nil, 0, nil, 0, time.Now(), time.Now(), nil, nil))
+		}).AddRow(42, "admin", "hash", "Admin", "", "", 1, 1, 0, 0, nil, 0, nil, 0, time.Now(), time.Now(), nil, nil))
 
 	ctx := &app.Context{Tokens: tokens, Auth: store.NewAuthRepository(&store.DB{DB: db})}
 	var gotUserID uint64
@@ -91,13 +91,13 @@ func TestAuthenticateCarriesMustChangePasswordFlag(t *testing.T) {
 	if err != nil {
 		t.Fatalf("issue token: %v", err)
 	}
-	mock.ExpectQuery("SELECT id, department_id, username").
+	mock.ExpectQuery("SELECT id, username").
 		WithArgs(int64(42)).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "department_id", "username", "password_hash", "display_name", "email", "mobile",
+			"id", "username", "password_hash", "display_name", "email", "mobile",
 			"status", "is_super_admin", "must_change_password", "failed_login_count", "locked_until", "token_version", "avatar_file_id",
 			"gender", "created_at", "updated_at", "last_login_at", "password_changed_at",
-		}).AddRow(42, 1, "admin", "hash", "Admin", "", "", 1, 1, 1, 0, nil, 0, nil, 0, time.Now(), time.Now(), nil, nil))
+		}).AddRow(42, "admin", "hash", "Admin", "", "", 1, 1, 1, 0, nil, 0, nil, 0, time.Now(), time.Now(), nil, nil))
 
 	ctx := &app.Context{Tokens: tokens, Auth: store.NewAuthRepository(&store.DB{DB: db})}
 	handler := authenticate(ctx, func(w http.ResponseWriter, r *http.Request) {
@@ -147,13 +147,13 @@ func TestRequirePermissionAllowsSuperAdmin(t *testing.T) {
 		Auth:   store.NewAuthRepository(&store.DB{DB: db}),
 		Casbin: enforcer,
 	}
-	mock.ExpectQuery("SELECT id, department_id, username").
+	mock.ExpectQuery("SELECT id, username").
 		WithArgs(int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "department_id", "username", "password_hash", "display_name", "email", "mobile",
+			"id", "username", "password_hash", "display_name", "email", "mobile",
 			"status", "is_super_admin", "must_change_password", "failed_login_count", "locked_until", "token_version", "avatar_file_id",
 			"gender", "created_at", "updated_at", "last_login_at", "password_changed_at",
-		}).AddRow(1, 1, "admin", "hash", "Admin", "", "", 1, 1, 0, 0, nil, 0, nil, 0, time.Now(), time.Now(), nil, nil))
+		}).AddRow(1, "admin", "hash", "Admin", "", "", 1, 1, 0, 0, nil, 0, nil, 0, time.Now(), time.Now(), nil, nil))
 
 	handler := requirePermission(ctx, "system:user:query", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -188,13 +188,13 @@ func TestRequirePermissionDeniesWithoutPolicy(t *testing.T) {
 		Auth:   store.NewAuthRepository(&store.DB{DB: db}),
 		Casbin: enforcer,
 	}
-	mock.ExpectQuery("SELECT id, department_id, username").
+	mock.ExpectQuery("SELECT id, username").
 		WithArgs(int64(9)).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "department_id", "username", "password_hash", "display_name", "email", "mobile",
+			"id", "username", "password_hash", "display_name", "email", "mobile",
 			"status", "is_super_admin", "must_change_password", "failed_login_count", "locked_until", "token_version", "avatar_file_id",
 			"gender", "created_at", "updated_at", "last_login_at", "password_changed_at",
-		}).AddRow(9, 1, "user", "hash", "User", "", "", 1, 0, 0, 0, nil, 0, nil, 0, time.Now(), time.Now(), nil, nil))
+		}).AddRow(9, "user", "hash", "User", "", "", 1, 0, 0, 0, nil, 0, nil, 0, time.Now(), time.Now(), nil, nil))
 	mock.ExpectQuery("SELECT ur.role_id FROM sys_user_role").
 		WithArgs(uint64(9), uint64(0)).
 		WillReturnRows(sqlmock.NewRows([]string{"role_id"}).AddRow(3))
@@ -240,13 +240,13 @@ func TestRequirePermissionUsesCasbinPolicy(t *testing.T) {
 		Auth:   store.NewAuthRepository(&store.DB{DB: db}),
 		Casbin: enforcer,
 	}
-	mock.ExpectQuery("SELECT id, department_id, username").
+	mock.ExpectQuery("SELECT id, username").
 		WithArgs(int64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "department_id", "username", "password_hash", "display_name", "email", "mobile",
+			"id", "username", "password_hash", "display_name", "email", "mobile",
 			"status", "is_super_admin", "must_change_password", "failed_login_count", "locked_until", "token_version", "avatar_file_id",
 			"gender", "created_at", "updated_at", "last_login_at", "password_changed_at",
-		}).AddRow(7, 1, "operator", "hash", "Operator", "", "", 1, 0, 0, 0, nil, 0, nil, 0, time.Now(), time.Now(), nil, nil))
+		}).AddRow(7, "operator", "hash", "Operator", "", "", 1, 0, 0, 0, nil, 0, nil, 0, time.Now(), time.Now(), nil, nil))
 	mock.ExpectQuery("SELECT ur.role_id FROM sys_user_role").
 		WithArgs(uint64(7), uint64(0)).
 		WillReturnRows(sqlmock.NewRows([]string{"role_id"}).AddRow(5))

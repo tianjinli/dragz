@@ -538,7 +538,7 @@ export function AnalyticsPage() {
           <Card className="dashboard-hero">
             <div className="dashboard-hero-main">
               <div className="dashboard-hero-avatar">
-                <UserAvatar size={52} src={user?.avatar} />
+                <UserAvatar name={displayName} size={52} src={user?.avatar} />
               </div>
               <div className="dashboard-hero-body">
                 <Typography.Title level={4} className="dashboard-hero-title">

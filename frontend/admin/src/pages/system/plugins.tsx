@@ -127,14 +127,14 @@ export function PluginPage() {
                 dataIndex: "dependsOn",
                 width: 140,
                 render: (value: string[]) =>
-                  value && value.length ? value.join(", ") : "-",
+                  value && value.length ? value.join(", ") : null,
               },
               {
                 title: t("system.plugins.pendingMigrations"),
                 dataIndex: "pendingMigrations",
                 width: 120,
                 render: (value: number) =>
-                  value > 0 ? <Tag color="orange">{value}</Tag> : "-",
+                  value > 0 ? <Tag color="orange">{value}</Tag> : null,
               },
               {
                 title: t("common.status"),
@@ -155,8 +155,10 @@ export function PluginPage() {
                     >
                       <Switch
                         checked={row.enabled}
+                        checkedChildren={t("common.enabled")}
                         disabled={row.builtin || notInstalled || pending === row.id}
                         loading={pending === row.id}
+                        unCheckedChildren={t("common.disabled")}
                         onChange={(next) => void toggle(row, next)}
                       />
                     </Tooltip>
@@ -170,7 +172,7 @@ export function PluginPage() {
                   value ? (
                     <Typography.Text type="danger">{value}</Typography.Text>
                   ) : (
-                    "-"
+                    null
                   ),
               },
               {

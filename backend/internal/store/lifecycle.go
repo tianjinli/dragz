@@ -83,6 +83,10 @@ type Invite struct {
 	DeliveryStatus string     `json:"deliveryStatus,omitempty"`
 	DeliveredAt    *time.Time `json:"deliveredAt,omitempty"`
 	DeliveryError  string     `json:"deliveryError,omitempty"`
+	// Names resolved for the audit list; empty when the referenced row is gone.
+	RoleNames      []string `json:"roleNames"`
+	DepartmentName string   `json:"departmentName"`
+	PositionNames  []string `json:"positionNames"`
 }
 
 // Invite delivery statuses, written by the async invite mail sender.
@@ -120,6 +124,7 @@ type Member struct {
 	DisplayName   string    `json:"displayName"`
 	Email         string    `json:"email"`
 	Mobile        string    `json:"mobile"`
+	AvatarFileID  *uint64   `json:"avatarFileId"`
 	DepartmentID  *uint64   `json:"departmentId,omitempty"`
 	DeptName      string    `json:"deptName"`
 	IsTenantAdmin bool      `json:"isTenantAdmin"`
@@ -517,26 +522,73 @@ RETURNING id, tenant_id, email, COALESCE(invited_user_id, 0), role_ids, departme
 	return invite, token, nil
 }
 
-// ListInvites returns a tenant's invitations, newest first. It is the only
-// read that surfaces delivery tracking; the token-resolution queries keep
-// their original column list.
-func (r *TenantRepository) ListInvites(ctx context.Context, tenantID uint64) ([]Invite, error) {
-	var items []Invite
+// InviteListFilter narrows the invitation audit list.
+type InviteListFilter struct {
+	Page     int
+	PageSize int
+	// Status is one of pending/accepted/revoked/expired; empty means all.
+	Status string
+	// Keyword matches the invited email.
+	Keyword string
+}
+
+// ListInvites returns one page of a tenant's invitations, newest first, with
+// role/department/position names resolved. Settled invitations older than the
+// retention window are purged first so the audit list does not grow forever.
+func (r *TenantRepository) ListInvites(ctx context.Context, tenantID uint64, filter InviteListFilter) ([]Invite, int64, error) {
+	page, pageSize := filter.Page, filter.PageSize
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+	var (
+		items []Invite
+		total int64
+	)
 	err := r.sessionTx(ctx, func(ctx context.Context, tx *Tx) error {
+		if _, err := tx.ExecContext(ctx, `
+DELETE FROM sys_tenant_invite
+WHERE tenant_id = $1
+  AND created_at < NOW() - INTERVAL '90 days'
+  AND status IN ('expired', 'revoked', 'accepted')`, tenantID); err != nil {
+			return err
+		}
+		if err := tx.QueryRowContext(ctx, `
+SELECT COUNT(*) FROM sys_tenant_invite i
+WHERE i.tenant_id = $1
+  AND ($2 = '' OR i.status = $2)
+  AND ($3 = '' OR i.email ILIKE '%' || $3 || '%')`,
+			tenantID, filter.Status, filter.Keyword).Scan(&total); err != nil {
+			return err
+		}
 		rows, err := tx.QueryContext(ctx, `
 SELECT i.id, i.tenant_id, i.email, COALESCE(i.invited_user_id, 0), i.role_ids, i.department_id, i.position_ids, i.is_tenant_admin,
        i.status, i.invited_by, i.expires_at, i.accepted_by, i.accepted_at, i.created_at,
-       i.delivery_status, i.delivered_at, i.delivery_error
+       i.delivery_status, i.delivered_at, i.delivery_error,
+       COALESCE((SELECT string_agg(r.name, ',' ORDER BY r.code) FROM sys_role r
+                 WHERE r.id = ANY(i.role_ids) AND r.tenant_id = i.tenant_id AND r.deleted_at IS NULL), '') AS role_names,
+       COALESCE((SELECT d.name FROM sys_department d
+                 WHERE d.id = i.department_id AND d.tenant_id = i.tenant_id AND d.deleted_at IS NULL LIMIT 1), '') AS department_name,
+       COALESCE((SELECT string_agg(p.name, ',' ORDER BY p.code) FROM sys_position p
+                 WHERE p.id = ANY(i.position_ids) AND p.tenant_id = i.tenant_id AND p.deleted_at IS NULL), '') AS position_names
 FROM sys_tenant_invite i
 WHERE i.tenant_id = $1
-ORDER BY i.id DESC`, tenantID)
+  AND ($2 = '' OR i.status = $2)
+  AND ($3 = '' OR i.email ILIKE '%' || $3 || '%')
+ORDER BY i.id DESC
+LIMIT $4 OFFSET $5`, tenantID, filter.Status, filter.Keyword, pageSize, (page-1)*pageSize)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
-		items = make([]Invite, 0)
+		items = make([]Invite, 0, pageSize)
 		for rows.Next() {
-			invite, err := scanInviteWithDelivery(rows)
+			invite, err := scanInviteWithNames(rows)
 			if err != nil {
 				return err
 			}
@@ -544,7 +596,7 @@ ORDER BY i.id DESC`, tenantID)
 		}
 		return rows.Err()
 	})
-	return items, err
+	return items, total, err
 }
 
 // MarkInviteDelivery records the outcome of the async invite email send. It
@@ -728,11 +780,6 @@ VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, role_id) DO NOTHING`,
 			if err := applyInvitePositions(ctx, tx, invite.TenantID, userID, invite.PositionIDs); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `
-UPDATE sys_user SET department_id = COALESCE(department_id, $2)
-WHERE id = $1`, userID, nullableUint64(invite.DepartmentID)); err != nil {
-				return err
-			}
 		}
 		if _, err := tx.ExecContext(ctx, `
 UPDATE sys_tenant_invite
@@ -854,11 +901,6 @@ VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, role_id) DO NOTHING`,
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
-UPDATE sys_user SET department_id = COALESCE(department_id, $2)
-WHERE id = $1`, out.UserID, nullableUint64(invite.DepartmentID)); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `
 UPDATE sys_tenant_invite
 SET status = 'accepted', accepted_by = $2, accepted_at = NOW(), updated_by = $2
 WHERE id = $1 AND status = 'pending'`, invite.ID, out.UserID); err != nil {
@@ -891,7 +933,7 @@ func (r *TenantRepository) ListMembers(ctx context.Context, tenantID uint64) ([]
 	var items []Member
 	err := r.sessionTx(ctx, func(ctx context.Context, tx *Tx) error {
 		rows, err := tx.QueryContext(ctx, `
-SELECT m.user_id, u.username, u.display_name, u.email, u.mobile, m.department_id,
+SELECT m.user_id, u.username, u.display_name, u.email, u.mobile, u.avatar_file_id, m.department_id,
        m.is_tenant_admin, m.status, m.created_at,
        COALESCE((
          SELECT string_agg(r.code, ',' ORDER BY r.code)
@@ -935,6 +977,7 @@ ORDER BY m.created_at, m.user_id`, tenantID)
 		for rows.Next() {
 			var (
 				item      Member
+				avatar    sql.NullInt64
 				dept      sql.NullInt64
 				admin     bool
 				roleText  string
@@ -944,10 +987,11 @@ ORDER BY m.created_at, m.user_id`, tenantID)
 				postIDs   string
 			)
 			if err := rows.Scan(&item.UserID, &item.Username, &item.DisplayName, &item.Email,
-				&item.Mobile, &dept, &admin, &item.Status, &item.CreatedAt,
+				&item.Mobile, &avatar, &dept, &admin, &item.Status, &item.CreatedAt,
 				&roleText, &roleNames, &deptName, &postNames, &postIDs); err != nil {
 				return err
 			}
+			item.AvatarFileID = nullInt64Ptr(avatar)
 			item.DepartmentID = nullInt64Ptr(dept)
 			item.IsTenantAdmin = admin
 			item.RoleCodes = splitCodes(roleText)
@@ -1322,6 +1366,45 @@ func scanInviteWithTenant(scanner interface{ Scan(...any) error }) (Invite, erro
 	item.AcceptedAt = nullTimePtr(at)
 	item.IsTenantAdmin = adm
 	item.HasTargetUser = item.InvitedUserID != 0
+	if item.RoleIDs == nil {
+		item.RoleIDs = []int64{}
+	}
+	if item.PositionIDs == nil {
+		item.PositionIDs = []int64{}
+	}
+	return item, nil
+}
+
+// scanInviteWithNames reads the audit list row: the delivery columns followed
+// by the resolved role/department/position names.
+func scanInviteWithNames(scanner interface{ Scan(...any) error }) (Invite, error) {
+	var (
+		item      Invite
+		dept      sql.NullInt64
+		adm       bool
+		accepted  sql.NullInt64
+		at        sql.NullTime
+		at2       sql.NullTime
+		roleText  string
+		deptName  string
+		postNames string
+	)
+	err := scanner.Scan(&item.ID, &item.TenantID, &item.Email, &item.InvitedUserID, pq.Array(&item.RoleIDs),
+		&dept, pq.Array(&item.PositionIDs), &adm, &item.Status, &item.InvitedBy, &item.ExpiresAt, &accepted, &at, &item.CreatedAt,
+		&item.DeliveryStatus, &at2, &item.DeliveryError,
+		&roleText, &deptName, &postNames)
+	if err != nil {
+		return Invite{}, err
+	}
+	item.DepartmentID = nullInt64Ptr(dept)
+	item.AcceptedBy = nullInt64Ptr(accepted)
+	item.AcceptedAt = nullTimePtr(at)
+	item.DeliveredAt = nullTimePtr(at2)
+	item.IsTenantAdmin = adm
+	item.HasTargetUser = item.InvitedUserID != 0
+	item.RoleNames = splitCodes(roleText)
+	item.DepartmentName = deptName
+	item.PositionNames = splitCodes(postNames)
 	if item.RoleIDs == nil {
 		item.RoleIDs = []int64{}
 	}

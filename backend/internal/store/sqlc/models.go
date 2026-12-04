@@ -204,6 +204,7 @@ type SysMenu struct {
 	Method    string       `json:"method"`
 	Path      string       `json:"path"`
 	Managed   int16        `json:"managed"`
+	Scope     string       `json:"scope"`
 	CreatedAt time.Time    `json:"created_at"`
 	CreatedBy uint64       `json:"created_by"`
 	UpdatedAt time.Time    `json:"updated_at"`
@@ -507,8 +508,10 @@ type SysTenantInvite struct {
 	ID            int64         `json:"id"`
 	TenantID      uint64        `json:"tenant_id"`
 	Email         string        `json:"email"`
+	InvitedUserID sql.NullInt64 `json:"invited_user_id"`
 	RoleIds       []uint64      `json:"role_ids"`
 	DepartmentID  sql.NullInt64 `json:"department_id"`
+	PositionIds   []uint64      `json:"position_ids"`
 	IsTenantAdmin bool          `json:"is_tenant_admin"`
 	TokenHash     string        `json:"token_hash"`
 	Status        string        `json:"status"`
@@ -599,7 +602,6 @@ type SysUsageCounter struct {
 
 type SysUser struct {
 	ID                 int64         `json:"id"`
-	DepartmentID       sql.NullInt64 `json:"department_id"`
 	Username           string        `json:"username"`
 	PasswordHash       string        `json:"password_hash"`
 	DisplayName        string        `json:"display_name"`

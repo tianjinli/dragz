@@ -15,6 +15,7 @@ vi.mock('@/api/system', () => ({
   listDepartmentsApi: vi.fn().mockResolvedValue([]),
   listPositionsApi: vi.fn().mockResolvedValue({ items: [], total: 0 }),
   listRolesApi: vi.fn().mockResolvedValue([]),
+  storageFileContentUrl: (id: number) => `/api/system/files/${id}/content`,
 }));
 
 vi.mock('@/stores/access', () => ({
@@ -60,7 +61,6 @@ describe('MemberPage invite form', () => {
       </StrictMode>,
     );
 
-    fireEvent.click(await screen.findByRole('tab', { name: /邀请/ }));
     fireEvent.click(await screen.findByRole('button', { name: '邀请成员' }));
     await screen.findByRole('dialog');
 

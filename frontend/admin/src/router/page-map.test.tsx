@@ -7,6 +7,7 @@ const backendComponents = [
   '/dashboard/analytics/index',
   '/system/user/index',
   '/system/member/index',
+  '/system/invite/index',
   '/system/department/index',
   '/system/position/index',
   '/system/role/index',

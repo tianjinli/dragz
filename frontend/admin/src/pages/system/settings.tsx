@@ -641,12 +641,14 @@ export function DictionaryPage() {
                 {
                   title: t("common.status"),
                   dataIndex: "status",
-                  width: 80,
+                  width: 100,
                   render: (value, row) => (
                     <Switch
                       aria-label={t("common.status")}
                       checked={Number(value) === 1}
+                      checkedChildren={t("common.enabled")}
                       loading={statusUpdatingId === Number(row.id)}
+                      unCheckedChildren={t("common.disabled")}
                       onChange={(checked) => void changeItemStatus(row, checked)}
                     />
                   ),
@@ -771,7 +773,10 @@ export function DictionaryPage() {
             label={t("common.status")}
             valuePropName="checked"
           >
-            <Switch />
+            <Switch
+              checkedChildren={t("common.enabled")}
+              unCheckedChildren={t("common.disabled")}
+            />
           </Form.Item>
           <Form.Item name="remark" label={t("common.remark")}>
             <Input.TextArea
@@ -874,14 +879,20 @@ export function DictionaryPage() {
             tooltip={formFieldTooltip(t("system.settings.dict.isDefaultHint"))}
             valuePropName="checked"
           >
-            <Switch />
+            <Switch
+              checkedChildren={t("common.enabled")}
+              unCheckedChildren={t("common.disabled")}
+            />
           </Form.Item>
           <Form.Item
             name="status"
             label={t("common.status")}
             valuePropName="checked"
           >
-            <Switch />
+            <Switch
+              checkedChildren={t("common.enabled")}
+              unCheckedChildren={t("common.disabled")}
+            />
           </Form.Item>
           <Form.Item name="remark" label={t("common.remark")}>
             <Input.TextArea
@@ -940,7 +951,9 @@ function ConfigField({
       <Switch
         aria-label={label}
         checked={parseBooleanConfigValue(value)}
+        checkedChildren={t("common.enabled")}
         id={inputId}
+        unCheckedChildren={t("common.disabled")}
         onChange={(checked) => onChange(String(checked))}
       />
     );
@@ -1503,7 +1516,7 @@ export function StorageConfigPage({
         },
         {
           key: "status",
-          label: t("common.enabled"),
+          label: t("common.status"),
           type: "switch",
           numeric: true,
         },

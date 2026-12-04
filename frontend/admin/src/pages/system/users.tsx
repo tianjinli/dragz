@@ -1,10 +1,8 @@
 import {
-  useEffect,
   useMemo,
   useState,
   type ComponentProps,
   type Key,
-  type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -22,11 +20,8 @@ import {
   message,
 } from "antd";
 import {
-  ChevronDown,
-  ChevronRight,
   FoldVertical,
   KeyRound,
-  Search,
   ShieldCheck,
   UnfoldVertical,
 } from "lucide-react";
@@ -34,15 +29,15 @@ import {
   getRoleGrantsApi,
   listDepartmentsApi,
   listMenusApi,
-  listPositionsApi,
-  listRolesApi,
   resetUserPasswordApi,
   saveRoleGrantsApi,
+  storageFileContentUrl,
   type ResourceRecord,
 } from "@/api/system";
 import { FormDrawer } from "@/components/FormDrawer";
+import { FilePreviewOverlay } from "@/components/FilePreviewOverlay";
 import { formFieldTooltip, ValidatedFormItem } from "@/components/FormItemLabel";
-import { NameTags } from "@/components/NameTags";
+import { UserAvatarCell } from "@/components/UserAvatar";
 import {
   ResourceCrudPage,
   normalizeTreeSelectIds,
@@ -100,126 +95,49 @@ function createdAtColumn(): ColumnConfig {
 }
 
 
-function nameTags(value: unknown): ReactNode {
-  return <NameTags value={value} />;
-}
-
-interface DepartmentTreeNode {
-  children?: DepartmentTreeNode[];
-  key: number;
-  title: ReactNode;
-}
-
-function departmentSideTree(
-  items: ResourceRecord[],
-  parentId = 0,
-  keyword = "",
-): DepartmentTreeNode[] {
-  const needle = keyword.trim().toLowerCase();
-  const nodes: DepartmentTreeNode[] = [];
-  items
-    .filter((item) => Number(item.parentId || 0) === parentId)
-    .forEach((item) => {
-      const children = departmentSideTree(items, Number(item.id), keyword);
-      const label = String(item.name || "");
-      const matched = !needle || label.toLowerCase().includes(needle);
-      if (!matched && !children.length) return;
-      nodes.push({
-        key: Number(item.id),
-        title: <span className="department-tree-title">{label}</span>,
-        ...(children.length ? { children } : {}),
-      });
-    });
-  return nodes;
-}
-
-function expandableDepartmentKeys(items: ResourceRecord[]): number[] {
-  const parentIds = new Set(items.map((item) => Number(item.parentId || 0)));
-  return items
-    .filter((item) => parentIds.has(Number(item.id)))
-    .map((item) => Number(item.id));
-}
-
-function UserDepartmentSidePanel({
-  filters,
-  setFilter,
-}: Parameters<
-  NonNullable<ComponentProps<typeof ResourceCrudPage>["sidePanel"]>
->[0]) {
-  const { t } = useTranslation();
-  const [departments, setDepartments] = useState<ResourceRecord[]>([]);
-  const [keyword, setKeyword] = useState("");
-  const [expandedKeys, setExpandedKeys] = useState<number[]>([]);
-  useEffect(() => {
-    void listDepartmentsApi().then((items) => {
-      setDepartments(items);
-      setExpandedKeys(expandableDepartmentKeys(items));
-    });
-  }, []);
-  useEffect(() => {
-    setExpandedKeys(expandableDepartmentKeys(departments));
-  }, [departments, keyword]);
-  const treeData = useMemo(
-    () => departmentSideTree(departments, 0, keyword),
-    [departments, keyword],
-  );
-  const selectedId = Number(filters.departmentId || 0);
-  return (
-    <div className="side-panel-groups">
-      <Input
-        allowClear
-        className="side-panel-search"
-        onChange={(event) => setKeyword(event.target.value)}
-        placeholder={t("system.users.searchDepartment")}
-        suffix={<Search size={16} />}
-        value={keyword}
-      />
-      <Tree
-        blockNode
-        expandedKeys={expandedKeys}
-        selectedKeys={selectedId > 0 ? [selectedId] : []}
-        switcherIcon={(node) =>
-          node.expanded ? (
-            <ChevronDown aria-hidden size={16} strokeWidth={1.8} />
-          ) : (
-            <ChevronRight aria-hidden size={16} strokeWidth={1.8} />
-          )
-        }
-        treeData={treeData}
-        onExpand={(keys) =>
-          setExpandedKeys(
-            keys.map(Number).filter((key) => Number.isFinite(key)),
-          )
-        }
-        onSelect={(keys) => {
-          const id = Number(keys[0]);
-          setFilter(
-            "departmentId",
-            Number.isFinite(id) && id > 0 ? id : undefined,
-          );
-        }}
-      />
-    </div>
-  );
-}
-
-function userColumns(): ColumnConfig[] {
+function userColumns(
+  onPreviewAvatar: (file: ResourceRecord) => void,
+): ColumnConfig[] {
   return [
+    {
+      title: i18n.t("system.users.avatar"),
+      dataIndex: "avatarFileId",
+      width: 72,
+      render: (value, record) => {
+        const fileId = Number(value) || 0;
+        return (
+          <UserAvatarCell
+            label={i18n.t("common.preview")}
+            name={String(record.displayName || record.username || "")}
+            src={fileId ? storageFileContentUrl(fileId) : undefined}
+            onClick={
+              fileId
+                ? () =>
+                    onPreviewAvatar({
+                      id: fileId,
+                      name: String(record.displayName || record.username || fileId),
+                      mimeType: "image/*",
+                      accessType: "public",
+                    })
+                : undefined
+            }
+          />
+        );
+      },
+    },
     { title: i18n.t("pages.profile.account"), dataIndex: "username", width: 140 },
     { title: i18n.t("pages.profile.realName"), dataIndex: "displayName", width: 120 },
     { title: i18n.t("pages.profile.mobile"), dataIndex: "mobile", width: 140 },
+    { title: i18n.t("pages.profile.email"), dataIndex: "email", width: 200 },
     {
-      title: i18n.t("pages.profile.role"),
-      dataIndex: "roleNames",
-      width: 180,
-      render: (value) => nameTags(value),
-    },
-    { title: i18n.t("system.users.department"), dataIndex: "departmentName", width: 160 },
-    {
-      title: i18n.t("system.users.position"),
-      dataIndex: "positionNames",
-      width: 180,
-      render: (value) => nameTags(value),
+      title: i18n.t("system.users.gender"),
+      dataIndex: "gender",
+      width: 80,
+      labelMap: {
+        "0": i18n.t("system.users.genderSecret"),
+        "1": i18n.t("system.users.genderMale"),
+        "2": i18n.t("system.users.genderFemale"),
+      },
     },
     { title: i18n.t("common.status"), dataIndex: "status", width: 90 },
     createdAtColumn(),
@@ -274,55 +192,6 @@ function userFields(passwordMinLength: number): FieldConfig[] {
         { label: i18n.t("system.users.genderMale"), value: 1 },
         { label: i18n.t("system.users.genderFemale"), value: 2 },
       ],
-    },
-    {
-      key: "roleIds",
-      label: i18n.t("pages.profile.role"),
-      type: "select",
-      mode: "multiple",
-      optionLoader: async () =>
-        (await listRolesApi()).map((item) => ({
-          label: String(item.name),
-          value: item.id,
-        })),
-    },
-    {
-      key: "departmentId",
-      label: i18n.t("system.users.departmentField"),
-      type: "tree-select",
-      allowClear: true,
-      optionLoader: async ({ editing }) => {
-        const keepId = Number(editing?.departmentId || 0);
-        return (await listDepartmentsApi()).map((item) => ({
-          label: String(item.name),
-          parentId: Number(item.parentId || 0),
-          value: item.id,
-          disabled:
-            !isEnabledStatus(Number(item.status ?? 1)) &&
-            Number(item.id) !== keepId,
-        }));
-      },
-    },
-    {
-      key: "positionIds",
-      label: i18n.t("system.users.position"),
-      type: "select",
-      mode: "multiple",
-      optionLoader: async ({ editing }) => {
-        const keep = new Set(
-          (Array.isArray(editing?.positionIds) ? editing.positionIds : [])
-            .map(Number)
-            .filter((id) => Number.isFinite(id) && id > 0),
-        );
-        const result = await listPositionsApi({ page: 1, pageSize: 500 });
-        return result.items.map((item) => ({
-          label: String(item.name),
-          value: item.id,
-          disabled:
-            !isEnabledStatus(Number(item.status ?? 1)) &&
-            !keep.has(Number(item.id)),
-        }));
-      },
     },
     {
       key: "mobile",
@@ -383,13 +252,14 @@ export function UserPage() {
   );
   const currentUserId = useAccessStore((state) => state.userInfo?.userId);
   const [resetTarget, setResetTarget] = useState<ResourceRecord | null>(null);
+  const [previewFile, setPreviewFile] = useState<ResourceRecord | null>(null);
   const [resetSaving, setResetSaving] = useState(false);
   const [resetForm] = Form.useForm();
   const fields = useMemo(
     () => userFields(passwordMinLength),
     [passwordMinLength, i18n.language],
   );
-  const columns = useMemo(() => userColumns(), [i18n.language]);
+  const columns = useMemo(() => userColumns(setPreviewFile), [i18n.language]);
   const extraSearchFilters = useMemo(
     () => [
       {
@@ -451,21 +321,10 @@ export function UserPage() {
       <ResourceCrudPage
         columns={columns}
         createCode="system:user:create"
-        createDefaultsFromFilters={async (filters) => {
-          const id = Number(filters.departmentId || 0);
-          if (!id) return {};
-          const departments = await listDepartmentsApi();
-          const selected = departments.find((item) => Number(item.id) === id);
-          if (!selected || !isEnabledStatus(Number(selected.status ?? 1)))
-            return {};
-          return { departmentId: id };
-        }}
         defaultValues={{
           gender: 0,
           status: 1,
           mustChangePassword: true,
-          roleIds: [],
-          positionIds: [],
         }}
         deleteCode="system:user:delete"
         endpoint="/system/users"
@@ -489,10 +348,13 @@ export function UserPage() {
         // already typed, so the reason has to be readable in the drawer — a
         // placeholder can only carry "required" on an empty control.
         showFieldErrors
-        sidePanel={(context) => <UserDepartmentSidePanel {...context} />}
         statusSwitchDisabled={(record) => String(record.id) === currentUserId}
         title={t("system.users.title")}
         updateCode="system:user:update"
+      />
+      <FilePreviewOverlay
+        file={previewFile}
+        onClose={() => setPreviewFile(null)}
       />
       <Modal
         confirmLoading={resetSaving}
@@ -557,7 +419,10 @@ export function UserPage() {
             name="mustChangePassword"
             valuePropName="checked"
           >
-            <Switch />
+            <Switch
+              checkedChildren={t("common.enabled")}
+              unCheckedChildren={t("common.disabled")}
+            />
           </Form.Item>
         </Form>
       </Modal>

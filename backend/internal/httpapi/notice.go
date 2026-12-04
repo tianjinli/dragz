@@ -262,10 +262,12 @@ func getMyNoticeHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
-// noticeTargetOption is the minimal row the "投放对象" picker needs.
+// noticeTargetOption is the minimal row the "投放对象" picker needs. ParentID is
+// only set for departments, so the picker can draw them as a tree.
 type noticeTargetOption struct {
-	ID    uint64 `json:"id"`
-	Label string `json:"label"`
+	ID       uint64 `json:"id"`
+	Label    string `json:"label"`
+	ParentID uint64 `json:"parentId,omitempty"`
 }
 
 // listNoticeTargetsHandler serves the notice audience picker. It is gated by
@@ -280,9 +282,9 @@ func listNoticeTargetsHandler(ctx *app.Context) http.HandlerFunc {
 		items := make([]noticeTargetOption, 0, 50)
 		switch targetType {
 		case "user":
-			rows, _, err := ctx.Auth.ListUsers(r.Context(), store.UserListFilter{
-				Keyword: keyword, Page: 1, PageSize: 200,
-			})
+			// The whole tenant, not a page of the user list: the picker has to
+			// offer every colleague, the tenant super administrator included.
+			rows, err := ctx.Auth.ListNoticeTargetUsers(r.Context(), keyword)
 			if err != nil {
 				fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_list_failed")
 				return
@@ -308,7 +310,7 @@ func listNoticeTargetsHandler(ctx *app.Context) http.HandlerFunc {
 				if label == "" {
 					label = strconv.FormatUint(row.ID, 10)
 				}
-				items = append(items, noticeTargetOption{ID: row.ID, Label: label})
+				items = append(items, noticeTargetOption{ID: row.ID, Label: label, ParentID: row.ParentID})
 			}
 		case "role":
 			rows, err := ctx.Auth.ListRoles(r.Context(), keyword, nil)

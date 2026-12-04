@@ -22,6 +22,7 @@ func tenantAdminPageCodes() []string {
 	return []string{
 		"dashboard",
 		"system_member",
+		"system_invite",
 		"system_department",
 		"system_position",
 		"system_role",

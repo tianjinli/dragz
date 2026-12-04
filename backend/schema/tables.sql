@@ -35,7 +35,6 @@ CREATE TABLE sys_position (
 
 CREATE TABLE sys_user (
   id BIGSERIAL,
-  department_id BIGINT NULL,
   username VARCHAR(64) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
   display_name VARCHAR(128) NOT NULL,
@@ -528,7 +527,7 @@ CREATE UNIQUE INDEX uk_dict_item_default ON sys_dict_item (dict_type_id) WHERE i
 
 CREATE INDEX idx_department_parent ON sys_department (parent_id);
 
-CREATE INDEX idx_user_department ON sys_user (department_id);
+CREATE INDEX idx_tenant_member_department ON sys_tenant_member (department_id);
 
 -- Addresses are login/invite identities, so they must not repeat. The partial
 -- predicate keeps "not set" (empty string) unconstrained.

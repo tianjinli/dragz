@@ -653,13 +653,15 @@ export function JobPage() {
           {
             title: t("common.status"),
             dataIndex: "status",
-            width: 80,
+            width: 100,
             ellipsis: false,
             render: (value: unknown, row: ResourceRecord) => (
               <Switch
                 checked={Number(value ?? 0) === 1}
+                checkedChildren={t("common.enabled")}
                 loading={statusUpdatingId === row.id}
                 disabled={statusUpdatingId === row.id}
+                unCheckedChildren={t("common.disabled")}
                 onChange={(checked) => void changeStatus(row, checked)}
               />
             ),
@@ -894,12 +896,17 @@ export function JobPage() {
               style={{ width: "100%" }}
             />
           </Form.Item>
-          <Form.Item name="status" label={t("common.status")} rules={[{ required: true }]}>
-            <Segmented
-              options={[
-                { label: t("common.enabled"), value: 1 },
-                { label: t("common.disabled"), value: 0 },
-              ]}
+          <Form.Item
+            name="status"
+            label={t("common.status")}
+            valuePropName="checked"
+            getValueFromEvent={(checked: boolean) => (checked ? 1 : 0)}
+            getValueProps={(value: number) => ({ checked: Number(value) === 1 })}
+            rules={[{ required: true }]}
+          >
+            <Switch
+              checkedChildren={t("common.enabled")}
+              unCheckedChildren={t("common.disabled")}
             />
           </Form.Item>
         </Form>
@@ -1024,6 +1031,7 @@ function JobLogList({ id, name, payload, refreshKey }: {
         {
           key: "startedAt",
           label: t("system.tools.executionTimeRange"),
+          placeholder: t("system.tools.executionTime"),
           type: "dateRange",
           rangeKeys: ["startedAtFrom", "startedAtTo"],
           width: 260,

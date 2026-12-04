@@ -59,6 +59,7 @@ const iconMap: Record<string, React.ComponentType<{ size?: number }>> = {
   'trash-2': Trash2,
   'triangle-alert': TriangleAlert,
   unplug: Unplug,
+  'users-round': Users,
   'user-round': UserRound,
   'user-round-cog': UserRoundCog,
   users: Users,

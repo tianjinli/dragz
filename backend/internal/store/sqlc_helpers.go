@@ -159,7 +159,6 @@ func nullRawArray(v pqtype.NullRawMessage) json.RawMessage {
 func mapAuthUser(row sqlcstore.GetUserByIDRow) User {
 	return User{
 		ID:                 uint64(row.ID),
-		DepartmentID:       row.DepartmentID,
 		Username:           row.Username,
 		PasswordHash:       row.PasswordHash,
 		DisplayName:        row.DisplayName,
@@ -183,7 +182,6 @@ func mapAuthUser(row sqlcstore.GetUserByIDRow) User {
 func mapAuthUserByUsername(row sqlcstore.GetUserByUsernameRow) User {
 	return User{
 		ID:                 uint64(row.ID),
-		DepartmentID:       row.DepartmentID,
 		Username:           row.Username,
 		PasswordHash:       row.PasswordHash,
 		DisplayName:        row.DisplayName,

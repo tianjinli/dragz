@@ -229,7 +229,29 @@ export interface FieldConfig {
   treeCheckable?: boolean;
   /** When checkable, parent and child selections do not cascade. */
   treeCheckStrictly?: boolean;
+  /**
+   * TreeSelect multiple: which checked nodes end up in the value. Defaults to
+   * SHOW_CHILD (leaf ids only). For consumers that match ids exactly — e.g. the
+   * notice audience, where a department id is compared as-is — use SHOW_ALL so
+   * a checked parent is submitted alongside its children.
+   */
+  treeCheckedStrategy?: "SHOW_ALL" | "SHOW_CHILD" | "SHOW_PARENT";
+  /**
+   * Select/TreeSelect multiple: cap the visible tags. `"responsive"` fits as
+   * many as the control width allows; a number caps them explicitly.
+   */
+  maxTagCount?: number | "responsive";
+  /** Summary tag for hidden selections, e.g. `+2` instead of antd's `+ 2 ...`. */
+  maxTagPlaceholder?: (omittedValues: unknown[]) => ReactNode;
   type?: FieldType;
+  /**
+   * Pick the control from the current form values, overriding `type` /
+   * `typeOnCreate`. Used where one stored field has to look different per case
+   * — e.g. the notice audience is a tree of departments but a flat
+   * multi-select of people and roles. Re-evaluated on every form change, so
+   * declare the fields it reads in `dependencies`.
+   */
+  typeWhen?: (getFieldValue: (name: string) => unknown) => FieldType;
   /**
    * Render as this control while creating, and as `type` while editing — e.g. a
    * business key that is picked from a list on create and locked afterwards.
@@ -647,7 +669,12 @@ export function normalizeTreeSelectIds(value: unknown): number[] {
     .filter((id) => Number.isFinite(id) && id > 0);
 }
 
-function buildSelectTree(
+/** Strict TreeSelect values are label/value objects even when the form stores ids. */
+function toStrictTreeValue(value: unknown): Array<{ value: number }> {
+  return normalizeTreeSelectIds(value).map((id) => ({ value: id }));
+}
+
+export function buildSelectTree(
   items: SelectOption[],
   parentId = 0,
   renderTitle?: (node: SelectTreeNode) => ReactNode,
@@ -1328,6 +1355,12 @@ export function ResourceCrudPage({
           if (column.dataIndex === "status") {
             return {
               ...column,
+              // The labelled switch is wider than the bare one, so keep the
+              // column from squeezing it into a wrap on narrow layouts.
+              width:
+                typeof column.width === "number"
+                  ? Math.max(column.width, 100)
+                  : column.width,
               // Switch/Tag must stay fully visible; a fixed width would otherwise
               // get ellipsis from normalizeListColumns and show "..." instead.
               ellipsis: false,
@@ -1337,6 +1370,7 @@ export function ResourceCrudPage({
                 return statusSwitchEnabled ? (
                   <Switch
                     checked={isChecked}
+                    checkedChildren={t("common.enabled")}
                     disabled={
                       (statusUpdatingId !== null &&
                         statusUpdatingId === identityOf(record)) ||
@@ -1344,6 +1378,7 @@ export function ResourceCrudPage({
                       !!statusSwitchDisabled?.(record)
                     }
                     loading={statusUpdatingId === identityOf(record)}
+                    unCheckedChildren={t("common.disabled")}
                     onChange={(checked) => void changeStatus(record, checked)}
                   />
                 ) : (
@@ -1557,7 +1592,7 @@ export function ResourceCrudPage({
           placeholder={
             filter.placeholder
               ? [filter.placeholder, filter.placeholder]
-              : [t("common.startDate"), t("common.endDate")]
+              : [filter.label, filter.label]
           }
           separator={t("common.rangeSeparator")}
           style={{ width: filter.width || 260 }}
@@ -1858,7 +1893,11 @@ export function ResourceCrudPage({
             .map((field) => {
               // A field may use a different control while creating: a key
               // picked from a list on create is locked to its value on edit.
-              const type = editing ? field.type : (field.typeOnCreate ?? field.type);
+              // `typeWhen` wins over both when the control depends on a sibling
+              // value (e.g. the notice audience switches between select/tree).
+              const type =
+                field.typeWhen?.((name) => form.getFieldValue(name)) ??
+                (editing ? field.type : (field.typeOnCreate ?? field.type));
               const placeholder =
                 fieldPlaceholders[field.key] ||
                 resolveFieldPlaceholder(field, type);
@@ -1873,7 +1912,13 @@ export function ResourceCrudPage({
                 ) : type === "image" ? (
                   <StorageImageUpload />
                 ) : type === "switch" ? (
-                  <Switch disabled={isFieldLocked(field)} />
+                  // Every boolean control carries the same 启用/停用 wording as
+                  // the member list's status switch.
+                  <Switch
+                    checkedChildren={t("common.enabled")}
+                    disabled={isFieldLocked(field)}
+                    unCheckedChildren={t("common.disabled")}
+                  />
                 ) : type == "segmented" ? (
                   <Segmented
                     disabled={isFieldLocked(field)}
@@ -1896,6 +1941,8 @@ export function ResourceCrudPage({
                       popup: { root: "department-tree-select-dropdown" },
                     }}
                     disabled={isFieldLocked(field)}
+                    maxTagCount={field.maxTagCount}
+                    maxTagPlaceholder={field.maxTagPlaceholder}
                     multiple={field.mode === "multiple"}
                     treeCheckable={treeCheckable}
                     treeCheckStrictly={
@@ -1905,7 +1952,7 @@ export function ResourceCrudPage({
                     }
                     showCheckedStrategy={
                       treeCheckable && field.mode === "multiple"
-                        ? TreeSelect.SHOW_CHILD
+                        ? (field.treeCheckedStrategy ?? TreeSelect.SHOW_CHILD)
                         : undefined
                     }
                     showSearch={field.showSearch !== false}
@@ -1958,6 +2005,8 @@ export function ResourceCrudPage({
                         allowClear={field.allowClear !== false}
                         disabled={isFieldLocked(field)}
                         filterOption={field.remoteSearch ? false : undefined}
+                        maxTagCount={field.maxTagCount}
+                        maxTagPlaceholder={field.maxTagPlaceholder}
                         mode={field.mode}
                         onSearch={
                           field.remoteSearch
@@ -2145,7 +2194,16 @@ export function ResourceCrudPage({
                 rules: fieldRules,
                 valuePropName: type === "switch" ? "checked" : "value",
                 ...(field.treeCheckStrictly
-                  ? { getValueFromEvent: normalizeTreeSelectIds }
+                  ? {
+                      getValueFromEvent: normalizeTreeSelectIds,
+                      ...(type === "tree-select"
+                        ? {
+                            getValueProps: (value: unknown) => ({
+                              value: toStrictTreeValue(value),
+                            }),
+                          }
+                        : {}),
+                    }
                   : {}),
               } as const;
               const placeholderInField =

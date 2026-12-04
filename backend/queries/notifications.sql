@@ -52,8 +52,11 @@ WHERE u.deleted_at IS NULL AND u.status = 1
       AND (
         n.target_type = 'all'
         OR (n.target_type = 'user' AND COALESCE(n.target_ids, '[]'::jsonb) @> jsonb_build_array(u.id))
-        OR (n.target_type = 'department' AND u.department_id IS NOT NULL
-            AND COALESCE(n.target_ids, '[]'::jsonb) @> jsonb_build_array(u.department_id))
+        OR (n.target_type = 'department' AND EXISTS (
+          SELECT 1 FROM sys_tenant_member m
+          WHERE m.user_id = u.id AND m.tenant_id = n.tenant_id
+            AND m.department_id IS NOT NULL
+            AND COALESCE(n.target_ids, '[]'::jsonb) @> jsonb_build_array(m.department_id)))
         OR (n.target_type = 'role' AND EXISTS (
           SELECT 1 FROM sys_user_role ur
           WHERE ur.user_id = u.id

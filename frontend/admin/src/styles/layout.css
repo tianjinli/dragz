@@ -1773,6 +1773,10 @@ button.breadcrumb-plain-link:hover {
 .department-tree-select-dropdown .ant-select-tree-treenode:has(> .ant-select-tree-checkbox) .ant-select-tree-checkbox {
   flex: 0 0 auto;
   margin-inline-end: 4px;
+  /* antd 6 aligns tree checkboxes to flex-start and adds a top offset; center
+     them against the title instead, including multi-line titles. */
+  align-self: center;
+  margin-block-start: 0;
 }
 .department-tree-select-dropdown .ant-select-tree-treenode:hover {
   background: color-mix(in srgb, var(--primary) 12%, var(--surface)) !important;

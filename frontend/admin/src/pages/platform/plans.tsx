@@ -342,8 +342,10 @@ function PlanCatalog() {
                 render: (value: number, row: PlatformPlan) => (
                   <Switch
                     checked={value === 1}
+                    checkedChildren={t("common.enabled")}
                     loading={pending === `${row.id}:status`}
                     disabled={pending === `${row.id}:status`}
+                    unCheckedChildren={t("common.disabled")}
                     onChange={(next) => void toggleStatus(row, next)}
                   />
                 ),
@@ -599,7 +601,10 @@ function PlanFields({
         getValueFromEvent={(checked: boolean) => (checked ? 1 : 0)}
         getValueProps={(value: number) => ({ checked: value === 1 })}
       >
-        <Switch />
+        <Switch
+          checkedChildren={t("common.enabled")}
+          unCheckedChildren={t("common.disabled")}
+        />
       </Form.Item>
       <Form.Item
         name="menus"
@@ -706,8 +711,9 @@ function PlanMenuTree({
             <Switch
               aria-label={t("platform.planMenuCascade")}
               checked={cascade}
+              checkedChildren={t("common.enabled")}
               onChange={toggleCascade}
-              size="small"
+              unCheckedChildren={t("common.disabled")}
             />
             <span>{t("platform.planMenuCascade")}</span>
           </Space>

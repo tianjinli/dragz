@@ -14,7 +14,8 @@ import (
 const countDepartmentChildrenAndUsers = `-- name: CountDepartmentChildrenAndUsers :one
 SELECT
   (SELECT COUNT(*) FROM sys_department WHERE parent_id = $1 AND deleted_at IS NULL) AS child_count,
-  (SELECT COUNT(*) FROM sys_user WHERE department_id = $2 AND deleted_at IS NULL) AS user_count
+  (SELECT COUNT(*) FROM sys_tenant_member m
+   WHERE m.department_id = $2 AND m.status = 1) AS user_count
 `
 
 type CountDepartmentChildrenAndUsersParams struct {

@@ -44,6 +44,7 @@ type UserListItem struct {
 	Mobile             string     `json:"mobile"`
 	Gender             int8       `json:"gender"`
 	Status             int8       `json:"status"`
+	AvatarFileID       *uint64    `json:"avatarFileId"`
 	IsSuperAdmin       bool       `json:"isSuperAdmin"`
 	MustChangePassword bool       `json:"mustChangePassword"`
 	RoleNames          string     `json:"roleNames"`
@@ -57,6 +58,36 @@ type UserListItem struct {
 	DepartmentCode string     `json:"-"`
 	Roles          []NamedRef `json:"-"`
 	Positions      []NamedRef `json:"-"`
+}
+
+// NoticeTargetUser is the minimal row the notice audience picker needs.
+type NoticeTargetUser struct {
+	ID          uint64
+	Username    string
+	DisplayName string
+}
+
+// ListNoticeTargetUsers returns every account of the current tenant for the
+// notice audience picker. It skips the user list's paging and data scope on
+// purpose: the picker must offer all colleagues — the tenant's super
+// administrator included — and it is gated by the notice permission alone.
+func (r *AuthRepository) ListNoticeTargetUsers(ctx context.Context, keyword string) ([]NoticeTargetUser, error) {
+	rows, err := r.queries.ListNoticeTargetUsers(ctx, sqlcstore.ListNoticeTargetUsersParams{
+		TenantID:       tenantFilter(ctx),
+		KeywordPattern: optionalPattern(keyword),
+	})
+	if err != nil {
+		return nil, err
+	}
+	items := make([]NoticeTargetUser, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, NoticeTargetUser{
+			ID:          uint64(row.ID),
+			Username:    row.Username,
+			DisplayName: row.DisplayName,
+		})
+	}
+	return items, nil
 }
 
 // UserDetail is a list row plus the fields only the edit form needs.
@@ -138,6 +169,7 @@ func (r *AuthRepository) ListUsers(ctx context.Context, filter UserListFilter) (
 			ID: uint64(row.ID), DepartmentID: nullInt64Ptr(row.DepartmentID),
 			DepartmentName: row.DepartmentName, Username: row.Username, DisplayName: row.DisplayName,
 			Email: row.Email, Mobile: row.Mobile, Gender: int8(row.Gender), Status: int8(row.Status),
+			AvatarFileID: nullInt64Ptr(row.AvatarFileID),
 			IsSuperAdmin: row.IsSuperAdmin, MustChangePassword: smallIntBool(row.MustChangePassword),
 			RoleNames: row.RoleNames, PositionNames: row.PositionNames,
 			DepartmentCode: row.DepartmentCode,
@@ -207,7 +239,7 @@ func (r *AuthRepository) CreateUser(ctx context.Context, input SaveUserInput) (u
 
 	q := r.qtx(tx)
 	userID, err := q.CreateUser(txCtx, sqlcstore.CreateUserParams{
-		DepartmentID: ptrUint64Null(input.DepartmentID), Username: input.Username,
+		Username: input.Username,
 		PasswordHash: input.PasswordHash, DisplayName: input.DisplayName, Email: input.Email,
 		Mobile: input.Mobile, Gender: int16(input.Gender), Status: int16(input.Status),
 		MustChangePassword: boolSmallInt16(input.MustChangePassword), Remark: input.Remark,
@@ -283,7 +315,7 @@ func (r *AuthRepository) UpdateUser(ctx context.Context, userID uint64, input Sa
 		return err
 	}
 	affected, err := q.UpdateUser(ctx, sqlcstore.UpdateUserParams{
-		DepartmentID: ptrUint64Null(input.DepartmentID), DisplayName: input.DisplayName,
+		DisplayName: input.DisplayName,
 		Email: input.Email, Mobile: input.Mobile, Gender: int16(input.Gender),
 		Status: int16(input.Status), MustChangePassword: boolSmallInt16(input.MustChangePassword),
 		Remark: input.Remark, ID: int64(userID), UpdatedBy: actorID(ctx),

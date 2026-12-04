@@ -44,7 +44,6 @@ func (r *AuthRepository) platformHandle() *DB {
 // User is the credential record used during login. It is never serialised to a client: the admin API exposes UserDetail instead.
 type User struct {
 	ID                 uint64
-	DepartmentID       sql.NullInt64
 	Username           string
 	PasswordHash       string
 	DisplayName        string
@@ -469,6 +468,21 @@ func (r *AuthRepository) DepartmentRef(ctx context.Context, departmentID sql.Nul
 		return NamedRef{}, err
 	}
 	return NamedRef{Code: row.Code, Name: row.Name}, nil
+}
+
+// UserDepartmentRef resolves the department of the user inside the tenant on
+// ctx. Department belongs to the tenant membership, not to the global account.
+func (r *AuthRepository) UserDepartmentRef(ctx context.Context, userID uint64) (NamedRef, error) {
+	departmentID, err := r.queries.GetUserDepartmentID(ctx, sqlcstore.GetUserDepartmentIDParams{
+		UserID: int64(userID), TenantID: requestTenantID(ctx),
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return NamedRef{}, nil
+	}
+	if err != nil {
+		return NamedRef{}, err
+	}
+	return r.DepartmentRef(ctx, departmentID)
 }
 
 // PermissionCodes returns the button codes granted to the user inside the tenant on ctx.

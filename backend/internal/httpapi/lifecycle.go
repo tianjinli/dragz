@@ -571,12 +571,19 @@ func listInvitesHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.tenant_invalid")
 			return
 		}
-		items, err := ctx.Tenants.ListInvites(r.Context(), tenantID)
+		query := r.URL.Query()
+		page, pageSize := queryInt(query.Get("page"), 1), queryInt(query.Get("pageSize"), 20)
+		items, total, err := ctx.Tenants.ListInvites(r.Context(), tenantID, store.InviteListFilter{
+			Page:     page,
+			PageSize: pageSize,
+			Status:   strings.TrimSpace(query.Get("status")),
+			Keyword:  strings.TrimSpace(query.Get("keyword")),
+		})
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
-		ok(w, r, items)
+		ok(w, r, map[string]any{"items": items, "total": total, "page": page, "pageSize": pageSize})
 	}
 }
 

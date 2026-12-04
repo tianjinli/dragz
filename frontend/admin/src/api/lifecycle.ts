@@ -1,4 +1,5 @@
 import { apiDelete, apiGet, apiPost, apiPut } from './request';
+import type { PagedResult } from '@/types';
 
 /**
  * Tenant lifecycle: self-service signup, invitations, membership and the
@@ -20,6 +21,7 @@ export interface SignupInput {
   password: string;
   email?: string;
   mobile?: string;
+  avatarFileId?: number;
   displayName?: string;
 }
 
@@ -69,6 +71,10 @@ export interface Invite {
   deliveryStatus?: string;
   deliveredAt?: string | null;
   deliveryError?: string;
+  /** Resolved for the audit list; empty when the referenced row was removed. */
+  roleNames?: string[];
+  departmentName?: string;
+  positionNames?: string[];
 }
 
 export interface InviteCandidate {
@@ -156,7 +162,15 @@ export const updateMember = (userId: number, data: MemberUpdate) =>
 
 export const removeMember = (userId: number) => apiDelete<{ success: boolean }>(`/tenant/members/${userId}`);
 
-export const listInvites = () => apiGet<Invite[]>('/tenant/invites');
+export interface InviteListQuery {
+  page?: number;
+  pageSize?: number;
+  status?: InviteStatus;
+  keyword?: string;
+}
+
+export const listInvites = (params?: InviteListQuery) =>
+  apiGet<PagedResult<Invite>>('/tenant/invites', { params });
 
 export const listInviteCandidates = (params?: { keyword?: string; limit?: number }) =>
   apiGet<InviteCandidate[]>('/tenant/invite-candidates', { params });

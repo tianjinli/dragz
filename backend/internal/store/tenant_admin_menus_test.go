@@ -10,7 +10,8 @@ import (
 func TestTenantAdminPageCodesAllowlist(t *testing.T) {
 	codes := tenantAdminPageCodes()
 	want := map[string]bool{
-		"dashboard": true, "system_member": true, "system_department": true,
+		"dashboard": true, "system_member": true, "system_invite": true,
+		"system_department": true,
 		"system_position": true, "system_role": true,
 		"system_notice": true,
 		"system_file": true, "system_online": true,

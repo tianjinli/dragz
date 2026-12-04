@@ -610,8 +610,10 @@ function TenantConsole() {
                     >
                       <Switch
                         checked={value === 1}
+                        checkedChildren={t("common.enabled")}
                         disabled={locked || pending === key}
                         loading={pending === key}
+                        unCheckedChildren={t("common.disabled")}
                         onChange={(checked) => void toggleStatus(row, checked ? 1 : 0)}
                       />
                     </Tooltip>
@@ -881,7 +883,10 @@ function TenantFields({
         getValueFromEvent={(checked: boolean) => (checked ? 1 : 0)}
         getValueProps={(value: number) => ({ checked: value === 1 })}
       >
-        <Switch />
+        <Switch
+          checkedChildren={t("common.enabled")}
+          unCheckedChildren={t("common.disabled")}
+        />
       </Form.Item>
       <Form.Item
         name="remark"

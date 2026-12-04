@@ -363,7 +363,7 @@ func profileHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.permission_load_failed")
 			return
 		}
-		department, err := ctx.Auth.DepartmentRef(r.Context(), user.DepartmentID)
+		department, err := ctx.Auth.UserDepartmentRef(r.Context(), userID)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.department_load_failed")
 			return

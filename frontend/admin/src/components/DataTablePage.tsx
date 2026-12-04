@@ -79,6 +79,7 @@ export function DataTablePage({
   selectable = false,
   selectionActions,
   initialFilterValues = EMPTY_FILTER_VALUES,
+  keywordPlaceholder,
 }: {
   actions?: RowAction[];
   columns: TableColumnsType<ResourceRecord>;
@@ -101,6 +102,8 @@ export function DataTablePage({
    *  prop identity changes afterwards (e.g. a deep-link re-click), the filters
    *  are re-applied and the table reloads. Must be a stable/memoized value. */
   initialFilterValues?: Record<string, unknown>;
+  /** Placeholder for the keyword box; defaults to the generic 「关键词」. */
+  keywordPlaceholder?: string;
 }) {
   const { t } = useTranslation();
   const staged = searchFilters.length > 0;
@@ -239,7 +242,7 @@ export function DataTablePage({
           placeholder={
             filter.placeholder
               ? [filter.placeholder, filter.placeholder]
-              : [t("common.startDate"), t("common.endDate")]
+              : [filter.label, filter.label]
           }
           separator={t("common.rangeSeparator")}
           style={{ width: filter.width || 260 }}
@@ -305,7 +308,7 @@ export function DataTablePage({
                 {hideKeyword ? null : (
                   <Input
                     allowClear
-                    placeholder={t("common.keyword")}
+                    placeholder={keywordPlaceholder || t("common.keyword")}
                     value={staged ? searchKeyword : keyword}
                     onChange={(event) => {
                       if (staged) setSearchKeyword(event.target.value);

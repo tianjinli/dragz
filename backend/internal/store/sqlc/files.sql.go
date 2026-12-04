@@ -74,8 +74,8 @@ WHERE f.deleted_at IS NULL
   AND ($6::text IS NULL OR (
     u.display_name LIKE $6 ESCAPE '\'
     OR u.username LIKE $6 ESCAPE '\'))
-  AND ($7::timestamptz IS NULL OR f.created_at >= $7)
-  AND ($8::timestamptz IS NULL OR f.created_at <= $8)
+  AND ($7::timestamptz IS NULL OR f.uploaded_at >= $7)
+  AND ($8::timestamptz IS NULL OR f.uploaded_at <= $8)
   AND ($9::text IS NULL OR (
     ($9 = 'image' AND f.mime_type LIKE 'image/%')
     OR ($9 = 'document' AND (
@@ -465,8 +465,8 @@ WHERE f.deleted_at IS NULL
   AND ($8::text IS NULL OR (
     u.display_name LIKE $8 ESCAPE '\'
     OR u.username LIKE $8 ESCAPE '\'))
-  AND ($9::timestamptz IS NULL OR f.created_at >= $9)
-  AND ($10::timestamptz IS NULL OR f.created_at <= $10)
+  AND ($9::timestamptz IS NULL OR f.uploaded_at >= $9)
+  AND ($10::timestamptz IS NULL OR f.uploaded_at <= $10)
   AND ($11::text IS NULL OR (
     ($11 = 'image' AND f.mime_type LIKE 'image/%')
     OR ($11 = 'document' AND (

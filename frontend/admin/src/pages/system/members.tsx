@@ -10,9 +10,9 @@ import {
   Select,
   Space,
   Switch,
-  Tabs,
   Tag,
   Tooltip,
+  TreeSelect,
   message,
 } from 'antd';
 import type { Dayjs } from 'dayjs';
@@ -20,21 +20,21 @@ import { Pencil, RotateCcw, Search, Trash2, UserPlus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   createInvite,
-  listInvites,
   listMembers,
   removeMember,
-  revokeInvite,
   updateMember,
   type CreateInviteResult,
-  type Invite,
   type Member,
 } from '@/api/lifecycle';
-import { listDepartmentsApi, listPositionsApi, listRolesApi, type ResourceRecord } from '@/api/system';
+import { listDepartmentsApi, listPositionsApi, listRolesApi, storageFileContentUrl, type ResourceRecord } from '@/api/system';
 import { FormDrawer } from '@/components/FormDrawer';
+import { FilePreviewOverlay } from '@/components/FilePreviewOverlay';
 import { formFieldTooltip, ValidatedFormItem } from '@/components/FormItemLabel';
+import { UserAvatarCell } from '@/components/UserAvatar';
 import { InviteIssuedModal } from '@/components/InviteIssuedModal';
 import { ListPagePanel } from '@/components/ListPagePanel';
 import { Page } from '@/components/Page';
+import { buildSelectTree, type SelectOption } from '@/components/ResourceCrudPage';
 import { TableActionGroup, actionColumnWidth } from '@/components/TableActionGroup';
 import { TablePanel } from '@/components/TablePanel';
 import { useAccessStore } from '@/stores/access';
@@ -63,33 +63,31 @@ interface MemberEditValues {
 interface MemberFilters {
   keyword: string;
   status?: number;
+  /** A department id; the filter also matches every department below it. */
+  departmentId?: number;
   joinedFrom?: string;
   joinedTo?: string;
 }
 
 const EMPTY_FILTERS: MemberFilters = { keyword: '' };
 
-/** Indented flat options from the department list (parentId-keyed records). */
-function departmentOptions(items: ResourceRecord[]) {
-  const byParent = new Map<number, ResourceRecord[]>();
+/** The chosen department plus every department nested under it. */
+function departmentSubtreeIds(items: ResourceRecord[], rootId: number): Set<number> {
+  const byParent = new Map<number, number[]>();
   items.forEach((item) => {
-    const parentId = Number(item.parentId ?? 0);
-    const bucket = byParent.get(parentId) ?? [];
-    bucket.push(item);
-    byParent.set(parentId, bucket);
+    const parentId = Number(item.parentId || 0);
+    const siblings = byParent.get(parentId) ?? [];
+    siblings.push(Number(item.id));
+    byParent.set(parentId, siblings);
   });
-  const options: { label: string; value: number }[] = [];
-  const walk = (parentId: number, depth: number) => {
-    (byParent.get(parentId) ?? [])
-      .slice()
-      .sort((a, b) => Number(a.sort ?? 0) - Number(b.sort ?? 0) || Number(a.id) - Number(b.id))
-      .forEach((item) => {
-        options.push({ label: `${'\u3000'.repeat(depth)}${item.name ?? item.code ?? item.id}`, value: Number(item.id) });
-        walk(Number(item.id), depth + 1);
-      });
+  const ids = new Set<number>();
+  const walk = (id: number) => {
+    if (ids.has(id)) return;
+    ids.add(id);
+    (byParent.get(id) ?? []).forEach(walk);
   };
-  walk(0, 0);
-  return options.length ? options : items.map((item) => ({ label: String(item.name ?? item.id), value: Number(item.id) }));
+  walk(rootId);
+  return ids;
 }
 
 /**
@@ -105,13 +103,11 @@ export function MemberPage() {
   // keeps "you cannot disable or remove yourself" working across the two types.
   const currentUserId = Number(useAccessStore((state) => state.userInfo?.userId) ?? 0);
   const [members, setMembers] = useState<Member[]>([]);
-  const [invites, setInvites] = useState<Invite[]>([]);
   const [roles, setRoles] = useState<ResourceRecord[]>([]);
   const [departments, setDepartments] = useState<ResourceRecord[]>([]);
   const [positions, setPositions] = useState<ResourceRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [tab, setTab] = useState('members');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [issued, setIssued] = useState<CreateInviteResult>();
   const [inviteForm] = Form.useForm<InviteFormValues>();
@@ -121,14 +117,13 @@ export function MemberPage() {
   const [joinedRange, setJoinedRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
   const [filters, setFilters] = useState<MemberFilters>(EMPTY_FILTERS);
   const [editing, setEditing] = useState<Member>();
+  const [previewFile, setPreviewFile] = useState<ResourceRecord | null>(null);
   const [editForm] = Form.useForm<MemberEditValues>();
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [memberRows, inviteRows] = await Promise.all([listMembers(), listInvites()]);
-      setMembers(memberRows);
-      setInvites(inviteRows);
+      setMembers(await listMembers());
     } finally {
       setLoading(false);
     }
@@ -161,26 +156,22 @@ export function MemberPage() {
     () => roles.map((role) => ({ label: String(role.name ?? role.code ?? role.id), value: Number(role.id) })),
     [roles],
   );
-  const roleNameById = useMemo(() => {
-    const index = new Map<number, string>();
-    roles.forEach((role) => index.set(Number(role.id), String(role.name ?? role.code ?? role.id)));
-    return index;
-  }, [roles]);
-  const deptOptions = useMemo(() => departmentOptions(departments), [departments]);
-  const deptNameById = useMemo(() => {
-    const index = new Map<number, string>();
-    departments.forEach((item) => index.set(Number(item.id), String(item.name ?? item.code ?? item.id)));
-    return index;
-  }, [departments]);
+  // Same option shape as 部门管理 › 上级部门: parentId-keyed records turned
+  // into a tree by buildSelectTree, instead of a pre-indented flat list.
+  const deptSelectOptions = useMemo<SelectOption[]>(
+    () =>
+      departments.map((item) => ({
+        label: String(item.name ?? item.code ?? item.id),
+        parentId: Number(item.parentId || 0),
+        value: Number(item.id),
+      })),
+    [departments],
+  );
+  const deptTreeData = useMemo(() => buildSelectTree(deptSelectOptions), [deptSelectOptions]);
   const positionOptions = useMemo(
     () => positions.map((item) => ({ label: String(item.name ?? item.code ?? item.id), value: Number(item.id) })),
     [positions],
   );
-  const positionNameById = useMemo(() => {
-    const index = new Map<number, string>();
-    positions.forEach((item) => index.set(Number(item.id), String(item.name ?? item.code ?? item.id)));
-    return index;
-  }, [positions]);
 
   const inviteTtlHours = useSystemConfigStore((state) => {
     const raw = Number(state.values['security.inviteTtlHours']);
@@ -204,6 +195,7 @@ export function MemberPage() {
     setFilters({
       keyword: draft.keyword.trim(),
       status: draft.status,
+      departmentId: draft.departmentId,
       joinedFrom: joinedRange?.[0]?.startOf('day').toISOString(),
       joinedTo: joinedRange?.[1]?.endOf('day').toISOString(),
     });
@@ -216,17 +208,22 @@ export function MemberPage() {
 
   const visibleMembers = useMemo(() => {
     const keyword = filters.keyword.toLowerCase();
+    const departmentIds =
+      filters.departmentId === undefined
+        ? undefined
+        : departmentSubtreeIds(departments, filters.departmentId);
     return members.filter((row) => {
       if (keyword) {
         const haystack = `${row.username} ${row.mobile} ${row.email}`.toLowerCase();
         if (!haystack.includes(keyword)) return false;
       }
       if (filters.status !== undefined && row.status !== filters.status) return false;
+      if (departmentIds && !departmentIds.has(Number(row.departmentId))) return false;
       if (filters.joinedFrom && new Date(row.createdAt) < new Date(filters.joinedFrom)) return false;
       if (filters.joinedTo && new Date(row.createdAt) > new Date(filters.joinedTo)) return false;
       return true;
     });
-  }, [members, filters]);
+  }, [departments, members, filters]);
 
   // The edit form is mounted only while the drawer is open. Feed every field
   // through initialValues (with a per-member key) instead of setFieldsValue
@@ -337,299 +334,209 @@ export function MemberPage() {
     }
   };
 
-  const confirmRevoke = (row: Invite) => {
-    const who = row.email || t('system.members.openInvite');
-    Modal.confirm({
-      title: t('system.members.revokeConfirmTitle', { email: who }),
-      okText: t('common.confirm'),
-      okButtonProps: { danger: true },
-      cancelText: t('common.cancel'),
-      onOk: async () => {
-        await revokeInvite(row.id);
-        void message.success(t('system.members.revoked'));
-        await load();
-      },
-    });
-  };
-
   return (
     <Page>
       <Card className="table-card fit-list">
-        <Tabs
-          activeKey={tab}
-          items={[
-            { key: 'members', label: `${t('system.members.membersTab')} (${members.length})` },
-            { key: 'invites', label: `${t('system.members.invitesTab')} (${invites.length})` },
-          ]}
-          onChange={setTab}
-        />
-        {tab === 'members' ? (
-          <ListPagePanel
-            title={t('system.members.membersTitle')}
-            toolbar={{
-              search: (
-                <Space wrap>
-                  <Input
-                    allowClear
-                    placeholder={t('system.members.keywordPlaceholder')}
-                    style={{ width: 220 }}
-                    value={draft.keyword}
-                    onChange={(event) => setDraft((prev) => ({ ...prev, keyword: event.target.value }))}
-                    onPressEnter={applySearch}
-                  />
-                  <Select
-                    allowClear
-                    options={[
-                      { label: t('common.enabled'), value: 1 },
-                      { label: t('common.disabled'), value: 0 },
-                    ]}
-                    placeholder={t('common.status')}
-                    style={{ width: 120 }}
-                    value={draft.status}
-                    onChange={(value) => setDraft((prev) => ({ ...prev, status: value }))}
-                  />
-                  <DatePicker.RangePicker
-                    allowClear
-                    placeholder={[t('system.members.joinedAt'), t('system.members.joinedAt')]}
-                    style={{ width: 244 }}
-                    value={joinedRange}
-                    onChange={(range) => setJoinedRange(range)}
-                  />
-                  <Tooltip title={t('crud.query')}>
-                    <Button aria-label={t('crud.query')} icon={<Search size={16} />} type="primary" onClick={applySearch} />
-                  </Tooltip>
-                  <Tooltip title={t('common.reset')}>
-                    <Button aria-label={t('common.reset')} icon={<RotateCcw size={16} />} onClick={resetSearch} />
-                  </Tooltip>
-                </Space>
-              ),
-            }}
-          >
-            <TablePanel
-              bordered
-              className="list-page-table"
-              columns={normalizeListColumns<Member>([
-                { title: t('system.members.account'), dataIndex: 'username', width: 150 },
-                {
-                  title: t('system.members.name'),
-                  dataIndex: 'displayName',
-                  width: 150,
-                  render: (value: string) => value || null,
-                },
-                {
-                  title: t('system.members.mobile'),
-                  dataIndex: 'mobile',
-                  width: 140,
-                  render: (value: string) => value || null,
-                },
-                { title: t('system.members.email'), dataIndex: 'email', width: 220 },
-                {
-                  title: t('system.members.roles'),
-                  key: 'roles',
-                  width: 220,
-                  render: (_: unknown, row: Member) => {
-                    const names = row.roleNames?.length ? row.roleNames : row.roleCodes;
-                    if (!names.length) return null;
-                    return (
-                      <Space size={4} wrap>
-                        {names.map((name) => (
-                          <Tag key={name}>{name}</Tag>
-                        ))}
-                      </Space>
-                    );
-                  },
-                },
-                {
-                  title: t('system.members.department'),
-                  dataIndex: 'deptName',
-                  width: 150,
-                  render: (value: string) => value || null,
-                },
-                {
-                  title: t('system.members.post'),
-                  key: 'post',
-                  width: 180,
-                  render: (_: unknown, row: Member) => {
-                    const names = row.postNames ?? [];
-                    if (!names.length) return null;
-                    return (
-                      <Space size={4} wrap>
-                        {names.map((name) => (
-                          <Tag key={name}>{name}</Tag>
-                        ))}
-                      </Space>
-                    );
-                  },
-                },
-                {
-                  title: t('common.status'),
-                  dataIndex: 'status',
-                  width: 100,
-                  render: (value: number, row: Member) => (
-                    <Switch
-                      checked={value === 1}
-                      checkedChildren={t('common.enabled')}
-                      disabled={row.userId === currentUserId}
-                      unCheckedChildren={t('common.disabled')}
-                      onChange={(enabled) => void toggleMemberStatus(row, enabled)}
-                    />
-                  ),
-                },
-                {
-                  title: t('system.members.joinedAt'),
-                  dataIndex: 'createdAt',
-                  width: 180,
-                  render: (value: string) => formatDateTime(value),
-                },
-                {
-                  title: t('common.actions'),
-                  key: 'actions',
-                  width: actionColumnWidth(2),
-                  render: (_: unknown, row: Member) => (
-                    <TableActionGroup
-                      actions={[
-                        {
-                          icon: <Pencil size={16} />,
-                          label: t('common.edit'),
-                          onClick: () => openEdit(row),
-                        },
-                        {
-                          icon: <Trash2 size={16} />,
-                          label: t('system.members.remove'),
-                          danger: true,
-                          disabled: row.userId === currentUserId,
-                          onClick: () => confirmRemove(row),
-                        },
-                      ]}
-                    />
-                  ),
-                },
-              ])}
-              dataSource={visibleMembers}
-              loading={loading}
-              pagination={false}
-              rowKey="userId"
-              scroll={{ x: 'max-content' }}
-              sticky
-            />
-          </ListPagePanel>
-        ) : (
-          <ListPagePanel
-            title={t('system.members.invitesTitle')}
-            toolbar={{
-              actions: (
-                <Tooltip title={t('system.members.invite')}>
-                  <Button
-                    aria-label={t('system.members.invite')}
-                    icon={<UserPlus size={16} />}
-                    type="primary"
-                    onClick={() => setInviteOpen(true)}
-                  />
+        <ListPagePanel
+          title={t('system.members.membersTitle')}
+          toolbar={{
+            actions: (
+              <Tooltip title={t('system.members.invite')}>
+                <Button
+                  aria-label={t('system.members.invite')}
+                  icon={<UserPlus size={16} />}
+                  type="primary"
+                  onClick={() => setInviteOpen(true)}
+                />
+              </Tooltip>
+            ),
+            search: (
+              <Space wrap>
+                <Input
+                  allowClear
+                  placeholder={t('system.members.keywordPlaceholder')}
+                  style={{ width: 220 }}
+                  value={draft.keyword}
+                  onChange={(event) => setDraft((prev) => ({ ...prev, keyword: event.target.value }))}
+                  onPressEnter={applySearch}
+                />
+                <TreeSelect
+                  allowClear
+                  classNames={{ popup: { root: 'department-tree-select-dropdown' } }}
+                  placeholder={t('system.members.department')}
+                  showSearch
+                  style={{ width: 220 }}
+                  treeData={deptTreeData}
+                  treeDefaultExpandAll
+                  treeNodeFilterProp="label"
+                  treeNodeLabelProp="label"
+                  value={draft.departmentId}
+                  onChange={(value: number | undefined) =>
+                    setDraft((prev) => ({ ...prev, departmentId: value }))
+                  }
+                />
+                <Select
+                  allowClear
+                  options={[
+                    { label: t('common.enabled'), value: 1 },
+                    { label: t('common.disabled'), value: 0 },
+                  ]}
+                  placeholder={t('common.status')}
+                  style={{ width: 120 }}
+                  value={draft.status}
+                  onChange={(value) => setDraft((prev) => ({ ...prev, status: value }))}
+                />
+                <DatePicker.RangePicker
+                  allowClear
+                  placeholder={[t('system.members.joinedAt'), t('system.members.joinedAt')]}
+                  style={{ width: 244 }}
+                  value={joinedRange}
+                  onChange={(range) => setJoinedRange(range)}
+                />
+                <Tooltip title={t('crud.query')}>
+                  <Button aria-label={t('crud.query')} icon={<Search size={16} />} type="primary" onClick={applySearch} />
                 </Tooltip>
-              ),
-            }}
+                <Tooltip title={t('common.reset')}>
+                  <Button aria-label={t('common.reset')} icon={<RotateCcw size={16} />} onClick={resetSearch} />
+                </Tooltip>
+              </Space>
+            ),
+          }}
           >
-            <TablePanel
-              bordered
-              className="list-page-table"
-              columns={normalizeListColumns<Invite>([
-                {
-                  title: t('system.members.email'),
-                  dataIndex: 'email',
-                  width: 220,
-                  render: (value: string) => value || null,
-                },
-                {
-                  title: t('system.members.roles'),
-                  key: 'roles',
-                  width: 220,
-                  render: (_: unknown, row: Invite) => {
-                    const names = (row.roleIds ?? [])
-                      .map((id) => roleNameById.get(Number(id)))
-                      .filter((name): name is string => !!name);
-                    if (!names.length) return null;
-                    return (
-                      <Space size={4} wrap>
-                        {names.map((name) => (
-                          <Tag key={name}>{name}</Tag>
-                        ))}
-                      </Space>
-                    );
-                  },
-                },
-                {
-                  title: t('system.members.department'),
-                  key: 'department',
-                  width: 150,
-                  render: (_: unknown, row: Invite) => {
-                    if (!row.departmentId) return null;
-                    return deptNameById.get(Number(row.departmentId)) || null;
-                  },
-                },
-                {
-                  title: t('system.members.post'),
-                  key: 'post',
-                  width: 180,
-                  render: (_: unknown, row: Invite) => {
-                    const names = (row.positionIds ?? [])
-                      .map((id) => positionNameById.get(Number(id)))
-                      .filter((name): name is string => !!name);
-                    if (!names.length) return null;
-                    return (
-                      <Space size={4} wrap>
-                        {names.map((name) => (
-                          <Tag key={name}>{name}</Tag>
-                        ))}
-                      </Space>
-                    );
-                  },
-                },
-                {
-                  title: t('system.members.expiresAt'),
-                  dataIndex: 'expiresAt',
-                  width: 180,
-                  render: (value: string) => (value ? formatDateTime(value) : null),
-                },
-                {
-                  title: t('system.members.acceptedAt'),
-                  dataIndex: 'acceptedAt',
-                  width: 180,
-                  render: (value?: string | null) => (value ? formatDateTime(value) : null),
-                },
-                {
-                  title: t('common.createdAt'),
-                  dataIndex: 'createdAt',
-                  width: 180,
-                  render: (value: string) => (value ? formatDateTime(value) : null),
-                },
-                {
-                  title: t('common.actions'),
-                  key: 'actions',
-                  width: actionColumnWidth(1),
-                  render: (_: unknown, row: Invite) => (
-                    <TableActionGroup
-                      actions={[
-                        {
-                          icon: <Trash2 size={16} />,
-                          label: t('system.members.revoke'),
-                          danger: true,
-                          disabled: row.status !== 'pending',
-                          onClick: () => confirmRevoke(row),
-                        },
-                      ]}
+          <TablePanel
+            bordered
+            className="list-page-table"
+            columns={normalizeListColumns<Member>([
+              {
+                title: t('system.members.avatar'),
+                dataIndex: 'avatarFileId',
+                width: 72,
+                render: (value: number, row: Member) => {
+                  const fileId = Number(value) || 0;
+                  return (
+                    <UserAvatarCell
+                      label={t('common.preview')}
+                      name={row.displayName || row.username}
+                      src={fileId ? storageFileContentUrl(fileId) : undefined}
+                      onClick={
+                        fileId
+                          ? () =>
+                              setPreviewFile({
+                                id: fileId,
+                                name: row.displayName || row.username || String(fileId),
+                                mimeType: 'image/*',
+                                accessType: 'public',
+                              })
+                          : undefined
+                      }
                     />
-                  ),
+                  );
                 },
-              ])}
-              dataSource={invites}
-              loading={loading}
-              pagination={false}
-              rowKey="id"
-              scroll={{ x: 'max-content' }}
-              sticky
-            />
-          </ListPagePanel>
-        )}
+              },
+              { title: t('system.members.account'), dataIndex: 'username', width: 150 },
+              {
+                title: t('system.members.name'),
+                dataIndex: 'displayName',
+                width: 150,
+                render: (value: string) => value || null,
+              },
+              {
+                title: t('system.members.mobile'),
+                dataIndex: 'mobile',
+                width: 140,
+                render: (value: string) => value || null,
+              },
+              { title: t('system.members.email'), dataIndex: 'email', width: 220 },
+              {
+                title: t('system.members.roles'),
+                key: 'roles',
+                width: 220,
+                render: (_: unknown, row: Member) => {
+                  const names = row.roleNames?.length ? row.roleNames : row.roleCodes;
+                  if (!names.length) return null;
+                  return (
+                    <Space size={4} wrap>
+                      {names.map((name) => (
+                        <Tag key={name}>{name}</Tag>
+                      ))}
+                    </Space>
+                  );
+                },
+              },
+              {
+                title: t('system.members.department'),
+                dataIndex: 'deptName',
+                width: 150,
+                render: (value: string) => value || null,
+              },
+              {
+                title: t('system.members.post'),
+                key: 'post',
+                width: 180,
+                render: (_: unknown, row: Member) => {
+                  const names = row.postNames ?? [];
+                  if (!names.length) return null;
+                  return (
+                    <Space size={4} wrap>
+                      {names.map((name) => (
+                        <Tag key={name}>{name}</Tag>
+                      ))}
+                    </Space>
+                  );
+                },
+              },
+              {
+                title: t('common.status'),
+                dataIndex: 'status',
+                width: 100,
+                render: (value: number, row: Member) => (
+                  <Switch
+                    checked={value === 1}
+                    checkedChildren={t('common.enabled')}
+                    disabled={row.userId === currentUserId}
+                    unCheckedChildren={t('common.disabled')}
+                    onChange={(enabled) => void toggleMemberStatus(row, enabled)}
+                  />
+                ),
+              },
+              {
+                title: t('system.members.joinedAt'),
+                dataIndex: 'createdAt',
+                width: 180,
+                render: (value: string) => formatDateTime(value),
+              },
+              {
+                title: t('common.actions'),
+                key: 'actions',
+                width: actionColumnWidth(2),
+                render: (_: unknown, row: Member) => (
+                  <TableActionGroup
+                    actions={[
+                      {
+                        icon: <Pencil size={16} />,
+                        label: t('common.edit'),
+                        onClick: () => openEdit(row),
+                      },
+                      {
+                        icon: <Trash2 size={16} />,
+                        label: t('system.members.remove'),
+                        danger: true,
+                        disabled: row.userId === currentUserId,
+                        onClick: () => confirmRemove(row),
+                      },
+                    ]}
+                  />
+                ),
+              },
+            ])}
+            dataSource={visibleMembers}
+            loading={loading}
+            pagination={false}
+            rowKey="userId"
+            scroll={{ x: 'max-content' }}
+            sticky
+          />
+        </ListPagePanel>
       </Card>
 
       <FormDrawer
@@ -652,9 +559,14 @@ export function MemberPage() {
             preserve={false}
             wrapperCol={{ flex: '1 1 auto' }}
           >
-            <Form.Item label={t('system.members.email')}>
-              <Input value={editing.email || undefined} disabled placeholder="-" />
-            </Form.Item>
+            {/* A member without an email (mobile-only account) has nothing to
+                show here, so the row is dropped instead of rendering an empty
+                disabled input with a dash. */}
+            {editing.email ? (
+              <Form.Item label={t('system.members.email')}>
+                <Input value={editing.email} disabled />
+              </Form.Item>
+            ) : null}
             <Form.Item
               label={t('system.members.tenantAdmin')}
               name="isTenantAdmin"
@@ -662,7 +574,9 @@ export function MemberPage() {
               valuePropName="checked"
             >
               <Switch
+                checkedChildren={t('common.enabled')}
                 disabled={editing.userId === currentUserId}
+                unCheckedChildren={t('common.disabled')}
                 onChange={(enabled) => {
                   editForm.setFieldsValue({
                     isTenantAdmin: enabled,
@@ -698,10 +612,16 @@ export function MemberPage() {
               }}
             </Form.Item>
             <ValidatedFormItem label={t('system.members.department')} name="departmentId">
-              <Select
+              <TreeSelect
                 allowClear
-                options={deptOptions}
+                className="full-width"
+                classNames={{ popup: { root: 'department-tree-select-dropdown' } }}
                 placeholder={t('common.selectPlaceholder', { label: t('system.members.department') })}
+                showSearch
+                treeData={deptTreeData}
+                treeDefaultExpandAll
+                treeNodeFilterProp="label"
+                treeNodeLabelProp="label"
               />
             </ValidatedFormItem>
             <ValidatedFormItem label={t('system.members.post')} name="positionIds">
@@ -773,6 +693,8 @@ export function MemberPage() {
             valuePropName="checked"
           >
             <Switch
+              checkedChildren={t('common.enabled')}
+              unCheckedChildren={t('common.disabled')}
               onChange={(enabled) => {
                 inviteForm.setFieldsValue({
                   isTenantAdmin: enabled,
@@ -808,10 +730,16 @@ export function MemberPage() {
             }}
           </Form.Item>
           <ValidatedFormItem label={t('system.members.department')} name="departmentId">
-            <Select
+            <TreeSelect
               allowClear
-              options={deptOptions}
+              className="full-width"
+              classNames={{ popup: { root: 'department-tree-select-dropdown' } }}
               placeholder={t('common.selectPlaceholder', { label: t('system.members.department') })}
+              showSearch
+              treeData={deptTreeData}
+              treeDefaultExpandAll
+              treeNodeFilterProp="label"
+              treeNodeLabelProp="label"
             />
           </ValidatedFormItem>
           <ValidatedFormItem label={t('system.members.post')} name="positionIds">
@@ -830,6 +758,11 @@ export function MemberPage() {
         open={!!issued}
         token={issued?.token}
         onClose={() => setIssued(undefined)}
+      />
+
+      <FilePreviewOverlay
+        file={previewFile}
+        onClose={() => setPreviewFile(null)}
       />
     </Page>
   );

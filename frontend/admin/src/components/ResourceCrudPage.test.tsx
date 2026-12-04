@@ -460,3 +460,136 @@ describe('ResourceCrudPage rich text fields', () => {
   });
 });
 
+describe('ResourceCrudPage dynamic field type', () => {
+  afterEach(cleanup);
+
+  const noticeFields = [
+    {
+      key: 'scope',
+      label: '投放范围',
+      type: 'select' as const,
+      selectAsDropdown: true,
+      required: true,
+      options: [
+        { label: '指定用户', value: 'user' },
+        { label: '指定部门', value: 'department' },
+      ],
+    },
+    {
+      key: 'ids',
+      label: '投放对象',
+      type: 'select' as const,
+      mode: 'multiple' as const,
+      dependencies: ['scope'],
+      typeWhen: (get: (name: string) => unknown) =>
+        get('scope') === 'department' ? ('tree-select' as const) : ('select' as const),
+      options: [
+        { label: '总公司', value: 1 },
+        { label: '研发部', value: 2, parentId: 1 },
+      ],
+    },
+  ];
+
+  const renderNotice = (scope: string) =>
+    render(
+      <ResourceCrudPage
+        columns={[{ dataIndex: 'title', title: '标题' }]}
+        createCode="create"
+        defaultValues={{ scope, ids: [] }}
+        deleteCode="delete"
+        endpoint="/system/notices"
+        fields={noticeFields}
+        title="通知公告"
+        updateCode="update"
+      />,
+    );
+
+  it('renders the audience as a flat select for users/roles', async () => {
+    apiMocks.listResourceApi.mockResolvedValue([]);
+    renderNotice('user');
+
+    fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+    await screen.findByRole('dialog');
+
+    expect(document.querySelector('.ant-tree-select')).toBeNull();
+    expect(document.querySelector('.ant-select-multiple')).not.toBeNull();
+  });
+
+  it('renders the audience as a department tree when the scope says so', async () => {
+    apiMocks.listResourceApi.mockResolvedValue([]);
+    renderNotice('department');
+
+    fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+    await screen.findByRole('dialog');
+
+    await waitFor(() => expect(document.querySelector('.ant-tree-select')).not.toBeNull());
+  });
+
+  it('uses two checkbox states without cascade and shows +N for hidden tags', async () => {
+    apiMocks.listResourceApi.mockResolvedValue([]);
+    render(
+      <ResourceCrudPage
+        columns={[{ dataIndex: 'title', title: '标题' }]}
+        createCode="create"
+        defaultValues={{ ids: [] }}
+        deleteCode="delete"
+        endpoint="/system/notices"
+        fields={[
+          {
+            key: 'ids',
+            label: '投放对象',
+            type: 'tree-select',
+            mode: 'multiple',
+            placeholder: '请选择投放对象',
+            maxTagCount: 1,
+            maxTagPlaceholder: (omitted) => `+${omitted.length}`,
+            treeCheckStrictly: true,
+            options: [
+              { label: '总公司', value: 1 },
+              { label: '研发部', value: 2, parentId: 1 },
+              { label: '产品部', value: 3, parentId: 1 },
+            ],
+          },
+        ]}
+        title="通知公告"
+        updateCode="update"
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+    await screen.findByRole('dialog');
+    const select = await waitFor(() => {
+      const node = document.querySelector('.ant-tree-select');
+      expect(node).not.toBeNull();
+      return node as HTMLElement;
+    });
+    expect(screen.getByText('请选择投放对象')).toBeInTheDocument();
+    fireEvent.mouseDown(select);
+    const checkboxes = () =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '.department-tree-select-dropdown .ant-select-tree-checkbox',
+        ),
+      );
+    await waitFor(() => expect(checkboxes()).toHaveLength(3));
+
+    // Checking a parent must not check its children.
+    fireEvent.click(checkboxes()[0]);
+    await waitFor(() => expect(checkboxes()[0].getAttribute('aria-checked')).toBe('true'));
+    expect(checkboxes()[1].getAttribute('aria-checked')).toBe('false');
+
+    // Checking a child must not check the parent either; the second selected
+    // tag is folded into a +1 summary.
+    fireEvent.click(checkboxes()[1]);
+    await waitFor(() => expect(screen.getByText('+1')).toBeInTheDocument());
+    expect(checkboxes()[0].getAttribute('aria-checked')).toBe('true');
+    expect(checkboxes()[2].getAttribute('aria-checked')).toBe('false');
+    expect(checkboxes().every((box) => box.getAttribute('aria-checked') !== 'mixed')).toBe(true);
+
+    // Unchecking the parent leaves the child selected, with no half state.
+    fireEvent.click(checkboxes()[0]);
+    await waitFor(() => expect(checkboxes()[0].getAttribute('aria-checked')).toBe('false'));
+    expect(checkboxes()[1].getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByText('+1')).not.toBeInTheDocument();
+  });
+});

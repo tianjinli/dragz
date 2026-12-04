@@ -1,5 +1,5 @@
 -- name: GetUserByID :one
-SELECT id, department_id, username, password_hash, display_name, email, mobile, status,
+SELECT id, username, password_hash, display_name, email, mobile, status,
   is_super_admin, must_change_password, failed_login_count, locked_until, token_version, avatar_file_id,
   gender, created_at, updated_at, last_login_at, password_changed_at
 FROM sys_user
@@ -7,7 +7,7 @@ WHERE id = $1 AND deleted_at IS NULL
 LIMIT 1;
 
 -- name: GetUserByUsername :one
-SELECT id, department_id, username, password_hash, display_name, email, mobile, status,
+SELECT id, username, password_hash, display_name, email, mobile, status,
   is_super_admin, must_change_password, failed_login_count, locked_until, token_version
 FROM sys_user
 WHERE username = $1 AND deleted_at IS NULL
@@ -68,20 +68,20 @@ VALUES ($1, $2, $3, $4, 1, $5, $6, $2);
 -- name: GetUserDetail :one
 -- sys_user is global, so the tenant boundary is membership. A non-null
 -- tenant_id limits the row to an active member of that tenant; a NULL
--- tenant_id is the platform view.
-SELECT u.id, u.department_id, COALESCE(d.name, '') AS department_name,
+-- tenant_id is the platform view. Department comes from that membership: the
+-- account table no longer carries one.
+SELECT u.id, m.department_id, COALESCE(d.name, '') AS department_name,
   COALESCE(d.code, '') AS department_code, u.username,
   u.display_name, u.email, u.mobile, u.gender, u.status, u.is_super_admin,
   u.must_change_password, u.last_login_at, u.last_login_ip, u.created_at, u.remark
 FROM sys_user u
-LEFT JOIN sys_department d ON d.id = u.department_id AND d.deleted_at IS NULL
+LEFT JOIN sys_tenant_member m
+  ON m.user_id = u.id AND m.tenant_id = sqlc.narg('tenant_id')::bigint AND m.status = 1
+LEFT JOIN sys_department d ON d.id = m.department_id AND d.deleted_at IS NULL
 WHERE u.id = sqlc.arg(id) AND u.deleted_at IS NULL
   AND (
     sqlc.narg('tenant_id')::bigint IS NULL
-    OR EXISTS (
-      SELECT 1 FROM sys_tenant_member m
-      WHERE m.user_id = u.id AND m.tenant_id = sqlc.narg('tenant_id') AND m.status = 1
-    )
+    OR m.user_id IS NOT NULL
   );
 
 -- name: ListUserRoleIDs :many
@@ -92,19 +92,19 @@ SELECT position_id FROM sys_user_position WHERE user_id = $1 ORDER BY position_i
 
 -- name: CreateUser :one
 INSERT INTO sys_user
-  (department_id, username, password_hash, display_name, email, mobile, gender, status,
+  (username, password_hash, display_name, email, mobile, gender, status,
    must_change_password, remark, created_by, updated_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
 RETURNING id;
 
 -- name: UpdateUser :execrows
 -- updated_by is the editor. Credential operations (password reset, token
 -- version, login state) deliberately leave it alone: they are recorded in the
 -- operation log, and stamping them here would replace the last real editor.
-UPDATE sys_user SET department_id = $1, display_name = $2,
-  email = $3, mobile = $4, gender = $5, status = $6, must_change_password = $7, remark = $8,
-  updated_by = $9
-WHERE id = $10 AND deleted_at IS NULL AND is_super_admin = FALSE;
+UPDATE sys_user SET display_name = $1,
+  email = $2, mobile = $3, gender = $4, status = $5, must_change_password = $6, remark = $7,
+  updated_by = $8
+WHERE id = $9 AND deleted_at IS NULL AND is_super_admin = FALSE;
 
 -- name: UpdateUserStatus :execrows
 UPDATE sys_user SET status = $1, updated_at = NOW(), updated_by = $3
@@ -138,11 +138,19 @@ DELETE FROM sys_user_position WHERE user_id = $1;
 INSERT INTO sys_user_position (user_id, position_id, created_by) VALUES ($1, $2, $3);
 
 -- name: GetUserDepartmentID :one
-SELECT department_id FROM sys_user WHERE id = $1 AND deleted_at IS NULL;
+-- The department lives on the tenant membership, not on the global account.
+SELECT m.department_id
+FROM sys_user u
+LEFT JOIN sys_tenant_member m
+  ON m.user_id = u.id AND m.tenant_id = sqlc.arg(tenant_id)::bigint AND m.status = 1
+WHERE u.id = sqlc.arg(user_id) AND u.deleted_at IS NULL;
 
 -- name: GetUserScopeBasics :one
-SELECT department_id, is_super_admin FROM sys_user
-WHERE id = $1 AND status = 1 AND deleted_at IS NULL;
+SELECT m.department_id, u.is_super_admin
+FROM sys_user u
+LEFT JOIN sys_tenant_member m
+  ON m.user_id = u.id AND m.tenant_id = sqlc.narg('tenant_id')::bigint AND m.status = 1
+WHERE u.id = sqlc.arg(user_id) AND u.status = 1 AND u.deleted_at IS NULL;
 
 -- name: FindUserIDByEmail :one
 -- The address is unique among live users (uk_user_email), so this returns at
@@ -159,9 +167,9 @@ SELECT id FROM sys_user WHERE mobile = $1 AND status = 1 AND deleted_at IS NULL 
 
 -- name: CreateOAuthUser :one
 INSERT INTO sys_user
-  (department_id, username, password_hash, display_name, email, mobile, status,
+  (username, password_hash, display_name, email, mobile, status,
    must_change_password, password_changed_at)
-VALUES (1, $1, $2, $3, $4, $5, 1, 0, NOW())
+VALUES ($1, $2, $3, $4, $5, 1, 0, NOW())
 RETURNING id;
 
 -- name: InsertUserRoleIfActive :exec
@@ -177,18 +185,14 @@ UPDATE sys_user SET failed_login_count = 0, locked_until = NULL,
 -- a global table, so without this clause a tenant administrator would count
 -- every account on the platform. A NULL tenant_id keeps the platform view.
 SELECT COUNT(*) FROM sys_user u
+LEFT JOIN sys_tenant_member m
+  ON m.user_id = u.id AND m.tenant_id = sqlc.narg('tenant_id')::bigint AND m.status = 1
 WHERE u.deleted_at IS NULL
-  AND (
-    sqlc.narg('tenant_id')::bigint IS NULL
-    OR EXISTS (
-      SELECT 1 FROM sys_tenant_member m
-      WHERE m.user_id = u.id AND m.tenant_id = sqlc.narg('tenant_id') AND m.status = 1
-    )
-  )
+  AND (sqlc.narg('tenant_id')::bigint IS NULL OR m.user_id IS NOT NULL)
   AND (sqlc.narg('keyword_pattern')::text IS NULL OR (
     u.username LIKE sqlc.narg('keyword_pattern')
     OR u.mobile LIKE sqlc.narg('keyword_pattern')))
-  AND (sqlc.narg('department_id')::bigint IS NULL OR u.department_id = sqlc.narg('department_id'))
+  AND (sqlc.narg('department_id')::bigint IS NULL OR m.department_id = sqlc.narg('department_id'))
   AND (sqlc.narg('status')::smallint IS NULL OR u.status = sqlc.narg('status'))
   AND (sqlc.narg('created_from')::timestamptz IS NULL OR u.created_at >= sqlc.narg('created_from'))
   AND (sqlc.narg('created_to')::timestamptz IS NULL OR u.created_at <= sqlc.narg('created_to'))
@@ -196,7 +200,7 @@ WHERE u.deleted_at IS NULL
     sqlc.arg('scope_all')::boolean
     OR (sqlc.narg('self_user_id')::bigint IS NOT NULL AND u.id = sqlc.narg('self_user_id'))
     OR (cardinality(COALESCE(sqlc.narg('department_ids')::bigint[], '{}'::bigint[])) > 0
-        AND u.department_id = ANY(COALESCE(sqlc.narg('department_ids')::bigint[], '{}'::bigint[])))
+        AND m.department_id = ANY(COALESCE(sqlc.narg('department_ids')::bigint[], '{}'::bigint[])))
   );
 
 -- name: ListUsersFiltered :many
@@ -206,9 +210,9 @@ WHERE u.deleted_at IS NULL
 -- the request language and leaves the aggregated names above as the source
 -- fallback. The user's own columns (username, display name, email, mobile) are
 -- never translated — they are facts the administrator typed, not preset text.
-SELECT u.id, u.department_id, COALESCE(d.name, '') AS department_name,
+SELECT u.id, m.department_id, COALESCE(d.name, '') AS department_name,
   COALESCE(d.code, '') AS department_code, u.username, u.display_name,
-  u.email, u.mobile, u.gender, u.status, u.is_super_admin, u.must_change_password,
+  u.email, u.mobile, u.gender, u.status, u.is_super_admin, u.avatar_file_id, u.must_change_password,
   COALESCE((SELECT string_agg(r.name, ', ' ORDER BY r.sort)
     FROM sys_user_role ur INNER JOIN sys_role r ON r.id = ur.role_id
     WHERE ur.user_id = u.id AND r.deleted_at IS NULL), '')::text AS role_names,
@@ -223,19 +227,15 @@ SELECT u.id, u.department_id, COALESCE(d.name, '') AS department_name,
     WHERE up.user_id = u.id AND p.deleted_at IS NULL), '[]')::text AS positions,
   u.last_login_at, u.last_login_ip, u.created_at
 FROM sys_user u
-LEFT JOIN sys_department d ON d.id = u.department_id AND d.deleted_at IS NULL
+LEFT JOIN sys_tenant_member m
+  ON m.user_id = u.id AND m.tenant_id = sqlc.narg('tenant_id')::bigint AND m.status = 1
+LEFT JOIN sys_department d ON d.id = m.department_id AND d.deleted_at IS NULL
 WHERE u.deleted_at IS NULL
-  AND (
-    sqlc.narg('tenant_id')::bigint IS NULL
-    OR EXISTS (
-      SELECT 1 FROM sys_tenant_member m
-      WHERE m.user_id = u.id AND m.tenant_id = sqlc.narg('tenant_id') AND m.status = 1
-    )
-  )
+  AND (sqlc.narg('tenant_id')::bigint IS NULL OR m.user_id IS NOT NULL)
   AND (sqlc.narg('keyword_pattern')::text IS NULL OR (
     u.username LIKE sqlc.narg('keyword_pattern')
     OR u.mobile LIKE sqlc.narg('keyword_pattern')))
-  AND (sqlc.narg('department_id')::bigint IS NULL OR u.department_id = sqlc.narg('department_id'))
+  AND (sqlc.narg('department_id')::bigint IS NULL OR m.department_id = sqlc.narg('department_id'))
   AND (sqlc.narg('status')::smallint IS NULL OR u.status = sqlc.narg('status'))
   AND (sqlc.narg('created_from')::timestamptz IS NULL OR u.created_at >= sqlc.narg('created_from'))
   AND (sqlc.narg('created_to')::timestamptz IS NULL OR u.created_at <= sqlc.narg('created_to'))
@@ -243,7 +243,27 @@ WHERE u.deleted_at IS NULL
     sqlc.arg('scope_all')::boolean
     OR (sqlc.narg('self_user_id')::bigint IS NOT NULL AND u.id = sqlc.narg('self_user_id'))
     OR (cardinality(COALESCE(sqlc.narg('department_ids')::bigint[], '{}'::bigint[])) > 0
-        AND u.department_id = ANY(COALESCE(sqlc.narg('department_ids')::bigint[], '{}'::bigint[])))
+        AND m.department_id = ANY(COALESCE(sqlc.narg('department_ids')::bigint[], '{}'::bigint[])))
   )
 ORDER BY u.id DESC
 LIMIT $1 OFFSET $2;
+
+-- name: ListNoticeTargetUsers :many
+-- Every account of the current tenant, for the notice audience picker. It is
+-- deliberately not a page of the admin user list: a tenant with more users than
+-- one page must still be able to pick any colleague, and the oldest account —
+-- usually the tenant's super administrator — is the first to fall off the end
+-- of a newest-first page. Data scope is not applied either: the picker is gated
+-- by the notice permission alone, so an author with a narrow scope can still
+-- address the whole tenant.
+SELECT u.id, u.username, u.display_name
+FROM sys_user u
+LEFT JOIN sys_tenant_member m
+  ON m.user_id = u.id AND m.tenant_id = sqlc.narg('tenant_id')::bigint AND m.status = 1
+WHERE u.deleted_at IS NULL
+  AND (sqlc.narg('tenant_id')::bigint IS NULL OR m.user_id IS NOT NULL)
+  AND (sqlc.narg('keyword_pattern')::text IS NULL OR (
+    u.username LIKE sqlc.narg('keyword_pattern')
+    OR u.display_name LIKE sqlc.narg('keyword_pattern')
+    OR u.mobile LIKE sqlc.narg('keyword_pattern')))
+ORDER BY u.id;

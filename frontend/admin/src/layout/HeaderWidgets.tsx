@@ -327,7 +327,7 @@ export function HeaderWidgets({
               className={`notification-item-avatar is-${isNotification ? 'notification' : 'announcement'}`}
               src={item.publisherAvatar || undefined}
             >
-              <DefaultAvatar />
+              <DefaultAvatar name={publisherName} />
             </Avatar>
             <div className="notification-item-body">
               <div className="notification-item-row notification-item-publisher-row">
@@ -538,7 +538,9 @@ export function HeaderWidgets({
     return resolved === 'header' ? headerNode(key) : null;
   });
 
-  const displayName = user?.username || user?.realName || '';
+  // The header avatar and label must use the person's name, falling back to
+  // the login account only when no realName is set.
+  const displayName = user?.realName || user?.username || '';
   const description = user?.email || '';
   const tenants = user?.tenants ?? [];
   const onSwitchTenant = (tenantId: number) => {
@@ -651,7 +653,7 @@ export function HeaderWidgets({
         popupRender={(menu) => (
           <div className="user-dropdown">
             <div className="user-dropdown-profile">
-              <UserAvatar key={user?.avatar || 'profile'} size={32} src={user?.avatar} />
+              <UserAvatar key={user?.avatar || 'profile'} name={displayName} size={32} src={user?.avatar} />
               <div className="user-dropdown-meta">
                 <div className="user-dropdown-name">
                   <span className="user-dropdown-name-text" title={displayName}>{displayName}</span>
@@ -666,7 +668,7 @@ export function HeaderWidgets({
         trigger={['click']}
       >
         <button aria-label={displayName || t('shell.userMenu')} className="user-avatar-trigger" type="button">
-          <UserAvatar key={user?.avatar || 'header'} size={32} src={user?.avatar} />
+          <UserAvatar key={user?.avatar || 'header'} name={displayName} size={32} src={user?.avatar} />
         </button>
       </Dropdown>
       <Modal

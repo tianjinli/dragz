@@ -427,6 +427,8 @@ func TestUninstallDropsDeclaredTablesAndResetsPlugin(t *testing.T) {
 	}
 
 	// Install again without a process restart: stamps installed_at, stays disabled.
+	// Background context has no tenant — the same shape that used to break
+	// example/001 against sys_role_menu via app_fill_tenant_id.
 	if err := service.Install(context.Background(), "demo"); err != nil {
 		t.Fatalf("Install after uninstall: %v", err)
 	}

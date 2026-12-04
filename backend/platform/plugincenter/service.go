@@ -167,8 +167,8 @@ func (s *Service) RunStartup(ctx context.Context) error {
 		ctx = context.Background()
 	}
 	// Schema repair and plugin migrations run as the platform, not as one
-	// tenant. BeginTx copies this flag into app.rls_bypass for the transaction.
-	ctx = ctxkey.WithRLSBypass(ctx, true)
+	// tenant request. See migrationCtx.
+	ctx = migrationCtx(ctx)
 	release, err := s.repo.AcquireMigrationLock(ctx, startupLockTimeout)
 	if err != nil {
 		return fmt.Errorf("plugin startup: %w", err)
@@ -356,8 +356,10 @@ func (s *Service) Install(ctx context.Context, pluginID string) error {
 		return fmt.Errorf("%w: %s", pluginstate.ErrDependencyDisabled, strings.Join(missing, ", "))
 	}
 
+	// Migrations are schema work: ignore the caller's tenant/RLS session.
+	migCtx := migrationCtx(ctx)
 	if source, hasMigrations := s.sources[pluginID]; hasMigrations {
-		if err := s.engine.Run(ctx, source); err != nil {
+		if err := s.engine.Run(migCtx, source); err != nil {
 			if setErr := s.repo.SetPluginError(ctx, pluginID, err.Error()); setErr != nil {
 				logx.Errorf("record plugin %q error: %v", pluginID, setErr)
 			}
@@ -428,8 +430,9 @@ func (s *Service) Enable(ctx context.Context, pluginID string) error {
 		return fmt.Errorf("%w: %s", pluginstate.ErrDependencyDisabled, strings.Join(missing, ", "))
 	}
 
+	migCtx := migrationCtx(ctx)
 	if source, hasMigrations := s.sources[pluginID]; hasMigrations {
-		if err := s.engine.Run(ctx, source); err != nil {
+		if err := s.engine.Run(migCtx, source); err != nil {
 			if setErr := s.repo.SetPluginError(ctx, pluginID, err.Error()); setErr != nil {
 				logx.Errorf("record plugin %q error: %v", pluginID, setErr)
 			}
@@ -779,6 +782,20 @@ func lockError(err error) error {
 		return pluginstate.ErrMigrationBusy
 	}
 	return err
+}
+
+// migrationCtx is the session plugin DDL/DML runs under.
+//
+// Install/Enable inherit the caller's request context, which may have no
+// tenant (or tenant 0) and no RLS bypass. Legacy migration seeds still INSERT
+// into tenant-scoped tables without naming tenant_id, and app_fill_tenant_id
+// refuses to guess — that was surfacing as "插件迁移执行失败". Mirror
+// RunStartup: bypass RLS and pin tenant 1 (same as SeedPluginRoleMenu).
+func migrationCtx(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return ctxkey.WithTenantID(ctxkey.WithRLSBypass(ctx, true), 1)
 }
 
 func checksum(script string) string {

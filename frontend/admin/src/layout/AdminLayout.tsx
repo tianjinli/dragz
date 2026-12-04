@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEve
 import { Alert, Avatar, Button, ConfigProvider, Drawer, Input, Layout, List, Menu, Modal, Spin, Typography, Watermark, theme as antdTheme } from 'antd';
 import type { AxiosError } from 'axios';
 import {
-  Camera,
   ChevronLeft,
   ChevronRight,
   House,
@@ -10,6 +9,7 @@ import {
   Pin,
   PinOff,
   Settings,
+  UserRound,
   X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -19,6 +19,7 @@ import { AuthCopyright } from '@/components/auth/AuthCopyright';
 import { CheckUpdates } from '@/components/CheckUpdates';
 import { PreferencesDrawer } from '@/components/preferences/PreferencesDrawer';
 import { useMixedMenu } from '@/hooks/useMixedMenu';
+import { avatarInitial } from '@/components/UserAvatar';
 import { fallbackRouteTitle, findMenu, firstLeafPath, flattenMenus, iconNode, isExternalPath, menuAncestors, menuIcon, menuItems, openExternalPath } from '@/router/menu-utils';
 import { LOGOUT_REDIRECT_FLAG, useAuthStore } from '@/stores/auth';
 import { useAccessStore } from '@/stores/access';
@@ -294,6 +295,8 @@ function LockScreen() {
 
   if (!locked) return null;
 
+  const avatarText = avatarInitial(user?.realName || user?.username);
+
   return (
     <div className="lock-screen">
       {loggingOut ? (
@@ -310,7 +313,11 @@ function LockScreen() {
           type="text"
           onClick={() => void forceLogout()}
         />
-        <Avatar icon={<Camera />} size={80} src={user?.avatar || undefined} />
+        <Avatar
+          icon={avatarText ? <span className="user-avatar-initial" style={{ fontSize: 32 }}>{avatarText}</span> : <UserRound />}
+          size={80}
+          src={user?.avatar || undefined}
+        />
         <Typography.Title level={3}>{user?.realName || user?.username}</Typography.Title>
         <Typography.Paragraph type="secondary">{t('shell.screenLocked')}</Typography.Paragraph>
         {unlockError ? <Alert className="lock-alert" showIcon type="error" message={unlockError} /> : null}

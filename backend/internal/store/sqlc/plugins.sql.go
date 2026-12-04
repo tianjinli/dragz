@@ -245,7 +245,7 @@ INSERT INTO sys_menu
 VALUES
   (87, COALESCE((SELECT id FROM sys_menu WHERE code = 'platform' AND deleted_at IS NULL LIMIT 1), 0),
    'page', '插件管理', 'system_plugin', 'SystemPlugin', '/platform/plugins',
-   '/system/plugin/index', '', 'lucide:puzzle', 77, 1)
+   '/system/plugin/index', '', 'lucide:puzzle', 78, 1)
 ON CONFLICT DO NOTHING
 `
 

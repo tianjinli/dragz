@@ -210,9 +210,25 @@ export function NoticePage() {
       key: "targetIds",
       label: t("system.content.targetIds"),
       type: "select",
+      // 部门沿用部门管理「上级部门」那棵树：同一份层级、同一套展开/搜索，
+      // 只是这里可多选；人员与角色仍是扁平多选下拉。
+      typeWhen: (get) =>
+        String(get("targetType") || "") === "department"
+          ? "tree-select"
+          : "select",
       mode: "multiple",
       numeric: true,
       required: true,
+      // 这里是选择器，统一用「请选择」占位；多选标签按控件宽度截断，
+      // 被折叠的项显示为 +N。
+      placeholder: t("common.selectPlaceholder", {
+        label: t("system.content.targetIds"),
+      }),
+      maxTagCount: "responsive",
+      maxTagPlaceholder: (omitted) => `+${omitted.length}`,
+      // 公告受众按部门 id 精确匹配（不展开子树）：勾选父部门只存父部门 id，
+      // 勾选子部门也不会自动选上父部门；复选框只有选中/未选两态。
+      treeCheckStrictly: true,
       dependencies: ["noticeType", "targetType"],
       visibleWhen: (get) => normalizeNoticeType(get("noticeType")) === "notification",
       optionDependencies: ["targetType"],
@@ -222,7 +238,11 @@ export function NoticePage() {
           return [];
         }
         const { items } = await listNoticeTargetsApi(type);
-        return items.map((row) => ({ label: row.label, value: Number(row.id) }));
+        return items.map((row) => ({
+          label: row.label,
+          parentId: Number(row.parentId || 0),
+          value: Number(row.id),
+        }));
       },
     },
   ];
@@ -679,13 +699,20 @@ export function FilePage() {
   const [previewFile, setPreviewFile] = useState<ResourceRecord | null>(null);
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
   const load = useCallback(
-    (q: DataTableQuery) =>
-      listFilesApi({
+    (q: DataTableQuery) => {
+      const { createdFrom, createdTo } = q.filters as {
+        createdFrom?: string;
+        createdTo?: string;
+      };
+      return listFilesApi({
         keyword: q.keyword,
         page: q.page,
         pageSize: q.pageSize,
+        createdFrom,
+        createdTo,
         reloadKey,
-      }),
+      });
+    },
     [reloadKey],
   );
   const batchDelete = (keys: number[], clear: () => void) => {
@@ -782,6 +809,17 @@ export function FilePage() {
   return (
     <>
       <DataTablePage
+        keywordPlaceholder={t("system.content.fileName")}
+        searchFilters={[
+          {
+            key: "uploadedAt",
+            label: t("system.content.uploadedAt"),
+            placeholder: t("system.content.uploadedAt"),
+            type: "dateRange",
+            rangeKeys: ["createdFrom", "createdTo"],
+            width: 260,
+          },
+        ]}
         title={t("system.content.fileTitle")}
         loadData={load}
         columns={columns}

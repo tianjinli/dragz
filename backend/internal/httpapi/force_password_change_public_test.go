@@ -37,14 +37,14 @@ RETURNING id`
 
 func forcedPasswordUserRows() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
-		"id", "department_id", "username", "password_hash", "display_name", "email", "mobile",
+		"id", "username", "password_hash", "display_name", "email", "mobile",
 		"status", "is_super_admin", "must_change_password", "failed_login_count", "locked_until", "token_version", "avatar_file_id",
 		"gender", "created_at", "updated_at", "last_login_at", "password_changed_at",
-	}).AddRow(42, 1, "admin", "hash", "Admin", "", "", 1, 1, 1, 0, nil, 0, nil, 0, time.Now(), time.Now(), nil, nil)
+	}).AddRow(42, "admin", "hash", "Admin", "", "", 1, 1, 1, 0, nil, 0, nil, 0, time.Now(), time.Now(), nil, nil)
 }
 
 func expectForcedPasswordLookup(mock sqlmock.Sqlmock) {
-	mock.ExpectQuery("SELECT id, department_id, username").
+	mock.ExpectQuery("SELECT id, username").
 		WithArgs(int64(42)).
 		WillReturnRows(forcedPasswordUserRows())
 }

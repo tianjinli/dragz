@@ -115,6 +115,8 @@ export const listNoticesApi = (params?: ListQuery) =>
 export interface NoticeTargetOption {
   id: number;
   label: string;
+  /** Departments only: parent id, so the picker can render the tree. */
+  parentId?: number;
 }
 /**
  * 投放对象候选：只返回 id 与显示名。由公告权限放行，租户无需同时拥有

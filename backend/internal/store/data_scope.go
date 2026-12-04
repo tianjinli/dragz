@@ -30,7 +30,9 @@ func (scope DataScope) AllowsDepartment(departmentID uint64) bool {
 
 // ResolveUserDataScope unions the data scopes of every enabled role the user holds. A super administrator, or any role with scope ALL, short-circuits to unrestricted access; a user with no role at all falls back to SELF.
 func (r *AuthRepository) ResolveUserDataScope(ctx context.Context, userID uint64) (DataScope, error) {
-	basics, err := r.queries.GetUserScopeBasics(ctx, int64(userID))
+	basics, err := r.queries.GetUserScopeBasics(ctx, sqlcstore.GetUserScopeBasicsParams{
+		UserID: int64(userID), TenantID: tenantFilter(ctx),
+	})
 	if err != nil {
 		return DataScope{}, err
 	}
@@ -110,7 +112,9 @@ func (r *AuthRepository) DataScopeAllowsUser(ctx context.Context, scope DataScop
 	if scope.All || scope.SelfUserID == targetUserID {
 		return true, nil
 	}
-	departmentID, err := r.queries.GetUserDepartmentID(ctx, int64(targetUserID))
+	departmentID, err := r.queries.GetUserDepartmentID(ctx, sqlcstore.GetUserDepartmentIDParams{
+		UserID: int64(targetUserID), TenantID: requestTenantID(ctx),
+	})
 	if err != nil {
 		return false, err
 	}

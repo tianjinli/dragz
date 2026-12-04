@@ -311,8 +311,6 @@ END $$`,
 	    SELECT 1 FROM sys_config
 	    WHERE tenant_id = 0 AND config_key = 'migration.039.admin_without_department'
 	  ) THEN
-	    UPDATE sys_user SET department_id = NULL, updated_at = NOW()
-	    WHERE username = 'admin' AND department_id IS NOT NULL;
 	    UPDATE sys_tenant_member SET department_id = NULL, updated_at = NOW()
 	    WHERE department_id IS NOT NULL
 	      AND user_id IN (SELECT id FROM sys_user WHERE username = 'admin');
@@ -1093,7 +1091,7 @@ WHERE t.id = 1 AND p.code = 'free'
 	`INSERT INTO sys_tenant_member (
   tenant_id, user_id, department_id, is_tenant_admin, is_platform_operator
 )
-SELECT 1, u.id, u.department_id, u.is_super_admin, u.is_super_admin
+SELECT 1, u.id, NULL::bigint, u.is_super_admin, u.is_super_admin
 FROM sys_user u
 ON CONFLICT (tenant_id, user_id) DO NOTHING`,
 	// ---------------------------------------------------------------------
@@ -1344,7 +1342,7 @@ WHERE p.code = 'platform' AND p.deleted_at IS NULL
 	// unresolvable parent would abort the boot for a core route.
 	`INSERT INTO sys_menu
   (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, plugin_id)
-SELECT p.id, 'page', '成员管理', 'system_member', 'SystemMember', '/settings/members', '/system/member/index', '', 'lucide:users-round', 27, 1, ''
+SELECT p.id, 'page', '成员管理', 'system_member', 'SystemMember', '/settings/members', '/system/member/index', '', 'lucide:users-round', 21, 1, ''
 FROM sys_menu p
 WHERE p.code = 'settings' AND p.deleted_at IS NULL
   AND NOT EXISTS (
@@ -1356,7 +1354,7 @@ WHERE p.code = 'settings' AND p.deleted_at IS NULL
 	`UPDATE sys_menu
 SET parent_id = (SELECT id FROM sys_menu WHERE code = 'settings' AND deleted_at IS NULL LIMIT 1),
     route_path = '/settings/members',
-    sort = 27,
+    sort = 21,
     updated_at = NOW()
 WHERE code = 'system_member'
   AND deleted_at IS NULL
@@ -1366,25 +1364,61 @@ WHERE code = 'system_member'
       SELECT id FROM sys_menu WHERE code = 'settings' AND deleted_at IS NULL LIMIT 1
     )
     OR route_path IS DISTINCT FROM '/settings/members'
-    OR sort IS DISTINCT FROM 27
+    OR sort IS DISTINCT FROM 21
   )`,
 	`INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
 SELECT 1, 1, id FROM sys_menu
 WHERE code = 'system_member' AND deleted_at IS NULL
 ON CONFLICT DO NOTHING`,
-	// The merged 系统管理 directory lands on its first page.
+	// 邀请记录 is an audit page (2026-12-04): it lists every invitation and what
+	// happened to it, so it belongs under 运维审计 rather than 成员管理. Issuing an
+	// invitation stays on 成员管理, next to the member list it feeds. The page
+	// reuses the system:member:* buttons, so no new permission code is added.
+	// Sort 50 puts it first under 运维审计, above 在线用户 (sort 51).
+	`INSERT INTO sys_menu
+  (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, plugin_id)
+SELECT p.id, 'page', '邀请记录', 'system_invite', 'SystemInvite', '/operations/invites', '/system/invite/index', '', 'lucide:mail', 50, 1, ''
+FROM sys_menu p
+WHERE p.code = 'operations' AND p.deleted_at IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM sys_menu WHERE code = 'system_invite' AND deleted_at IS NULL
+  )`,
 	`UPDATE sys_menu
-SET redirect = '/settings/departments', updated_at = NOW()
+SET parent_id = (SELECT id FROM sys_menu WHERE code = 'operations' AND deleted_at IS NULL LIMIT 1),
+    route_path = '/operations/invites',
+    component = '/system/invite/index',
+    sort = 50,
+    updated_at = NOW()
+WHERE code = 'system_invite'
+  AND deleted_at IS NULL
+  AND EXISTS (SELECT 1 FROM sys_menu WHERE code = 'operations' AND deleted_at IS NULL)
+  AND (
+    parent_id IS DISTINCT FROM (
+      SELECT id FROM sys_menu WHERE code = 'operations' AND deleted_at IS NULL LIMIT 1
+    )
+    OR route_path IS DISTINCT FROM '/operations/invites'
+    OR component IS DISTINCT FROM '/system/invite/index'
+    OR sort IS DISTINCT FROM 50
+  )`,
+	`INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
+SELECT 1, 1, id FROM sys_menu
+WHERE code = 'system_invite' AND deleted_at IS NULL
+ON CONFLICT DO NOTHING`,
+	// The merged 系统管理 directory lands on its first page: 成员管理 (sort 21)
+	// now sits ahead of 部门管理 (22).
+	`UPDATE sys_menu
+SET redirect = '/settings/members', updated_at = NOW()
 WHERE code = 'settings'
   AND deleted_at IS NULL
-  AND redirect IS DISTINCT FROM '/settings/departments'`,
+  AND redirect IS DISTINCT FROM '/settings/members'`,
 	`INSERT INTO sys_translation (code, lang, value)
 SELECT v.code, 'en', v.value
 FROM (VALUES
   ('menu.platform', 'Platform'),
   ('menu.platform_tenants', 'Tenants'),
   ('menu.platform_plans', 'Plans'),
-  ('menu.system_member', 'Members')
+  ('menu.system_member', 'Members'),
+  ('menu.system_invite', 'Invite Records')
 ) AS v(code, value)
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_translation t
@@ -2180,7 +2214,7 @@ CROSS JOIN sys_menu m
 WHERE p.code = 'free'
   AND m.deleted_at IS NULL
   AND m.code = ANY(ARRAY[
-    'dashboard', 'system_member', 'system_department', 'system_position',
+    'dashboard', 'system_member', 'system_invite', 'system_department', 'system_position',
     'system_role', 'system_notice', 'system_file',
     'system_online', 'system_login_log', 'system_operation_log'
   ])
@@ -2630,7 +2664,9 @@ func (r *PluginRepository) SetPluginEnabled(ctx context.Context, pluginID string
 //
 // Everything runs in one transaction, so a failure leaves the plugin exactly as
 // it was. Order matters only for foreign keys: grants before menus, and the
-// tables before the catalog row that names them.
+// tables before the catalog row that names them. Translation rows are keyed by
+// 'menu.<code>' / 'perm.<code>' rather than by menu id, so they are cleaned
+// while the plugin's sys_menu rows are still readable.
 //
 // Table names are interpolated (SQL cannot bind identifiers), so they are
 // validated against a strict identifier pattern first. A plugin that declares
@@ -2645,6 +2681,9 @@ func (r *PluginRepository) UninstallPlugin(ctx context.Context, pluginID string,
 		}
 	}
 
+	// Same reason as ApplyMigration: drop tables and clear the catalog on the
+	// schema-owner connection, not on the request's application-role transaction.
+	ctx = pluginMigrationCtx(ctx)
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -2663,6 +2702,16 @@ func (r *PluginRepository) UninstallPlugin(ctx context.Context, pluginID string,
 		args []any
 	}{
 		{`DELETE FROM sys_plugin_migration WHERE plugin_id = $1`, []any{pluginID}},
+		{`DELETE FROM sys_translation WHERE code IN (
+		    SELECT 'menu.' || code FROM sys_menu WHERE plugin_id = $1
+		    UNION ALL
+		    SELECT 'perm.' || code FROM sys_menu WHERE plugin_id = $1
+		  )`, []any{pluginID}},
+		{`DELETE FROM sys_translation_hidden_code WHERE code IN (
+		    SELECT 'menu.' || code FROM sys_menu WHERE plugin_id = $1
+		    UNION ALL
+		    SELECT 'perm.' || code FROM sys_menu WHERE plugin_id = $1
+		  )`, []any{pluginID}},
 		{`DELETE FROM sys_role_menu WHERE menu_id IN (SELECT id FROM sys_menu WHERE plugin_id = $1)`, []any{pluginID}},
 		{`DELETE FROM sys_menu WHERE plugin_id = $1`, []any{pluginID}},
 		{`DELETE FROM sys_plugin WHERE plugin_id = $1`, []any{pluginID}},
@@ -2699,6 +2748,25 @@ func (r *PluginRepository) AppliedMigrations(ctx context.Context, pluginID strin
 	return applied, nil
 }
 
+// pluginMigrationCtx is the session every plugin migration file runs under.
+//
+// Plugin SQL is schema work, not a tenant request: it must see every row
+// (RLS bypass) and must have a real tenant for legacy seeds that INSERT into
+// tenant-scoped tables without naming tenant_id (app_fill_tenant_id refuses
+// tenant 0). Tenant 1 matches RunStartup / SeedPluginRoleMenu.
+//
+// The caller's transaction is dropped first. Install/Enable are HTTP-triggered,
+// and tenantHook has already opened a transaction on the application role for
+// that request; *DB.BeginTx would otherwise open a savepoint on it and run the
+// DDL as dragz_app, which has no CREATE on schema public (SQLSTATE 42501).
+func pluginMigrationCtx(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx = ctxkey.WithoutTx(ctx)
+	return ctxkey.WithTenantID(ctxkey.WithRLSBypass(ctx, true), 1)
+}
+
 // ApplyMigration runs one migration file and records it in the SAME
 // transaction, so the presence of the bookkeeping row means "committed".
 //
@@ -2706,6 +2774,7 @@ func (r *PluginRepository) AppliedMigrations(ctx context.Context, pluginID strin
 // protocol and therefore accept multiple statements per file. Migration files
 // must not contain $1-style placeholders.
 func (r *PluginRepository) ApplyMigration(ctx context.Context, pluginID, version, name, checksum, script string) error {
+	ctx = pluginMigrationCtx(ctx)
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

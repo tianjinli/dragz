@@ -167,7 +167,7 @@ Menus: []plugin.Menu{
         RouteName:  "ExamplePage",
         RoutePath:  "/example",
         Component:  "/example/index",
-        Icon:       "lucide:box",
+        Icon:       "lucide:puzzle",
         Sort:       900,
         ParentCode: "",                 // empty = top level, or point at a core menu
     },

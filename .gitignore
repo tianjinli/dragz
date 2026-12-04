@@ -19,6 +19,7 @@ backend/logs/
 .codex-tmp/
 .review-worktrees/
 _attic*/
+data/uploads/
 *.log
 .trae/
 .workbuddy/

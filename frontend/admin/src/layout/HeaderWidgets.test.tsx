@@ -163,9 +163,11 @@ describe('HeaderWidgets notifications', () => {
     // Redesigned row: publisher + title + publish time, no content snippet.
     expect(within(notificationRow as HTMLElement).getByText('系统')).toBeInTheDocument();
     expect(within(notificationRow as HTMLElement).queryByText('通知正文')).toBeNull();
-    expect(notificationRow!.querySelector('.notification-item-avatar .default-avatar.lucide-camera')).not.toBeNull();
+    expect(notificationRow!.querySelector('.notification-item-avatar .default-avatar-initial')?.textContent).toBe('系');
     expect(notificationRow!.querySelector('.notification-item-avatar img')).toBeNull();
-    expect(document.querySelector('.user-avatar-face svg.lucide-camera')).not.toBeNull();
+    // Header avatar follows the real name (管理员), not the login account (admin).
+    expect(document.querySelector('.user-avatar-face .user-avatar-initial')?.textContent).toBe('管');
+    expect(screen.getByRole('button', { name: '管理员' })).toBeInTheDocument();
     expect(within(notificationRow as HTMLElement).queryByRole('button', { name: '标为已读' })).toBeNull();
     expect(notificationRow!.querySelector('.notification-item-dot')).not.toBeNull();
     expect(notificationRow!.querySelector('.notification-item-side svg')).toBeNull();
@@ -350,7 +352,7 @@ describe('HeaderWidgets notifications', () => {
     });
     renderWidgets();
 
-    fireEvent.click(screen.getByRole('button', { name: 'admin' }));
+    fireEvent.click(screen.getByRole('button', { name: '管理员' }));
     const notificationEntry = await screen.findByText('通知公告');
     expect(screen.queryByText('我的消息')).toBeNull();
     expect(screen.getByText('个人中心')).toBeInTheDocument();

@@ -131,6 +131,7 @@ PUT|/api/system/dictionary-items/:id|system:dict:item:update|system:dict:item:up
 DELETE|/api/system/dictionary-items/:id|system:dict:item:delete|system:dict:item:delete|protected
 GET|/api/system/dictionary-values/:code|-|-|protected
 GET|/api/system/notices|system:notice:query|-|protected
+GET|/api/system/notice-targets|system:notice:query|-|protected
 GET|/api/system/notices/:id|system:notice:query|-|protected
 POST|/api/system/notices|system:notice:manage|system:notice:manage|protected
 PUT|/api/system/notices/:id|system:notice:manage|system:notice:manage|protected

@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { updateProfileApi } from '@/api/auth';
 import { uploadStorageFileApi } from '@/api/system';
 import { AvatarCropModal } from '@/components/AvatarCropModal';
+import { avatarInitial } from '@/components/UserAvatar';
 import { Page } from '@/components/Page';
 import { useAccessStore } from '@/stores/access';
 import { useAuthStore } from '@/stores/auth';
@@ -42,6 +43,7 @@ const SECTIONS: Array<{ icon: typeof UserRound; key: SectionKey; labelKey: strin
 export function ProfilePage() {
   const { t } = useTranslation();
   const user = useAccessStore((state) => state.userInfo);
+  const avatarText = avatarInitial(user?.realName || user?.username);
   const loadAccess = useAuthStore((state) => state.loadAccess);
   const [section, setSection] = useState<SectionKey>('basic');
   const [dirty, setDirty] = useState(false);
@@ -108,7 +110,11 @@ export function ProfilePage() {
               onClick={() => fileInputRef.current?.click()}
               type="button"
             >
-              <Avatar icon={<UserRound />} size={76} src={user?.avatar || undefined} />
+              <Avatar
+                icon={avatarText ? <span className="user-avatar-initial" style={{ fontSize: 32 }}>{avatarText}</span> : <UserRound />}
+                size={76}
+                src={user?.avatar || undefined}
+              />
               <span aria-hidden="true" className="settings-avatar-overlay">
                 <Camera size={18} strokeWidth={1.75} />
               </span>

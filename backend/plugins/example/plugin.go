@@ -50,7 +50,7 @@ func (Plugin) Meta() plugin.Meta {
 				RouteName: "ExamplePage",
 				RoutePath: "/example",
 				Component: "/example/index",
-				Icon:      "lucide:box",
+				Icon:      "lucide:puzzle",
 				Sort:      900,
 			},
 		},

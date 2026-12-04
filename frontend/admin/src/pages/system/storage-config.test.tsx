@@ -122,6 +122,10 @@ describe('StorageConfigPage', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '新增' }));
     await screen.findByRole('dialog');
+    const statusLabel = screen.getByText('状态').closest('label');
+    expect(statusLabel).not.toBeNull();
+    expect(statusLabel).toHaveTextContent('状态');
+    expect(statusLabel).not.toHaveTextContent('启用');
     const nameInput = document.getElementById('name') as HTMLInputElement;
     const pathInput = document.getElementById('basePath') as HTMLInputElement;
     fireEvent.change(nameInput, { target: { value: '备份盘' } });

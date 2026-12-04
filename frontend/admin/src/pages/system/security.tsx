@@ -89,6 +89,7 @@ export function OnlineUserPage() {
           {
             key: "loginAt",
             label: t("system.security.loginTimeRange"),
+            placeholder: t("system.security.loginAt"),
             type: "dateRange",
             rangeKeys: ["loginFrom", "loginTo"],
             width: 280,
@@ -410,6 +411,7 @@ export function LoginLogPage() {
         {
           key: "loginAt",
           label: t("system.security.loginTimeRange"),
+          placeholder: t("system.security.loginAt"),
           type: "dateRange",
           rangeKeys: ["loginFrom", "loginTo"],
           width: 280,
@@ -506,6 +508,7 @@ export function OperationLogPage() {
         {
           key: "createdAt",
           label: t("system.security.operationTimeRange"),
+          placeholder: t("system.security.operationTime"),
           type: "dateRange",
           rangeKeys: ["createdFrom", "createdTo"],
           width: 280,
