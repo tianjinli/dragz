@@ -82,6 +82,8 @@ export const listTenants = (params?: TenantListQuery) =>
 export interface CreateTenantResult {
   tenant: PlatformTenant;
   inviteToken: string;
+  /** sent / failed / skipped; empty when the invite link is shown instead. */
+  inviteDelivery?: string;
 }
 
 export const createTenant = (data: {

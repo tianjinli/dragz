@@ -42,6 +42,7 @@ import { STATUS_OPTIONS } from "@/components/ResourceCrudPage";
 import { TableActionGroup, actionColumnWidth } from "@/components/TableActionGroup";
 import { TablePanel } from "@/components/TablePanel";
 import { useAccessStore } from "@/stores/access";
+import { getScheduledPurgeDays } from "@/stores/system-config";
 import { normalizeListColumns } from "@/utils/table-columns";
 import { formatDateTime } from "@/utils/format-time";
 import { SuperAdminDenied } from "./super-admin";
@@ -56,8 +57,8 @@ interface TenantFormValues {
   domains: string[];
   status: number;
   remark?: string;
-  /** Create-only bootstrap invite (required email). */
-  adminEmail: string;
+  /** Create-only bootstrap invite. Empty shows the link instead of sending mail. */
+  adminEmail?: string;
 }
 
 interface TenantQuery {
@@ -71,7 +72,6 @@ const CODE_PATTERN = /^[A-Za-z0-9_-]+$/;
 const SLUG_PATTERN = /^[a-z][a-z0-9-]{1,62}$/;
 const RESERVED_SLUGS = new Set(["www", "api", "admin", "app", "static"]);
 const HOST_LABEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const PURGE_DAYS = 30;
 
 /** The built-in tenant is never purged and its status switch stays locked. */
 function isDefaultTenant(row: PlatformTenant) {
@@ -295,6 +295,8 @@ function TenantConsole() {
       return;
     }
     const { primary, extras } = normalizeDomains(values.domains, true);
+    const adminEmail = (values.adminEmail ?? "").trim();
+    setIssuedToken(undefined);
     setSaving(true);
     try {
       const created = await createTenant({
@@ -305,7 +307,7 @@ function TenantConsole() {
         planId: values.planId,
         expiresAt: expiryIso(values.expiresAt),
         status: values.status,
-        adminEmail: values.adminEmail.trim(),
+        adminEmail,
       });
       const tenantId = created.tenant?.id;
       for (const host of extras) {
@@ -313,7 +315,20 @@ function TenantConsole() {
       }
       void message.success(t("platform.created"));
       setCreateOpen(false);
-      if (created.inviteToken) setIssuedToken(created.inviteToken);
+      // Development has no SMTP relay, so hand the operator the one-time link
+      // to test the invite. Every other mode delivers by email and never
+      // exposes the token in the UI.
+      if (import.meta.env.MODE === "development" && created.inviteToken) {
+        setIssuedToken(created.inviteToken);
+      }
+      const status = created.inviteDelivery || "pending";
+      const text = t("platform.inviteMailResult", {
+        status: t(`system.members.delivery.${status}`),
+      });
+      if (status === "failed") void message.error(text);
+      else if (status === "skipped") void message.warning(text);
+      else if (status === "pending") void message.info(text);
+      else void message.success(text);
       await load();
     } catch {
       /* interceptor */
@@ -387,16 +402,17 @@ function TenantConsole() {
 
   const confirmSchedulePurge = (row: PlatformTenant) => {
     if (isDefaultTenant(row) || isPurgePending(row)) return;
+    const purgeDays = getScheduledPurgeDays();
     Modal.confirm({
       title: t("platform.schedulePurgeFor", { name: row.name }),
-      content: t("platform.schedulePurgeConfirm", { days: PURGE_DAYS }),
+      content: t("platform.schedulePurgeConfirm", { days: purgeDays }),
       okText: t("common.confirm"),
       cancelText: t("common.cancel"),
       onOk: async () => {
         const key = `${row.id}:purge`;
         setPending(key);
         try {
-          await scheduleTenantPurge(row.id, PURGE_DAYS);
+          await scheduleTenantPurge(row.id, purgeDays);
           void message.success(t("platform.purgeScheduled"));
           await load();
         } finally {
@@ -814,6 +830,19 @@ function TenantFields({
       >
         <ExpiryControl onPreset={applyExpiryPreset} />
       </ValidatedFormItem>
+      {showAdminInvite ? (
+        <ValidatedFormItem
+          name="adminEmail"
+          label={t("platform.adminEmail")}
+          tooltip={formFieldTooltip(t("platform.adminEmailHint"))}
+          rules={[
+            { required: true, whitespace: true, message: t("platform.adminEmailRequired") },
+            { type: "email", message: t("validation.email") },
+          ]}
+        >
+          <Input maxLength={255} placeholder={t("platform.adminEmailPlaceholder")} />
+        </ValidatedFormItem>
+      ) : null}
       <ValidatedFormItem
         name="domains"
         label={t("platform.domain")}
@@ -866,19 +895,6 @@ function TenantFields({
           showCount
         />
       </Form.Item>
-      {showAdminInvite ? (
-        <ValidatedFormItem
-          name="adminEmail"
-          label={t("platform.adminEmail")}
-          tooltip={formFieldTooltip(t("platform.adminEmailHint"))}
-          rules={[
-            { required: true, message: t("platform.adminEmailRequired") },
-            { type: "email", message: t("validation.email") },
-          ]}
-        >
-          <Input maxLength={255} placeholder={t("platform.adminEmailPlaceholder")} />
-        </ValidatedFormItem>
-      ) : null}
     </Form>
   );
 }

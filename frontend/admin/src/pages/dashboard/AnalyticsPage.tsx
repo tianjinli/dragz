@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Card,
   Col,
+  Empty,
   Row,
   Segmented,
   Skeleton,
@@ -397,7 +398,10 @@ function DonutChart({ items, nameOf, emptyLabel }: {
 
 /** Compact recent-login list, one row per account. */
 function RecentUsers({ logins }: { logins: LoginRecord[] }) {
-  if (!logins.length) return <div className="dashboard-empty">—</div>;
+  const { t } = useTranslation();
+  if (!logins.length) {
+    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('pages.dashboard.noData')} />;
+  }
   return (
     <div className="dashboard-recent-users">
       {logins.map((row, index) => (

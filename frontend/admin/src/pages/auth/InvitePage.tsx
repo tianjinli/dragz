@@ -174,12 +174,14 @@ export function InvitePage() {
               value: preview.inviterName,
             }
           : null,
-        {
-          icon: <Mail size={14} />,
-          key: 'email',
-          label: t('invite.email'),
-          value: preview.email,
-        },
+        preview.email
+          ? {
+              icon: <Mail size={14} />,
+              key: 'email',
+              label: t('invite.email'),
+              value: preview.email,
+            }
+          : null,
         identity
           ? {
               icon: <ShieldCheck size={14} />,
@@ -294,9 +296,11 @@ export function InvitePage() {
               </Button>
             ) : null}
 
-            {pending && !accessToken && emailRegistered ? (
+            {pending && !accessToken && (emailRegistered || !preview.email) ? (
               <>
-                <p className="auth-invite-hint">{t('invite.emailTaken')}</p>
+                <p className="auth-invite-hint">
+                  {preview.email ? t('invite.emailTaken') : t('invite.openInviteHint')}
+                </p>
                 <Button
                   block
                   className="auth-login-submit"
@@ -314,13 +318,11 @@ export function InvitePage() {
                 <Form
                   className="auth-invite-register"
                   form={registerForm}
-                  labelCol={{ flex: '0 0 80px' }}
-                  layout="horizontal"
+                  layout="vertical"
+                  requiredMark={false}
                   onFinish={() => void submitRegister()}
-                  wrapperCol={{ flex: 'auto' }}
                 >
                   <ValidatedFormItem
-                    label={t('auth.username')}
                     name="username"
                     rules={[
                       { required: true, message: t('auth.usernameRequired') },
@@ -331,7 +333,6 @@ export function InvitePage() {
                   </ValidatedFormItem>
                   <ValidatedFormItem
                     getValueFromEvent={asciiCredentialFromInput}
-                    label={t('auth.password')}
                     name="password"
                     rules={[
                       { required: true, message: t('auth.passwordRequired') },
@@ -352,7 +353,6 @@ export function InvitePage() {
                   <ValidatedFormItem
                     dependencies={['password']}
                     getValueFromEvent={asciiCredentialFromInput}
-                    label={t('signup.confirmPassword')}
                     name="confirmPassword"
                     rules={[
                       { required: true, message: t('signup.confirmPasswordRequired') },

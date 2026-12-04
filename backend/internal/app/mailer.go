@@ -123,21 +123,27 @@ func (m *ConfigMailer) loadConfig(ctx context.Context) (mailer.Config, error) {
 }
 
 // SendInviteMail delivers one invite link and records the outcome on the
-// invite row. It runs on its own context: the HTTP response must not wait on
-// an SMTP server, and a process restart mid-send leaves the invite "pending",
-// which the UI renders as still sending. A delivery failure never invalidates
-// the invitation — the admin copies the link manually instead.
-// An empty to address skips SMTP and marks the invite skipped.
+// invite row. Fire-and-forget callers use this; the HTTP response must not
+// wait on an SMTP server and a process restart mid-send leaves the invite
+// "pending". A delivery failure never invalidates the invitation — the admin
+// copies the link manually instead. An empty to address skips SMTP.
 func (appCtx *Context) SendInviteMail(inviteID uint64, to, subject, body string) {
+	_ = appCtx.SendInviteMailWithStatus(inviteID, to, subject, body)
+}
+
+// SendInviteMailWithStatus is the reporting variant used when the caller must
+// tell the operator what happened (platform tenant creation). The returned
+// value is the status persisted on the invite row.
+func (appCtx *Context) SendInviteMailWithStatus(inviteID uint64, to, subject, body string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
 	to = strings.TrimSpace(to)
-	if to == "" {
+	if to == "" || appCtx.Mailer == nil {
 		if err := appCtx.Tenants.MarkInviteDelivery(ctx, inviteID, store.InviteMailSkipped, ""); err != nil {
 			logx.Errorf("invite %d mail skipped but status write failed: %v", inviteID, err)
 		}
-		return
+		return store.InviteMailSkipped
 	}
 
 	err := appCtx.Mailer.Send(ctx, mailer.Message{
@@ -150,14 +156,17 @@ func (appCtx *Context) SendInviteMail(inviteID uint64, to, subject, body string)
 		if err := appCtx.Tenants.MarkInviteDelivery(ctx, inviteID, store.InviteMailSent, ""); err != nil {
 			logx.Errorf("invite %d delivered but status write failed: %v", inviteID, err)
 		}
+		return store.InviteMailSent
 	case errors.Is(err, mailer.ErrUnconfigured):
 		if err := appCtx.Tenants.MarkInviteDelivery(ctx, inviteID, store.InviteMailSkipped, ""); err != nil {
 			logx.Errorf("invite %d mail skipped but status write failed: %v", inviteID, err)
 		}
+		return store.InviteMailSkipped
 	default:
 		if err := appCtx.Tenants.MarkInviteDelivery(ctx, inviteID, store.InviteMailFailed, err.Error()); err != nil {
 			logx.Errorf("invite %d mail failed and status write also failed: %v", inviteID, err)
 		}
 		logx.Errorf("invite %d mail delivery failed: %v", inviteID, err)
+		return store.InviteMailFailed
 	}
 }

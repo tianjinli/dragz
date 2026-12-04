@@ -195,19 +195,36 @@ func (q *Queries) CountSessionsByUser(ctx context.Context, arg CountSessionsByUs
 	return count, err
 }
 
+// Users and sessions follow the tenant: sys_user is a global table, so tenant
+// membership must be part of the count (same rule as CountUsersFiltered), and
+// sys_refresh_token has no RLS policy. A NULL tenant_id is the platform view
+// used for super admins. Tokens issued before 017 have no tenant recorded and
+// are therefore excluded from tenant-scoped session counts.
 const getDashboardSummary = `-- name: GetDashboardSummary :one
 SELECT
-  (SELECT COUNT(*) FROM sys_user WHERE deleted_at IS NULL) AS users,
-  (SELECT COUNT(*) FROM sys_user WHERE deleted_at IS NULL AND status = 1) AS enabled_users,
-  (SELECT COUNT(*) FROM sys_refresh_token WHERE revoked_at IS NULL AND expires_at > NOW()) AS online_sessions,
+  (SELECT COUNT(*) FROM sys_user u
+    WHERE u.deleted_at IS NULL
+      AND ($1::bigint IS NULL OR EXISTS (
+        SELECT 1 FROM sys_tenant_member m
+        WHERE m.user_id = u.id AND m.tenant_id = $1 AND m.status = 1
+      ))) AS users,
+  (SELECT COUNT(*) FROM sys_user u
+    WHERE u.deleted_at IS NULL AND u.status = 1
+      AND ($1::bigint IS NULL OR EXISTS (
+        SELECT 1 FROM sys_tenant_member m
+        WHERE m.user_id = u.id AND m.tenant_id = $1 AND m.status = 1
+      ))) AS enabled_users,
+  (SELECT COUNT(*) FROM sys_refresh_token rt
+    WHERE rt.revoked_at IS NULL AND rt.expires_at > NOW()
+      AND ($1::bigint IS NULL OR rt.tenant_id = $1::bigint)) AS online_sessions,
   (SELECT COUNT(*) FROM sys_department WHERE deleted_at IS NULL) AS departments,
   (SELECT COUNT(*) FROM sys_role WHERE deleted_at IS NULL) AS roles,
   (SELECT COUNT(*) FROM sys_file WHERE deleted_at IS NULL AND status = 'ready') AS files,
   (SELECT COALESCE(SUM(size), 0)::bigint FROM sys_file WHERE deleted_at IS NULL AND status = 'ready') AS storage_bytes,
   (SELECT COUNT(*) FROM sys_notice n WHERE n.deleted_at IS NULL AND n.status = 'published'
     AND (n.publish_at IS NULL OR n.publish_at <= NOW())
-    AND NOT EXISTS (SELECT 1 FROM sys_notice_read nr WHERE nr.notice_id = n.id AND nr.user_id = $1)) AS unread_notices,
-  (SELECT COUNT(*) FROM sys_notification nt WHERE nt.user_id = $1 AND nt.read_at IS NULL) AS unread_notifications,
+    AND NOT EXISTS (SELECT 1 FROM sys_notice_read nr WHERE nr.notice_id = n.id AND nr.user_id = $2)) AS unread_notices,
+  (SELECT COUNT(*) FROM sys_notification nt WHERE nt.user_id = $2 AND nt.read_at IS NULL) AS unread_notifications,
   (SELECT COUNT(*) FROM sys_login_log WHERE success = 1 AND created_at >= CURRENT_DATE) AS today_logins,
   (SELECT COUNT(*) FROM sys_login_log WHERE success = 0 AND created_at >= CURRENT_DATE) AS today_failures
 `
@@ -226,8 +243,13 @@ type GetDashboardSummaryRow struct {
 	TodayFailures       int64  `json:"today_failures"`
 }
 
-func (q *Queries) GetDashboardSummary(ctx context.Context, userID uint64) (GetDashboardSummaryRow, error) {
-	row := q.db.QueryRowContext(ctx, getDashboardSummary, userID)
+type GetDashboardSummaryParams struct {
+	TenantID sql.NullInt64 `json:"tenant_id"`
+	UserID   uint64        `json:"user_id"`
+}
+
+func (q *Queries) GetDashboardSummary(ctx context.Context, arg GetDashboardSummaryParams) (GetDashboardSummaryRow, error) {
+	row := q.db.QueryRowContext(ctx, getDashboardSummary, arg.TenantID, arg.UserID)
 	var i GetDashboardSummaryRow
 	err := row.Scan(
 		&i.Users,

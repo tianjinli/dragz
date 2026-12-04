@@ -738,22 +738,36 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
 }
 .config-form-field {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.config-form-label-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 164px;
+  min-width: 0;
+}
+.config-form-label-wrap .form-label-with-hint {
   min-width: 0;
 }
 .config-form-label {
+  display: block;
+  overflow: hidden;
   color: var(--text);
   font-size: 0.875rem;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .config-form-required {
   margin-right: 4px;
   color: #ff4d4f;
 }
-.config-form-hint {
-  color: var(--muted);
-  font-size: 0.75rem;
-  line-height: 1.5;
+.config-form-control {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .config-form-input-with-addon {
   display: flex;

@@ -1541,12 +1541,6 @@
   margin-bottom: 12px;
 }
 
-.auth-invite-register .ant-form-item-label > label {
-  height: 40px;
-  color: var(--muted);
-  font-size: 0.875rem;
-}
-
 .auth-invite-register .ant-form-item-control-input {
   min-height: 40px;
 }

@@ -49,9 +49,9 @@ func schedulePlatformPurgeHandler(ctx *app.Context) http.HandlerFunc {
 		if !decode(w, r, &req) {
 			return
 		}
-		// Scheme 1: purge is always 30 days from the click. A body may omit
-		// days or send another value; the console always schedules 30.
-		days := 30
+		// An explicit body value still wins; otherwise use the configured
+		// default (system.scheduledPurgeDays) with a 30-day fallback.
+		days := configIntWithDefault(r.Context(), ctx.Auth, "system.scheduledPurgeDays", 30, 1, 3650)
 		if req.Days > 0 && req.Days <= 3650 {
 			days = req.Days
 		}

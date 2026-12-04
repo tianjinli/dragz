@@ -46,6 +46,7 @@ function expectVisibleTag(scope: HTMLElement, text: string) {
 
 describe("platform tenants page", () => {
   beforeEach(() => {
+    vi.stubEnv("MODE", "development");
     useAccessStore.setState({
       userInfo: {
         userId: "1",
@@ -86,6 +87,7 @@ describe("platform tenants page", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it("loads tenants with name, plan and expiry", async () => {
@@ -311,6 +313,66 @@ describe("platform tenants page", () => {
     expect(apiMocks.createTenant.mock.calls[0][0].expiresAt)
       .toMatch(/T00:00:00[+-]\d{2}:\d{2}$/);
     expect(apiMocks.createTenant.mock.calls[0][0].adminEmail).toBe("admin@acme.test");
+  });
+
+  it("requires the admin email before creating a tenant", async () => {
+    render(<PlatformTenantsPage />);
+    await screen.findByText("Acme");
+    fireEvent.click(screen.getByRole("button", { name: /新增|Add/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/^名称$|Name/i), { target: { value: "Acme 2" } });
+    fireEvent.change(within(dialog).getByLabelText(/^编码$|Code/i), { target: { value: "acme2" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /保存|Save/i }));
+
+    expect(await within(dialog).findByPlaceholderText("请填写管理员邮箱")).toBeInTheDocument();
+    expect(apiMocks.createTenant).not.toHaveBeenCalled();
+    expect(screen.queryByText("邀请已创建")).toBeNull();
+  });
+
+  it("shows the invite link in development mode and reports mail delivery", async () => {
+    apiMocks.createTenant.mockResolvedValue({
+      tenant: { ...tenant, id: 7 },
+      inviteToken: "invite-token-once",
+      inviteDelivery: "sent",
+    });
+    render(<PlatformTenantsPage />);
+    await screen.findByText("Acme");
+    fireEvent.click(screen.getByRole("button", { name: /新增|Add/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/^名称$|Name/i), { target: { value: "Acme 2" } });
+    fireEvent.change(within(dialog).getByLabelText(/^编码$|Code/i), { target: { value: "acme2" } });
+    fireEvent.change(within(dialog).getByPlaceholderText(/admin@example.com/i), {
+      target: { value: "admin@acme.test" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: /保存|Save/i }));
+
+    expect(await screen.findByText(/邀请邮件发送状态/)).toHaveTextContent("已发送");
+    expect(await screen.findByText("邀请已创建")).toBeInTheDocument();
+  });
+
+  it("hides the invite link outside development mode", async () => {
+    vi.stubEnv("MODE", "production");
+    apiMocks.createTenant.mockResolvedValue({
+      tenant: { ...tenant, id: 7 },
+      inviteToken: "invite-token-once",
+      inviteDelivery: "sent",
+    });
+    render(<PlatformTenantsPage />);
+    await screen.findByText("Acme");
+    fireEvent.click(screen.getByRole("button", { name: /新增|Add/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/^名称$|Name/i), { target: { value: "Acme 2" } });
+    fireEvent.change(within(dialog).getByLabelText(/^编码$|Code/i), { target: { value: "acme2" } });
+    fireEvent.change(within(dialog).getByPlaceholderText(/admin@example.com/i), {
+      target: { value: "admin@acme.test" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: /保存|Save/i }));
+
+    expect(await screen.findByText(/邀请邮件发送状态/)).toHaveTextContent("已发送");
+    expect(screen.queryByText("邀请已创建")).toBeNull();
   });
 
   it("supports a 7-day trial preset and multiple domains on create", async () => {

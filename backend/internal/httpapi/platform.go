@@ -47,7 +47,8 @@ type createPlatformTenantRequest struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 	// Status 0/1; nil means enabled.
 	Status *int16 `json:"status"`
-	// AdminEmail seeds the initial tenant-admin invite (required).
+	// AdminEmail seeds the initial tenant-admin invite. It is required so the
+	// invite is bound to one address and only its owner can accept it.
 	AdminEmail string `json:"adminEmail"`
 }
 
@@ -119,11 +120,13 @@ func createPlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		slug := strings.ToLower(strings.TrimSpace(req.Slug))
-		if slug == "" {
-			slug = store.SlugFromCode(req.Code)
-		} else if message := slugErrorKey(slug); message != "" {
-			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, message)
-			return
+		// No domain entered means no slug: do not derive one from the code,
+		// otherwise a tenant the operator left without a domain gets one.
+		if slug != "" {
+			if message := slugErrorKey(slug); message != "" {
+				fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, message)
+				return
+			}
 		}
 		status := int16(1)
 		if req.Status != nil {
@@ -175,7 +178,9 @@ func createPlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
 			if full, err := ctx.Tenants.InviteByToken(r.Context(), result.InviteToken); err == nil {
 				invite = full
 			}
-			deliverInvite(ctx, r.Context(), invite, result.InviteToken, invitedBy)
+			// The operator asked for a delivery report, so wait for SMTP here
+			// instead of leaving the invite in "pending" after the response.
+			result.InviteDelivery = deliverInvite(ctx, r.Context(), invite, result.InviteToken, invitedBy, true)
 		}
 		ok(w, r, result)
 	}

@@ -1,5 +1,4 @@
-import { Alert, Button, Modal, Tooltip, Typography, message } from "antd";
-import { Copy } from "lucide-react";
+import { Alert, Button, Modal, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import { inviteLink } from "@/api/lifecycle";
 
@@ -13,16 +12,6 @@ export interface InviteIssuedModalProps {
 export function InviteIssuedModal({ token, open, onClose }: InviteIssuedModalProps) {
   const { t } = useTranslation();
   const link = token ? inviteLink(token) : "";
-
-  const copy = async () => {
-    if (!link) return;
-    try {
-      await navigator.clipboard.writeText(link);
-      void message.success(t("system.members.linkCopied"));
-    } catch {
-      void message.error(t("system.members.copyFailed"));
-    }
-  };
 
   return (
     <Modal

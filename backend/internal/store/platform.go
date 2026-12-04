@@ -271,7 +271,8 @@ ORDER BY tenant_id, id`, pq.Array(ids))
 // PlanID and ExpiresAt are required: the operator picks the plan and when the
 // term ends in the same form. Status defaults to enabled when zero is not
 // explicitly chosen — callers pass 0 or 1.
-// AdminEmail seeds the initial tenant-admin invite (required).
+// AdminEmail seeds the initial tenant-admin invite and is required: an
+// anonymous invite would let any signed-in account claim tenant admin.
 type CreatePlatformTenantInput struct {
 	Code       string
 	Name       string
@@ -285,10 +286,13 @@ type CreatePlatformTenantInput struct {
 }
 
 // CreatePlatformTenantResult is the created tenant plus the one-time invite
-// token the console must show for copy.
+// token for the initial admin. The token is only surfaced in development; in
+// production the invite reaches the admin by email.
 type CreatePlatformTenantResult struct {
 	Tenant      PlatformTenant `json:"tenant"`
 	InviteToken string         `json:"inviteToken"`
+	// InviteDelivery is the mail outcome (sent / failed / skipped).
+	InviteDelivery string `json:"inviteDelivery,omitempty"`
 }
 
 // UpdatePlatformTenantInput is the console edit payload. Code stays immutable
@@ -303,10 +307,14 @@ type UpdatePlatformTenantInput struct {
 }
 
 // CreatePlatformTenant inserts a tenant, provisions it, and issues the initial
-// tenant-admin invite. slug may be empty when the code is not a usable host
-// label. A live code or slug collision is ErrDuplicateEntry; a missing or
-// disabled plan is ErrNotFound.
+// tenant-admin invite. slug is whatever the console supplied; an empty slug
+// stays empty (no host is derived from the code). A live code or slug collision
+// is ErrDuplicateEntry; a missing or disabled plan is ErrNotFound.
 func (r *TenantRepository) CreatePlatformTenant(ctx context.Context, in CreatePlatformTenantInput) (CreatePlatformTenantResult, error) {
+	in.AdminEmail = strings.TrimSpace(in.AdminEmail)
+	if in.AdminEmail == "" {
+		return CreatePlatformTenantResult{}, ErrInviteEmailRequired
+	}
 	status := in.Status
 	if status != 0 && status != 1 {
 		status = 1

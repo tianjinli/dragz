@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
+
+	sqlcstore "dragz-admin/backend/internal/store/sqlc"
 )
 
 // DashboardSummary is the counter block at the top of the workbench.
@@ -127,8 +130,17 @@ func (r *AuthRepository) DashboardAccess(ctx context.Context) (DashboardAccess, 
 }
 
 // Dashboard loads the summary counters and a fixed seven-day login trend. Days without logins are filled with zero so the chart never has gaps.
-func (r *AuthRepository) Dashboard(ctx context.Context, userID uint64) (DashboardSummary, []DashboardTrend, error) {
-	row, err := r.queries.GetDashboardSummary(ctx, userID)
+// User and session counters are scoped to tenantID; super admins pass allTenants
+// to keep the platform-wide view (a NULL tenant in the summary query).
+func (r *AuthRepository) Dashboard(ctx context.Context, userID uint64, tenantID uint64, allTenants bool) (DashboardSummary, []DashboardTrend, error) {
+	var scope sql.NullInt64
+	if !allTenants {
+		scope = sql.NullInt64{Int64: int64(tenantID), Valid: true}
+	}
+	row, err := r.queries.GetDashboardSummary(ctx, sqlcstore.GetDashboardSummaryParams{
+		TenantID: scope,
+		UserID:   userID,
+	})
 	if err != nil {
 		return DashboardSummary{}, nil, err
 	}
