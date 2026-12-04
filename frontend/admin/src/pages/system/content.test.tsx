@@ -22,6 +22,7 @@ vi.mock('@/api/system', () => ({
   listMyNoticesApi: vi.fn(),
   listMyNotificationsApi: vi.fn(),
   listRolesApi: vi.fn(),
+  listNoticeTargetsApi: vi.fn(async () => ({ items: [] })),
   listUsersApi: vi.fn(),
   markNoticeReadApi: vi.fn(),
   markNotificationReadApi: vi.fn(),

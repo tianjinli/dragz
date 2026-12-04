@@ -70,6 +70,9 @@ export const listDictionaryValuesApi = (code: string) =>
   );
 export const listConfigsApi = (group?: string) =>
   apiGet<ResourceRecord[]>("/system/configs", { params: { group } });
+/** Login-only read of system configs: any signed-in user may call it, secrets are masked. */
+export const listPublicConfigsApi = (group?: string) =>
+  apiGet<ResourceRecord[]>("/system/configs/public", { params: { group } });
 export const updateConfigApi = (key: string, value: string) =>
   apiPut<void>(`/system/configs/${encodeURIComponent(key)}`, { value });
 
@@ -109,6 +112,18 @@ export const testStorageConfigApi = (id: number) =>
   apiPost<void>(`/system/storage-configs/${id}/test`);
 export const listNoticesApi = (params?: ListQuery) =>
   apiGet<PagedResult<ResourceRecord>>("/system/notices", { params });
+export interface NoticeTargetOption {
+  id: number;
+  label: string;
+}
+/**
+ * 投放对象候选：只返回 id 与显示名。由公告权限放行，租户无需同时拥有
+ * 用户 / 部门 / 角色管理权限。
+ */
+export const listNoticeTargetsApi = (targetType: string) =>
+  apiGet<{ items: NoticeTargetOption[] }>("/system/notice-targets", {
+    params: { targetType },
+  });
 export const getNoticeApi = (id: number) =>
   apiGet<ResourceRecord>(`/system/notices/${id}`);
 export const publishNoticeApi = (id: number) =>

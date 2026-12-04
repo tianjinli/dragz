@@ -54,6 +54,7 @@ interface InviteFormValues {
 interface MemberEditValues {
   roleIds: number[];
   departmentId?: number;
+  positionIds?: number[];
   isTenantAdmin: boolean;
   enabled: boolean;
 }
@@ -227,23 +228,37 @@ export function MemberPage() {
     });
   }, [members, filters]);
 
-  const openEdit = (row: Member) => {
-    setEditing(row);
-    editForm.setFieldsValue({
+  // The edit form is mounted only while the drawer is open. Feed every field
+  // through initialValues (with a per-member key) instead of setFieldsValue
+  // before mount: Switch fields registered afterwards can otherwise miss the
+  // pre-set checked value on the first render.
+  const editInitialValues = useCallback(
+    (row: Member): MemberEditValues => ({
       roleIds: row.roleCodes
         .map((code) => roleIdByCode.get(code))
         .filter((id): id is number => typeof id === 'number'),
       departmentId: row.departmentId ?? undefined,
+      positionIds: row.positionIds ?? [],
       isTenantAdmin: row.isTenantAdmin,
       enabled: row.status === 1,
-    });
-  };
+    }),
+    [roleIdByCode],
+  );
+
+  // A reused Form instance does not re-apply initialValues on remount, so
+  // refresh after the drawer's fields have registered. This keeps both
+  // switches in step with the row being edited.
+  useEffect(() => {
+    if (!editing) return;
+    editForm.setFieldsValue(editInitialValues(editing));
+  }, [editing, editForm, editInitialValues]);
+
+  const openEdit = (row: Member) => setEditing(row);
 
   const submitEdit = async () => {
     if (!editing) return;
     const values = await editForm.validateFields();
     // Product rule: is_tenant_admin keeps the built-in tenant_admin role.
-    const adminRoleId = roleIdByCode.get('tenant_admin');
     const roleIds =
       values.isTenantAdmin && typeof adminRoleId === 'number' && !values.roleIds.includes(adminRoleId)
         ? [...values.roleIds, adminRoleId]
@@ -253,6 +268,7 @@ export function MemberPage() {
       await updateMember(editing.userId, {
         roleIds,
         departmentId: values.departmentId,
+        positionIds: values.positionIds ?? [],
         isTenantAdmin: values.isTenantAdmin,
         status: values.enabled ? 1 : 0,
       });
@@ -263,6 +279,17 @@ export function MemberPage() {
       /* the request layer surfaces the message */
     } finally {
       setSaving(false);
+    }
+  };
+
+  /** Inline status toggle: flip and reload; a refusal reloads the true state. */
+  const toggleMemberStatus = async (row: Member, enabled: boolean) => {
+    try {
+      await updateMember(row.userId, { status: enabled ? 1 : 0 });
+      void message.success(t('system.members.updated'));
+      await load();
+    } catch {
+      await load();
     }
   };
 
@@ -387,13 +414,13 @@ export function MemberPage() {
                   title: t('system.members.name'),
                   dataIndex: 'displayName',
                   width: 150,
-                  render: (value: string) => value || '—',
+                  render: (value: string) => value || null,
                 },
                 {
                   title: t('system.members.mobile'),
                   dataIndex: 'mobile',
                   width: 140,
-                  render: (value: string) => value || '—',
+                  render: (value: string) => value || null,
                 },
                 { title: t('system.members.email'), dataIndex: 'email', width: 220 },
                 {
@@ -402,7 +429,7 @@ export function MemberPage() {
                   width: 220,
                   render: (_: unknown, row: Member) => {
                     const names = row.roleNames?.length ? row.roleNames : row.roleCodes;
-                    if (!names.length) return '—';
+                    if (!names.length) return null;
                     return (
                       <Space size={4} wrap>
                         {names.map((name) => (
@@ -416,7 +443,7 @@ export function MemberPage() {
                   title: t('system.members.department'),
                   dataIndex: 'deptName',
                   width: 150,
-                  render: (value: string) => value || '—',
+                  render: (value: string) => value || null,
                 },
                 {
                   title: t('system.members.post'),
@@ -424,7 +451,7 @@ export function MemberPage() {
                   width: 180,
                   render: (_: unknown, row: Member) => {
                     const names = row.postNames ?? [];
-                    if (!names.length) return '—';
+                    if (!names.length) return null;
                     return (
                       <Space size={4} wrap>
                         {names.map((name) => (
@@ -438,10 +465,14 @@ export function MemberPage() {
                   title: t('common.status'),
                   dataIndex: 'status',
                   width: 100,
-                  render: (value: number) => (
-                    <Tag color={value === 1 ? 'success' : 'default'}>
-                      {value === 1 ? t('common.enabled') : t('common.disabled')}
-                    </Tag>
+                  render: (value: number, row: Member) => (
+                    <Switch
+                      checked={value === 1}
+                      checkedChildren={t('common.enabled')}
+                      disabled={row.userId === currentUserId}
+                      unCheckedChildren={t('common.disabled')}
+                      onChange={(enabled) => void toggleMemberStatus(row, enabled)}
+                    />
                   ),
                 },
                 {
@@ -604,32 +635,68 @@ export function MemberPage() {
       <FormDrawer
         confirmLoading={saving}
         form={editForm}
+        initialValues={editing ? ({ ...editInitialValues(editing) } as Record<string, unknown>) : undefined}
         open={!!editing}
-        title={t('system.members.editTitle', { name: editing?.displayName || editing?.username || '' })}
+        title={t('system.members.editTitle')}
         onClose={() => setEditing(undefined)}
         onOk={() => void submitEdit()}
       >
         {editing ? (
-          <Form key={editing.userId} form={editForm} layout="vertical" preserve={false}>
-            <ValidatedFormItem
-              label={t('system.members.roles')}
-              name="roleIds"
-              rules={[{ required: true, message: t('system.members.rolesRequired') }]}
+          <Form
+            key={editing.userId}
+            form={editForm}
+            initialValues={editInitialValues(editing)}
+            labelAlign="left"
+            labelCol={{ flex: '0 0 112px' }}
+            layout="horizontal"
+            preserve={false}
+            wrapperCol={{ flex: '1 1 auto' }}
+          >
+            <Form.Item label={t('system.members.email')}>
+              <Input value={editing.email || undefined} disabled placeholder="-" />
+            </Form.Item>
+            <Form.Item
+              label={t('system.members.tenantAdmin')}
+              name="isTenantAdmin"
+              tooltip={formFieldTooltip(t('system.members.tenantAdminHint'))}
+              valuePropName="checked"
             >
-              <Select
-                mode="multiple"
-                options={roleOptions.map((opt) => ({
-                  ...opt,
-                  // Keep the built-in admin role pinned while the switch is on.
-                  disabled:
-                    !!editForm.getFieldValue('isTenantAdmin') &&
-                    typeof roleIdByCode.get('tenant_admin') === 'number' &&
-                    opt.value === roleIdByCode.get('tenant_admin'),
-                }))}
-                placeholder={t('common.selectPlaceholder', { label: t('system.members.roles') })}
-                maxTagCount="responsive"
+              <Switch
+                disabled={editing.userId === currentUserId}
+                onChange={(enabled) => {
+                  editForm.setFieldsValue({
+                    isTenantAdmin: enabled,
+                    roleIds: pinAdminRole(editForm.getFieldValue('roleIds'), enabled),
+                  });
+                }}
               />
-            </ValidatedFormItem>
+            </Form.Item>
+            <Form.Item noStyle shouldUpdate={(prev, next) => prev.isTenantAdmin !== next.isTenantAdmin}>
+              {() => {
+                const adminOn = !!editForm.getFieldValue('isTenantAdmin');
+                return (
+                  <ValidatedFormItem
+                    label={t('system.members.roles')}
+                    name="roleIds"
+                    rules={[{ required: true, message: t('system.members.rolesRequired') }]}
+                  >
+                    <Select
+                      mode="multiple"
+                      options={roleOptions.map((opt) => ({
+                        ...opt,
+                        // Keep the built-in admin role pinned while the switch is on.
+                        disabled: adminOn && typeof adminRoleId === 'number' && opt.value === adminRoleId,
+                      }))}
+                      placeholder={t('common.selectPlaceholder', { label: t('system.members.roles') })}
+                      maxTagCount="responsive"
+                      onChange={(next: number[]) => {
+                        editForm.setFieldsValue({ roleIds: pinAdminRole(next, adminOn) });
+                      }}
+                    />
+                  </ValidatedFormItem>
+                );
+              }}
+            </Form.Item>
             <ValidatedFormItem label={t('system.members.department')} name="departmentId">
               <Select
                 allowClear
@@ -637,14 +704,15 @@ export function MemberPage() {
                 placeholder={t('common.selectPlaceholder', { label: t('system.members.department') })}
               />
             </ValidatedFormItem>
-            <Form.Item
-              label={t('system.members.tenantAdmin')}
-              name="isTenantAdmin"
-              tooltip={formFieldTooltip(t('system.members.tenantAdminHint'))}
-              valuePropName="checked"
-            >
-              <Switch disabled={editing.userId === currentUserId} />
-            </Form.Item>
+            <ValidatedFormItem label={t('system.members.post')} name="positionIds">
+              <Select
+                allowClear
+                mode="multiple"
+                options={positionOptions}
+                placeholder={t('common.selectPlaceholder', { label: t('system.members.post') })}
+                maxTagCount="responsive"
+              />
+            </ValidatedFormItem>
             <Form.Item label={t('common.status')} name="enabled" valuePropName="checked">
               <Switch
                 checkedChildren={t('common.enabled')}
@@ -691,7 +759,12 @@ export function MemberPage() {
             name="ttlHours"
             tooltip={formFieldTooltip(t('system.members.ttlHint'))}
           >
-            <InputNumber className="full-width" disabled precision={0} />
+            <InputNumber
+              addonAfter={t('system.members.ttlUnit')}
+              className="full-width"
+              disabled
+              precision={0}
+            />
           </ValidatedFormItem>
           <Form.Item
             label={t('system.members.tenantAdmin')}

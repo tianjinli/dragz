@@ -144,10 +144,10 @@ func TestListSessionsMarksCurrentViaAccessSidWithoutCookie(t *testing.T) {
 	}
 
 	mock.ExpectQuery(`CountSessionsByUser|rt\.user_id = \$1`).
-		WithArgs(uint64(7), nil).
+		WithArgs(uint64(7), nil, nil).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
 	mock.ExpectQuery(`ListSessionsByUser|ORDER BY COALESCE\(rt\.last_used_at, rt\.created_at\) DESC`).
-		WithArgs(uint64(7), int32(200), int32(0), nil).
+		WithArgs(uint64(7), int32(200), int32(0), nil, nil).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "user_id", "username", "display_name", "device_id", "device_name",
 			"login_method", "ip", "user_agent", "expires_at", "last_used_at", "created_at",

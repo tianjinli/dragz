@@ -41,6 +41,7 @@ import {
 import { Page } from "@/components/Page";
 import { FormDrawer } from "@/components/FormDrawer";
 import { FormFieldHintDisclosure, formFieldTooltip, ValidatedFormItem } from "@/components/FormItemLabel";
+import { NumberStepper } from "@/components/NumberStepper";
 import { ResourceCrudPage } from "@/components/ResourceCrudPage";
 import { SCROLL_TO_FIRST_ERROR } from "@/constants/forms";
 import { normalizeListColumns } from "@/utils/table-columns";
@@ -865,7 +866,7 @@ export function DictionaryPage() {
             />
           </Form.Item>
           <Form.Item name="sort" label={t("common.sort")}>
-            <InputNumber className="full-width" min={0} precision={0} />
+            <NumberStepper label={t("common.sort")} min={0} />
           </Form.Item>
           <Form.Item
             name="isDefault"

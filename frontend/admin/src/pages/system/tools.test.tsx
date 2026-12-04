@@ -284,6 +284,11 @@ describe('JobPage', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '新建任务' }));
     await screen.findByRole('dialog');
+    const timeoutField = document
+      .getElementById('timeoutSeconds')!
+      .closest('.ant-form-item') as HTMLElement;
+    expect(within(timeoutField).getByText('超时时间')).toBeInTheDocument();
+    expect(within(timeoutField).getByText('秒')).toBeInTheDocument();
     expect(document.getElementById('timeoutSeconds')).toHaveValue('60');
     expect(document.getElementById('maxRetries')).toHaveValue('1');
     expect(document.getElementById('payload')).toHaveValue('{}');

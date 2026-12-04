@@ -128,10 +128,16 @@ describe("platform plans page", () => {
 
     // The drawer portals its body, so query the document rather than the container.
     await waitFor(() => expect(document.querySelector(".ant-tree")).toBeTruthy());
-    // Every menu is bindable: platform-only rows and buttons show up too.
+    expect(screen.getByText("菜单与按钮")).toBeInTheDocument();
+    // Sort uses the shared stepper, seeded with 0 like every other sort field.
+    expect(screen.getByLabelText("排序")).toHaveValue(0);
+    // Root rows are visible, children are collapsed until expanded.
     expect(screen.getByText("Tenants")).toBeInTheDocument();
+    expect(screen.queryByText("Users")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /展开|Expand/i }));
+    expect(await screen.findByText("Users")).toBeInTheDocument();
+    // Every menu is bindable: platform-only rows and buttons show up too.
     expect(screen.getByText("Edit user")).toBeInTheDocument();
-    expect(screen.getByText("Users")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /保存|Save/i }));
 
@@ -146,5 +152,50 @@ describe("platform plans page", () => {
         quotas: [{ key: "quota.api_calls", value: "500" }],
       }),
     );
+  });
+
+  function clickMenuCheckbox(label: string) {
+    const node = screen.getByText(label).closest(".ant-tree-treenode") as HTMLElement;
+    const checkbox = node.querySelector(".ant-tree-checkbox") as HTMLElement;
+    fireEvent.click(checkbox);
+  }
+
+  it("cascades a parent check to every descendant by default", async () => {
+    render(<PlatformPlansPage />);
+    await screen.findByText("Free");
+    fireEvent.click(screen.getByRole("button", { name: /编辑|Edit/i }));
+    await waitFor(() => expect(document.querySelector(".ant-tree")).toBeTruthy());
+    expect(
+      screen.getByRole("switch", { name: /父子联动|Cascade selection/i }).getAttribute("aria-checked"),
+    ).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: /展开|Expand/i }));
+    // Start from nothing selected so the parent is plainly unchecked.
+    const selectAll = screen.getByRole("checkbox", { name: /全选|Select all/i });
+    fireEvent.click(selectAll);
+    fireEvent.click(selectAll);
+    clickMenuCheckbox("System");
+    fireEvent.click(screen.getByRole("button", { name: /保存|Save/i }));
+
+    await waitFor(() => expect(apiMocks.updatePlan).toHaveBeenCalledTimes(1));
+    const saved = apiMocks.updatePlan.mock.calls[0][1];
+    expect(saved.menus).toEqual(expect.arrayContaining([1, 12, 73]));
+    expect(saved.menus).not.toContain(90);
+  });
+
+  it("keeps parent and child checks independent when cascade is off", async () => {
+    render(<PlatformPlansPage />);
+    await screen.findByText("Free");
+    fireEvent.click(screen.getByRole("button", { name: /编辑|Edit/i }));
+    await waitFor(() => expect(document.querySelector(".ant-tree")).toBeTruthy());
+    fireEvent.click(screen.getByRole("switch", { name: /父子联动|Cascade selection/i }));
+    fireEvent.click(screen.getByRole("button", { name: /展开|Expand/i }));
+    clickMenuCheckbox("System");
+    fireEvent.click(screen.getByRole("button", { name: /保存|Save/i }));
+
+    await waitFor(() => expect(apiMocks.updatePlan).toHaveBeenCalledTimes(1));
+    const saved = apiMocks.updatePlan.mock.calls[0][1];
+    expect(saved.menus).toContain(1);
+    expect(saved.menus).not.toContain(73);
   });
 });

@@ -83,8 +83,9 @@ INSERT INTO sys_menu
   (id, parent_id, type, name, code, route_name, route_path, component, redirect, icon,
    sort, status)
 VALUES
-  (87, 20, 'page', '插件管理', 'system_plugin', 'SystemPlugin', '/settings/plugins',
-   '/system/plugin/index', '', 'lucide:puzzle', 26, 1)
+  (87, COALESCE((SELECT id FROM sys_menu WHERE code = 'platform' AND deleted_at IS NULL LIMIT 1), 0),
+   'page', '插件管理', 'system_plugin', 'SystemPlugin', '/platform/plugins',
+   '/system/plugin/index', '', 'lucide:puzzle', 78, 1)
 ON CONFLICT DO NOTHING;
 
 -- name: SeedPluginRoleMenu :exec

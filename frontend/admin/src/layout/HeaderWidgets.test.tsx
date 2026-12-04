@@ -402,8 +402,9 @@ describe('NoticeRealtimeAlerts marquee', () => {
     );
 
     const marqueeButton = screen.getByRole('button', { name: /短公告/ });
-    expect(marqueeButton.querySelector('.notice-marquee-body.is-scrolling')).not.toBeNull();
-    expect(within(marqueeButton).getAllByText('短正文')).toHaveLength(2);
+    expect(marqueeButton.querySelector('.notice-marquee-body.is-scrolling-once')).not.toBeNull();
+    // One message, one node: the same notice never shows twice at once.
+    expect(within(marqueeButton).getAllByText('短正文')).toHaveLength(1);
 
     fireEvent.click(marqueeButton);
 
@@ -415,6 +416,35 @@ describe('NoticeRealtimeAlerts marquee', () => {
     expect(drawer).not.toBeNull();
     expect(within(drawer).getByText('短公告')).toBeInTheDocument();
     expect(within(drawer).getByText('短正文')).toBeInTheDocument();
+  }, 120000);
+
+  it('shows one notice at a time and advances to the next after a full pass', async () => {
+    const second: InboxItem = {
+      ...marqueeItem,
+      id: 21,
+      title: '第二条',
+      content: '<p>第二正文</p>',
+    };
+    useMessagesStore.setState({
+      items: [marqueeItem, second],
+      marqueeItems: [marqueeItem, second],
+      markRead,
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/users']}>
+        <NoticeRealtimeAlerts />
+      </MemoryRouter>,
+    );
+
+    // Only the head of the queue is on screen; the next one waits its turn.
+    const first = screen.getByRole('button', { name: /短公告/ });
+    expect(screen.queryByText('第二条')).toBeNull();
+
+    fireEvent.animationEnd(first.querySelector('.notice-marquee-body')!);
+
+    expect(await screen.findByRole('button', { name: /第二条/ })).toBeInTheDocument();
+    expect(screen.queryByText('短公告')).toBeNull();
   }, 120000);
 });
 

@@ -26,10 +26,10 @@ func TestListSessionsGroupsByUserAndSetsLastLogin(t *testing.T) {
 	expires := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 
 	mock.ExpectQuery(`COUNT\(\*\) FROM`).
-		WithArgs(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil).
+		WithArgs(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 	mock.ExpectQuery(`DISTINCT ON \(rt\.user_id\)`).
-		WithArgs(int32(20), int32(0), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil).
+		WithArgs(int32(20), int32(0), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "user_id", "username", "display_name", "device_id", "device_name",
 			"login_method", "ip", "user_agent", "expires_at", "last_used_at", "created_at", "token_count",
@@ -80,10 +80,10 @@ func TestListSessionsAppliesUsernameAndPrivateLocationFilters(t *testing.T) {
 	locPrivate := sql.NullBool{Bool: true, Valid: true}
 
 	mock.ExpectQuery(`COUNT\(\*\) FROM`).
-		WithArgs(username, nil, nil, nil, locAny, locPrivate, nil, nil, nil, nil, nil, nil).
+		WithArgs(nil, username, nil, nil, nil, locAny, locPrivate, nil, nil, nil, nil, nil, nil).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 	mock.ExpectQuery(`DISTINCT ON \(rt\.user_id\)`).
-		WithArgs(int32(20), int32(0), username, nil, nil, nil, locAny, locPrivate, nil, nil, nil, nil, nil, nil).
+		WithArgs(int32(20), int32(0), nil, username, nil, nil, nil, locAny, locPrivate, nil, nil, nil, nil, nil, nil).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "user_id", "username", "display_name", "device_id", "device_name",
 			"login_method", "ip", "user_agent", "expires_at", "last_used_at", "created_at", "token_count",
@@ -122,10 +122,10 @@ func TestListUserSessionsReturnsTokensForAccount(t *testing.T) {
 	expires := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 
 	mock.ExpectQuery(`CountSessionsByUser|rt\.user_id = \$1`).
-		WithArgs(uint64(7), nil).
+		WithArgs(uint64(7), nil, nil).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
 	mock.ExpectQuery(`ListSessionsByUser|ORDER BY COALESCE\(rt\.last_used_at, rt\.created_at\) DESC`).
-		WithArgs(uint64(7), int32(20), int32(0), nil).
+		WithArgs(uint64(7), int32(20), int32(0), nil, nil).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "user_id", "username", "display_name", "device_id", "device_name",
 			"login_method", "ip", "user_agent", "expires_at", "last_used_at", "created_at",
@@ -138,7 +138,7 @@ func TestListUserSessionsReturnsTokensForAccount(t *testing.T) {
 		))
 
 	repo := NewAuthRepository(&DB{DB: db})
-	items, total, err := repo.ListUserSessions(context.Background(), 7, "", 1, 20)
+	items, total, err := repo.ListUserSessions(context.Background(), 7, nil, "", 1, 20)
 	if err != nil {
 		t.Fatalf("ListUserSessions: %v", err)
 	}

@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, Input, Popover, Space, Tooltip } from 'antd';
+import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
+import StarterKit from '@tiptap/starter-kit';
+import { Placeholder } from '@tiptap/extensions';
 import {
   Bold,
   Heading2,
@@ -16,51 +19,12 @@ import { useTranslation } from 'react-i18next';
 import { hasRichTextContent, sanitizeRichText } from '@/utils/rich-text';
 
 interface ToolbarAction {
-  command: string;
+  key: string;
   icon: ReactNode;
   label: string;
-  value?: string;
-}
-
-function captureSelectionOffsets(editor: HTMLDivElement): [number, number] | null {
-  const selection = window.getSelection();
-  if (!selection?.rangeCount) return null;
-  const range = selection.getRangeAt(0);
-  if (!editor.contains(range.commonAncestorContainer)) return null;
-  const before = document.createRange();
-  before.selectNodeContents(editor);
-  before.setEnd(range.startContainer, range.startOffset);
-  const end = document.createRange();
-  end.selectNodeContents(editor);
-  end.setEnd(range.endContainer, range.endOffset);
-  return [before.toString().length, end.toString().length];
-}
-
-function restoreSelectionOffsets(editor: HTMLDivElement, offsets: [number, number]) {
-  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
-  const points: Array<{ node: Text; start: number; end: number }> = [];
-  let length = 0;
-  let node = walker.nextNode();
-  while (node) {
-    const text = node as Text;
-    const start = length;
-    length += text.length;
-    points.push({ node: text, start, end: length });
-    node = walker.nextNode();
-  }
-  const locate = (offset: number): [Node, number] => {
-    const point = points.find((item) => offset <= item.end) || points.at(-1);
-    if (!point) return [editor, 0];
-    return [point.node, Math.min(offset - point.start, point.node.length)];
-  };
-  const range = document.createRange();
-  const [startNode, startOffset] = locate(Math.min(offsets[0], length));
-  range.setStart(startNode, startOffset);
-  const [endNode, endOffset] = locate(Math.min(offsets[1], length));
-  range.setEnd(endNode, endOffset);
-  const selection = window.getSelection();
-  selection?.removeAllRanges();
-  selection?.addRange(range);
+  active?: boolean;
+  disabled?: boolean;
+  run: () => void;
 }
 
 export function RichTextEditor({
@@ -77,104 +41,191 @@ export function RichTextEditor({
   value?: string;
 }) {
   const { t } = useTranslation();
-  const editorRef = useRef<HTMLDivElement>(null);
-  const selectionRef = useRef<Range | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
 
+  // The editor instance is created once, so callbacks/placeholder are read
+  // through refs to always see the latest props.
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const placeholderRef = useRef(placeholder);
+  placeholderRef.current = placeholder;
+
+  const extensions = useMemo(
+    () => [
+      StarterKit.configure({
+        heading: { levels: [2, 3] },
+        // StarterKit's trailing node would append an empty <p> to every
+        // document that ends in a blockquote/list, and that empty paragraph
+        // would be stored with the field value.
+        trailingNode: false,
+        link: {
+          openOnClick: false,
+          autolink: true,
+          HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank' },
+        },
+      }),
+      Placeholder.configure({
+        placeholder: () => placeholderRef.current ?? '',
+      }),
+    ],
+    [],
+  );
+
+  const editor = useEditor({
+    content: sanitizeRichText(value),
+    editable: !disabled,
+    extensions,
+    editorProps: {
+      attributes: {
+        'aria-label': label,
+        'aria-multiline': 'true',
+        class: 'rich-text-editor-input',
+        role: 'textbox',
+      },
+      transformPastedHTML: (html) => sanitizeRichText(html),
+    },
+    onUpdate: ({ editor: current }) => {
+      const html = current.getHTML();
+      onChangeRef.current?.(hasRichTextContent(html) ? html : '');
+    },
+  });
+
   useEffect(() => {
-    const editor = editorRef.current;
+    editor?.setEditable(!disabled);
+  }, [disabled, editor]);
+
+  // Keep the editor in sync with the form value without fighting the user:
+  // while the editor is focused the document is the source of truth.
+  useEffect(() => {
+    if (!editor || editor.isFocused) return;
     const next = sanitizeRichText(value);
-    if (editor && editor.innerHTML !== next) editor.innerHTML = next;
-  }, [value]);
+    if (next === editor.getHTML()) return;
+    if (!next && !hasRichTextContent(editor.getHTML())) return;
+    editor.commands.setContent(next, { emitUpdate: false });
+  }, [editor, value]);
 
-  const emitChange = () => {
-    const editor = editorRef.current;
-    if (!editor) return;
-    const sanitized = sanitizeRichText(editor.innerHTML);
-    if (!hasRichTextContent(sanitized)) {
-      if (editor.innerHTML) editor.innerHTML = '';
-      onChange?.('');
-      return;
-    }
-    if (editor.innerHTML !== sanitized) {
-      const offsets = captureSelectionOffsets(editor);
-      editor.innerHTML = sanitized;
-      if (offsets) restoreSelectionOffsets(editor, offsets);
-    }
-    onChange?.(sanitized);
-  };
+  const state = useEditorState({
+    editor,
+    selector: ({ editor: current }) =>
+      current
+        ? {
+            bold: current.isActive('bold'),
+            italic: current.isActive('italic'),
+            underline: current.isActive('underline'),
+            strike: current.isActive('strike'),
+            heading: current.isActive('heading', { level: 2 }),
+            bulletList: current.isActive('bulletList'),
+            orderedList: current.isActive('orderedList'),
+            blockquote: current.isActive('blockquote'),
+            link: current.isActive('link'),
+            canBold: current.can().toggleBold(),
+            canItalic: current.can().toggleItalic(),
+            canUnderline: current.can().toggleUnderline(),
+            canStrike: current.can().toggleStrike(),
+            canHeading: current.can().toggleHeading({ level: 2 }),
+            canBulletList: current.can().toggleBulletList(),
+            canOrderedList: current.can().toggleOrderedList(),
+            canBlockquote: current.can().toggleBlockquote(),
+          }
+        : null,
+  });
 
-  const runCommand = (command: string, commandValue?: string) => {
-    editorRef.current?.focus();
-    document.execCommand(command, false, commandValue);
-    emitChange();
-  };
-
-  const actions: ToolbarAction[] = [
-    { command: 'bold', icon: <Bold size={15} />, label: t('richText.bold') },
-    { command: 'italic', icon: <Italic size={15} />, label: t('richText.italic') },
-    { command: 'underline', icon: <Underline size={15} />, label: t('richText.underline') },
-    { command: 'strikeThrough', icon: <Strikethrough size={15} />, label: t('richText.strikethrough') },
-    { command: 'formatBlock', icon: <Heading2 size={15} />, label: t('richText.heading'), value: 'h2' },
-    { command: 'insertUnorderedList', icon: <List size={15} />, label: t('richText.unorderedList') },
-    { command: 'insertOrderedList', icon: <ListOrdered size={15} />, label: t('richText.orderedList') },
-    { command: 'formatBlock', icon: <Quote size={15} />, label: t('richText.quote'), value: 'blockquote' },
-    { command: 'removeFormat', icon: <RemoveFormatting size={15} />, label: t('richText.removeFormat') },
-  ];
-
-  const captureSelection = () => {
-    const selection = window.getSelection();
-    if (!selection?.rangeCount || !editorRef.current) return;
-    const range = selection.getRangeAt(0);
-    if (editorRef.current.contains(range.commonAncestorContainer)) selectionRef.current = range.cloneRange();
-  };
+  const actions: ToolbarAction[] = editor && state
+    ? [
+        {
+          key: 'bold',
+          icon: <Bold size={15} />,
+          label: t('richText.bold'),
+          active: state.bold,
+          disabled: !state.canBold,
+          run: () => editor.chain().focus().toggleBold().run(),
+        },
+        {
+          key: 'italic',
+          icon: <Italic size={15} />,
+          label: t('richText.italic'),
+          active: state.italic,
+          disabled: !state.canItalic,
+          run: () => editor.chain().focus().toggleItalic().run(),
+        },
+        {
+          key: 'underline',
+          icon: <Underline size={15} />,
+          label: t('richText.underline'),
+          active: state.underline,
+          disabled: !state.canUnderline,
+          run: () => editor.chain().focus().toggleUnderline().run(),
+        },
+        {
+          key: 'strike',
+          icon: <Strikethrough size={15} />,
+          label: t('richText.strikethrough'),
+          active: state.strike,
+          disabled: !state.canStrike,
+          run: () => editor.chain().focus().toggleStrike().run(),
+        },
+        {
+          key: 'heading',
+          icon: <Heading2 size={15} />,
+          label: t('richText.heading'),
+          active: state.heading,
+          disabled: !state.canHeading,
+          run: () => editor.chain().focus().toggleHeading({ level: 2 }).run(),
+        },
+        {
+          key: 'bulletList',
+          icon: <List size={15} />,
+          label: t('richText.unorderedList'),
+          active: state.bulletList,
+          disabled: !state.canBulletList,
+          run: () => editor.chain().focus().toggleBulletList().run(),
+        },
+        {
+          key: 'orderedList',
+          icon: <ListOrdered size={15} />,
+          label: t('richText.orderedList'),
+          active: state.orderedList,
+          disabled: !state.canOrderedList,
+          run: () => editor.chain().focus().toggleOrderedList().run(),
+        },
+        {
+          key: 'blockquote',
+          icon: <Quote size={15} />,
+          label: t('richText.quote'),
+          active: state.blockquote,
+          disabled: !state.canBlockquote,
+          run: () => editor.chain().focus().toggleBlockquote().run(),
+        },
+        {
+          key: 'removeFormat',
+          icon: <RemoveFormatting size={15} />,
+          label: t('richText.removeFormat'),
+          run: () => editor.chain().focus().unsetAllMarks().clearNodes().run(),
+        },
+      ]
+    : [];
 
   const applyLink = () => {
-    const editor = editorRef.current;
-    const range = selectionRef.current;
+    if (!editor) return;
     const url = linkUrl.trim();
-    editor?.focus();
-    if (range) {
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    }
-    if (!url) {
-      document.execCommand('unlink');
-    } else if (window.getSelection()?.isCollapsed) {
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.textContent = url;
-      range?.insertNode(anchor);
-      range?.setStartAfter(anchor);
-      range?.collapse(true);
-      if (range) window.getSelection()?.removeAllRanges();
-      if (range) window.getSelection()?.addRange(range);
-    } else {
-      document.execCommand('createLink', false, url);
-    }
+    const chain = editor.chain().focus().extendMarkRange('link');
+    if (url) chain.setLink({ href: url }).run();
+    else chain.unsetLink().run();
     setLinkOpen(false);
     setLinkUrl('');
-    emitChange();
-  };
-
-  const handlePaste = (event: ClipboardEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    const html = event.clipboardData.getData('text/html');
-    if (html) document.execCommand('insertHTML', false, sanitizeRichText(html));
-    else document.execCommand('insertText', false, event.clipboardData.getData('text/plain'));
-    emitChange();
   };
 
   const linkButton = (
     <Button
       aria-label={t('richText.link')}
-      disabled={disabled}
+      aria-pressed={Boolean(state?.link)}
+      className={state?.link ? 'is-active' : undefined}
+      disabled={disabled || !editor}
       icon={<Link2 size={15} />}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => {
-        captureSelection();
+        setLinkUrl(editor?.getAttributes('link').href ?? '');
         setLinkOpen(true);
       }}
       size="small"
@@ -186,13 +237,15 @@ export function RichTextEditor({
     <div className={`rich-text-editor${disabled ? ' is-disabled' : ''}`}>
       <div className="rich-text-editor-toolbar" role="toolbar" aria-label={label}>
         {actions.map((action) => (
-          <Tooltip key={action.label} title={action.label}>
+          <Tooltip key={action.key} title={action.label}>
             <Button
               aria-label={action.label}
-              disabled={disabled}
+              aria-pressed={Boolean(action.active)}
+              className={action.active ? 'is-active' : undefined}
+              disabled={disabled || action.disabled}
               icon={action.icon}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => runCommand(action.command, action.value)}
+              onClick={action.run}
               size="small"
               type="text"
             />
@@ -225,20 +278,7 @@ export function RichTextEditor({
           {linkButton}
         </Popover>
       </div>
-      <div
-        aria-label={label}
-        aria-multiline="true"
-        className="rich-text-editor-input"
-        contentEditable={!disabled}
-        data-placeholder={placeholder}
-        onBlur={emitChange}
-        onInput={emitChange}
-        onPaste={handlePaste}
-        ref={editorRef}
-        role="textbox"
-        spellCheck
-        suppressContentEditableWarning
-      />
+      <EditorContent editor={editor} />
     </div>
   );
 }

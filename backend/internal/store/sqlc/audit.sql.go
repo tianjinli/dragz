@@ -57,24 +57,25 @@ SELECT COUNT(*) FROM (
   FROM sys_refresh_token rt
   INNER JOIN sys_user u ON u.id = rt.user_id
   WHERE rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
-    AND ($1::text IS NULL OR u.username LIKE $1)
-    AND ($2::text IS NULL OR u.display_name LIKE $2)
-    AND ($3::text IS NULL OR rt.ip LIKE $3)
-    AND ($4::boolean IS NOT TRUE)
+    AND ($1::bigint IS NULL OR rt.tenant_id = $1::bigint)
+    AND ($2::text IS NULL OR u.username LIKE $2)
+    AND ($3::text IS NULL OR u.display_name LIKE $3)
+    AND ($4::text IS NULL OR rt.ip LIKE $4)
+    AND ($5::boolean IS NOT TRUE)
     AND (
-      $5::boolean IS NOT TRUE
+      $6::boolean IS NOT TRUE
       OR (
-        ($6::boolean IS TRUE AND (
+        ($7::boolean IS TRUE AND (
           rt.ip LIKE '10.%'
           OR rt.ip LIKE '192.168.%'
           OR rt.ip ~ '^172\.(1[6-9]|2[0-9]|3[0-1])\.'))
-        OR ($7::boolean IS TRUE AND (
-          rt.ip LIKE '127.%' OR rt.ip = '::1'))
         OR ($8::boolean IS TRUE AND (
-          rt.ip LIKE '169.254.%' OR lower(rt.ip) LIKE 'fe80:%'))
+          rt.ip LIKE '127.%' OR rt.ip = '::1'))
         OR ($9::boolean IS TRUE AND (
+          rt.ip LIKE '169.254.%' OR lower(rt.ip) LIKE 'fe80:%'))
+        OR ($10::boolean IS TRUE AND (
           rt.ip IN ('0.0.0.0', '::')))
-        OR ($10::boolean IS TRUE AND NOT (
+        OR ($11::boolean IS TRUE AND NOT (
           rt.ip LIKE '10.%'
           OR rt.ip LIKE '192.168.%'
           OR rt.ip ~ '^172\.(1[6-9]|2[0-9]|3[0-1])\.'
@@ -87,11 +88,12 @@ SELECT COUNT(*) FROM (
     )
   ORDER BY rt.user_id, COALESCE(rt.last_used_at, rt.created_at) DESC
 ) online
-WHERE ($11::timestamptz IS NULL OR last_login_at >= $11)
-  AND ($12::timestamptz IS NULL OR last_login_at <= $12)
+WHERE ($12::timestamptz IS NULL OR last_login_at >= $12)
+  AND ($13::timestamptz IS NULL OR last_login_at <= $13)
 `
 
 type CountOnlineUsersFilteredParams struct {
+	TenantID            sql.NullInt64  `json:"tenant_id"`
 	UsernamePattern     sql.NullString `json:"username_pattern"`
 	DisplayNamePattern  sql.NullString `json:"display_name_pattern"`
 	IpPattern           sql.NullString `json:"ip_pattern"`
@@ -110,6 +112,7 @@ type CountOnlineUsersFilteredParams struct {
 // Location filters map ipgeo kinds onto IP-class predicates (location is not stored).
 func (q *Queries) CountOnlineUsersFiltered(ctx context.Context, arg CountOnlineUsersFilteredParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countOnlineUsersFiltered,
+		arg.TenantID,
 		arg.UsernamePattern,
 		arg.DisplayNamePattern,
 		arg.IpPattern,
@@ -177,19 +180,21 @@ FROM sys_refresh_token rt
 INNER JOIN sys_user u ON u.id = rt.user_id
 WHERE rt.user_id = $1
   AND rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
-  AND ($2::text IS NULL OR (
-    rt.ip LIKE $2
-    OR rt.device_name LIKE $2
-    OR rt.user_agent LIKE $2))
+  AND ($2::bigint IS NULL OR rt.tenant_id = $2::bigint)
+  AND ($3::text IS NULL OR (
+    rt.ip LIKE $3
+    OR rt.device_name LIKE $3
+    OR rt.user_agent LIKE $3))
 `
 
 type CountSessionsByUserParams struct {
 	UserID         uint64         `json:"user_id"`
+	TenantID       sql.NullInt64  `json:"tenant_id"`
 	KeywordPattern sql.NullString `json:"keyword_pattern"`
 }
 
 func (q *Queries) CountSessionsByUser(ctx context.Context, arg CountSessionsByUserParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countSessionsByUser, arg.UserID, arg.KeywordPattern)
+	row := q.db.QueryRowContext(ctx, countSessionsByUser, arg.UserID, arg.TenantID, arg.KeywordPattern)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -502,28 +507,30 @@ SELECT id, user_id, username, display_name, device_id, device_name, login_method
     rt.device_id, rt.device_name, rt.login_method, rt.ip, rt.user_agent, rt.expires_at,
     rt.last_used_at, rt.created_at,
     (SELECT COUNT(*)::bigint FROM sys_refresh_token t
-      WHERE t.user_id = rt.user_id AND t.revoked_at IS NULL AND t.expires_at > NOW()) AS token_count
+      WHERE t.user_id = rt.user_id AND t.revoked_at IS NULL AND t.expires_at > NOW()
+        AND ($3::bigint IS NULL OR t.tenant_id = $3::bigint)) AS token_count
   FROM sys_refresh_token rt
   INNER JOIN sys_user u ON u.id = rt.user_id
   WHERE rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
-    AND ($3::text IS NULL OR u.username LIKE $3)
-    AND ($4::text IS NULL OR u.display_name LIKE $4)
-    AND ($5::text IS NULL OR rt.ip LIKE $5)
-    AND ($6::boolean IS NOT TRUE)
+    AND ($3::bigint IS NULL OR rt.tenant_id = $3::bigint)
+    AND ($4::text IS NULL OR u.username LIKE $4)
+    AND ($5::text IS NULL OR u.display_name LIKE $5)
+    AND ($6::text IS NULL OR rt.ip LIKE $6)
+    AND ($7::boolean IS NOT TRUE)
     AND (
-      $7::boolean IS NOT TRUE
+      $8::boolean IS NOT TRUE
       OR (
-        ($8::boolean IS TRUE AND (
+        ($9::boolean IS TRUE AND (
           rt.ip LIKE '10.%'
           OR rt.ip LIKE '192.168.%'
           OR rt.ip ~ '^172\.(1[6-9]|2[0-9]|3[0-1])\.'))
-        OR ($9::boolean IS TRUE AND (
-          rt.ip LIKE '127.%' OR rt.ip = '::1'))
         OR ($10::boolean IS TRUE AND (
-          rt.ip LIKE '169.254.%' OR lower(rt.ip) LIKE 'fe80:%'))
+          rt.ip LIKE '127.%' OR rt.ip = '::1'))
         OR ($11::boolean IS TRUE AND (
+          rt.ip LIKE '169.254.%' OR lower(rt.ip) LIKE 'fe80:%'))
+        OR ($12::boolean IS TRUE AND (
           rt.ip IN ('0.0.0.0', '::')))
-        OR ($12::boolean IS TRUE AND NOT (
+        OR ($13::boolean IS TRUE AND NOT (
           rt.ip LIKE '10.%'
           OR rt.ip LIKE '192.168.%'
           OR rt.ip ~ '^172\.(1[6-9]|2[0-9]|3[0-1])\.'
@@ -536,8 +543,8 @@ SELECT id, user_id, username, display_name, device_id, device_name, login_method
     )
   ORDER BY rt.user_id, COALESCE(rt.last_used_at, rt.created_at) DESC
 ) online
-WHERE ($13::timestamptz IS NULL OR COALESCE(last_used_at, created_at) >= $13)
-  AND ($14::timestamptz IS NULL OR COALESCE(last_used_at, created_at) <= $14)
+WHERE ($14::timestamptz IS NULL OR COALESCE(last_used_at, created_at) >= $14)
+  AND ($15::timestamptz IS NULL OR COALESCE(last_used_at, created_at) <= $15)
 ORDER BY COALESCE(last_used_at, created_at) DESC
 LIMIT $1 OFFSET $2
 `
@@ -545,6 +552,7 @@ LIMIT $1 OFFSET $2
 type ListOnlineUsersFilteredParams struct {
 	Limit               int32          `json:"limit"`
 	Offset              int32          `json:"offset"`
+	TenantID            sql.NullInt64  `json:"tenant_id"`
 	UsernamePattern     sql.NullString `json:"username_pattern"`
 	DisplayNamePattern  sql.NullString `json:"display_name_pattern"`
 	IpPattern           sql.NullString `json:"ip_pattern"`
@@ -580,6 +588,7 @@ func (q *Queries) ListOnlineUsersFiltered(ctx context.Context, arg ListOnlineUse
 	rows, err := q.db.QueryContext(ctx, listOnlineUsersFiltered,
 		arg.Limit,
 		arg.Offset,
+		arg.TenantID,
 		arg.UsernamePattern,
 		arg.DisplayNamePattern,
 		arg.IpPattern,
@@ -750,10 +759,11 @@ FROM sys_refresh_token rt
 INNER JOIN sys_user u ON u.id = rt.user_id
 WHERE rt.user_id = $1
   AND rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
-  AND ($4::text IS NULL OR (
-    rt.ip LIKE $4
-    OR rt.device_name LIKE $4
-    OR rt.user_agent LIKE $4))
+  AND ($4::bigint IS NULL OR rt.tenant_id = $4::bigint)
+  AND ($5::text IS NULL OR (
+    rt.ip LIKE $5
+    OR rt.device_name LIKE $5
+    OR rt.user_agent LIKE $5))
 ORDER BY COALESCE(rt.last_used_at, rt.created_at) DESC
 LIMIT $2 OFFSET $3
 `
@@ -762,6 +772,7 @@ type ListSessionsByUserParams struct {
 	UserID         uint64         `json:"user_id"`
 	Limit          int32          `json:"limit"`
 	Offset         int32          `json:"offset"`
+	TenantID       sql.NullInt64  `json:"tenant_id"`
 	KeywordPattern sql.NullString `json:"keyword_pattern"`
 }
 
@@ -785,6 +796,7 @@ func (q *Queries) ListSessionsByUser(ctx context.Context, arg ListSessionsByUser
 		arg.UserID,
 		arg.Limit,
 		arg.Offset,
+		arg.TenantID,
 		arg.KeywordPattern,
 	)
 	if err != nil {

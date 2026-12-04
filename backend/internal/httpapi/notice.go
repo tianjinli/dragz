@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -258,6 +259,78 @@ func getMyNoticeHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		ok(w, r, item)
+	}
+}
+
+// noticeTargetOption is the minimal row the "投放对象" picker needs.
+type noticeTargetOption struct {
+	ID    uint64 `json:"id"`
+	Label string `json:"label"`
+}
+
+// listNoticeTargetsHandler serves the notice audience picker. It is gated by
+// the notice permission alone, so a tenant administrator who may publish
+// notices does not also need user, department or role management access just to
+// fill in the audience.
+func listNoticeTargetsHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		targetType := strings.TrimSpace(query.Get("targetType"))
+		keyword := strings.TrimSpace(query.Get("keyword"))
+		items := make([]noticeTargetOption, 0, 50)
+		switch targetType {
+		case "user":
+			rows, _, err := ctx.Auth.ListUsers(r.Context(), store.UserListFilter{
+				Keyword: keyword, Page: 1, PageSize: 200,
+			})
+			if err != nil {
+				fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_list_failed")
+				return
+			}
+			for _, row := range rows {
+				label := strings.TrimSpace(row.DisplayName)
+				if label == "" {
+					label = row.Username
+				}
+				if label == "" {
+					label = strconv.FormatUint(row.ID, 10)
+				}
+				items = append(items, noticeTargetOption{ID: row.ID, Label: label})
+			}
+		case "department":
+			rows, err := ctx.Auth.ListDepartments(r.Context(), keyword, nil)
+			if err != nil {
+				fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_list_failed")
+				return
+			}
+			for _, row := range rows {
+				label := strings.TrimSpace(row.Name)
+				if label == "" {
+					label = strconv.FormatUint(row.ID, 10)
+				}
+				items = append(items, noticeTargetOption{ID: row.ID, Label: label})
+			}
+		case "role":
+			rows, err := ctx.Auth.ListRoles(r.Context(), keyword, nil)
+			if err != nil {
+				fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_list_failed")
+				return
+			}
+			for _, row := range rows {
+				label := strings.TrimSpace(row.Name)
+				if label == "" {
+					label = row.Code
+				}
+				if label == "" {
+					label = strconv.FormatUint(row.ID, 10)
+				}
+				items = append(items, noticeTargetOption{ID: row.ID, Label: label})
+			}
+		default:
+			fail(w, r, http.StatusBadRequest, 40001, "errors.validation")
+			return
+		}
+		ok(w, r, map[string]any{"items": items})
 	}
 }
 

@@ -120,6 +120,7 @@ export interface Member {
   roleCodes: string[];
   roleNames?: string[];
   postNames?: string[];
+  positionIds?: number[];
   createdAt: string;
 }
 
@@ -128,6 +129,7 @@ export interface MemberUpdate {
   isTenantAdmin?: boolean;
   departmentId?: number | null;
   roleIds?: number[];
+  positionIds?: number[];
 }
 
 export interface AcceptInviteResult {

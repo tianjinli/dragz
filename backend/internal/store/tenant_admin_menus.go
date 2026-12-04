@@ -14,10 +14,10 @@ import (
 // and (b) the fallback when a tenant's plan has no binding rows at all. Without
 // the fallback, a catalogue edited down to nothing would blank every menu.
 //
-// Directories are not listed on purpose: walking down from "organization"
-// would also grant system_user and system_menu. Pages are expanded to their
-// button children, then walked up to the directories that make the menu tree
-// renderable.
+// Directories are not listed on purpose: walking down from "settings" would
+// also grant the platform-only pages now hanging under "platform". Pages are
+// expanded to their button children, then walked up to the directories that
+// make the menu tree renderable.
 func tenantAdminPageCodes() []string {
 	return []string{
 		"dashboard",
@@ -25,7 +25,6 @@ func tenantAdminPageCodes() []string {
 		"system_department",
 		"system_position",
 		"system_role",
-		"system_config",
 		"system_notice",
 		"system_file",
 		"system_online",

@@ -444,6 +444,8 @@ describe('DictionaryPage items table', () => {
     fireEvent.click(await screen.findByRole('button', { name: '新增字典项' }));
 
     expect(await screen.findByLabelText('数值')).toBeEnabled();
+    // Sort shares the department stepper and defaults to 0.
+    expect(screen.getByLabelText('排序')).toHaveValue(0);
   });
 
   it('hides the add control for a built-in dictionary', async () => {

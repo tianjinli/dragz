@@ -29,6 +29,7 @@ import {
 import { listMenusApi, type ResourceRecord } from "@/api/system";
 import { FormDrawer } from "@/components/FormDrawer";
 import { ListPagePanel } from "@/components/ListPagePanel";
+import { NumberStepper } from "@/components/NumberStepper";
 import { Page } from "@/components/Page";
 import { STATUS_OPTIONS } from "@/components/ResourceCrudPage";
 import { TableActionGroup, actionColumnWidth } from "@/components/TableActionGroup";
@@ -589,7 +590,7 @@ function PlanFields({
           { type: "number", min: -1000000, max: 1000000, message: t("platform.sortRequired") },
         ]}
       >
-        <InputNumber className="full-width" precision={0} />
+        <NumberStepper label={t("platform.sort")} />
       </Form.Item>
       <Form.Item
         name="status"
@@ -603,6 +604,7 @@ function PlanFields({
       <Form.Item
         name="menus"
         label={t("platform.planMenus")}
+        tooltip={t("platform.planMenusHint")}
         style={{ marginBottom: 24 }}
         rules={[
           {
@@ -636,9 +638,10 @@ function PlanFields({
 
 /**
  * The plan's menu set is the tenant's upper bound: tenant_admin is granted it
- * verbatim and tenant-created roles may only pick inside it. Every node is
- * checked independently (`checkStrictly`) so picking a directory or page does
- * not silently drag its children — or its buttons — into the plan.
+ * verbatim and tenant-created roles may only pick inside it. Parent/child
+ * cascade is on by default, so checking a directory also checks every
+ * descendant; the switch restores independent selection for operators who
+ * need a narrower bound.
  */
 function PlanMenuTree({
   treeData,
@@ -650,9 +653,9 @@ function PlanMenuTree({
   value?: number[];
 }) {
   const { t } = useTranslation();
-  const [expandedKeys, setExpandedKeys] = useState<number[] | null>(null);
+  const [expandedKeys, setExpandedKeys] = useState<number[]>([]);
+  const [cascade, setCascade] = useState(true);
   const expandableKeys = useMemo(() => menuTreeExpandableKeys(treeData), [treeData]);
-  const expanded = expandedKeys ?? expandableKeys;
   const checkableKeys = useMemo(() => {
     const walk = (nodes: MenuTreeNode[]): number[] =>
       nodes.flatMap((node) => [
@@ -661,16 +664,54 @@ function PlanMenuTree({
       ]);
     return walk(treeData);
   }, [treeData]);
+  const descendants = useMemo(() => {
+    const map = new Map<number, number[]>();
+    const walk = (nodes: MenuTreeNode[]): number[] =>
+      nodes.flatMap((node) => {
+        const children = node.children ? walk(node.children) : [];
+        if (children.length) map.set(node.key, children);
+        return [node.key, ...children];
+      });
+    walk(treeData);
+    return map;
+  }, [treeData]);
   const checkedValue = value;
   const allSelected =
     checkableKeys.length > 0 &&
     checkableKeys.every((key) => checkedValue.includes(key));
   const allExpanded =
-    expandableKeys.length > 0 && expandableKeys.every((key) => expanded.includes(key));
+    expandableKeys.length > 0 && expandableKeys.every((key) => expandedKeys.includes(key));
+
+  const toggleCascade = (next: boolean) => {
+    setCascade(next);
+    if (!next) return;
+    // Turning cascade on must not leave a checked parent with unchecked
+    // children, otherwise antd would show a half-checked node that the saved
+    // menu set cannot explain.
+    const expandedChecks = new Set<number>();
+    for (const key of checkedValue) {
+      expandedChecks.add(key);
+      for (const child of descendants.get(key) ?? []) expandedChecks.add(child);
+    }
+    if (expandedChecks.size !== checkedValue.length) {
+      onChange?.([...expandedChecks]);
+    }
+  };
 
   return (
     <div className="menu-bound-tree-wrapper">
-      <Space className="role-grant-tree-actions" size={16}>
+      <Space className="role-grant-tree-actions" size={16} wrap>
+        <Tooltip title={t("platform.planMenuCascadeHint")}>
+          <Space size={8}>
+            <Switch
+              aria-label={t("platform.planMenuCascade")}
+              checked={cascade}
+              onChange={toggleCascade}
+              size="small"
+            />
+            <span>{t("platform.planMenuCascade")}</span>
+          </Space>
+        </Tooltip>
         <Checkbox
           checked={allSelected}
           onChange={(event) =>
@@ -691,12 +732,15 @@ function PlanMenuTree({
         </Button>
       </Space>
       <div className="menu-bound-tree">
+        {/* Switching checkStrictly changes how rc-tree derives half-checked
+            nodes; remount so the display is rebuilt from checkedKeys. */}
         <AntTree
+          key={cascade ? "cascade" : "independent"}
           blockNode
           checkable
-          checkStrictly
+          checkStrictly={!cascade}
           checkedKeys={checkedValue}
-          expandedKeys={expanded}
+          expandedKeys={expandedKeys}
           selectable={false}
           treeData={treeData}
           onCheck={(keys) => {

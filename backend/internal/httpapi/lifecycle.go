@@ -622,6 +622,7 @@ type memberUpdateRequest struct {
 	IsTenantAdmin *bool   `json:"isTenantAdmin"`
 	DepartmentID  *uint64 `json:"departmentId"`
 	RoleIDs       []int64 `json:"roleIds"`
+	PositionIDs   []int64 `json:"positionIds"`
 }
 
 func updateMemberHandler(ctx *app.Context) http.HandlerFunc {
@@ -643,6 +644,7 @@ func updateMemberHandler(ctx *app.Context) http.HandlerFunc {
 		err := ctx.Tenants.UpdateMember(r.Context(), tenantID, userID, store.MemberUpdate{
 			Status: req.Status, IsTenantAdmin: req.IsTenantAdmin,
 			DepartmentID: req.DepartmentID, RoleIDs: req.RoleIDs,
+			PositionIDs: req.PositionIDs,
 		})
 		switch {
 		case errors.Is(err, store.ErrLastTenantAdmin):

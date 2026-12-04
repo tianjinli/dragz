@@ -58,6 +58,9 @@ SELECT COUNT(*) FROM (
   FROM sys_refresh_token rt
   INNER JOIN sys_user u ON u.id = rt.user_id
   WHERE rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
+    -- NULL tenant_id = platform view (super admins see every tenant); a
+    -- non-platform caller only sees tokens issued under their tenant.
+    AND (sqlc.narg('tenant_id')::bigint IS NULL OR rt.tenant_id = sqlc.narg('tenant_id')::bigint)
     AND (sqlc.narg('username_pattern')::text IS NULL OR u.username LIKE sqlc.narg('username_pattern'))
     AND (sqlc.narg('display_name_pattern')::text IS NULL OR u.display_name LIKE sqlc.narg('display_name_pattern'))
     AND (sqlc.narg('ip_pattern')::text IS NULL OR rt.ip LIKE sqlc.narg('ip_pattern'))
@@ -99,10 +102,14 @@ SELECT * FROM (
     rt.device_id, rt.device_name, rt.login_method, rt.ip, rt.user_agent, rt.expires_at,
     rt.last_used_at, rt.created_at,
     (SELECT COUNT(*)::bigint FROM sys_refresh_token t
-      WHERE t.user_id = rt.user_id AND t.revoked_at IS NULL AND t.expires_at > NOW()) AS token_count
+      WHERE t.user_id = rt.user_id AND t.revoked_at IS NULL AND t.expires_at > NOW()
+        AND (sqlc.narg('tenant_id')::bigint IS NULL OR t.tenant_id = sqlc.narg('tenant_id')::bigint)) AS token_count
   FROM sys_refresh_token rt
   INNER JOIN sys_user u ON u.id = rt.user_id
   WHERE rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
+    -- NULL tenant_id = platform view (super admins see every tenant); a
+    -- non-platform caller only sees tokens issued under their tenant.
+    AND (sqlc.narg('tenant_id')::bigint IS NULL OR rt.tenant_id = sqlc.narg('tenant_id')::bigint)
     AND (sqlc.narg('username_pattern')::text IS NULL OR u.username LIKE sqlc.narg('username_pattern'))
     AND (sqlc.narg('display_name_pattern')::text IS NULL OR u.display_name LIKE sqlc.narg('display_name_pattern'))
     AND (sqlc.narg('ip_pattern')::text IS NULL OR rt.ip LIKE sqlc.narg('ip_pattern'))
@@ -139,17 +146,20 @@ ORDER BY COALESCE(last_used_at, created_at) DESC
 LIMIT $1 OFFSET $2;
 
 -- name: CountSessionsByUser :one
+-- tenant_id follows the online-users page: NULL = platform view.
 SELECT COUNT(*)
 FROM sys_refresh_token rt
 INNER JOIN sys_user u ON u.id = rt.user_id
 WHERE rt.user_id = $1
   AND rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
+  AND (sqlc.narg('tenant_id')::bigint IS NULL OR rt.tenant_id = sqlc.narg('tenant_id')::bigint)
   AND (sqlc.narg('keyword_pattern')::text IS NULL OR (
     rt.ip LIKE sqlc.narg('keyword_pattern')
     OR rt.device_name LIKE sqlc.narg('keyword_pattern')
     OR rt.user_agent LIKE sqlc.narg('keyword_pattern')));
 
 -- name: ListSessionsByUser :many
+-- tenant_id follows the online-users page: NULL = platform view.
 SELECT rt.id, rt.user_id, u.username, u.display_name,
   rt.device_id, rt.device_name, rt.login_method, rt.ip, rt.user_agent, rt.expires_at,
   rt.last_used_at, rt.created_at
@@ -157,6 +167,7 @@ FROM sys_refresh_token rt
 INNER JOIN sys_user u ON u.id = rt.user_id
 WHERE rt.user_id = $1
   AND rt.revoked_at IS NULL AND rt.expires_at > NOW() AND u.deleted_at IS NULL
+  AND (sqlc.narg('tenant_id')::bigint IS NULL OR rt.tenant_id = sqlc.narg('tenant_id')::bigint)
   AND (sqlc.narg('keyword_pattern')::text IS NULL OR (
     rt.ip LIKE sqlc.narg('keyword_pattern')
     OR rt.device_name LIKE sqlc.narg('keyword_pattern')

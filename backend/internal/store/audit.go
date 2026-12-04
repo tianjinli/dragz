@@ -120,6 +120,9 @@ type OperationLogInput struct {
 
 // OnlineUserFilter is the search form for the grouped 在线用户 list.
 type OnlineUserFilter struct {
+	// TenantID scopes the list to one tenant's refresh tokens. nil = platform
+	// view (super admins see every tenant), matching GetDashboardSummary.
+	TenantID    *uint64
 	Username    string
 	DisplayName string
 	IP          string
@@ -132,11 +135,19 @@ type OnlineUserFilter struct {
 	PageSize      int
 }
 
+func nullInt64FromUint64(value *uint64) sql.NullInt64 {
+	if value == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: int64(*value), Valid: true}
+}
+
 func onlineUserFilterParams(filter OnlineUserFilter, limit, offset int32) (
 	sqlcstore.CountOnlineUsersFilteredParams,
 	sqlcstore.ListOnlineUsersFilteredParams,
 ) {
 	count := sqlcstore.CountOnlineUsersFilteredParams{
+		TenantID:           nullInt64FromUint64(filter.TenantID),
 		UsernamePattern:    optionalPattern(filter.Username),
 		DisplayNamePattern: optionalPattern(filter.DisplayName),
 		IpPattern:          optionalPattern(filter.IP),
@@ -167,6 +178,7 @@ func onlineUserFilterParams(filter OnlineUserFilter, limit, offset int32) (
 	list := sqlcstore.ListOnlineUsersFilteredParams{
 		Limit:               limit,
 		Offset:              offset,
+		TenantID:            count.TenantID,
 		UsernamePattern:     count.UsernamePattern,
 		DisplayNamePattern:  count.DisplayNamePattern,
 		IpPattern:           count.IpPattern,
@@ -203,18 +215,20 @@ func (r *AuthRepository) ListSessions(ctx context.Context, filter OnlineUserFilt
 	return items, total, nil
 }
 
-// ListUserSessions returns every live refresh token for one account.
-func (r *AuthRepository) ListUserSessions(ctx context.Context, userID uint64, keyword string, page, pageSize int) ([]Session, int64, error) {
+// ListUserSessions returns every live refresh token for one account. tenantID
+// follows the online-users page: nil = platform view (all tenants).
+func (r *AuthRepository) ListUserSessions(ctx context.Context, userID uint64, tenantID *uint64, keyword string, page, pageSize int) ([]Session, int64, error) {
 	page, pageSize = normalizePage(page, pageSize)
 	pattern := optionalPattern(keyword)
+	tenant := nullInt64FromUint64(tenantID)
 	total, err := r.queries.CountSessionsByUser(ctx, sqlcstore.CountSessionsByUserParams{
-		UserID: userID, KeywordPattern: pattern,
+		UserID: userID, TenantID: tenant, KeywordPattern: pattern,
 	})
 	if err != nil {
 		return nil, 0, err
 	}
 	rows, err := r.queries.ListSessionsByUser(ctx, sqlcstore.ListSessionsByUserParams{
-		UserID: userID, Limit: int32(pageSize), Offset: int32((page - 1) * pageSize), KeywordPattern: pattern,
+		UserID: userID, Limit: int32(pageSize), Offset: int32((page - 1) * pageSize), TenantID: tenant, KeywordPattern: pattern,
 	})
 	if err != nil {
 		return nil, 0, err

@@ -1331,59 +1331,53 @@ WHERE p.code = 'platform' AND p.deleted_at IS NULL
   )`,
 	`INSERT INTO sys_menu
   (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, visible, plugin_id)
-SELECT p.id, 'page', '执行日志', 'system_job_log', 'SystemJobLog', '/operations/job-logs', '/system/job/log/index', '', 'lucide:scroll-text', 55, 1, FALSE, ''
+SELECT p.id, 'page', '执行日志', 'system_job_log', 'SystemJobLog', '/platform/job-logs', '/system/job/log/index', '', 'lucide:scroll-text', 80, 1, FALSE, ''
 FROM sys_menu p
-WHERE p.code = 'operations' AND p.deleted_at IS NULL
+WHERE p.code = 'platform' AND p.deleted_at IS NULL
   AND NOT EXISTS (
     SELECT 1 FROM sys_menu WHERE code = 'system_job_log' AND deleted_at IS NULL
   )`,
-	// Membership management lives under 组织权限 (2026-12-03). A member is a
-	// seat inside the current tenant, so it belongs next to users, departments
-	// and roles — not under 平台管理, which is the platform operator's console.
-	// Leaving it there made the tenant sidebar render a half-empty 平台管理
-	// folder whose only visible child was 成员管理.
-	//
-	// It must exist as a page before the permission sync runs, because
-	// system:member:* buttons declare MenuCode=system_member: an unresolvable
-	// parent would abort the boot with ErrMenuCodeTaken-style noise for a core
-	// route. Still granted via role_menu / tenant_admin allowlist so tenant
-	// admins can manage seats without needing ListAllVisibleMenus.
+	// Membership management lives under 系统管理 (2026-12-04). 组织权限 was
+	// folded into 系统管理, so a member sits next to users, departments, roles
+	// and notices. It must exist as a page before the permission sync runs,
+	// because system:member:* buttons declare MenuCode=system_member: an
+	// unresolvable parent would abort the boot for a core route.
 	`INSERT INTO sys_menu
   (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, plugin_id)
-SELECT p.id, 'page', '成员管理', 'system_member', 'SystemMember', '/organization/members', '/system/member/index', '', 'lucide:users-round', 16, 1, ''
+SELECT p.id, 'page', '成员管理', 'system_member', 'SystemMember', '/settings/members', '/system/member/index', '', 'lucide:users-round', 27, 1, ''
 FROM sys_menu p
-WHERE p.code = 'organization' AND p.deleted_at IS NULL
+WHERE p.code = 'settings' AND p.deleted_at IS NULL
   AND NOT EXISTS (
     SELECT 1 FROM sys_menu WHERE code = 'system_member' AND deleted_at IS NULL
   )`,
 	// The single authority on where 成员管理 lives. Older installs may still
-	// hang it under 平台管理 from the 2026-11-28 seed, so re-parent those rows
-	// here instead of adding a second, opposed UPDATE further down this list.
+	// hang it under 组织权限 or 平台管理, so re-parent those rows here instead
+	// of adding a second, opposed UPDATE further down this list.
 	`UPDATE sys_menu
-SET parent_id = (SELECT id FROM sys_menu WHERE code = 'organization' AND deleted_at IS NULL LIMIT 1),
-    route_path = '/organization/members',
-    sort = 16,
+SET parent_id = (SELECT id FROM sys_menu WHERE code = 'settings' AND deleted_at IS NULL LIMIT 1),
+    route_path = '/settings/members',
+    sort = 27,
     updated_at = NOW()
 WHERE code = 'system_member'
   AND deleted_at IS NULL
-  AND EXISTS (SELECT 1 FROM sys_menu WHERE code = 'organization' AND deleted_at IS NULL)
+  AND EXISTS (SELECT 1 FROM sys_menu WHERE code = 'settings' AND deleted_at IS NULL)
   AND (
     parent_id IS DISTINCT FROM (
-      SELECT id FROM sys_menu WHERE code = 'organization' AND deleted_at IS NULL LIMIT 1
+      SELECT id FROM sys_menu WHERE code = 'settings' AND deleted_at IS NULL LIMIT 1
     )
-    OR route_path IS DISTINCT FROM '/organization/members'
-    OR sort IS DISTINCT FROM 16
+    OR route_path IS DISTINCT FROM '/settings/members'
+    OR sort IS DISTINCT FROM 27
   )`,
 	`INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
 SELECT 1, 1, id FROM sys_menu
 WHERE code = 'system_member' AND deleted_at IS NULL
 ON CONFLICT DO NOTHING`,
-	// Organization no longer owns members; land on users instead.
+	// The merged 系统管理 directory lands on its first page.
 	`UPDATE sys_menu
-SET redirect = '/organization/users', updated_at = NOW()
-WHERE code = 'organization'
+SET redirect = '/settings/departments', updated_at = NOW()
+WHERE code = 'settings'
   AND deleted_at IS NULL
-  AND redirect = '/organization/members'`,
+  AND redirect IS DISTINCT FROM '/settings/departments'`,
 	`INSERT INTO sys_translation (code, lang, value)
 SELECT v.code, 'en', v.value
 FROM (VALUES
@@ -1839,10 +1833,14 @@ WHERE code = 'settings' AND deleted_at IS NULL AND name <> '系统管理'`,
 	`UPDATE sys_menu
 SET name = '配置管理', updated_at = NOW()
 WHERE code = 'system_config' AND deleted_at IS NULL AND name <> '配置管理'`,
-	`UPDATE sys_menu
-SET name = '插件管理', sort = 27, updated_at = NOW()
-WHERE code = 'system_plugin' AND deleted_at IS NULL
-  AND (name <> '插件管理' OR sort <> 27)`,
+	`UPDATE sys_menu m
+SET parent_id = p.id, name = '插件管理', route_path = '/platform/plugins',
+    sort = 78, updated_at = NOW()
+FROM sys_menu p
+WHERE m.code = 'system_plugin' AND m.deleted_at IS NULL
+  AND p.code = 'platform' AND p.deleted_at IS NULL
+  AND (m.parent_id IS DISTINCT FROM p.id OR m.name <> '插件管理'
+       OR m.route_path IS DISTINCT FROM '/platform/plugins' OR m.sort <> 78)`,
 	// Ensure 运维审计 exists with the full "operations" code and routes
 	// (fresh installs seed it as id 50 / code operations; upgrades rename the
 	// former 安全审计 directory or the "ops" abbreviation in place).
@@ -1909,12 +1907,134 @@ FROM sys_menu p
 WHERE m.code = 'system_notice' AND m.deleted_at IS NULL
   AND p.code = 'settings' AND p.deleted_at IS NULL
   AND (m.parent_id <> p.id OR m.route_path <> '/settings/notices' OR m.sort <> 25)`,
+	// Platform console pages (2026-12-04). These are ordinary Permission
+	// routes, so re-parenting alone would give tenants a half-empty 平台管理
+	// folder; the plan/role grants are removed below and in migration 069.
+	`UPDATE sys_menu m
+SET parent_id = p.id, route_path = '/platform/translations',
+    sort = 76, updated_at = NOW()
+FROM sys_menu p
+WHERE m.code = 'system_translation' AND m.deleted_at IS NULL
+  AND p.code = 'platform' AND p.deleted_at IS NULL
+  AND (m.parent_id IS DISTINCT FROM p.id
+       OR m.route_path IS DISTINCT FROM '/platform/translations' OR m.sort <> 76)`,
+	`UPDATE sys_menu m
+SET parent_id = p.id, route_path = '/platform/config',
+    sort = 77, updated_at = NOW()
+FROM sys_menu p
+WHERE m.code = 'system_config' AND m.deleted_at IS NULL
+  AND p.code = 'platform' AND p.deleted_at IS NULL
+  AND (m.parent_id IS DISTINCT FROM p.id
+       OR m.route_path IS DISTINCT FROM '/platform/config' OR m.sort <> 77)`,
+	`UPDATE sys_menu m
+SET parent_id = p.id, route_path = '/platform/menus',
+    sort = 74, updated_at = NOW()
+FROM sys_menu p
+WHERE m.code = 'system_menu' AND m.deleted_at IS NULL
+  AND p.code = 'platform' AND p.deleted_at IS NULL
+  AND (m.parent_id IS DISTINCT FROM p.id
+       OR m.route_path IS DISTINCT FROM '/platform/menus' OR m.sort <> 74)`,
+	`UPDATE sys_menu m
+SET parent_id = p.id, route_path = '/platform/dictionaries',
+    sort = 75, updated_at = NOW()
+FROM sys_menu p
+WHERE m.code = 'system_dict' AND m.deleted_at IS NULL
+  AND p.code = 'platform' AND p.deleted_at IS NULL
+  AND (m.parent_id IS DISTINCT FROM p.id
+       OR m.route_path IS DISTINCT FROM '/platform/dictionaries' OR m.sort <> 75)`,
+	// 组织权限 was folded into 系统管理; retire the empty directory and land
+	// the merged directory on its first page.
+	// 用户管理 is a platform-console page (2026-12-04, migration 071). Its
+	// routes are ordinary Permission routes, so the plan/role grants are
+	// removed below alongside the re-parent.
+	`UPDATE sys_menu m
+SET parent_id = p.id, route_path = '/platform/users',
+    sort = 73, updated_at = NOW()
+FROM sys_menu p
+WHERE m.code = 'system_user' AND m.deleted_at IS NULL
+  AND p.code = 'platform' AND p.deleted_at IS NULL
+  AND (m.parent_id IS DISTINCT FROM p.id
+       OR m.route_path IS DISTINCT FROM '/platform/users' OR m.sort <> 73)`,
+	`UPDATE sys_menu m
+SET parent_id = p.id,
+    route_path = v.route_path,
+    sort = v.sort,
+    updated_at = NOW()
+FROM sys_menu p
+CROSS JOIN (VALUES
+  ('system_department', '/settings/departments', 22),
+  ('system_position', '/settings/positions', 23),
+  ('system_role', '/settings/roles', 24)
+) AS v(code, route_path, sort)
+WHERE p.code = 'settings' AND p.deleted_at IS NULL
+  AND m.code = v.code AND m.deleted_at IS NULL
+  AND (m.parent_id IS DISTINCT FROM p.id
+       OR m.route_path IS DISTINCT FROM v.route_path OR m.sort IS DISTINCT FROM v.sort)`,
 	`UPDATE sys_menu
-SET sort = 22, updated_at = NOW()
-WHERE code = 'system_translation' AND deleted_at IS NULL AND sort <> 22`,
-	`UPDATE sys_menu
-SET sort = 24, updated_at = NOW()
-WHERE code = 'system_config' AND deleted_at IS NULL AND sort <> 24`,
+SET deleted_at = NOW(), updated_at = NOW()
+WHERE code = 'organization' AND deleted_at IS NULL`,
+	`DELETE FROM sys_role_menu
+WHERE menu_id IN (SELECT id FROM sys_menu WHERE code = 'organization')`,
+	`DELETE FROM sys_plan_menu
+WHERE menu_id IN (SELECT id FROM sys_menu WHERE code = 'organization')`,
+	// PermissionCodes reads button rows, not pages: revoke the whole subtree
+	// or tenant roles keep calling these APIs after the page disappears.
+	`WITH RECURSIVE moved AS (
+  SELECT id FROM sys_menu
+  WHERE code IN ('system_menu', 'system_dict', 'system_translation', 'system_config', 'system_plugin')
+  UNION ALL
+  SELECT child.id FROM sys_menu child
+  INNER JOIN moved parent ON child.parent_id = parent.id
+  WHERE child.deleted_at IS NULL
+)
+DELETE FROM sys_plan_menu WHERE menu_id IN (SELECT id FROM moved)`,
+	`WITH RECURSIVE moved AS (
+  SELECT id FROM sys_menu
+  WHERE code IN ('system_menu', 'system_dict', 'system_translation', 'system_config', 'system_plugin')
+  UNION ALL
+  SELECT child.id FROM sys_menu child
+  INNER JOIN moved parent ON child.parent_id = parent.id
+  WHERE child.deleted_at IS NULL
+)
+DELETE FROM sys_role_menu
+WHERE menu_id IN (SELECT id FROM moved)
+  AND role_id NOT IN (SELECT id FROM sys_role WHERE code = 'super_admin' AND deleted_at IS NULL)`,
+	`WITH RECURSIVE moved AS (
+  SELECT id FROM sys_menu WHERE code IN ('system_job', 'system_job_log')
+  UNION ALL
+  SELECT child.id FROM sys_menu child
+  INNER JOIN moved parent ON child.parent_id = parent.id
+  WHERE child.deleted_at IS NULL
+)
+DELETE FROM sys_plan_menu WHERE menu_id IN (SELECT id FROM moved)`,
+	`WITH RECURSIVE moved AS (
+  SELECT id FROM sys_menu WHERE code IN ('system_job', 'system_job_log')
+  UNION ALL
+  SELECT child.id FROM sys_menu child
+  INNER JOIN moved parent ON child.parent_id = parent.id
+  WHERE child.deleted_at IS NULL
+)
+DELETE FROM sys_role_menu
+WHERE menu_id IN (SELECT id FROM moved)
+  AND role_id NOT IN (SELECT id FROM sys_role WHERE code = 'super_admin' AND deleted_at IS NULL)`,
+	`WITH RECURSIVE moved AS (
+  SELECT id FROM sys_menu WHERE code = 'system_user'
+  UNION ALL
+  SELECT child.id FROM sys_menu child
+  INNER JOIN moved parent ON child.parent_id = parent.id
+  WHERE child.deleted_at IS NULL
+)
+DELETE FROM sys_plan_menu WHERE menu_id IN (SELECT id FROM moved)`,
+	`WITH RECURSIVE moved AS (
+  SELECT id FROM sys_menu WHERE code = 'system_user'
+  UNION ALL
+  SELECT child.id FROM sys_menu child
+  INNER JOIN moved parent ON child.parent_id = parent.id
+  WHERE child.deleted_at IS NULL
+)
+DELETE FROM sys_role_menu
+WHERE menu_id IN (SELECT id FROM moved)
+  AND role_id NOT IN (SELECT id FROM sys_role WHERE code = 'super_admin' AND deleted_at IS NULL)`,
 	`UPDATE sys_menu m
 SET parent_id = p.id, route_path = '/operations/online-users', sort = 51, updated_at = NOW()
 FROM sys_menu p
@@ -1933,12 +2053,24 @@ FROM sys_menu p
 WHERE m.code = 'system_operation_log' AND m.deleted_at IS NULL
   AND p.code = 'operations' AND p.deleted_at IS NULL
   AND (m.parent_id <> p.id OR m.route_path <> '/operations/operation-logs' OR m.sort <> 53)`,
+	// 定时任务 and its execution log are platform tools (2026-12-04). The
+	// plan/role cleanup below keeps them out of the tenant sidebar.
 	`UPDATE sys_menu m
-SET parent_id = p.id, route_path = '/operations/jobs', sort = 54, updated_at = NOW()
+SET parent_id = p.id, route_path = '/platform/jobs',
+    sort = 79, updated_at = NOW()
 FROM sys_menu p
 WHERE m.code = 'system_job' AND m.deleted_at IS NULL
-  AND p.code = 'operations' AND p.deleted_at IS NULL
-  AND (m.parent_id <> p.id OR m.route_path <> '/operations/jobs' OR m.sort <> 54)`,
+  AND p.code = 'platform' AND p.deleted_at IS NULL
+  AND (m.parent_id IS DISTINCT FROM p.id
+       OR m.route_path IS DISTINCT FROM '/platform/jobs' OR m.sort <> 79)`,
+	`UPDATE sys_menu m
+SET parent_id = p.id, route_path = '/platform/job-logs',
+    sort = 80, updated_at = NOW()
+FROM sys_menu p
+WHERE m.code = 'system_job_log' AND m.deleted_at IS NULL
+  AND p.code = 'platform' AND p.deleted_at IS NULL
+  AND (m.parent_id IS DISTINCT FROM p.id
+       OR m.route_path IS DISTINCT FROM '/platform/job-logs' OR m.sort <> 80)`,
 	`INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
 SELECT 1, 1, id FROM sys_menu
 WHERE code = 'operations' AND deleted_at IS NULL
@@ -1961,16 +2093,9 @@ ON CONFLICT DO NOTHING`,
   'menu.my_messages', 'menu.system_file_recycle', 'menu.system_storage',
   'menu.system_token', 'menu.system_error_log', 'menu.system_webhook'
 )`,
-	// 成员管理 is re-parented once, in the membership seed above. There used to
-	// be a second UPDATE here pointing the other way (→ 平台管理, 2026-11-28);
-	// the two ran in sequence on every boot and fought each other, so the last
-	// one silently decided the outcome. Do not reintroduce a competing UPDATE:
-	// one menu, one owner.
-	`UPDATE sys_menu
-SET redirect = '/organization/users', updated_at = NOW()
-WHERE code = 'organization'
-  AND deleted_at IS NULL
-  AND redirect = '/organization/members'`,
+	// 成员管理 is re-parented once, in the membership seed above. 组织权限 was
+	// retired in 069; do not reintroduce a competing UPDATE here — one menu,
+	// one owner.
 
 	// Seeded system dictionaries (migrations/001_system_init.sql seeds the same
 	// rows with explicit ids on a fresh data directory; databases initialised
@@ -2056,7 +2181,7 @@ WHERE p.code = 'free'
   AND m.deleted_at IS NULL
   AND m.code = ANY(ARRAY[
     'dashboard', 'system_member', 'system_department', 'system_position',
-    'system_role', 'system_config', 'system_notice', 'system_file',
+    'system_role', 'system_notice', 'system_file',
     'system_online', 'system_login_log', 'system_operation_log'
   ])
 ON CONFLICT (plan_id, menu_id) DO NOTHING`,

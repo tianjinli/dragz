@@ -15,6 +15,7 @@ vi.mock('@/api/system', () => ({
   updateResourceApi: vi.fn(),
   listDepartmentsApi: apiMocks.listDepartmentsApi,
   listUsersApi: apiMocks.listUsersApi,
+  listMenusApi: async () => [],
 }));
 vi.mock('@/stores/access', () => ({ hasAccessByCodes: () => true }));
 
@@ -41,7 +42,7 @@ vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 vi.mock('@/components/Page', () => ({ Page: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 
 import { useSystemConfigStore } from '@/stores/system-config';
-import { DepartmentPage, PositionPage } from './organization';
+import { DepartmentPage, MenuPage, PositionPage } from './organization';
 
 const departments = [
   { id: 1, parentId: 0, name: '总公司', code: 'HQ', ancestors: '', remark: '集团总部', leaderUserId: 11, leaderName: '张三', sort: 0, status: 1, createdAt: '2026-11-19T18:19:01.2+08:00' },
@@ -263,3 +264,18 @@ describe('PositionPage search', () => {
 });
 
 
+describe('MenuPage create defaults', () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it('seeds the sort field with 0 like the other resource pages', async () => {
+    apiMocks.listResourceApi.mockResolvedValue([]);
+
+    render(<StrictMode><MenuPage /></StrictMode>);
+    fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+
+    await waitFor(() => expect(document.getElementById('sort')).toHaveValue(0));
+  });
+});

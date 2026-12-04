@@ -141,4 +141,32 @@ describe('useMessagesStore', () => {
       total: 4,
     });
   });
+
+  it('plays pinned notices first and queues the rest by arrival', async () => {
+    const { useMessagesStore } = await import('./messages');
+    const make = (id: number, at: string, pinned = false) => ({
+      id,
+      kind: 'notice' as const,
+      title: `公告 ${id}`,
+      noticeType: 'announcement',
+      priority: 'urgent',
+      read: false,
+      pinned,
+      at,
+    });
+    useMessagesStore.setState({
+      items: [],
+      marqueeItems: [],
+      unread: { notices: 0, notifications: 0, total: 0 },
+    });
+
+    useMessagesStore.getState().prepend(make(1, '2026-11-01T00:00:00Z'));
+    useMessagesStore.getState().prepend(make(2, '2026-11-02T00:00:00Z'));
+    // Unpinned: oldest first, so a newer notice waits at the back.
+    expect(useMessagesStore.getState().marqueeItems.map((item) => item.id)).toEqual([1, 2]);
+
+    useMessagesStore.getState().prepend(make(3, '2026-11-03T00:00:00Z', true));
+    // Pinned: immediately at the head, ahead of the queue.
+    expect(useMessagesStore.getState().marqueeItems.map((item) => item.id)).toEqual([3, 1, 2]);
+  });
 });

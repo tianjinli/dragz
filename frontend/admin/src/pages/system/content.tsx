@@ -25,12 +25,10 @@ import {
   getFileDetailApi,
   getMyNoticeApi,
   getNoticeApi,
-  listDepartmentsApi,
   listFilesApi,
   listMyNoticesApi,
   listMyNotificationsApi,
-  listRolesApi,
-  listUsersApi,
+  listNoticeTargetsApi,
   markNoticeReadApi,
   markNotificationReadApi,
   publishNoticeApi,
@@ -63,7 +61,6 @@ import {
   isAnnouncementNoticeType,
   normalizeNoticeType,
 } from "@/utils/notice";
-import { minDateTimeFromNow } from "@/utils/datetime-constraints";
 
 export function NoticePage() {
   const { t } = useTranslation();
@@ -76,26 +73,16 @@ export function NoticePage() {
     const type = String(row.targetType || "");
     const ids = Array.isArray(row.targetIds) ? (row.targetIds as unknown[]) : [];
     if (type === "all" || ids.length === 0) return [];
+    if (type !== "user" && type !== "department" && type !== "role") {
+      return ids.map((v) => String(v));
+    }
     const want = new Set(ids.map((v) => Number(v)));
-    if (type === "user") {
-      const page = await listUsersApi({ page: 1, pageSize: 200 });
-      return (page.items || [])
-        .filter((r) => want.has(Number(r.id)))
-        .map((r) => String(r.displayName || r.username || r.id));
+    try {
+      const { items } = await listNoticeTargetsApi(type);
+      return items.filter((r) => want.has(Number(r.id))).map((r) => r.label);
+    } catch {
+      return ids.map((v) => String(v));
     }
-    if (type === "department") {
-      const rows = await listDepartmentsApi();
-      return rows
-        .filter((r) => want.has(Number(r.id)))
-        .map((r) => String(r.name || r.id));
-    }
-    if (type === "role") {
-      const rows = await listRolesApi();
-      return rows
-        .filter((r) => want.has(Number(r.id)))
-        .map((r) => String(r.name || r.code || r.id));
-    }
-    return ids.map((v) => String(v));
   };
   const statusLabels: Record<string, string> = {
     draft: t("system.content.draft"),
@@ -192,12 +179,11 @@ export function NoticePage() {
       type: "datetime",
       minFromNowMinutes: 5,
       showToday: false,
-      onChange: (value, { setFieldValue }) => {
-        // 清空后立即恢复默认发布时间，避免出现无默认值的空状态
-        if (value == null || value === "") {
-          setFieldValue("publishAt", minDateTimeFromNow(5));
-        }
-      },
+      // Start empty: an empty publish time means "no publish time set"; only
+      // the picked value is validated against the 5-minute floor.
+      autoFillMinFromNow: false,
+      // publishAt is nullable: clearing the picker must leave the field empty
+      // instead of restoring the default, otherwise the clear icon is a no-op.
     },
     { key: "title", label: t("system.content.title"), required: true },
     {
@@ -232,28 +218,11 @@ export function NoticePage() {
       optionDependencies: ["targetType"],
       optionLoader: async ({ values }) => {
         const type = String(values.targetType || "");
-        if (type === "user") {
-          const page = await listUsersApi({ page: 1, pageSize: 200 });
-          return (page.items || []).map((row) => ({
-            label: String(row.displayName || row.username || row.id),
-            value: Number(row.id),
-          }));
+        if (type !== "user" && type !== "department" && type !== "role") {
+          return [];
         }
-        if (type === "department") {
-          const rows = await listDepartmentsApi();
-          return rows.map((row) => ({
-            label: String(row.name || row.id),
-            value: Number(row.id),
-          }));
-        }
-        if (type === "role") {
-          const rows = await listRolesApi();
-          return rows.map((row) => ({
-            label: String(row.name || row.code || row.id),
-            value: Number(row.id),
-          }));
-        }
-        return [];
+        const { items } = await listNoticeTargetsApi(type);
+        return items.map((row) => ({ label: row.label, value: Number(row.id) }));
       },
     },
   ];
@@ -261,7 +230,9 @@ export function NoticePage() {
     () => ({
       noticeType: "announcement",
       priority: "normal",
-      targetType: "all",
+      // Announcements force targetType=all on submit; starting at `user`
+      // means switching to 通知 never has to fall back from an invalid `all`.
+      targetType: "user",
       targetIds: [] as number[],
       isPinned: false,
     }),

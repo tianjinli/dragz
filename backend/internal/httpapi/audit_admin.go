@@ -21,13 +21,21 @@ func listSessionsHandler(ctx *app.Context) http.HandlerFunc {
 		page, pageSize := queryInt(query.Get("page"), 1), queryInt(query.Get("pageSize"), 20)
 		keyword := query.Get("keyword")
 		userID := queryUint64(query.Get("userId"))
+		// Same scope rule as the dashboard: super admins see every tenant,
+		// everyone else only tokens issued under their current tenant.
+		var tenantScope *uint64
+		if !platformCaller(r, ctx) {
+			if tenantID, ok := ctxkey.TenantIDFrom(r.Context()); ok && tenantID != 0 {
+				tenantScope = &tenantID
+			}
+		}
 		var (
 			items []store.Session
 			total int64
 			err   error
 		)
 		if userID > 0 {
-			items, total, err = ctx.Auth.ListUserSessions(r.Context(), userID, keyword, page, pageSize)
+			items, total, err = ctx.Auth.ListUserSessions(r.Context(), userID, tenantScope, keyword, page, pageSize)
 		} else {
 			var loginFrom, loginTo *time.Time
 			if value := strings.TrimSpace(query.Get("loginFrom")); value != "" {
@@ -58,6 +66,7 @@ func listSessionsHandler(ctx *app.Context) http.HandlerFunc {
 				kinds = ipgeo.MatchKinds(location, labels)
 			}
 			items, total, err = ctx.Auth.ListSessions(r.Context(), store.OnlineUserFilter{
+				TenantID:      tenantScope,
 				Username:      query.Get("username"),
 				DisplayName:   query.Get("displayName"),
 				IP:            query.Get("ip"),

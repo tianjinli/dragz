@@ -133,6 +133,9 @@ func Routes() []plugin.Route {
 
 		// ---- notices ----
 		{Method: http.MethodGet, Path: "/api/system/notices", Permission: "system:notice:query", Handler: listNoticesHandler},
+		// Audience picker: ids and labels only, under the notice permission so a
+		// notice manager needs no user/department/role access.
+		{Method: http.MethodGet, Path: "/api/system/notice-targets", Permission: "system:notice:query", Handler: listNoticeTargetsHandler},
 		{Method: http.MethodGet, Path: "/api/system/notices/:id", Permission: "system:notice:query", Handler: getNoticeHandler},
 		{Method: http.MethodPost, Path: "/api/system/notices", Permission: "system:notice:manage", Handler: createNoticeHandler},
 		{Method: http.MethodPut, Path: "/api/system/notices/:id", Permission: "system:notice:manage", Handler: updateNoticeHandler},
@@ -254,6 +257,13 @@ func Routes() []plugin.Route {
 		// Console edit of the tenant's own fields. Code and slug have their own
 		// endpoints; this one is name and remark.
 		{Method: http.MethodPut, Path: "/api/platform/tenants/:id", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: updatePlatformTenantHandler},
+
+		// Login-only read of system configs (date format, copyright, purge
+		// days...). The settings page still uses /api/system/configs with
+		// system:config:query; this endpoint exists so the UI config store can
+		// load without that permission. Secret values are masked by the store.
+		// Appended at the end so routes.golden stays append-only.
+		{Method: http.MethodGet, Path: "/api/system/configs/public", Handler: listConfigsHandler},
 	}
 }
 

@@ -400,7 +400,11 @@ function DonutChart({ items, nameOf, emptyLabel }: {
 function RecentUsers({ logins }: { logins: LoginRecord[] }) {
   const { t } = useTranslation();
   if (!logins.length) {
-    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('pages.dashboard.noData')} />;
+    return (
+      <div className="dashboard-recent-empty">
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('pages.dashboard.noData')} />
+      </div>
+    );
   }
   return (
     <div className="dashboard-recent-users">

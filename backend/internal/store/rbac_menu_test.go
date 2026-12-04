@@ -241,15 +241,17 @@ func TestSaveRoleGrantsInsertsCompletedMenuSet(t *testing.T) {
 	mock.ExpectExec("DELETE FROM sys_role_menu").
 		WithArgs(int64(7)).
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	// Column list mirrors ListMenuResources (17 columns, no scope: plan scope
+	// is resolved by app_menu_effective_scope elsewhere, not by this query).
 	menuRows := sqlmock.NewRows([]string{
 		"id", "parent_id", "type", "name", "code", "route_name", "route_path",
-		"component", "redirect", "icon", "method", "path", "managed", "sort", "status", "created_at", "scope", "visible",
+		"component", "redirect", "icon", "method", "path", "managed", "sort", "status", "created_at", "visible",
 	}).
-		AddRow(int64(10), int64(0), "directory", "组织权限", "organization", "Organization", "/organization", "", "", "", "", "", int16(0), int32(10), int16(1), time.Time{}, "", true).
-		AddRow(int64(11), int64(10), "page", "用户管理", "system_user", "SystemUser", "/organization/users", "/system/user/index", "", "", "", "", int16(0), int32(11), int16(1), time.Time{}, "excluded", true).
-		AddRow(int64(20), int64(0), "directory", "系统管理", "settings", "Settings", "/settings", "", "", "", "", "", int16(0), int32(20), int16(1), time.Time{}, "", true).
-		AddRow(int64(21), int64(20), "page", "字典管理", "system_dict", "SystemDict", "/settings/dictionaries", "/system/dict/index", "", "", "", "", int16(0), int32(21), int16(1), time.Time{}, "excluded", true).
-		AddRow(int64(50), int64(0), "directory", "运维审计", "operations", "Operations", "/operations", "", "", "", "", "", int16(0), int32(50), int16(1), time.Time{}, "", true)
+		AddRow(int64(10), int64(0), "directory", "组织权限", "organization", "Organization", "/organization", "", "", "", "", "", int16(0), int32(10), int16(1), time.Time{}, true).
+		AddRow(int64(11), int64(10), "page", "用户管理", "system_user", "SystemUser", "/organization/users", "/system/user/index", "", "", "", "", int16(0), int32(11), int16(1), time.Time{}, true).
+		AddRow(int64(20), int64(0), "directory", "系统管理", "settings", "Settings", "/settings", "", "", "", "", "", int16(0), int32(20), int16(1), time.Time{}, true).
+		AddRow(int64(21), int64(20), "page", "字典管理", "system_dict", "SystemDict", "/settings/dictionaries", "/system/dict/index", "", "", "", "", int16(0), int32(21), int16(1), time.Time{}, true).
+		AddRow(int64(50), int64(0), "directory", "运维审计", "operations", "Operations", "/operations", "", "", "", "", "", int16(0), int32(50), int16(1), time.Time{}, true)
 	mock.ExpectQuery("SELECT id, parent_id, type, name").
 		WillReturnRows(menuRows)
 	// 11 pulls in 10, 21 pulls in 20; 500 (unknown) and 50 (unrequested) stay out.

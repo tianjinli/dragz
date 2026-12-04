@@ -425,7 +425,9 @@ export const MenuPage = resource(() => ({
   title: i18n.t("system.org.menu"),
   endpoint: "/system/menus",
   code: "system:menu",
-  defaultValues: { visible: true },
+  // Overriding defaultValues replaces the shared { sort: 0, status: 1 }, so
+  // keep sort here: a new menu lands at the same 0 as every other resource.
+  defaultValues: { sort: 0, visible: true },
   columns: [
     {
       title: i18n.t("system.org.menuName"),

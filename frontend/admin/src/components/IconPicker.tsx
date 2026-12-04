@@ -69,9 +69,26 @@ export function IconPicker({ disabled, id, onChange, value }: IconPickerProps) {
 
   return (
     <div className={`icon-picker${disabled ? ' is-disabled' : ''}`} ref={rootRef}>
-      <div className="icon-picker-box" id={id}>
+      <div
+        className="icon-picker-box"
+        id={id}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (disabled) return;
+          setOpen((wasOpen) => !wasOpen);
+        }}
+        onKeyDown={(event) => {
+          if (disabled) return;
+          if (event.key === 'Escape') { setOpen(false); return; }
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            setOpen((wasOpen) => !wasOpen);
+          }
+        }}
+      >
         <span className="icon-picker-name">{value ? iconName(value) : <span className="icon-picker-placeholder">{t('common.select')}</span>}</span>
-        {value ? <span className="icon-picker-clear" role="button" tabIndex={-1} onClick={() => select(undefined)}><X size={14} /></span> : null}
+        {value ? <span className="icon-picker-clear" role="button" tabIndex={-1} onClick={(event) => { event.stopPropagation(); select(undefined); }}><X size={14} /></span> : null}
         <button
           aria-expanded={open}
           aria-haspopup="dialog"
@@ -79,20 +96,8 @@ export function IconPicker({ disabled, id, onChange, value }: IconPickerProps) {
           className="icon-picker-icon"
           disabled={disabled}
           type="button"
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            if (disabled) return;
-            setOpen(true);
-          }}
-          onKeyDown={(event) => {
-            if (disabled) return;
-            if (event.key === 'Escape') setOpen(false);
-            if (event.key === 'Enter' || event.key === ' ') {
-              event.preventDefault();
-              setOpen((wasOpen) => !wasOpen);
-            }
-          }}
+          tabIndex={-1}
+          onKeyDown={(event) => event.stopPropagation()}
         >
           {value ? iconNode(value) : <span className="icon-picker-grid-button"><Grid3X3 size={16} /></span>}
         </button>

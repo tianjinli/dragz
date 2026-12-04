@@ -859,6 +859,7 @@ export function JobPage() {
             ]}
           >
             <InputNumber
+              addonAfter={t("system.tools.timeoutUnit")}
               min={1}
               max={3600}
               placeholder={t("system.tools.timeoutPlaceholder")}

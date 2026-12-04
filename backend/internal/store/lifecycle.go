@@ -127,6 +127,7 @@ type Member struct {
 	RoleCodes     []string  `json:"roleCodes"`
 	RoleNames     []string  `json:"roleNames"`
 	PostNames     []string  `json:"postNames"`
+	PositionIDs   []int64   `json:"positionIds"`
 	CreatedAt     time.Time `json:"createdAt"`
 }
 
@@ -137,6 +138,8 @@ type MemberUpdate struct {
 	DepartmentID  *uint64
 	// RoleIDs replaces the member's role set when non-nil.
 	RoleIDs []int64
+	// PositionIDs replaces the member's position set when non-nil.
+	PositionIDs []int64
 }
 
 // usagePeriodTotal is the period key for gauges (storage, seats). Counters
@@ -913,7 +916,13 @@ SELECT m.user_id, u.username, u.display_name, u.email, u.mobile, m.department_id
          FROM sys_user_position up
          INNER JOIN sys_position p ON p.id = up.position_id AND p.deleted_at IS NULL
          WHERE up.user_id = m.user_id AND up.tenant_id = m.tenant_id
-       ), '') AS post_names
+       ), '') AS post_names,
+       COALESCE((
+         SELECT string_agg(p.id::text, ',' ORDER BY p.code)
+         FROM sys_user_position up
+         INNER JOIN sys_position p ON p.id = up.position_id AND p.deleted_at IS NULL
+         WHERE up.user_id = m.user_id AND up.tenant_id = m.tenant_id
+       ), '') AS post_ids
 FROM sys_tenant_member m
 INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
 WHERE m.tenant_id = $1
@@ -932,10 +941,11 @@ ORDER BY m.created_at, m.user_id`, tenantID)
 				roleNames string
 				deptName  string
 				postNames string
+				postIDs   string
 			)
 			if err := rows.Scan(&item.UserID, &item.Username, &item.DisplayName, &item.Email,
 				&item.Mobile, &dept, &admin, &item.Status, &item.CreatedAt,
-				&roleText, &roleNames, &deptName, &postNames); err != nil {
+				&roleText, &roleNames, &deptName, &postNames, &postIDs); err != nil {
 				return err
 			}
 			item.DepartmentID = nullInt64Ptr(dept)
@@ -944,6 +954,11 @@ ORDER BY m.created_at, m.user_id`, tenantID)
 			item.RoleNames = splitCodes(roleNames)
 			item.DeptName = deptName
 			item.PostNames = splitCodes(postNames)
+			for _, id := range splitCodes(postIDs) {
+				if v, err := strconv.ParseUint(id, 10, 64); err == nil {
+					item.PositionIDs = append(item.PositionIDs, int64(v))
+				}
+			}
 			items = append(items, item)
 		}
 		return rows.Err()
@@ -996,6 +1011,15 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID, admin, actorID(ctx)); 
 			if _, err := tx.ExecContext(ctx, `
 UPDATE sys_tenant_member SET department_id = $3, updated_at = NOW(), updated_by = $4
 WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID, *in.DepartmentID, actorID(ctx)); err != nil {
+				return err
+			}
+		}
+		if in.PositionIDs != nil {
+			if _, err := tx.ExecContext(ctx, `
+DELETE FROM sys_user_position WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID); err != nil {
+				return err
+			}
+			if err := applyInvitePositions(ctx, tx, tenantID, userID, in.PositionIDs); err != nil {
 				return err
 			}
 		}

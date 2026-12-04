@@ -47,6 +47,7 @@ func DeliverOne(ctx context.Context, repo *store.AuthRepository, push Pusher, no
 		"content":       notice.Content,
 		"noticeType":    notice.NoticeType,
 		"priority":      notice.Priority,
+		"isPinned":      notice.IsPinned,
 		"publishAt":     notice.PublishAt,
 		"publisherName": notice.PublisherName,
 	}

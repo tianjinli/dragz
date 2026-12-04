@@ -319,6 +319,10 @@
   border-bottom: 1px solid var(--ant-color-border-secondary, #f0f0f0);
   background: var(--ant-color-bg-container-disabled, #fafafa);
 }
+.rich-text-editor-toolbar .ant-btn.is-active {
+  background: var(--ant-color-primary-bg, #e6f4ff);
+  color: var(--ant-color-primary, #1677ff);
+}
 .rich-text-editor-input {
   min-height: 180px;
   max-height: 420px;
@@ -330,7 +334,11 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
-.rich-text-editor-input:empty::before {
+/* Tiptap/ProseMirror keeps an empty <p> in the document, so the placeholder
+   hangs off the empty node's data-placeholder attribute instead of :empty. */
+.rich-text-editor-input p.is-editor-empty:first-child::before {
+  float: left;
+  height: 0;
   color: var(--ant-color-text-placeholder, #999);
   content: attr(data-placeholder);
   pointer-events: none;
@@ -438,27 +446,33 @@
   position: relative;
   flex: 1;
   min-width: 0;
+  height: 22px;
+  line-height: 22px;
   overflow: hidden;
 }
 .notice-marquee-body {
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
   color: var(--muted);
+  white-space: nowrap;
 }
-.notice-marquee-body.is-scrolling {
-  display: inline-flex;
-  width: max-content;
-  text-overflow: clip;
-  animation: notice-marquee-scroll 18s linear infinite;
+/* One pass per message: the text enters from the right edge and exits left,
+   then the banner hops to the next notice. */
+.notice-marquee-body.is-scrolling-once {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-block;
+  padding-left: 100%;
+  animation-name: notice-marquee-scroll-once;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  animation-iteration-count: 1;
 }
-.notice-marquee-body.is-scrolling > span {
+.notice-marquee-body.is-scrolling-once > span {
   padding-right: 48px;
 }
-@keyframes notice-marquee-scroll {
+@keyframes notice-marquee-scroll-once {
   from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
+  to { transform: translateX(-100%); }
 }
 .notice-urgent-title {
   display: inline-flex;

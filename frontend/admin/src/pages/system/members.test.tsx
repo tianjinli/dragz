@@ -1,0 +1,74 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode, type ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/api/lifecycle', () => ({
+  createInvite: vi.fn(),
+  listInvites: vi.fn().mockResolvedValue([]),
+  listMembers: vi.fn().mockResolvedValue([]),
+  removeMember: vi.fn(),
+  revokeInvite: vi.fn(),
+  updateMember: vi.fn(),
+}));
+
+vi.mock('@/api/system', () => ({
+  listDepartmentsApi: vi.fn().mockResolvedValue([]),
+  listPositionsApi: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+  listRolesApi: vi.fn().mockResolvedValue([]),
+}));
+
+vi.mock('@/stores/access', () => ({
+  useAccessStore: (selector: (state: { userInfo: { userId: number } }) => unknown) =>
+    selector({ userInfo: { userId: 1 } }),
+}));
+
+vi.mock('@/stores/system-config', () => ({
+  DEFAULT_INVITE_TTL_HOURS: 72,
+  useSystemConfigStore: (selector: (state: { values: Record<string, unknown> }) => unknown) =>
+    selector({ values: {} }),
+}));
+
+vi.mock('@/components/ListPagePanel', () => ({
+  ListPagePanel: ({
+    toolbar,
+    children,
+  }: {
+    toolbar?: { actions?: ReactNode; search?: ReactNode };
+    children?: ReactNode;
+  }) => (
+    <div>
+      {toolbar?.search}
+      {toolbar?.actions}
+      {children}
+    </div>
+  ),
+}));
+
+vi.mock('@/components/TablePanel', () => ({
+  TablePanel: () => <div data-testid="member-table" />,
+}));
+
+import { MemberPage } from './members';
+
+describe('MemberPage invite form', () => {
+  afterEach(cleanup);
+
+  it('shows 有效期 with the hour unit after the input', async () => {
+    render(
+      <StrictMode>
+        <MemberPage />
+      </StrictMode>,
+    );
+
+    fireEvent.click(await screen.findByRole('tab', { name: /邀请/ }));
+    fireEvent.click(await screen.findByRole('button', { name: '邀请成员' }));
+    await screen.findByRole('dialog');
+
+    const ttlInput = document.getElementById('ttlHours') as HTMLInputElement;
+    await waitFor(() => expect(ttlInput).toHaveValue('72'));
+    const ttlField = ttlInput.closest('.ant-form-item') as HTMLElement;
+    expect(ttlField.querySelector('label')).toHaveTextContent('有效期');
+    expect(within(ttlField).getByText('小时')).toBeInTheDocument();
+    expect(ttlField).not.toHaveTextContent('有效期（小时）');
+  });
+});

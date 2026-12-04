@@ -169,6 +169,68 @@ describe('ResourceCrudPage edit drawer', () => {
   });
 });
 
+describe('ResourceCrudPage dependent fields', () => {
+  afterEach(cleanup);
+
+  it('keeps a just-picked type when a dependent field adopts its first option', async () => {
+    apiMocks.listResourceApi.mockResolvedValue([]);
+
+    render(
+      <ResourceCrudPage
+        columns={[{ dataIndex: 'noticeType', title: '类型' }]}
+        createCode="create"
+        defaultValues={{ noticeType: 'announcement', targetType: 'all', targetIds: [] }}
+        deleteCode="delete"
+        endpoint="/system/notices"
+        fields={[
+          {
+            key: 'noticeType',
+            label: '类型',
+            type: 'select',
+            required: true,
+            options: [
+              { label: '公告', value: 'announcement' },
+              { label: '通知', value: 'notification' },
+            ],
+            onChange: (value, { setFieldValue }) => {
+              if (value === 'announcement') {
+                setFieldValue('targetType', 'all');
+                setFieldValue('targetIds', []);
+              } else {
+                setFieldValue('targetType', 'user');
+                setFieldValue('targetIds', []);
+              }
+            },
+          },
+          {
+            key: 'targetType',
+            label: '投放对象',
+            type: 'select',
+            required: true,
+            dependencies: ['noticeType'],
+            visibleWhen: (get) => get('noticeType') === 'notification',
+            options: [
+              { label: '用户', value: 'user' },
+              { label: '部门', value: 'department' },
+            ],
+          },
+        ]}
+        title="通知公告"
+        updateCode="update"
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+    fireEvent.click(await screen.findByText('通知'));
+
+    await waitFor(() => {
+      expect(screen.getByText('通知').closest('.ant-segmented-item')).toHaveClass(
+        'ant-segmented-item-selected',
+      );
+    });
+  });
+});
+
 describe('ResourceCrudPage field placeholders', () => {
   afterEach(cleanup);
 
@@ -342,9 +404,17 @@ describe('ResourceCrudPage rich text fields', () => {
     fireEvent.click(await screen.findByRole('button', { name: '修改' }));
     const editor = await screen.findByRole('textbox', { name: '正文' });
     expect(editor.innerHTML).toBe('<p>旧正文</p>');
-    editor.innerHTML =
-      '<p>新<strong>正文</strong></p><img src=x onerror="alert(1)">';
-    fireEvent.input(editor);
+    // The editor is ProseMirror-backed: it ignores direct innerHTML writes, so
+    // replace the text the way a user would (select all, then paste).
+    fireEvent.keyDown(editor, { key: 'a', ctrlKey: true });
+    fireEvent.paste(editor, {
+      clipboardData: {
+        getData: (type: string) =>
+          type === 'text/html'
+            ? '<p>新<strong>正文</strong></p><img src=x onerror="alert(1)">'
+            : '',
+      },
+    });
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
     await waitFor(() =>

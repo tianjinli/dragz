@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { listConfigsApi, type ResourceRecord } from '@/api/system';
+import { listPublicConfigsApi, type ResourceRecord } from '@/api/system';
 
 /** dayjs-compatible tokens: YYYY MM DD HH mm ss */
 export const DEFAULT_DATE_TIME_FORMAT = 'YYYY-MM-DD HH:mm:ss';
@@ -26,7 +26,9 @@ export const useSystemConfigStore = create<SystemConfigState>((set, get) => ({
   values: {},
   refresh: async () => {
     try {
-      const rows = await listConfigsApi();
+      // /system/configs/public only needs a session, so users without
+      // system:config:query still get date formats, copyright, etc.
+      const rows = await listPublicConfigsApi();
       const values: Record<string, string> = {};
       for (const row of rows || []) {
         const key = configKey(row);

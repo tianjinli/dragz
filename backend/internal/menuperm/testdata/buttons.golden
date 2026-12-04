@@ -56,5 +56,5 @@ platform:plan:update|修改套餐|Update Plan|platform_plans|PUT|/api/platform/p
 system:member:query|查询成员|Query Member|system_member|GET|/api/tenant/members
 system:member:update|修改成员|Update Member|system_member|PUT|/api/tenant/members/:id
 system:member:delete|删除成员|Delete Member|system_member|DELETE|/api/tenant/members/:id
-system:member:invite|邀请成员|Invite Member|system_member|POST|/api/tenant/invites
+system:member:invite|邀请成员|Invite Member|system_member|GET|/api/tenant/invite-candidates
 example:ping|连通性检查|连通性检查|example_page|GET|/api/example/ping

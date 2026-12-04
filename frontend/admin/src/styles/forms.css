@@ -69,7 +69,7 @@
 .ant-form-item-has-error textarea::placeholder {
   color: var(--ant-color-error);
 }
-.ant-form-item-has-error .rich-text-editor-input:empty::before {
+.ant-form-item-has-error .rich-text-editor-input p.is-editor-empty:first-child::before {
   color: var(--ant-color-error);
 }
 
@@ -380,6 +380,12 @@
   flex-direction: column;
 }
 .dashboard-equal-row > .ant-col > .ant-card > .ant-card-body { flex: 1 1 auto; min-height: 0; }
+.dashboard-recent-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
 .dashboard-recent-users {
   display: flex;
   max-height: 202px;

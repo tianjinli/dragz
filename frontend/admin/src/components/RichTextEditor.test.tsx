@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RichTextContent, RichTextEditor } from './RichTextEditor';
 
@@ -8,81 +8,67 @@ afterEach(() => {
 });
 
 describe('RichTextEditor', () => {
-  it('loads sanitized HTML and emits sanitized changes', () => {
-    const onChange = vi.fn();
+  it('loads sanitized HTML and drops unsafe markup', () => {
     const { container } = render(
       <RichTextEditor
         label="正文"
-        onChange={onChange}
-        value={'<p>初始<strong>正文</strong></p><img src=x onerror="alert(1)">'}
+        value={'<p>初始<strong>正文</strong></p><img src=x onerror="alert(1)"><script>alert(1)</script>'}
       />,
     );
+
     const editor = screen.getByRole('textbox', { name: '正文' });
-
+    expect(editor).toHaveClass('rich-text-editor-input');
     expect(editor.innerHTML).toBe('<p>初始<strong>正文</strong></p>');
-    editor.innerHTML = '<p>修改<em>正文</em></p><script>alert(1)</script>';
-    fireEvent.input(editor);
-
-    expect(onChange).toHaveBeenLastCalledWith('<p>修改<em>正文</em></p>');
+    expect(container.querySelector('img')).toBeNull();
     expect(container.querySelector('script')).toBeNull();
   });
 
-  it('sanitizes pasted HTML before inserting it', () => {
-    const execCommand = vi.fn(() => true);
-    Object.defineProperty(document, 'execCommand', {
-      configurable: true,
-      value: execCommand,
-    });
-    render(<RichTextEditor label="正文" />);
+  it('toggles a blockquote on and back off', async () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <RichTextEditor label="正文" onChange={onChange} value="<p>正文</p>" />,
+    );
+    const quote = screen.getByRole('button', { name: '引用' });
 
-    fireEvent.paste(screen.getByRole('textbox', { name: '正文' }), {
+    fireEvent.click(quote);
+    await waitFor(() => expect(container.querySelector('blockquote')).not.toBeNull());
+    expect(quote).toHaveAttribute('aria-pressed', 'true');
+    expect(onChange).toHaveBeenLastCalledWith('<blockquote><p>正文</p></blockquote>');
+
+    fireEvent.click(quote);
+    await waitFor(() => expect(container.querySelector('blockquote')).toBeNull());
+    expect(quote).toHaveAttribute('aria-pressed', 'false');
+    expect(onChange).toHaveBeenLastCalledWith('<p>正文</p>');
+  });
+
+  it('shows the placeholder while the document is empty', () => {
+    const { container } = render(<RichTextEditor label="正文" placeholder="请输入公告内容" />);
+
+    const paragraph = container.querySelector('.rich-text-editor-input p');
+    expect(paragraph).toHaveClass('is-editor-empty');
+    expect(paragraph).toHaveAttribute('data-placeholder', '请输入公告内容');
+  });
+
+  it('sanitizes pasted HTML before inserting it', () => {
+    const { container } = render(<RichTextEditor label="正文" />);
+    const editor = screen.getByRole('textbox', { name: '正文' });
+
+    fireEvent.paste(editor, {
       clipboardData: {
         getData: (type: string) =>
-          type === 'text/html'
-            ? '<p>粘贴<strong>正文</strong></p><img src=x onerror="alert(1)">'
-            : '',
+          type === 'text/html' ? '<p>粘贴<img src=x onerror="alert(1)"></p>' : '',
       },
     });
 
-    expect(execCommand).toHaveBeenCalledWith(
-      'insertHTML',
-      false,
-      '<p>粘贴<strong>正文</strong></p>',
-    );
-  });
-
-  it('runs formatting commands from the toolbar', () => {
-    const execCommand = vi.fn(() => true);
-    Object.defineProperty(document, 'execCommand', {
-      configurable: true,
-      value: execCommand,
-    });
-    render(<RichTextEditor label="正文" />);
-
-    fireEvent.click(screen.getByRole('button', { name: '加粗' }));
-
-    expect(execCommand).toHaveBeenCalledWith('bold', false, undefined);
-  });
-
-  it('clears formatting-only content and reports an empty value', () => {
-    const onChange = vi.fn();
-    render(<RichTextEditor label="正文" onChange={onChange} />);
-    const editor = screen.getByRole('textbox', { name: '正文' });
-
-    editor.innerHTML = '<p><br></p>';
-    fireEvent.input(editor);
-
-    expect(onChange).toHaveBeenLastCalledWith('');
-    expect(editor.innerHTML).toBe('');
+    expect(container.querySelector('img')).toBeNull();
+    expect(editor.textContent).toContain('粘贴');
   });
 });
 
 describe('RichTextContent', () => {
   it('renders supported markup without executing embedded scripts', () => {
     const { container } = render(
-      <RichTextContent
-        html={'<h2>标题</h2><p>正文<script>alert(1)</script></p>'}
-      />,
+      <RichTextContent html={'<h2>标题</h2><p>正文<script>alert(1)</script></p>'} />,
     );
 
     expect(screen.getByRole('heading', { name: '标题' })).toBeInTheDocument();

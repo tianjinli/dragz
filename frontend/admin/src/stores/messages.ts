@@ -28,6 +28,8 @@ export interface InboxItem {
   channel?: string;
   noticeType?: string;
   priority?: string;
+  /** Pinned notices jump the marquee queue and play immediately. */
+  pinned?: boolean;
   publisherName?: string;
   publisherAvatar?: string;
   read: boolean;
@@ -81,6 +83,7 @@ function mapNotice(row: ResourceRecord): InboxItem {
     content: row.content != null ? String(row.content) : undefined,
     noticeType: normalizeNoticeType(row.noticeType),
     priority: normalizeNoticePriority(row.priority),
+    pinned: asBool(row.isPinned),
     publisherName: row.publisherName ? String(row.publisherName) : undefined,
     publisherAvatar: row.publisherAvatar ? String(row.publisherAvatar) : undefined,
     read: asBool(row.read),
@@ -108,14 +111,22 @@ function mergeById(items: InboxItem[], next: InboxItem) {
 }
 
 function deriveAlerts(items: InboxItem[]) {
-  return {
-    marqueeItems: items.filter(
+  const marqueeItems = items
+    .filter(
       (item) =>
         item.kind === "notice" &&
         !item.read &&
         normalizeNoticePriority(item.priority) === "urgent",
-    ),
-  };
+    )
+    .sort((a, b) => {
+      const pinnedDelta = Number(!!b.pinned) - Number(!!a.pinned);
+      if (pinnedDelta !== 0) return pinnedDelta;
+      const newestFirst = String(b.at).localeCompare(String(a.at));
+      // Pinned: newest first, so a fresh pin takes the stage at once.
+      // The rest: oldest first, so a new notice waits its turn at the back.
+      return a.pinned ? newestFirst : -newestFirst;
+    });
+  return { marqueeItems };
 }
 
 function notifyDesktopIfNeeded(item: InboxItem) {
@@ -314,6 +325,7 @@ export const useMessagesStore = create<MessagesState>((set, get) => ({
                 content: String(message.data.content || ""),
                 noticeType: String(message.data.noticeType || ""),
                 priority: String(message.data.priority || "normal"),
+                isPinned: message.data.isPinned === true,
                 publisherName: message.data.publisherName,
                 publisherAvatar: message.data.publisherAvatar,
                 publishAt: String(message.data.publishAt || new Date().toISOString()),

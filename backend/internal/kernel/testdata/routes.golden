@@ -193,12 +193,16 @@ DELETE|/api/platform/tenants/:id/domains/:domainId|platform|platform|protected
 GET|/api/auth/signup-status|-|-|public
 POST|/api/auth/register|-|-|public
 GET|/api/auth/invites/:token|-|-|public
+POST|/api/auth/invites/:token/register|-|-|public
 POST|/api/auth/invites/:token/accept|-|-|protected
 GET|/api/tenant/members|system:member:query|-|protected
 PUT|/api/tenant/members/:id|system:member:update|system:member:update|protected
 DELETE|/api/tenant/members/:id|system:member:delete|system:member:delete|protected
 GET|/api/tenant/invites|system:member:query|-|protected
+GET|/api/tenant/invite-candidates|system:member:invite|-|protected
 POST|/api/tenant/invites|system:member:invite|system:member:invite|protected
 DELETE|/api/tenant/invites/:id|system:member:invite|system:member:invite|protected
 PUT|/api/platform/tenants/:id|platform|platform|protected
+# 2026-12-04: 新增登录可读的 GET /api/system/configs/public（无权限码，UI 配置 store 专用）
+GET|/api/system/configs/public|-|-|protected
 GET|/api/example/ping|example:ping|-|protected

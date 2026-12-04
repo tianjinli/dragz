@@ -1898,6 +1898,12 @@ button.breadcrumb-plain-link:hover {
   background: transparent;
   color: inherit;
   font: inherit;
+  cursor: pointer;
+  user-select: none;
+}
+.icon-picker-box:focus-visible {
+  border-color: var(--primary);
+  outline: none;
 }
 .icon-picker-name {
   flex: 1 1 auto;
@@ -1946,17 +1952,18 @@ button.breadcrumb-plain-link:hover {
 .icon-picker-popover {
   position: absolute;
   top: calc(100% + 4px);
-  right: 0;
+  left: 0;
   z-index: 1050;
   display: flex;
   flex-direction: column;
   gap: 10px;
   min-width: 320px;
   padding: 10px;
-  background: var(--bg-elevated, #fff);
-  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.08));
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 6px 16px rgb(0 0 0 / 20%);
+  color: var(--text);
 }
 .icon-picker-popover .ant-input-affix-wrapper { width: 100%; }
 .icon-picker-grid {

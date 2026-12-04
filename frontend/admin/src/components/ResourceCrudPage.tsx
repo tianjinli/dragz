@@ -207,6 +207,11 @@ export interface FieldConfig {
    * (disabledDate / disabledTime + form validation).
    */
   minFromNowMinutes?: number;
+  /**
+   * Datetime fields only: pre-fill `minFromNowMinutes` on create (default true).
+   * Set false for optional fields whose empty state means "publish now".
+   */
+  autoFillMinFromNow?: boolean;
   /** Hide the picker's "Today / 此刻" shortcut when set to false. */
   showToday?: boolean;
   rules?: FormRule[] | ((context: FieldRulesContext) => FormRule[]);
@@ -1013,22 +1018,25 @@ export function ResourceCrudPage({
           setEditing((prev) =>
             !prev || Object.is(prev[key], next) ? prev : { ...prev, [key]: next },
           );
-        } else {
+        } else if (key === "type") {
           setCreateOverrides((prev) => {
             const nextOverrides: Record<string, unknown> = { ...prev, [key]: next };
-            if (
-              key === "type" &&
-              parentSnapshot != null &&
-              parentSnapshot !== ""
-            ) {
+            if (parentSnapshot != null && parentSnapshot !== "") {
               nextOverrides[parentKey] = parentSnapshot;
             }
             return Object.is(prev[key], next) &&
-              (key !== "type" ||
-                Object.is(prev[parentKey], parentSnapshot))
+              Object.is(prev[parentKey], parentSnapshot)
               ? prev
               : nextOverrides;
           });
+        } else {
+          // Other fields only need their value corrected. Changing
+          // createOverrides would change the keyed Form and remount it, which
+          // drops whatever the operator picked in a sibling (e.g. 通知 →
+          // 公告 bounce when the target type adopts its first option).
+          setBaselineOverrides((prev) =>
+            Object.is(prev[key], next) ? prev : { ...prev, [key]: next },
+          );
         }
       });
     });
@@ -1103,6 +1111,7 @@ export function ResourceCrudPage({
         if (
           field.type !== "datetime" ||
           field.minFromNowMinutes == null ||
+          field.autoFillMinFromNow === false ||
           (next[field.key] != null && next[field.key] !== "")
         ) {
           return;
