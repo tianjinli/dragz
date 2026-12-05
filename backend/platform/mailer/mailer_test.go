@@ -79,3 +79,29 @@ func TestFormatAddress(t *testing.T) {
 		t.Fatalf("display name = %q", got)
 	}
 }
+
+func TestDisplayFrom(t *testing.T) {
+	cfg := Config{From: "noreply@example.com"}
+	if got := displayFrom(cfg, Message{}); got != "noreply@example.com" {
+		t.Fatalf("default sender = %q", got)
+	}
+	if got := displayFrom(cfg, Message{From: " inviter@example.com "}); got != "inviter@example.com" {
+		t.Fatalf("override sender = %q", got)
+	}
+}
+
+func TestSenderAddress(t *testing.T) {
+	cases := []struct{ host, username, want string }{
+		{"smtp.example.com", "noreply@example.com", "noreply@example.com"},
+		{"smtp.example.com", " noreply@example.com ", "noreply@example.com"},
+		{"smtp.example.com", "noreply", "noreply@smtp.example.com"},
+		{"", "noreply@example.com", "noreply@example.com"},
+		{"smtp.example.com", "", "noreply@smtp.example.com"},
+		{"", "", ""},
+	}
+	for _, tc := range cases {
+		if got := SenderAddress(tc.host, tc.username); got != tc.want {
+			t.Errorf("SenderAddress(%q, %q) = %q, want %q", tc.host, tc.username, got, tc.want)
+		}
+	}
+}

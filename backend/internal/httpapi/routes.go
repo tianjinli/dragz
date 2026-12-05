@@ -264,6 +264,12 @@ func Routes() []plugin.Route {
 		// load without that permission. Secret values are masked by the store.
 		// Appended at the end so routes.golden stays append-only.
 		{Method: http.MethodGet, Path: "/api/system/configs/public", Handler: listConfigsHandler},
+
+		// ---- mail ----
+		// Test send from the mail settings form; reuses the config update
+		// button. The log page has its own page/button under 运维审计.
+		{Method: http.MethodPost, Path: "/api/system/mail/test", Permission: "system:config:update", Handler: testMailHandler},
+		{Method: http.MethodGet, Path: "/api/system/mail-logs", Permission: "system:mail-log:query", MenuCode: "system_mail_log", Handler: listMailLogsHandler},
 	}
 }
 

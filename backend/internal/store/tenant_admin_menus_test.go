@@ -12,9 +12,10 @@ func TestTenantAdminPageCodesAllowlist(t *testing.T) {
 	want := map[string]bool{
 		"dashboard": true, "system_member": true, "system_invite": true,
 		"system_department": true,
-		"system_position": true, "system_role": true,
+		"system_position":   true, "system_role": true,
 		"system_notice": true,
-		"system_file": true, "system_online": true,
+		"system_file":   true, "system_online": true,
+		"system_mail_log":  true,
 		"system_login_log": true, "system_operation_log": true,
 	}
 	if len(codes) != len(want) {

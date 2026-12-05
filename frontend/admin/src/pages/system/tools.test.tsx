@@ -366,6 +366,8 @@ describe('JobPage', () => {
     await screen.findByRole('dialog');
 
     const picker = screen.getByRole('button', { name: '选择 Cron 表达式' });
+    expect(picker).not.toHaveAttribute('title');
+    expect(screen.getByLabelText('Cron 表达式').closest('.ant-input-affix-wrapper')).toContainElement(picker);
     fireEvent.click(picker);
     fireEvent.click(await screen.findByRole('button', { name: /每天 03:00/ }));
     expect(screen.getByLabelText('Cron 表达式')).toHaveValue('0 3 * * *');

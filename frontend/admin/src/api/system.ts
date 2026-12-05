@@ -76,6 +76,38 @@ export const listPublicConfigsApi = (group?: string) =>
 export const updateConfigApi = (key: string, value: string) =>
   apiPut<void>(`/system/configs/${encodeURIComponent(key)}`, { value });
 
+export interface MailLog {
+  id: number;
+  tenantId: number;
+  source: string;
+  recipient: string;
+  subject: string;
+  content: string;
+  status: "sent" | "failed" | "skipped";
+  error: string;
+  createdAt: string;
+}
+
+export interface MailLogQuery extends ListQuery {
+  status?: string;
+}
+
+export const listMailLogsApi = (params?: MailLogQuery) =>
+  apiGet<PagedResult<MailLog>>("/system/mail-logs", { params });
+
+export interface TestMailPayload {
+  to: string;
+  host: string;
+  port: string;
+  encryption: string;
+  username: string;
+  password: string;
+}
+
+/** Connects with the values currently on the form, saved or not. */
+export const sendTestMailApi = (payload: TestMailPayload) =>
+  apiPost<{ success: boolean }>("/system/mail/test", payload);
+
 export interface PluginRecord {
   id: string;
   name: string;

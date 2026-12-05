@@ -57,4 +57,5 @@ system:member:query|查询成员|Query Member|system_member|GET|/api/tenant/memb
 system:member:update|修改成员|Update Member|system_member|PUT|/api/tenant/members/:id
 system:member:delete|删除成员|Delete Member|system_member|DELETE|/api/tenant/members/:id
 system:member:invite|邀请成员|Invite Member|system_member|GET|/api/tenant/invite-candidates
+system:mail-log:query|查询邮件日志|Query Mail Log|system_mail_log|GET|/api/system/mail-logs
 example:ping|连通性检查|连通性检查|example_page|GET|/api/example/ping

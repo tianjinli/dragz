@@ -39,7 +39,6 @@ type SysAuthProvider struct {
 
 type SysConfig struct {
 	ID           int64          `json:"id"`
-	TenantID     uint64         `json:"tenant_id"`
 	ConfigGroup  string         `json:"config_group"`
 	ConfigKey    string         `json:"config_key"`
 	Name         string         `json:"name"`
@@ -58,6 +57,7 @@ type SysConfig struct {
 
 type SysConfigLog struct {
 	ID         int64                 `json:"id"`
+	TenantID   uint64                `json:"tenant_id"`
 	ConfigType string                `json:"config_type"`
 	ConfigKey  string                `json:"config_key"`
 	OperatorID uint64                `json:"operator_id"`
@@ -184,6 +184,18 @@ type SysLoginLog struct {
 	IsSuspicious  bool          `json:"is_suspicious"`
 	CreatedAt     time.Time     `json:"created_at"`
 	CreatedBy     uint64        `json:"created_by"`
+}
+
+type SysMailLog struct {
+	ID        int64     `json:"id"`
+	TenantID  uint64    `json:"tenant_id"`
+	Source    string    `json:"source"`
+	Recipient string    `json:"recipient"`
+	Subject   string    `json:"subject"`
+	Content   string    `json:"content"`
+	Status    string    `json:"status"`
+	Error     string    `json:"error"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type SysMenu struct {
@@ -477,6 +489,16 @@ type SysTenant struct {
 	UpdatedAt   time.Time    `json:"updated_at"`
 	UpdatedBy   uint64       `json:"updated_by"`
 	DeletedAt   sql.NullTime `json:"deleted_at"`
+}
+
+type SysTenantConfig struct {
+	ID          int64     `json:"id"`
+	TenantID    uint64    `json:"tenant_id"`
+	ConfigGroup string    `json:"config_group"`
+	ConfigKey   string    `json:"config_key"`
+	ConfigValue string    `json:"config_value"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	UpdatedBy   uint64    `json:"updated_by"`
 }
 
 type SysTenantDomain struct {

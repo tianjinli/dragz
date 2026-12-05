@@ -98,9 +98,9 @@ const (
 	InviteMailSent = "sent"
 	// InviteMailFailed means the engine returned an error; DeliveryError has it.
 	InviteMailFailed = "failed"
-	// InviteMailSkipped means mail was disabled or no public base URL is
-	// configured when the invite was created — not a failure, the admin is
-	// expected to copy the link manually.
+	// InviteMailSkipped means the send was not attempted: no recipient
+	// address, no usable link origin, or an incomplete SMTP account. It is
+	// not a delivery failure; the admin copies the link manually instead.
 	InviteMailSkipped = "skipped"
 )
 
@@ -968,7 +968,7 @@ SELECT m.user_id, u.username, u.display_name, u.email, u.mobile, u.avatar_file_i
 FROM sys_tenant_member m
 INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
 WHERE m.tenant_id = $1
-ORDER BY m.created_at, m.user_id`, tenantID)
+ORDER BY m.created_at DESC, m.user_id DESC`, tenantID)
 		if err != nil {
 			return err
 		}

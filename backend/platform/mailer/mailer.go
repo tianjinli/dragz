@@ -74,13 +74,39 @@ type Config struct {
 	ContentType string
 }
 
+// SenderAddress derives the envelope sender from the SMTP account. An email
+// username is used as-is; a bare account name falls back to noreply@<host>,
+// so deployments no longer need a separate sender-address field.
+func SenderAddress(host, username string) string {
+	username = strings.TrimSpace(username)
+	if strings.Contains(username, "@") {
+		return username
+	}
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return ""
+	}
+	return "noreply@" + host
+}
+
 // Message is one outgoing mail. Exactly one of TextBody / HTMLBody is
 // rendered; HTMLBody wins when both are set.
 type Message struct {
 	To      string
 	Subject string
+	// From overrides the visible header sender only; the SMTP envelope sender
+	// stays on the configured account so providers accept the AUTH session.
+	From     string
 	TextBody string
 	HTMLBody string
+}
+
+// displayFrom resolves the address shown in the From header.
+func displayFrom(cfg Config, msg Message) string {
+	if from := strings.TrimSpace(msg.From); from != "" {
+		return from
+	}
+	return cfg.From
 }
 
 // Validate checks the fields every dial needs. Auth over an unencrypted
@@ -162,7 +188,7 @@ func Send(ctx context.Context, cfg Config, msg Message) error {
 	}
 	from := cfg.From
 	headers := textproto.MIMEHeader{}
-	headers.Set("From", formatAddress(cfg.FromName, from))
+	headers.Set("From", formatAddress(cfg.FromName, displayFrom(cfg, msg)))
 	headers.Set("To", to)
 	headers.Set("Subject", mime.QEncoding.Encode("utf-8", strings.TrimSpace(msg.Subject)))
 	headers.Set("Date", time.Now().Format(time.RFC1123Z))

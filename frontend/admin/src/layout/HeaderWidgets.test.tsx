@@ -165,6 +165,11 @@ describe('HeaderWidgets notifications', () => {
     expect(within(notificationRow as HTMLElement).queryByText('通知正文')).toBeNull();
     expect(notificationRow!.querySelector('.notification-item-avatar .default-avatar-initial')?.textContent).toBe('系');
     expect(notificationRow!.querySelector('.notification-item-avatar img')).toBeNull();
+    // Fallback avatar must be a direct child of the Avatar, not wrapped in the
+    // scaling `.ant-avatar-string` layer (which shrinks the tinted background
+    // down to glyph size and makes it mismatch a real 36px image).
+    expect(notificationRow!.querySelector('.notification-item-avatar > .ant-avatar-string')).toBeNull();
+    expect(notificationRow!.querySelector('.notification-item-avatar > .default-avatar')).not.toBeNull();
     // Header avatar follows the real name (管理员), not the login account (admin).
     expect(document.querySelector('.user-avatar-face .user-avatar-initial')?.textContent).toBe('管');
     expect(screen.getByRole('button', { name: '管理员' })).toBeInTheDocument();

@@ -486,7 +486,7 @@ export function AnalyticsPage() {
   const stats = useMemo(() => [
     {
       icon: <Users size={20} />,
-      component: '/system/user/index',
+      component: '/system/member/index',
       label: t('pages.dashboard.userCount'),
       value: num(data?.users),
       color: token.colorPrimary,

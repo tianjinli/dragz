@@ -180,7 +180,7 @@ func createPlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
 			}
 			// The operator asked for a delivery report, so wait for SMTP here
 			// instead of leaving the invite in "pending" after the response.
-			result.InviteDelivery = deliverInvite(ctx, r.Context(), invite, result.InviteToken, invitedBy, true)
+			result.InviteDelivery = deliverInvite(ctx, r, invite, result.InviteToken, invitedBy, true)
 		}
 		ok(w, r, result)
 	}

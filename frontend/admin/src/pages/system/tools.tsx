@@ -416,59 +416,60 @@ function CronInput({ id, value, onChange }: {
 
   return (
     <>
-      <div style={{ alignItems: "center", display: "flex", gap: 8 }}>
-        <Input
-          id={id}
-          value={value}
-          placeholder={t("system.tools.cronPlaceholder")}
-          onChange={(event) => onChange?.(event.target.value)}
-          style={{ flex: 1 }}
-        />
-        <Popover
-          content={
-            <div style={{ minWidth: 248 }}>
-              {CRON_PRESETS.map((preset) => (
-                <Button
-                  key={preset.value}
-                  type="text"
-                  block
-                  onClick={() => applyPreset(preset.value)}
-                  style={{ display: "flex", justifyContent: "space-between", height: 32 }}
-                >
-                  <span>{t(preset.labelKey)}</span>
-                  <Typography.Text code>{preset.value}</Typography.Text>
-                </Button>
-              ))}
-              <div style={{ borderTop: "1px solid rgba(128,128,128,0.25)", marginTop: 6, paddingTop: 6 }}>
-                <Button
-                  icon={<Pencil size={14} />}
-                  onClick={() => {
-                    setPickerOpen(false);
-                    setCustomOpen(true);
-                  }}
-                  type="link"
-                  block
-                >
-                  {t("system.tools.cronCustom")}
-                </Button>
+      <Input
+        id={id}
+        value={value}
+        placeholder={t("system.tools.cronPlaceholder")}
+        suffix={
+          <Popover
+            content={
+              <div style={{ minWidth: 248 }}>
+                {CRON_PRESETS.map((preset) => (
+                  <Button
+                    key={preset.value}
+                    type="text"
+                    block
+                    onClick={() => applyPreset(preset.value)}
+                    style={{ display: "flex", justifyContent: "space-between", height: 32 }}
+                  >
+                    <span>{t(preset.labelKey)}</span>
+                    <Typography.Text code>{preset.value}</Typography.Text>
+                  </Button>
+                ))}
+                <div style={{ borderTop: "1px solid rgba(128,128,128,0.25)", marginTop: 6, paddingTop: 6 }}>
+                  <Button
+                    icon={<Pencil size={14} />}
+                    onClick={() => {
+                      setPickerOpen(false);
+                      setCustomOpen(true);
+                    }}
+                    type="link"
+                    block
+                  >
+                    {t("system.tools.cronCustom")}
+                  </Button>
+                </div>
               </div>
-            </div>
-          }
-          open={pickerOpen}
-          onOpenChange={setPickerOpen}
-          placement="bottomRight"
-          title={t("system.tools.cronPresets")}
-          trigger="click"
-        >
-          <Button
-            aria-label={t("system.tools.cronHelper")}
-            icon={<CalendarClock size={15} />}
-            size="small"
-            title={t("system.tools.cronHelper")}
-            type="text"
-          />
-        </Popover>
-      </div>
+            }
+            open={pickerOpen}
+            onOpenChange={setPickerOpen}
+            placement="bottomRight"
+            title={t("system.tools.cronPresets")}
+            trigger="click"
+          >
+            <Tooltip title={t("system.tools.cronHelper")}>
+              <button
+                aria-label={t("system.tools.cronHelper")}
+                className="config-affix-icon-button"
+                type="button"
+              >
+                <CalendarClock size={16} />
+              </button>
+            </Tooltip>
+          </Popover>
+        }
+        onChange={(event) => onChange?.(event.target.value)}
+      />
       <CronBuilderModal
         onClose={() => setCustomOpen(false)}
         onConfirm={(expression) => {

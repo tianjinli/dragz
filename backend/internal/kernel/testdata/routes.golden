@@ -206,4 +206,7 @@ DELETE|/api/tenant/invites/:id|system:member:invite|system:member:invite|protect
 PUT|/api/platform/tenants/:id|platform|platform|protected
 # 2026-12-04: 新增登录可读的 GET /api/system/configs/public（无权限码，UI 配置 store 专用）
 GET|/api/system/configs/public|-|-|protected
+# 2026-12-05: 邮件配置测试发送 + 运维审计邮件日志（日志页按钮挂在 system_mail_log）
+POST|/api/system/mail/test|system:config:update|system:config:update|protected
+GET|/api/system/mail-logs|system:mail-log:query|-|protected
 GET|/api/example/ping|example:ping|-|protected

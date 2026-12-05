@@ -129,9 +129,18 @@ func (r *AuthRepository) DashboardAccess(ctx context.Context) (DashboardAccess, 
 	return result, nil
 }
 
+// dashboardMemberTotalSQL counts the rows the member list shows for one tenant.
+// The workbench card is "member total", so it must agree with the member list
+// for every caller: disabled memberships are part of the list, and a super
+// administrator sees the current tenant's total rather than a platform sum.
+const dashboardMemberTotalSQL = `SELECT COUNT(*) FROM sys_tenant_member m
+INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
+WHERE m.tenant_id = $1`
+
 // Dashboard loads the summary counters and a fixed seven-day login trend. Days without logins are filled with zero so the chart never has gaps.
-// User and session counters are scoped to tenantID; super admins pass allTenants
-// to keep the platform-wide view (a NULL tenant in the summary query).
+// Session and global-table counters follow tenantID; super admins pass allTenants
+// to keep the platform-wide view. The member total is always the current tenant's
+// member list total.
 func (r *AuthRepository) Dashboard(ctx context.Context, userID uint64, tenantID uint64, allTenants bool) (DashboardSummary, []DashboardTrend, error) {
 	var scope sql.NullInt64
 	if !allTenants {
@@ -151,6 +160,17 @@ func (r *AuthRepository) Dashboard(ctx context.Context, userID uint64, tenantID 
 		UnreadNotifications: row.UnreadNotifications, UnreadMessages: row.UnreadNotices + row.UnreadNotifications,
 		TodayLogins: row.TodayLogins, TodayFailures: row.TodayFailures,
 	}
+	// The workbench card is "member total" and links to the member list, so it
+	// always reports that list's total for the current tenant. The summary SQL
+	// counts global accounts for super admins, so override it here; tenantID 0
+	// means the caller has no tenant and therefore no member list.
+	members := int64(0)
+	if tenantID != 0 {
+		if err := DBTX(ctx, r.db).QueryRowContext(ctx, dashboardMemberTotalSQL, tenantID).Scan(&members); err != nil {
+			return DashboardSummary{}, nil, fmt.Errorf("dashboard member total: %w", err)
+		}
+	}
+	summary.Users = members
 	today := time.Now()
 	trendMap := make(map[string]*DashboardTrend, 7)
 	trends := make([]DashboardTrend, 7)

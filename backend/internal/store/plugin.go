@@ -309,13 +309,13 @@ END $$`,
 	BEGIN
 	  IF NOT EXISTS (
 	    SELECT 1 FROM sys_config
-	    WHERE tenant_id = 0 AND config_key = 'migration.039.admin_without_department'
+	    WHERE config_key = 'migration.039.admin_without_department'
 	  ) THEN
 	    UPDATE sys_tenant_member SET department_id = NULL, updated_at = NOW()
 	    WHERE department_id IS NOT NULL
 	      AND user_id IN (SELECT id FROM sys_user WHERE username = 'admin');
-	    INSERT INTO sys_config (tenant_id, config_group, config_key, name, config_value, is_readonly)
-	    VALUES (0, 'internal', 'migration.039.admin_without_department', 'Admin department migration', 'done', TRUE);
+	    INSERT INTO sys_config (config_group, config_key, name, config_value, is_readonly)
+	    VALUES ('internal', 'migration.039.admin_without_department', 'Admin department migration', 'done', TRUE);
 	  END IF;
 	END $$`,
 	// Business keys are unique among LIVE rows only (see schema/tables.sql).
@@ -551,25 +551,30 @@ WHERE NOT EXISTS (
   (config_group, config_key, name, value_type, config_value, default_value, remark)
 SELECT v.grp, v.cfg_key, v.cfg_name, 'string', v.cfg_value, v.cfg_value, v.remark
 FROM (VALUES
-  ('basic', 'system.companyName', 'config.label.system_companyName', '', 'config.desc.system_companyName'),
-  ('basic', 'system.companySiteLink', 'config.label.system_companySiteLink', '', 'config.desc.system_companySiteLink'),
-  ('basic', 'system.copyright', 'config.label.system_copyright', '', 'config.desc.system_copyright'),
-  ('basic', 'system.icp', 'config.label.system_icp', '', 'config.desc.system_icp'),
-  ('basic', 'system.icpLink', 'config.label.system_icpLink', '', 'config.desc.system_icpLink')
+  ('basic', 'system.companyName', 'config.label.system_companyName', '', ''),
+  ('basic', 'system.companySiteLink', 'config.label.system_companySiteLink', '', ''),
+  ('basic', 'system.copyright', 'config.label.system_copyright', '', ''),
+  ('basic', 'system.icp', 'config.label.system_icp', '', ''),
+  ('basic', 'system.icpLink', 'config.label.system_icpLink', '', '')
 ) AS v(grp, cfg_key, cfg_name, cfg_value, remark)
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_config WHERE config_key = v.cfg_key
 )`,
+	// The self-explanatory footer fields lost their help text; clear the
+	// stored message IDs so older databases do not leak them through the API.
+	`UPDATE sys_config SET remark = ''
+WHERE config_key IN ('system.companyName', 'system.companySiteLink', 'system.copyright', 'system.icp', 'system.icpLink')
+  AND remark IN ('config.desc.system_companyName', 'config.desc.system_companySiteLink', 'config.desc.system_copyright', 'config.desc.system_icp', 'config.desc.system_icpLink')`,
 	// Captcha style as a numeric enum: 0 = off, 1/2/3 = slide/click/rotate.
 	// Bootstrap runs on every start, migrations only on an empty volume, so an
 	// existing database needs this statement to get the config row at all.
 	`INSERT INTO sys_config
-  (tenant_id, config_group, config_key, name, value_type, config_value, default_value, remark)
+  (config_group, config_key, name, value_type, config_value, default_value, remark)
 SELECT
-  0, 'security', 'security.captcha.type', 'config.label.security_captcha_type', 'number',
+  'security', 'security.captcha.type', 'config.label.security_captcha_type', 'number',
   '0', '0', 'config.desc.security_captcha_type'
 WHERE NOT EXISTS (
-  SELECT 1 FROM sys_config WHERE tenant_id = 0 AND config_key = 'security.captcha.type'
+  SELECT 1 FROM sys_config WHERE config_key = 'security.captcha.type'
 )`,
 	// Scheduled notice delivery: push when publish_at becomes due.
 	// Historical already-visible rows are marked notified by the dispatcher
@@ -823,22 +828,6 @@ BEGIN
   RETURN NEW;
 END;
 $$`,
-	`CREATE OR REPLACE FUNCTION app_fill_config_tenant_id()
-RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE
-  current_tenant BIGINT;
-BEGIN
-  IF NEW.tenant_id IS NULL THEN
-    current_tenant := app_current_tenant_id();
-    IF current_tenant IS NULL THEN
-      NEW.tenant_id := 0;
-    ELSE
-      NEW.tenant_id := current_tenant;
-    END IF;
-  END IF;
-  RETURN NEW;
-END;
-$$`,
 	`CREATE TABLE IF NOT EXISTS sys_tenant (
   id BIGSERIAL,
   code VARCHAR(64) NOT NULL,
@@ -975,7 +964,6 @@ $$`,
 	`ALTER TABLE sys_notice_read ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
 	`ALTER TABLE sys_notification ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
 	`ALTER TABLE sys_operation_log ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
-	`ALTER TABLE sys_config ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 0`,
 	`DO $$
 DECLARE
   target text;
@@ -992,9 +980,56 @@ BEGIN
   END LOOP;
 END
 $$`,
-	`ALTER TABLE sys_config DROP CONSTRAINT IF EXISTS uk_config_key`,
-	`DROP INDEX IF EXISTS uk_config_key`,
-	`ALTER TABLE sys_config ADD CONSTRAINT uk_config_key UNIQUE (tenant_id, config_key)`,
+	// sys_config is platform-global (migrations/074). Drop the old mixed
+	// tenant_id column/RLS if an upgraded database still carries them, then
+	// keep a single unique key on config_key.
+	`DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'sys_config'
+      AND column_name = 'tenant_id'
+  ) THEN
+    DELETE FROM sys_config WHERE tenant_id <> 0;
+    DROP TRIGGER IF EXISTS trg_fill_tenant_id ON sys_config;
+    DROP TRIGGER IF EXISTS trg_fill_config_tenant_id ON sys_config;
+    DROP POLICY IF EXISTS tenant_isolation ON sys_config;
+    ALTER TABLE sys_config NO FORCE ROW LEVEL SECURITY;
+    ALTER TABLE sys_config DISABLE ROW LEVEL SECURITY;
+    ALTER TABLE sys_config DROP CONSTRAINT IF EXISTS uk_config_key;
+    DROP INDEX IF EXISTS uk_config_key;
+    ALTER TABLE sys_config DROP CONSTRAINT IF EXISTS uk_sys_config_key;
+    DROP INDEX IF EXISTS uk_sys_config_key;
+    ALTER TABLE sys_config DROP COLUMN tenant_id;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'uk_sys_config_key'
+      AND conrelid = 'sys_config'::regclass
+  ) THEN
+    ALTER TABLE sys_config DROP CONSTRAINT IF EXISTS uk_config_key;
+    DROP INDEX IF EXISTS uk_config_key;
+    ALTER TABLE sys_config ADD CONSTRAINT uk_sys_config_key UNIQUE (config_key);
+  END IF;
+END $$`,
+	`DROP TRIGGER IF EXISTS trg_fill_tenant_id ON sys_config`,
+	`DROP TRIGGER IF EXISTS trg_fill_config_tenant_id ON sys_config`,
+	`DROP FUNCTION IF EXISTS app_fill_config_tenant_id()`,
+	// Tenant overrides of platform keys (migrations/074). Empty until a key
+	// is allowlisted for tenant writes.
+	`CREATE TABLE IF NOT EXISTS sys_tenant_config (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id BIGINT NOT NULL,
+  config_group VARCHAR(64) NOT NULL,
+  config_key VARCHAR(128) NOT NULL,
+  config_value TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_by BIGINT NOT NULL DEFAULT 0,
+  CONSTRAINT uk_tenant_config_key UNIQUE (tenant_id, config_key)
+)`,
+	`CREATE INDEX IF NOT EXISTS idx_tenant_config_tenant ON sys_tenant_config (tenant_id)`,
+	`ALTER TABLE sys_config_log ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 0`,
 	`ALTER TABLE sys_tenant DROP CONSTRAINT IF EXISTS uk_tenant_code`,
 	`DROP INDEX IF EXISTS uk_tenant_code`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_tenant_code ON sys_tenant (code) WHERE deleted_at IS NULL`,
@@ -1167,6 +1202,36 @@ WHERE m.is_tenant_admin = TRUE
     WHERE ur.user_id = m.user_id
       AND ur.role_id = r.id
   )`,
+	// Outbound mail audit trail (migrations/073). Created here as well because
+	// migrations only run against an empty volume: an existing database would
+	// otherwise get the 邮件日志 menu with no table behind it.
+	//
+	// No app_fill_tenant_id trigger on purpose. tenant_id is always written
+	// explicitly (0 = the settings-page test mail, which is platform-global),
+	// and the trigger refuses 0 whenever the session has no tenant set — a
+	// platform send would then fail instead of recording the row.
+	`CREATE TABLE IF NOT EXISTS sys_mail_log (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id BIGINT NOT NULL DEFAULT 0,
+  source VARCHAR(32) NOT NULL DEFAULT '',
+  recipient VARCHAR(255) NOT NULL DEFAULT '',
+  subject VARCHAR(255) NOT NULL DEFAULT '',
+  content TEXT NOT NULL DEFAULT '',
+  status VARCHAR(16) NOT NULL DEFAULT 'sent',
+  error VARCHAR(1000) NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+)`,
+	`ALTER TABLE sys_mail_log ADD COLUMN IF NOT EXISTS content TEXT NOT NULL DEFAULT ''`,
+	`CREATE INDEX IF NOT EXISTS idx_mail_log_tenant_created
+  ON sys_mail_log (tenant_id, created_at DESC, id DESC)`,
+	`CREATE INDEX IF NOT EXISTS idx_mail_log_created
+  ON sys_mail_log (created_at DESC, id DESC)`,
+	`ALTER TABLE sys_mail_log ENABLE ROW LEVEL SECURITY`,
+	`ALTER TABLE sys_mail_log FORCE ROW LEVEL SECURITY`,
+	`DROP POLICY IF EXISTS tenant_isolation ON sys_mail_log`,
+	`CREATE POLICY tenant_isolation ON sys_mail_log
+  USING (app_rls_bypass() OR tenant_id = app_current_tenant_id())
+  WITH CHECK (app_rls_bypass() OR tenant_id = app_current_tenant_id())`,
 	// System-level mail service (SMTP engine in platform/mailer). tenant_id 0
 	// keeps the rows platform-global; the password is SecretBox-encrypted by
 	// the config update handler like every other is_secret value.
@@ -1174,19 +1239,21 @@ WHERE m.is_tenant_admin = TRUE
   (config_group, config_key, name, value_type, config_value, default_value, is_secret, remark)
 SELECT v.g, v.k, v.n, v.t, v.cv, v.dv, v.sec, v.rm
 FROM (VALUES
-  ('mail', 'mail.smtp.enabled',    'config.label.mail_smtp_enabled',    'boolean', 'false', 'false', FALSE, 'config.desc.mail_smtp_enabled'),
   ('mail', 'mail.smtp.host',       'config.label.mail_smtp_host',       'string',  '',      '',      FALSE, 'config.desc.mail_smtp_host'),
   ('mail', 'mail.smtp.port',       'config.label.mail_smtp_port',       'number',  '465',   '465',   FALSE, 'config.desc.mail_smtp_port'),
   ('mail', 'mail.smtp.encryption', 'config.label.mail_smtp_encryption', 'string',  'tls',   'tls',   FALSE, 'config.desc.mail_smtp_encryption'),
   ('mail', 'mail.smtp.username',   'config.label.mail_smtp_username',   'string',  '',      '',      FALSE, 'config.desc.mail_smtp_username'),
   ('mail', 'mail.smtp.password',   'config.label.mail_smtp_password',   'string',  '',      '',      TRUE,  'config.desc.mail_smtp_password'),
-  ('mail', 'mail.smtp.from',       'config.label.mail_smtp_from',       'string',  '',      '',      FALSE, 'config.desc.mail_smtp_from'),
-  ('mail', 'mail.smtp.fromName',   'config.label.mail_smtp_fromName',   'string',  '',      '',      FALSE, 'config.desc.mail_smtp_fromName'),
+  ('mail', 'mail.smtp.testTo',     'config.label.mail_smtp_testTo',     'string',  '',      '',      FALSE, 'config.desc.mail_smtp_testTo'),
   ('mail', 'mail.invite.baseUrl',  'config.label.mail_invite_baseUrl',  'string',  '',      '',      FALSE, 'config.desc.mail_invite_baseUrl')
 ) AS v(g, k, n, t, cv, dv, sec, rm)
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_config c WHERE c.config_key = v.k
 )`,
+	// Mail is enabled by a complete host + SMTP account, and the sender is
+	// derived from that account. The old on/off switch and hand-entered sender
+	// fields have no consumer left, so retire them on every boot.
+	`DELETE FROM sys_config WHERE config_key IN ('mail.smtp.enabled', 'mail.smtp.from', 'mail.smtp.fromName')`,
 	// The FK needs a unique key on the parent pair. Creating it here also
 	// repairs a database that predates 016 on the upgrade path.
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_department_tenant_id ON sys_department (tenant_id, id)`,
@@ -1273,7 +1340,7 @@ BEGIN
     'sys_operation_log',
     'sys_tenant_member', 'sys_tenant_subscription', 'sys_usage_counter',
     'sys_tenant_quota', 'sys_outbox', 'sys_tenant_impersonation',
-    'sys_tenant_invite'
+    'sys_tenant_invite', 'sys_tenant_config'
   ]
   LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS trg_fill_tenant_id ON %I', target);
@@ -1291,13 +1358,12 @@ BEGIN
   END LOOP;
 END
 $$`,
+	// sys_config is platform-global: no fill trigger and no RLS.
 	`DROP TRIGGER IF EXISTS trg_fill_tenant_id ON sys_config`,
 	`DROP TRIGGER IF EXISTS trg_fill_config_tenant_id ON sys_config`,
-	`CREATE TRIGGER trg_fill_config_tenant_id BEFORE INSERT ON sys_config FOR EACH ROW EXECUTE FUNCTION app_fill_config_tenant_id()`,
-	`ALTER TABLE sys_config ENABLE ROW LEVEL SECURITY`,
-	`ALTER TABLE sys_config FORCE ROW LEVEL SECURITY`,
 	`DROP POLICY IF EXISTS tenant_isolation ON sys_config`,
-	`CREATE POLICY tenant_isolation ON sys_config USING (app_rls_bypass() OR tenant_id = 0 OR tenant_id = app_current_tenant_id()) WITH CHECK (app_rls_bypass() OR tenant_id = 0 OR tenant_id = app_current_tenant_id())`,
+	`ALTER TABLE sys_config NO FORCE ROW LEVEL SECURITY`,
+	`ALTER TABLE sys_config DISABLE ROW LEVEL SECURITY`,
 	`ALTER TABLE sys_tenant ENABLE ROW LEVEL SECURITY`,
 	`ALTER TABLE sys_tenant FORCE ROW LEVEL SECURITY`,
 	`DROP POLICY IF EXISTS tenant_isolation ON sys_tenant`,
@@ -1404,6 +1470,38 @@ WHERE code = 'system_invite'
 SELECT 1, 1, id FROM sys_menu
 WHERE code = 'system_invite' AND deleted_at IS NULL
 ON CONFLICT DO NOTHING`,
+	// 邮件日志 sits directly under 邀请记录 (50). The three existing operations
+	// pages shift down by one so the order stays 邀请记录 → 邮件日志 → 在线用户.
+	`INSERT INTO sys_menu
+  (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, plugin_id)
+SELECT p.id, 'page', '邮件日志', 'system_mail_log', 'SystemMailLog',
+       '/operations/mail-logs', '/system/mail-log/index', '', 'lucide:mail-check', 51, 1, ''
+FROM sys_menu p
+WHERE p.code = 'operations' AND p.deleted_at IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM sys_menu WHERE code = 'system_mail_log' AND deleted_at IS NULL
+  )`,
+	`UPDATE sys_menu
+SET parent_id = (SELECT id FROM sys_menu WHERE code = 'operations' AND deleted_at IS NULL LIMIT 1),
+    route_path = '/operations/mail-logs',
+    component = '/system/mail-log/index',
+    sort = 51,
+    updated_at = NOW()
+WHERE code = 'system_mail_log'
+  AND deleted_at IS NULL
+  AND EXISTS (SELECT 1 FROM sys_menu WHERE code = 'operations' AND deleted_at IS NULL)
+  AND (
+    parent_id IS DISTINCT FROM (
+      SELECT id FROM sys_menu WHERE code = 'operations' AND deleted_at IS NULL LIMIT 1
+    )
+    OR route_path IS DISTINCT FROM '/operations/mail-logs'
+    OR component IS DISTINCT FROM '/system/mail-log/index'
+    OR sort IS DISTINCT FROM 51
+  )`,
+	`INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
+SELECT 1, 1, id FROM sys_menu
+WHERE code = 'system_mail_log' AND deleted_at IS NULL
+ON CONFLICT DO NOTHING`,
 	// The merged 系统管理 directory lands on its first page: 成员管理 (sort 21)
 	// now sits ahead of 部门管理 (22).
 	`UPDATE sys_menu
@@ -1418,7 +1516,8 @@ FROM (VALUES
   ('menu.platform_tenants', 'Tenants'),
   ('menu.platform_plans', 'Plans'),
   ('menu.system_member', 'Members'),
-  ('menu.system_invite', 'Invite Records')
+  ('menu.system_invite', 'Invite Records'),
+  ('menu.system_mail_log', 'Mail Logs')
 ) AS v(code, value)
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_translation t
@@ -2070,23 +2169,23 @@ DELETE FROM sys_role_menu
 WHERE menu_id IN (SELECT id FROM moved)
   AND role_id NOT IN (SELECT id FROM sys_role WHERE code = 'super_admin' AND deleted_at IS NULL)`,
 	`UPDATE sys_menu m
-SET parent_id = p.id, route_path = '/operations/online-users', sort = 51, updated_at = NOW()
+SET parent_id = p.id, route_path = '/operations/online-users', sort = 52, updated_at = NOW()
 FROM sys_menu p
 WHERE m.code = 'system_online' AND m.deleted_at IS NULL
   AND p.code = 'operations' AND p.deleted_at IS NULL
-  AND (m.parent_id <> p.id OR m.route_path <> '/operations/online-users' OR m.sort <> 51)`,
+  AND (m.parent_id <> p.id OR m.route_path <> '/operations/online-users' OR m.sort <> 52)`,
 	`UPDATE sys_menu m
-SET parent_id = p.id, route_path = '/operations/login-logs', sort = 52, updated_at = NOW()
+SET parent_id = p.id, route_path = '/operations/login-logs', sort = 53, updated_at = NOW()
 FROM sys_menu p
 WHERE m.code = 'system_login_log' AND m.deleted_at IS NULL
   AND p.code = 'operations' AND p.deleted_at IS NULL
-  AND (m.parent_id <> p.id OR m.route_path <> '/operations/login-logs' OR m.sort <> 52)`,
+  AND (m.parent_id <> p.id OR m.route_path <> '/operations/login-logs' OR m.sort <> 53)`,
 	`UPDATE sys_menu m
-SET parent_id = p.id, route_path = '/operations/operation-logs', sort = 53, updated_at = NOW()
+SET parent_id = p.id, route_path = '/operations/operation-logs', sort = 54, updated_at = NOW()
 FROM sys_menu p
 WHERE m.code = 'system_operation_log' AND m.deleted_at IS NULL
   AND p.code = 'operations' AND p.deleted_at IS NULL
-  AND (m.parent_id <> p.id OR m.route_path <> '/operations/operation-logs' OR m.sort <> 53)`,
+  AND (m.parent_id <> p.id OR m.route_path <> '/operations/operation-logs' OR m.sort <> 54)`,
 	// 定时任务 and its execution log are platform tools (2026-12-04). The
 	// plan/role cleanup below keeps them out of the tenant sidebar.
 	`UPDATE sys_menu m
@@ -2216,7 +2315,7 @@ WHERE p.code = 'free'
   AND m.code = ANY(ARRAY[
     'dashboard', 'system_member', 'system_invite', 'system_department', 'system_position',
     'system_role', 'system_notice', 'system_file',
-    'system_online', 'system_login_log', 'system_operation_log'
+    'system_online', 'system_mail_log', 'system_login_log', 'system_operation_log'
   ])
 ON CONFLICT (plan_id, menu_id) DO NOTHING`,
 	`INSERT INTO sys_plan_entitlement (plan_id, entitlement_key, entitlement_value)

@@ -329,7 +329,7 @@
       "greetingAfternoon": "下午好，{{name}}",
       "greetingEvening": "晚上好，{{name}}",
       "greetingFallback": "管理员",
-      "userCount": "用户总数",
+      "userCount": "成员总数",
       "onlineSessions": "在线会话",
       "todayLogins": "今日登录",
       "storageUsage": "存储用量",
@@ -641,11 +641,13 @@
         "value": "配置值",
         "tabs": {
           "website": "网站配置",
+          "mail": "邮件配置",
           "storage": "存储配置"
         },
         "groups": {
           "basic": "基础设置",
-          "security": "安全策略"
+          "security": "安全策略",
+          "mail": "邮件服务"
         },
         "units": {
           "times": "次",
@@ -660,6 +662,28 @@
           "click": "点选文字",
           "rotate": "旋转图片"
         },
+        "mailEncryptions": {
+          "tls": "TLS",
+          "starttls": "STARTTLS"
+        },
+        "mailPlaceholders": {
+          "host": "例如 smtp.exmail.qq.com",
+          "port": "465",
+          "username": "例如 noreply@example.com",
+          "password": "留空保持不变",
+          "testTo": "例如 admin@example.com"
+        },
+        "placeholders": {
+          "dateTimeFormat": "请输入日期时间格式",
+          "copyright": "Copyright © {{year}}",
+          "companyName": "请输入公司名称",
+          "companySiteLink": "请输入公司主页",
+          "icp": "请输入 ICP 备案号",
+          "icpLink": "https://beian.miit.gov.cn"
+        },
+        "mailTestSend": "发送测试邮件",
+        "mailTestSent": "测试邮件已发送",
+        "mailPasswordHint": "SMTP 密码不是邮箱登录密码；腾讯企业邮箱请填写客户端专用密码。",
         "dateTimeFormatPresets": "常用格式"
       },
       "authProvider": {
@@ -1036,10 +1060,28 @@
       "delivery.pending": "发送中",
       "delivery.sent": "已发送",
       "delivery.failed": "发送失败",
-      "delivery.skipped": "未启用邮件",
+      "delivery.skipped": "未发送",
       "revoke": "撤销邀请",
       "revoked": "邀请已撤销",
       "revokeConfirmTitle": "撤销对「{{email}}」的邀请"
+    },
+    "mailLog": {
+      "title": "邮件日志",
+      "keywordPlaceholder": "收件人或主题",
+      "recipient": "收件人",
+      "subject": "主题",
+      "content": "内容",
+      "source": "来源",
+      "error": "错误信息",
+      "sources": {
+        "invite": "邀请邮件",
+        "test": "测试邮件"
+      },
+      "statuses": {
+        "sent": "已发送",
+        "failed": "发送失败",
+        "skipped": "未发送"
+      }
     }
   },
   "platform": {

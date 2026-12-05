@@ -325,10 +325,9 @@ export function HeaderWidgets({
           >
             <Avatar
               className={`notification-item-avatar is-${isNotification ? 'notification' : 'announcement'}`}
+              icon={<DefaultAvatar name={publisherName} />}
               src={item.publisherAvatar || undefined}
-            >
-              <DefaultAvatar name={publisherName} />
-            </Avatar>
+            />
             <div className="notification-item-body">
               <div className="notification-item-row notification-item-publisher-row">
                 <span className="notification-item-publisher" title={publisherName}>

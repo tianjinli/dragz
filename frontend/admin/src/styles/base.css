@@ -742,6 +742,10 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
   gap: 8px;
   min-width: 0;
 }
+/* A field that owns the whole grid row (e.g. mail encryption). */
+.config-form-field--wide {
+  grid-column: 1 / -1;
+}
 .config-form-label-wrap {
   display: flex;
   align-items: center;
@@ -769,16 +773,32 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
   flex: 1 1 auto;
   min-width: 0;
 }
-.config-form-input-with-addon {
-  display: flex;
+.config-affix-icon-button {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
   align-items: center;
-  gap: 4px;
-  min-width: 0;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-secondary, #8c8c8c);
+  cursor: pointer;
+  line-height: 1;
 }
-.config-form-input-with-addon .ant-input-affix-wrapper,
-.config-form-input-with-addon .ant-input {
-  flex: 1 1 auto;
-  min-width: 0;
+.config-affix-icon-button:not(:disabled):hover,
+.config-affix-icon-button:not(:disabled):focus-visible {
+  color: var(--text);
+}
+.config-affix-icon-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.ant-input-affix-wrapper:has(.config-affix-icon-button):hover {
+  border-color: var(--border) !important;
 }
 .config-form-segmented.ant-segmented {
   align-self: start;

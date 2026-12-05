@@ -29,6 +29,7 @@ func tenantAdminPageCodes() []string {
 		"system_notice",
 		"system_file",
 		"system_online",
+		"system_mail_log",
 		"system_login_log",
 		"system_operation_log",
 	}

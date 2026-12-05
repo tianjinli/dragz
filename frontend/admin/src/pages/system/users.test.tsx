@@ -252,8 +252,10 @@ describe('UserPage query form', () => {
     render(<UserPage />);
     await waitFor(() => expect(listResourceApi).toHaveBeenCalled());
 
-    expect(screen.getByPlaceholderText('开始日期')).toHaveAttribute('readonly');
-    expect(screen.getByPlaceholderText('结束日期')).toHaveAttribute('readonly');
+    const pickerInputs = screen.getAllByPlaceholderText('创建时间');
+    expect(pickerInputs).toHaveLength(2);
+    expect(pickerInputs[0]).toHaveAttribute('readonly');
+    expect(pickerInputs[1]).toHaveAttribute('readonly');
   });
 
   it('submits the selected disabled status', async () => {

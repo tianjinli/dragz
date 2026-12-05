@@ -193,7 +193,7 @@ func (r *AuthRepository) configIntValue(ctx context.Context, key string) (int, e
 	return parsed, nil
 }
 
-// ConfigValue reads one configuration value in the caller's tenant scope.
+// ConfigValue reads one platform configuration value from sys_config.
 // ErrNotFound means the key is not configured, which callers treat as "use the
 // built-in default" rather than as a failure.
 func (r *AuthRepository) ConfigValue(ctx context.Context, key string) (string, error) {

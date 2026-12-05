@@ -191,28 +191,49 @@ CREATE TABLE sys_dict_item (
   PRIMARY KEY (id)
 );
 
+-- Platform-global config catalogue and values. No tenant_id and no RLS;
+-- per-tenant overrides live in sys_tenant_config.
 CREATE TABLE sys_config (
-  id BIGSERIAL,
-  -- 0 is the platform-global value. A positive id overrides it for that tenant.
-  tenant_id BIGINT NOT NULL DEFAULT 0,
+  id BIGSERIAL PRIMARY KEY,
+
   config_group VARCHAR(64) NOT NULL,
   config_key VARCHAR(128) NOT NULL,
   name VARCHAR(128) NOT NULL,
+
   value_type VARCHAR(32) NOT NULL DEFAULT 'string',
   config_value TEXT NOT NULL,
   default_value TEXT NULL,
-  is_secret BOOLEAN NOT NULL DEFAULT FALSE,
 
+  is_secret BOOLEAN NOT NULL DEFAULT FALSE,
   is_readonly BOOLEAN NOT NULL DEFAULT FALSE,
 
   effect_mode VARCHAR(32) NOT NULL DEFAULT 'immediate',
   remark VARCHAR(500) NOT NULL DEFAULT '',
+
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_by BIGINT NOT NULL DEFAULT 0,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_by BIGINT NOT NULL DEFAULT 0,
-  PRIMARY KEY (id),
-  CONSTRAINT uk_config_key UNIQUE (tenant_id, config_key)
+
+  CONSTRAINT uk_sys_config_key UNIQUE (config_key)
+);
+
+-- Tenant overrides of platform config keys. Catalogue metadata stays on
+-- sys_config; this table only stores the override value. Existing keys are
+-- all platform-owned, so this table starts empty.
+CREATE TABLE sys_tenant_config (
+  id BIGSERIAL PRIMARY KEY,
+
+  tenant_id BIGINT NOT NULL,
+
+  config_group VARCHAR(64) NOT NULL,
+  config_key VARCHAR(128) NOT NULL,
+
+  config_value TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_by BIGINT NOT NULL DEFAULT 0,
+
+  CONSTRAINT uk_tenant_config_key UNIQUE (tenant_id, config_key)
 );
 
 CREATE TABLE sys_auth_provider (
@@ -448,6 +469,8 @@ CREATE TABLE sys_operation_log (
 
 CREATE TABLE sys_config_log (
   id BIGSERIAL,
+  -- 0 = platform sys_config change; positive = tenant override in sys_tenant_config.
+  tenant_id BIGINT NOT NULL DEFAULT 0,
   config_type VARCHAR(32) NOT NULL,
   config_key VARCHAR(128) NOT NULL,
   operator_id BIGINT NOT NULL,
@@ -457,6 +480,30 @@ CREATE TABLE sys_config_log (
   created_by BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (id)
 );
+
+-- One row per outbound message (invitation mail, settings-page test mail).
+-- tenant_id 0 = platform-global test mail; no app_fill_tenant_id trigger
+-- because the writer always supplies the owner explicitly.
+CREATE TABLE sys_mail_log (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id BIGINT NOT NULL DEFAULT 0,
+  -- invite | test
+  source VARCHAR(32) NOT NULL DEFAULT '',
+  recipient VARCHAR(255) NOT NULL DEFAULT '',
+  subject VARCHAR(255) NOT NULL DEFAULT '',
+  -- short plain-text preview of the message body
+  content TEXT NOT NULL DEFAULT '',
+  -- sent | failed | skipped
+  status VARCHAR(16) NOT NULL DEFAULT 'sent',
+  error VARCHAR(1000) NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_mail_log_tenant_created
+  ON sys_mail_log (tenant_id, created_at DESC, id DESC);
+
+CREATE INDEX idx_mail_log_created
+  ON sys_mail_log (created_at DESC, id DESC);
 
 CREATE TABLE sys_scheduled_job (
   id BIGSERIAL,
@@ -548,6 +595,8 @@ CREATE INDEX idx_menu_parent ON sys_menu (parent_id);
 CREATE INDEX idx_role_menu_menu ON sys_role_menu (menu_id);
 
 CREATE INDEX idx_config_group ON sys_config (config_group);
+
+CREATE INDEX idx_tenant_config_tenant ON sys_tenant_config (tenant_id);
 
 CREATE INDEX idx_auth_provider_type ON sys_auth_provider (provider_type);
 

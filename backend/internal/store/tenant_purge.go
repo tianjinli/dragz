@@ -313,6 +313,7 @@ var purgeTenantStatements = []string{
 	`DELETE FROM sys_tenant_subscription WHERE tenant_id = $1`,
 	`DELETE FROM sys_tenant_quota WHERE tenant_id = $1`,
 	`DELETE FROM sys_tenant_domain WHERE tenant_id = $1`,
+	`DELETE FROM sys_tenant_config WHERE tenant_id = $1`,
 }
 
 func purgeTenantData(ctx context.Context, tx *Tx, tenantID uint64) error {

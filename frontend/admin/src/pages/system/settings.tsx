@@ -21,7 +21,7 @@ import {
   message,
 } from "antd";
 import dayjs from "dayjs";
-import { CalendarClock, Check, Eye, Pencil, PlugZap, Plus, Save, Trash2 } from "lucide-react";
+import { CalendarClock, Check, Eye, Pencil, PlugZap, Plus, Save, Send, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import i18n from "@/i18n";
 import {
@@ -32,6 +32,7 @@ import {
   listConfigsApi,
   listDictionaryItemsApi,
   listDictionaryTypesApi,
+  sendTestMailApi,
   testStorageConfigApi,
   updateConfigApi,
   updateDictionaryItemApi,
@@ -56,11 +57,13 @@ import { formatDateTime } from "@/utils/format-time";
 /** Config groups shown under each 配置管理 tab. */
 const CONFIG_TAB_GROUPS = {
   website: ["basic", "security"],
+  mail: ["mail"],
 } as const;
 
 const CONFIG_GROUP_LABELS: Record<string, string> = {
   basic: "system.settings.config.groups.basic",
   security: "system.settings.config.groups.security",
+  mail: "system.settings.config.groups.mail",
 };
 
 /** Unit suffix after numeric inputs, matching the settings form mock. */
@@ -72,8 +75,8 @@ const CONFIG_UNITS: Record<string, string> = {
   "security.inviteTtlHours": "system.settings.config.units.hours",
 };
 
-/** Config keys rendered as a segmented control (value is a numeric enum). */
-const CONFIG_SEGMENTED_OPTIONS: Record<string, { labelKey: string; value: string }[]> = {
+/** Config keys rendered as a read-only Select (fixed enum, no free-text input). */
+const CONFIG_SELECT_OPTIONS: Record<string, { labelKey: string; value: string }[]> = {
   // 0 = off; 1/2/3 = the three captcha styles.
   "security.captcha.type": [
     { labelKey: "system.settings.config.captchaTypes.off", value: "0" },
@@ -81,6 +84,31 @@ const CONFIG_SEGMENTED_OPTIONS: Record<string, { labelKey: string; value: string
     { labelKey: "system.settings.config.captchaTypes.click", value: "2" },
     { labelKey: "system.settings.config.captchaTypes.rotate", value: "3" },
   ],
+};
+
+/** Config keys rendered as a segmented control (value is a fixed enum). */
+const CONFIG_SEGMENTED_OPTIONS: Record<string, { labelKey: string; value: string }[]> = {
+  // Matches platform/mailer: implicit TLS or STARTTLS upgrade. The port is
+  // derived from this choice (465 / 587) when the operator switches.
+  "mail.smtp.encryption": [
+    { labelKey: "system.settings.config.mailEncryptions.tls", value: "tls" },
+    { labelKey: "system.settings.config.mailEncryptions.starttls", value: "starttls" },
+  ],
+};
+
+/** Placeholder examples for fields that need more than "please input". */
+const CONFIG_PLACEHOLDERS: Record<string, string> = {
+  "system.dateTimeFormat": "system.settings.config.placeholders.dateTimeFormat",
+  "system.copyright": "system.settings.config.placeholders.copyright",
+  "system.companyName": "system.settings.config.placeholders.companyName",
+  "system.companySiteLink": "system.settings.config.placeholders.companySiteLink",
+  "system.icp": "system.settings.config.placeholders.icp",
+  "system.icpLink": "system.settings.config.placeholders.icpLink",
+  "mail.smtp.host": "system.settings.config.mailPlaceholders.host",
+  "mail.smtp.port": "system.settings.config.mailPlaceholders.port",
+  "mail.smtp.username": "system.settings.config.mailPlaceholders.username",
+  "mail.smtp.password": "system.settings.config.mailPlaceholders.password",
+  "mail.smtp.testTo": "system.settings.config.mailPlaceholders.testTo",
 };
 
 /** Preferred field order: date-time + copyright, company pair, ICP pair. */
@@ -97,6 +125,12 @@ const CONFIG_KEY_ORDER = [
   "security.login.lockMinutes",
   "security.inviteTtlHours",
   "system.scheduledPurgeDays",
+  "mail.smtp.encryption",
+  "mail.smtp.host",
+  "mail.smtp.port",
+  "mail.smtp.username",
+  "mail.smtp.password",
+  "mail.smtp.testTo",
 ] as const;
 
 /** Preset patterns offered beside the date-time format field. */
@@ -113,7 +147,16 @@ const DATE_TIME_FORMAT_PRESETS = [
 
 /** Config keys retired from the settings form; kept out of the UI even if a
  * legacy row still exists in an older database. */
-const HIDDEN_CONFIG_KEYS = new Set(["security.captcha.enabled", "system.name"]);
+const HIDDEN_CONFIG_KEYS = new Set([
+  "security.captcha.enabled",
+  "system.name",
+  // Mail is enabled by a complete host + SMTP account; the old on/off switch,
+  // invite-link origin and hand-entered sender fields are no longer exposed.
+  "mail.smtp.enabled",
+  "mail.invite.baseUrl",
+  "mail.smtp.from",
+  "mail.smtp.fromName",
+]);
 
 /** Self-explanatory fields whose backend description should not show a help icon. */
 const CONFIG_NO_HELP_KEYS = new Set([
@@ -121,6 +164,21 @@ const CONFIG_NO_HELP_KEYS = new Set([
   "security.login.maxAttempts",
   "security.login.lockMinutes",
   "security.password.minLength",
+  "system.companyName",
+  "system.companySiteLink",
+  "system.copyright",
+  "system.icp",
+  "system.icpLink",
+]);
+
+/** Basic site fields are optional, so they do not carry the required asterisk. */
+const CONFIG_NO_REQUIRED_KEYS = new Set([
+  "system.dateTimeFormat",
+  "system.copyright",
+  "system.companyName",
+  "system.companySiteLink",
+  "system.icp",
+  "system.icpLink",
 ]);
 
 /** ICP filing fields only apply to Chinese deployments / UI locale. */
@@ -928,23 +986,59 @@ export function DictionaryPage() {
 function ConfigField({
   row,
   value,
+  formValues,
   onChange,
+  onChangeKey,
 }: {
   row: ResourceRecord;
   value: string;
+  formValues: Record<string, string>;
   onChange: (next: string) => void;
+  onChangeKey?: (key: string, next: string) => void;
 }) {
   const { t } = useTranslation();
   const [formatPresetsOpen, setFormatPresetsOpen] = useState(false);
+  const [testingMail, setTestingMail] = useState(false);
   const key = String(row.key);
   const label = String(row.name || key);
-  const hint = CONFIG_NO_HELP_KEYS.has(key)
-    ? ""
-    : String(row.remark || row.description || "");
+  // Mail fields are self-explanatory; the password is the one exception —
+  // enterprise mail providers usually require a client-specific password.
+  const hint =
+    key === "mail.smtp.password"
+      ? t("system.settings.config.mailPasswordHint")
+      : key.startsWith("mail.") || CONFIG_NO_HELP_KEYS.has(key)
+        ? ""
+        : String(row.remark || row.description || "");
   const inputId = `config-${key}`;
   const type = configType(row);
   const unit = CONFIG_UNITS[key];
+  const placeholder = CONFIG_PLACEHOLDERS[key];
+  const placeholderValues = { year: new Date().getFullYear() };
+  const maskedSecret = /^\*+$/.test(value);
+  const selectOptions = CONFIG_SELECT_OPTIONS[key];
   const segmentedOptions = CONFIG_SEGMENTED_OPTIONS[key];
+
+  const sendTestMail = async () => {
+    const to = value.trim();
+    if (!to) return;
+    setTestingMail(true);
+    try {
+      await sendTestMailApi({
+        to,
+        host: formValues["mail.smtp.host"] ?? "",
+        port: formValues["mail.smtp.port"] ?? "",
+        encryption: formValues["mail.smtp.encryption"] ?? "",
+        username: formValues["mail.smtp.username"] ?? "",
+        password: formValues["mail.smtp.password"] ?? "",
+      });
+      void message.success(t("system.settings.config.mailTestSent"));
+    } catch {
+      /* interceptor surfaces the localized backend error */
+    } finally {
+      setTestingMail(false);
+    }
+  };
+
   let control: ReactNode;
   if (type === "boolean") {
     control = (
@@ -957,9 +1051,25 @@ function ConfigField({
         onChange={(checked) => onChange(String(checked))}
       />
     );
+  } else if (selectOptions) {
+    // Read-only enum: a plain Select (no showSearch, no mode="tags") so the
+    // value can only be picked from the fixed list, never typed in.
+    control = (
+      <Select
+        aria-label={label}
+        className="full-width"
+        id={inputId}
+        options={selectOptions.map((option) => ({
+          value: option.value,
+          label: t(option.labelKey),
+        }))}
+        value={value || selectOptions[0]?.value}
+        onChange={(next) => onChange(String(next))}
+      />
+    );
   } else if (segmentedOptions) {
-    // Segmented wins over the generic number input: captcha style is stored as
-    // a numeric enum but must be edited as a small, fixed set of choices.
+    // Segmented wins over the generic number input: a fixed enum stored as a
+    // non-numeric value (e.g. SMTP encryption) is edited as a small choice set.
     control = (
       <Segmented
         aria-label={label}
@@ -969,8 +1079,16 @@ function ConfigField({
           value: option.value,
           label: t(option.labelKey),
         }))}
-        value={value || "0"}
-        onChange={(next) => onChange(String(next))}
+        value={value || segmentedOptions[0]?.value}
+        onChange={(next) => {
+          const choice = String(next);
+          onChange(choice);
+          // Encryption and port are one decision: TLS is implicit on 465,
+          // STARTTLS upgrades on 587.
+          if (key === "mail.smtp.encryption") {
+            onChangeKey?.("mail.smtp.port", choice === "starttls" ? "587" : "465");
+          }
+        }}
       />
     );
   } else if (type === "number") {
@@ -979,11 +1097,36 @@ function ConfigField({
         addonAfter={unit ? t(unit) : undefined}
         aria-label={label}
         id={inputId}
-        min={0}
+        max={key === "mail.smtp.port" ? 65535 : undefined}
+        min={key === "mail.smtp.port" ? 1 : 0}
+        placeholder={placeholder ? t(placeholder, placeholderValues) : undefined}
         precision={0}
         style={{ width: "100%" }}
         value={value === "" ? null : Number(value)}
         onChange={(next) => onChange(next == null ? "" : String(next))}
+      />
+    );
+  } else if (key === "mail.smtp.testTo") {
+    control = (
+      <Input
+        aria-label={label}
+        id={inputId}
+        placeholder={placeholder ? t(placeholder, placeholderValues) : undefined}
+        suffix={
+          <Tooltip title={t("system.settings.config.mailTestSend")}>
+            <button
+              aria-label={t("system.settings.config.mailTestSend")}
+              className="config-affix-icon-button"
+              disabled={!value.trim() || testingMail}
+              type="button"
+              onClick={() => void sendTestMail()}
+            >
+              {testingMail ? <Spin size="small" /> : <Send size={16} />}
+            </button>
+          </Tooltip>
+        }
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
       />
     );
   } else if (isSecretConfig(row)) {
@@ -991,72 +1134,85 @@ function ConfigField({
       <Input.Password
         aria-label={label}
         id={inputId}
-        placeholder={t("system.settings.common.keepUnchanged")}
+        placeholder={placeholder ? t(placeholder, placeholderValues) : t("system.settings.common.keepUnchanged")}
         value={value}
-        visibilityToggle
+        visibilityToggle={value !== "" && !maskedSecret}
+        onClick={() => {
+          // A masked placeholder is not a real value; clear it on first click
+          // so typing replaces it instead of appending to the asterisks.
+          if (maskedSecret) onChange("");
+        }}
         onChange={(event) => onChange(event.target.value)}
       />
     );
   } else if (key === "system.dateTimeFormat") {
     const sample = dayjs();
     control = (
-      <div className="config-form-input-with-addon">
-        <Input
-          aria-label={label}
-          id={inputId}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-        />
-        <Popover
-          content={
-            <div className="config-format-presets">
-              {DATE_TIME_FORMAT_PRESETS.map((preset) => (
-                <Button
-                  key={preset}
-                  block
-                  type="text"
-                  className="config-format-preset"
-                  onClick={() => {
-                    onChange(preset);
-                    setFormatPresetsOpen(false);
-                  }}
-                >
-                  <Typography.Text code>{preset}</Typography.Text>
-                  <span className="config-format-preset-sample">{sample.format(preset)}</span>
-                </Button>
-              ))}
-            </div>
-          }
-          open={formatPresetsOpen}
-          onOpenChange={setFormatPresetsOpen}
-          placement="bottomRight"
-          title={t("system.settings.config.dateTimeFormatPresets")}
-          trigger="click"
-        >
-          <Button
-            aria-label={t("system.settings.config.dateTimeFormatPresets")}
-            icon={<CalendarClock size={15} />}
-            type="text"
-          />
-        </Popover>
-      </div>
+      <Input
+        aria-label={label}
+        id={inputId}
+        placeholder={placeholder ? t(placeholder, placeholderValues) : undefined}
+        suffix={
+          <Popover
+            content={
+              <div className="config-format-presets">
+                {DATE_TIME_FORMAT_PRESETS.map((preset) => (
+                  <Button
+                    key={preset}
+                    block
+                    type="text"
+                    className="config-format-preset"
+                    onClick={() => {
+                      onChange(preset);
+                      setFormatPresetsOpen(false);
+                    }}
+                  >
+                    <Typography.Text code>{preset}</Typography.Text>
+                    <span className="config-format-preset-sample">{sample.format(preset)}</span>
+                  </Button>
+                ))}
+              </div>
+            }
+            open={formatPresetsOpen}
+            onOpenChange={setFormatPresetsOpen}
+            placement="bottomRight"
+            title={t("system.settings.config.dateTimeFormatPresets")}
+            trigger="click"
+          >
+            <button
+              aria-label={t("system.settings.config.dateTimeFormatPresets")}
+              className="config-affix-icon-button"
+              type="button"
+            >
+              <CalendarClock size={16} />
+            </button>
+          </Popover>
+        }
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
     );
   } else {
     control = (
       <Input
         aria-label={label}
         id={inputId}
+        placeholder={placeholder ? t(placeholder, placeholderValues) : undefined}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
     );
   }
   return (
-    <div className="config-form-field">
+    <div
+      className={`config-form-field${key === "mail.smtp.encryption" ? " config-form-field--wide" : ""}`}
+    >
       <div className="config-form-label-wrap">
         <span className="form-label-with-hint">
           <label className="config-form-label" htmlFor={inputId}>
-            {type !== "boolean" ? (
+            {type !== "boolean" &&
+            key !== "mail.smtp.testTo" &&
+            !CONFIG_NO_REQUIRED_KEYS.has(key) ? (
               <span aria-hidden className="config-form-required">*</span>
             ) : null}
             {label}
@@ -1164,8 +1320,12 @@ function ConfigFormPanel({
                         onChange={(next) =>
                           setValues((current) => ({ ...current, [key]: next }))
                         }
+                        onChangeKey={(otherKey, next) =>
+                          setValues((current) => ({ ...current, [otherKey]: next }))
+                        }
                         row={row}
                         value={values[key] ?? ""}
+                        formValues={values}
                       />
                     );
                   })}
@@ -1181,16 +1341,17 @@ function ConfigFormPanel({
 
 export function ConfigPage() {
   const { t } = useTranslation();
-  const [activeTab, setActiveTab] = useState<"website" | "storage">("website");
+  const [activeTab, setActiveTab] = useState<"website" | "mail" | "storage">("website");
   // Group switch sits flush atop the settings card.
   const groupTabs = (
     <Tabs
       activeKey={activeTab}
       items={[
         { key: "website", label: t("system.settings.config.tabs.website") },
+        { key: "mail", label: t("system.settings.config.tabs.mail") },
         { key: "storage", label: t("system.settings.config.tabs.storage") },
       ]}
-      onChange={(key) => setActiveTab(key as "website" | "storage")}
+      onChange={(key) => setActiveTab(key as "website" | "mail" | "storage")}
       size="small"
       tabBarStyle={{ marginBottom: 0 }}
     />
@@ -1199,6 +1360,9 @@ export function ConfigPage() {
     <Page title={t("system.settings.config.title")}>
       {activeTab === "website" ? (
         <ConfigFormPanel groups={CONFIG_TAB_GROUPS.website} headerTabs={groupTabs} />
+      ) : null}
+      {activeTab === "mail" ? (
+        <ConfigFormPanel groups={CONFIG_TAB_GROUPS.mail} headerTabs={groupTabs} />
       ) : null}
       {activeTab === "storage" ? <StorageConfigPage headerTabs={groupTabs} /> : null}
     </Page>

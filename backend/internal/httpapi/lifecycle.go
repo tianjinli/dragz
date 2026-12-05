@@ -429,8 +429,34 @@ func createInviteHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		w.WriteHeader(http.StatusCreated)
 		ok(w, r, createInviteResponse{Invite: invite, Token: token})
-		deliverInvite(ctx, r.Context(), invite, token, userID, false)
+		deliverInvite(ctx, r, invite, token, userID, false)
 	}
+}
+
+// requestOrigin returns the browser-facing origin for links in outbound mail.
+// The Origin header is the admin UI's own origin (the API may sit behind a
+// different host/port in development); Host + X-Forwarded-* is the fallback
+// for non-browser callers.
+func requestOrigin(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	origin := strings.TrimRight(strings.TrimSpace(r.Header.Get("Origin")), "/")
+	if strings.HasPrefix(origin, "http://") || strings.HasPrefix(origin, "https://") {
+		return origin
+	}
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	host := strings.TrimSpace(r.Host)
+	if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); forwarded != "" {
+		host = strings.TrimSpace(strings.Split(forwarded, ",")[0])
+	}
+	if host == "" {
+		return ""
+	}
+	return scheme + "://" + host
 }
 
 // deliverInvite fans out best-effort mail and in-app notification after the
@@ -438,8 +464,15 @@ func createInviteHandler(ctx *app.Context) http.HandlerFunc {
 // still has the one-time copy link from the create response. wait=true sends
 // inline so a caller that must report the outcome gets sent/failed/skipped
 // instead of the in-flight "pending" status.
-func deliverInvite(ctx *app.Context, reqCtx context.Context, invite store.Invite, token string, inviterID uint64, wait bool) string {
+func deliverInvite(ctx *app.Context, r *http.Request, invite store.Invite, token string, inviterID uint64, wait bool) string {
+	reqCtx := r.Context()
+	// mail.invite.baseUrl is optional. Without it, build the link from the
+	// caller's browser origin so invitations still go out on a deployment
+	// that never configured a dedicated public origin.
 	baseURL := ctx.MailInviteBaseURL(reqCtx)
+	if baseURL == "" {
+		baseURL = requestOrigin(r)
+	}
 	link := "/auth/invite/" + token
 	if baseURL != "" {
 		link = inviteLinkURL(baseURL, token)
@@ -509,12 +542,13 @@ func sendInviteEmail(ctx *app.Context, baseURL, token string, inviteID, inviterI
 		_ = ctx.Tenants.MarkInviteDelivery(bgCtx, inviteID, store.InviteMailSkipped, "")
 		return store.InviteMailSkipped
 	}
-	inviter := ""
+	inviter, inviterEmail := "", ""
 	if user, err := ctx.Auth.FindUserByID(bgCtx, inviterID); err == nil {
 		inviter = user.DisplayName
 		if strings.TrimSpace(inviter) == "" {
 			inviter = user.Username
 		}
+		inviterEmail = strings.TrimSpace(user.Email)
 	}
 
 	subject := fmt.Sprintf("邀请加入 %s", full.TenantName)
@@ -531,7 +565,7 @@ func sendInviteEmail(ctx *app.Context, baseURL, token string, inviteID, inviterI
 		inviterOrFallback(inviter), full.TenantName, inviteLinkURL(baseURL, token),
 		full.ExpiresAt.Format("2006-01-02 15:04"))
 
-	return ctx.SendInviteMailWithStatus(inviteID, full.Email, subject, body)
+	return ctx.SendInviteMailWithStatus(inviteID, full.TenantID, inviterEmail, full.Email, subject, body)
 }
 
 func inviterOrFallback(name string) string {
@@ -691,4 +725,3 @@ func removeMemberHandler(ctx *app.Context) http.HandlerFunc {
 		ok(w, r, map[string]bool{"success": true})
 	}
 }
-

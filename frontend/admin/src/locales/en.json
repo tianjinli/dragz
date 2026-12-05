@@ -329,7 +329,7 @@
       "greetingAfternoon": "Good afternoon, {{name}}",
       "greetingEvening": "Good evening, {{name}}",
       "greetingFallback": "Administrator",
-      "userCount": "Total users",
+      "userCount": "Total members",
       "onlineSessions": "Online sessions",
       "todayLogins": "Logins today",
       "storageUsage": "Storage usage",
@@ -641,11 +641,13 @@
         "value": "Value",
         "tabs": {
           "website": "Website",
+          "mail": "Mail",
           "storage": "Storage"
         },
         "groups": {
           "basic": "Basics",
-          "security": "Security Policy"
+          "security": "Security Policy",
+          "mail": "Mail Service"
         },
         "units": {
           "times": "times",
@@ -660,6 +662,28 @@
           "click": "Click characters",
           "rotate": "Rotate image"
         },
+        "mailEncryptions": {
+          "tls": "TLS",
+          "starttls": "STARTTLS"
+        },
+        "mailPlaceholders": {
+          "host": "e.g. smtp.exmail.qq.com",
+          "port": "465",
+          "username": "e.g. noreply@example.com",
+          "password": "Leave blank to keep current",
+          "testTo": "e.g. admin@example.com"
+        },
+        "placeholders": {
+          "dateTimeFormat": "Enter a date-time format",
+          "copyright": "Copyright © {{year}}",
+          "companyName": "Enter a company name",
+          "companySiteLink": "Enter a company homepage",
+          "icp": "Enter ICP filing number",
+          "icpLink": "https://beian.miit.gov.cn"
+        },
+        "mailTestSend": "Send test email",
+        "mailTestSent": "Test email sent",
+        "mailPasswordHint": "The SMTP password is not your mailbox login password. For Tencent Enterprise Mail, use a client-specific password.",
         "dateTimeFormatPresets": "Common formats"
       },
       "authProvider": {
@@ -1036,10 +1060,28 @@
       "delivery.pending": "Sending",
       "delivery.sent": "Sent",
       "delivery.failed": "Failed",
-      "delivery.skipped": "Mail disabled",
+      "delivery.skipped": "Not sent",
       "revoke": "Revoke invitation",
       "revoked": "Invitation revoked",
       "revokeConfirmTitle": "Revoke the invitation for \"{{email}}\""
+    },
+    "mailLog": {
+      "title": "Mail Logs",
+      "keywordPlaceholder": "Recipient or subject",
+      "recipient": "Recipient",
+      "subject": "Subject",
+      "content": "Content",
+      "source": "Source",
+      "error": "Error",
+      "sources": {
+        "invite": "Invitation",
+        "test": "Test email"
+      },
+      "statuses": {
+        "sent": "Sent",
+        "failed": "Failed",
+        "skipped": "Not sent"
+      }
     }
   },
   "platform": {

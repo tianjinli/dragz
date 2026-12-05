@@ -12,6 +12,7 @@ export const pageMap: Record<string, LazyPage> = {
   '/system/user/index': named(() => import('@/pages/system/users'), 'UserPage'),
   '/system/member/index': named(() => import('@/pages/system/members'), 'MemberPage'),
   '/system/invite/index': named(() => import('@/pages/system/invites'), 'InvitePage'),
+  '/system/mail-log/index': named(() => import('@/pages/system/mail-log'), 'MailLogPage'),
   '/system/role/index': named(() => import('@/pages/system/users'), 'RolePage'),
   '/system/department/index': named(() => import('@/pages/system/organization'), 'DepartmentPage'),
   '/system/position/index': named(() => import('@/pages/system/organization'), 'PositionPage'),

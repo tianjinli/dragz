@@ -146,8 +146,9 @@ describe('LoginLogPage', () => {
     fireEvent.change(screen.getByPlaceholderText('IP 地址'), { target: { value: '10.' } });
 
     const resultCombobox = screen.getByRole('combobox', { name: '结果' });
-    const startDate = screen.getByPlaceholderText('开始日期');
-    expect(screen.getByPlaceholderText('结束日期')).toBeInTheDocument();
+    const dateInputs = screen.getAllByPlaceholderText('登录时间');
+    expect(dateInputs).toHaveLength(2);
+    const startDate = dateInputs[0];
     expect(screen.getByText('结果', { selector: '.ant-select-placeholder' })).toBeInTheDocument();
     expect(
       resultCombobox.compareDocumentPosition(startDate) & Node.DOCUMENT_POSITION_FOLLOWING,
