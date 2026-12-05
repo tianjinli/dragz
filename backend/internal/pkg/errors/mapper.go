@@ -57,6 +57,9 @@ func MapUserSave(err error) HTTPError {
 	if errors.Is(err, store.ErrDuplicateEntry) {
 		return HTTPError{Status: http.StatusConflict, Code: CodeDuplicate, Message: "errors.user.duplicate"}
 	}
+	if errors.Is(err, store.ErrLastTenantAdmin) {
+		return HTTPError{Status: http.StatusConflict, Code: CodeConflict, Message: "errors.member_last_admin"}
+	}
 	if errors.Is(err, store.ErrUserProtected) || errors.Is(err, store.ErrNotFound) {
 		return HTTPError{Status: http.StatusConflict, Code: CodeConflict, Message: "errors.user.protected"}
 	}

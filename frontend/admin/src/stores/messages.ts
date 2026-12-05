@@ -17,6 +17,20 @@ import {
 } from "@/utils/notice";
 import { richTextToPlainText } from "@/utils/rich-text";
 
+/**
+ * The server closes with this code when the account lost realtime access
+ * (member removed/disabled, force logout or account deletion). A reconnect
+ * handshake would be rejected, so the client must not retry in a loop.
+ */
+const WS_CLOSE_ACCESS_REVOKED = 4403;
+
+/**
+ * A rejected handshake (e.g. the member was removed while offline) is
+ * indistinguishable from a network failure, so cap the backoff loop instead of
+ * retrying forever. Polling continues to run.
+ */
+const MAX_RECONNECT_ATTEMPTS = 6;
+
 export type InboxKind = "notice" | "notification";
 
 export interface InboxItem {
@@ -278,11 +292,19 @@ export const useMessagesStore = create<MessagesState>((set, get) => ({
         set({ connected: true });
         void get().refresh();
       };
-      currentSocket.onclose = () => {
+      currentSocket.onclose = (event) => {
         if (socket !== currentSocket || generation !== socketGeneration) return;
         socket = null;
         set({ connected: false });
+        if (event?.code === WS_CLOSE_ACCESS_REVOKED) {
+          // Realtime access was revoked; reconnecting would fail with 403.
+          started = false;
+          clearTimers();
+          window.dispatchEvent(new CustomEvent('admin:login-expired', { detail: 'redirect' }));
+          return;
+        }
         if (!started) return;
+        if (reconnectAttempt >= MAX_RECONNECT_ATTEMPTS) return;
         const delay = Math.min(30_000, 1000 * 2 ** reconnectAttempt);
         reconnectAttempt += 1;
         reconnectTimer = window.setTimeout(connect, delay);

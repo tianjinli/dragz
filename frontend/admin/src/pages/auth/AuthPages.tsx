@@ -13,6 +13,7 @@ import {
 } from '@/pages/auth/login-lock';
 import { useAccessStore } from '@/stores/access';
 import { useAuthStore } from '@/stores/auth';
+import { workspaceHomePath } from '@/utils/workspace';
 
 export { loginLockAccentFromRatio, loginLockProgressScale, loginLockTintFromRatio, resolveLockTotalMs };
 
@@ -39,7 +40,7 @@ export function OAuthCallbackPage() {
       .then(async (token) => {
         useAccessStore.getState().setAccessToken(token.accessToken);
         await useAuthStore.getState().loadAccess();
-        navigate(useAccessStore.getState().userInfo?.homePath || '/analytics', { replace: true });
+        navigate(workspaceHomePath(useAccessStore.getState().userInfo), { replace: true });
       })
       .catch(() => setError(t('auth.oauthFailed')));
   }, [location.search, navigate, t]);

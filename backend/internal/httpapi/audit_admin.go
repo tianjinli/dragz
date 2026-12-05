@@ -148,6 +148,7 @@ func revokeUserSessionsHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusNotFound, 40401, "errors.session_not_found")
 			return
 		}
+		_ = ctx.WS.KickUserEverywhere(userID)
 		ok(w, r, map[string]bool{"success": true})
 	}
 }

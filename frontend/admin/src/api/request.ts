@@ -9,6 +9,8 @@ import type { ApiEnvelope } from '@/types';
 const baseURL = import.meta.env.VITE_GLOB_API_URL || '/api';
 /** Business code for "initial password must be changed" (backend CodePasswordChangeRequired). */
 const CODE_PASSWORD_CHANGE_REQUIRED = 40302;
+/** Business code for "not a member of the claimed tenant" (backend CodeTenantForbidden). */
+const CODE_TENANT_FORBIDDEN = 40320;
 
 export const rawClient = axios.create({ baseURL, timeout: 30_000, withCredentials: true });
 export const requestClient = axios.create({ baseURL, timeout: 30_000, withCredentials: true });
@@ -143,7 +145,18 @@ requestClient.interceptors.response.use(
     const status = error.response?.status;
     const enableRefresh = usePreferencesStore.getState().preferences.app.enableRefreshToken;
 
-    if (status === 401 && original && !original._retried && !isPublicAuthEndpoint(original.url) && enableRefresh) {
+    const businessCode = error.response?.data?.code;
+    // Membership can disappear while an access token still claims that tenant
+    // (member removed). Refresh re-derives another membership — or fails when
+    // the tenant-scoped refresh row was revoked, which surfaces login-expired.
+    const shouldRefreshSession =
+      original &&
+      !original._retried &&
+      !isPublicAuthEndpoint(original.url) &&
+      enableRefresh &&
+      (status === 401 || businessCode === CODE_TENANT_FORBIDDEN);
+
+    if (shouldRefreshSession) {
       original._retried = true;
 
       if (isRefreshing) {
@@ -151,6 +164,10 @@ requestClient.interceptors.response.use(
           refreshTokenQueue.push(resolve);
         });
         if (!token) return Promise.reject(error);
+        if (businessCode === CODE_TENANT_FORBIDDEN) {
+          window.location.reload();
+          return Promise.reject(error);
+        }
         original.headers.Authorization = `Bearer ${token}`;
         return requestClient.request(original);
       }
@@ -165,12 +182,19 @@ requestClient.interceptors.response.use(
         return Promise.reject(error);
       }
 
+      // Tenant claim changed (or cleared). Reload so menus/profile match the
+      // new membership set instead of retrying under a stale shell.
+      if (businessCode === CODE_TENANT_FORBIDDEN) {
+        window.location.reload();
+        return Promise.reject(error);
+      }
+
       original.headers.Authorization = `Bearer ${token}`;
       return requestClient.request(original);
     }
 
     const text = error.response?.data?.message || error.message || i18n.t('requestFailed');
-    const code = error.response?.data?.code;
+    const code = businessCode;
     if (code === CODE_PASSWORD_CHANGE_REQUIRED) {
       // The backend may set the flag after this tab loaded its profile (e.g.
       // an admin reset the password). Reflect it in the store so the global

@@ -24,9 +24,21 @@ const (
 	// scopeTenant marks an envelope as a tenant-wide broadcast, so delivery
 	// costs O(connected sockets) instead of carrying an audience id list.
 	scopeTenant = "tenant"
-	writeWait   = 5 * time.Second
-	pongWait    = 60 * time.Second
-	pingPeriod  = 30 * time.Second
+	// scopeKick closes the named users' sockets inside one tenant. Payload is
+	// empty: the envelope itself is the instruction, not a client event.
+	scopeKick = "kick"
+	// scopeKickAll closes the named users' sockets in every tenant. Used when
+	// the account itself is logged out or deleted globally.
+	scopeKickAll = "kick-all"
+	// scopeKickTenant closes every socket of one tenant. Used when the tenant is
+	// disabled so its members stop receiving realtime events immediately.
+	scopeKickTenant = "kick-tenant"
+	// closeAccessRevoked is the application close code sent before a kick. The
+	// client must stop reconnecting: a new handshake would be rejected anyway.
+	closeAccessRevoked = 4403
+	writeWait          = 5 * time.Second
+	pongWait           = 60 * time.Second
+	pingPeriod         = 30 * time.Second
 )
 
 // envelope is the Redis message. Payload is the event already encoded for the socket.
@@ -185,10 +197,117 @@ func (h *Hub) PushTenant(tenantID uint64, payload any) error {
 	return nil
 }
 
+// KickUser closes every socket userID holds inside tenantID on this process and
+// publishes a kick envelope so other processes close theirs. Losing membership
+// must take effect immediately instead of waiting for the access token to
+// expire: a removed member must not keep receiving tenant broadcasts.
+func (h *Hub) KickUser(tenantID, userID uint64) error {
+	if h == nil || tenantID == 0 || userID == 0 {
+		return nil
+	}
+	return h.kick(tenantID, []uint64{userID}, scopeKick)
+}
+
+// KickUserEverywhere is KickUser without the tenant boundary. Use it when the
+// account is logged out or deleted globally; tenant-scoped removals must call
+// KickUser so memberships in other tenants keep their sockets.
+func (h *Hub) KickUserEverywhere(userID uint64) error {
+	if h == nil || userID == 0 {
+		return nil
+	}
+	return h.kick(0, []uint64{userID}, scopeKickAll)
+}
+
+func (h *Hub) kick(tenantID uint64, userIDs []uint64, scope string) error {
+	ids := uniqueUserIDs(userIDs)
+	if len(ids) == 0 {
+		return nil
+	}
+	h.drop(tenantID, ids)
+	if h.remote == nil {
+		return nil
+	}
+	body, err := json.Marshal(envelope{
+		Origin: h.origin, TenantID: tenantID, Scope: scope, UserIDs: ids,
+	})
+	if err != nil {
+		return err
+	}
+	if err := h.remote.Publish(context.Background(), redisChannel, body); err != nil {
+		return fmt.Errorf("publish ws kick: %w", err)
+	}
+	return nil
+}
+
+// drop closes the local sockets of userIDs, optionally limited to one tenant
+// (tenantID 0 means every tenant).
+func (h *Hub) drop(tenantID uint64, userIDs []uint64) {
+	h.mu.RLock()
+	targets := make([]*peer, 0, len(userIDs))
+	for _, id := range userIDs {
+		for p := range h.conns[id] {
+			if tenantID == 0 || p.tenantID == tenantID {
+				targets = append(targets, p)
+			}
+		}
+	}
+	h.mu.RUnlock()
+	h.closePeers(targets)
+}
+
+// KickTenant closes every socket of tenantID on this process and broadcasts the
+// same command. Disabling a tenant must cut realtime delivery at once.
+func (h *Hub) KickTenant(tenantID uint64) error {
+	if h == nil || tenantID == 0 {
+		return nil
+	}
+	h.dropTenant(tenantID)
+	if h.remote == nil {
+		return nil
+	}
+	body, err := json.Marshal(envelope{Origin: h.origin, TenantID: tenantID, Scope: scopeKickTenant})
+	if err != nil {
+		return err
+	}
+	if err := h.remote.Publish(context.Background(), redisChannel, body); err != nil {
+		return fmt.Errorf("publish ws tenant kick: %w", err)
+	}
+	return nil
+}
+
+func (h *Hub) dropTenant(tenantID uint64) {
+	h.mu.RLock()
+	targets := make([]*peer, 0, len(h.byTenant[tenantID]))
+	for p := range h.byTenant[tenantID] {
+		targets = append(targets, p)
+	}
+	h.mu.RUnlock()
+	h.closePeers(targets)
+}
+
+func (h *Hub) closePeers(targets []*peer) {
+	for _, p := range targets {
+		_ = p.write(websocket.CloseMessage, websocket.FormatCloseMessage(closeAccessRevoked, "access revoked"))
+		h.remove(p)
+		_ = p.conn.Close()
+	}
+}
+
 // HandleHTTP upgrades the request and keeps the socket until it closes.
 // userID is the authenticated principal and tenantID is the tenant the token is
 // scoped to; the caller has already checked both.
 func (h *Hub) HandleHTTP(w http.ResponseWriter, r *http.Request, tenantID, userID uint64) {
+	h.handleHTTP(w, r, tenantID, userID, nil)
+}
+
+// HandleHTTPChecked is HandleHTTP with a second membership check after the
+// socket is registered. A kick broadcast that lands between the caller's check
+// and h.add would miss the socket; re-checking closes that window.
+func (h *Hub) HandleHTTPChecked(w http.ResponseWriter, r *http.Request, tenantID, userID uint64, stillAllowed func() bool) {
+	h.handleHTTP(w, r, tenantID, userID, stillAllowed)
+}
+
+func (h *Hub) handleHTTP(w http.ResponseWriter, r *http.Request, tenantID, userID uint64, stillAllowed func() bool) {
 	if h == nil || userID == 0 || tenantID == 0 {
 		http.Error(w, "realtime channel unavailable", http.StatusServiceUnavailable)
 		return
@@ -205,6 +324,11 @@ func (h *Hub) HandleHTTP(w http.ResponseWriter, r *http.Request, tenantID, userI
 	}
 	defer h.remove(p)
 	defer conn.Close()
+
+	if stillAllowed != nil && !stillAllowed() {
+		_ = p.write(websocket.CloseMessage, websocket.FormatCloseMessage(closeAccessRevoked, "access revoked"))
+		return
+	}
 
 	done := make(chan struct{})
 	defer close(done)
@@ -305,7 +429,25 @@ func (h *Hub) acceptRaw(payload string) {
 }
 
 func (h *Hub) accept(env envelope) {
-	if env.Origin == h.origin || env.TenantID == 0 || len(env.Payload) == 0 {
+	if env.Origin == h.origin {
+		return
+	}
+	switch env.Scope {
+	case scopeKick:
+		h.drop(env.TenantID, uniqueUserIDs(env.UserIDs))
+		return
+	case scopeKickAll:
+		// Tenant 0 is deliberately accepted here: a global logout is not a
+		// cross-tenant event leak, it carries no payload at all.
+		h.drop(0, uniqueUserIDs(env.UserIDs))
+		return
+	case scopeKickTenant:
+		if env.TenantID != 0 {
+			h.dropTenant(env.TenantID)
+		}
+		return
+	}
+	if env.TenantID == 0 || len(env.Payload) == 0 {
 		return
 	}
 	if env.Scope == scopeTenant {

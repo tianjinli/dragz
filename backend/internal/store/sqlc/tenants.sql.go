@@ -336,29 +336,6 @@ func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventPa
 	return id, err
 }
 
-const isTenantMember = `-- name: IsTenantMember :one
-SELECT EXISTS (
-  SELECT 1 FROM sys_tenant_member m
-  WHERE m.user_id = $1
-    AND m.tenant_id = $2
-    AND m.status = 1
-) AS is_member
-`
-
-type IsTenantMemberParams struct {
-	UserID   uint64 `json:"user_id"`
-	TenantID uint64 `json:"tenant_id"`
-}
-
-// sys_user is a global account table, so a user id alone never authorises a
-// read or a write. Every tenant-scoped user operation checks this first.
-func (q *Queries) IsTenantMember(ctx context.Context, arg IsTenantMemberParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, isTenantMember, arg.UserID, arg.TenantID)
-	var is_member bool
-	err := row.Scan(&is_member)
-	return is_member, err
-}
-
 const listPlanQuotaEntitlements = `-- name: ListPlanQuotaEntitlements :many
 SELECT entitlement_key, entitlement_value
 FROM sys_plan_entitlement
@@ -594,13 +571,37 @@ func (q *Queries) SetTenantMemberStatus(ctx context.Context, arg SetTenantMember
 	return result.RowsAffected()
 }
 
+const tenantMemberExists = `-- name: TenantMemberExists :one
+SELECT EXISTS (
+  SELECT 1 FROM sys_tenant_member m
+  INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
+  WHERE m.user_id = $1
+    AND m.tenant_id = $2
+) AS is_member
+`
+
+type TenantMemberExistsParams struct {
+	UserID   uint64 `json:"user_id"`
+	TenantID uint64 `json:"tenant_id"`
+}
+
+// Membership existence regardless of status. Administration actions on a
+// disabled member (edit, re-enable, reset password, delete) must remain
+// possible, so they check the row instead of an active membership.
+func (q *Queries) TenantMemberExists(ctx context.Context, arg TenantMemberExistsParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, tenantMemberExists, arg.UserID, arg.TenantID)
+	var is_member bool
+	err := row.Scan(&is_member)
+	return is_member, err
+}
+
 const tryConsumeQuota = `-- name: TryConsumeQuota :one
 UPDATE sys_tenant_quota
 SET used_value = used_value + $1,
     updated_at = NOW()
 WHERE tenant_id = $2
   AND quota_key = $3
-  AND used_value + $1 <= limit_value
+  AND (limit_value = 0 OR used_value + $1 <= limit_value)
 RETURNING used_value, limit_value
 `
 
@@ -615,6 +616,8 @@ type TryConsumeQuotaRow struct {
 	LimitValue uint64 `json:"limit_value"`
 }
 
+// limit_value = 0 means the plan does not cap this key (the console shows
+// "unlimited"), so the increment always fits.
 func (q *Queries) TryConsumeQuota(ctx context.Context, arg TryConsumeQuotaParams) (TryConsumeQuotaRow, error) {
 	row := q.db.QueryRowContext(ctx, tryConsumeQuota, arg.Amount, arg.TenantID, arg.QuotaKey)
 	var i TryConsumeQuotaRow

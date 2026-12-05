@@ -10,7 +10,9 @@ import { AdminLayout } from '@/layout/AdminLayout';
 import { LoginPage, OAuthCallbackPage } from '@/pages/auth/AuthPages';
 import { InvitePage } from '@/pages/auth/InvitePage';
 import { RegisterPage } from '@/pages/auth/RegisterPage';
+import { NoWorkspacePage } from '@/pages/auth/NoWorkspacePage';
 import { ComingSoonPage, ForbiddenPage, InternalErrorPage, NotFoundPage, OfflinePage } from '@/pages/fallback/FallbackPages';
+import { needsWorkspace, workspaceHomePath } from '@/utils/workspace';
 import { useAccessStore } from '@/stores/access';
 import { LOGOUT_REDIRECT_FLAG, useAuthStore } from '@/stores/auth';
 import { useLocaleStore } from '@/stores/locale';
@@ -105,6 +107,7 @@ function Protected() {
   const { t } = useTranslation();
   const checked = useAccessStore((state) => state.checked);
   const token = useAccessStore((state) => state.accessToken);
+  const user = useAccessStore((state) => state.userInfo);
   const mustChangePassword = useAccessStore((state) => Boolean(state.userInfo?.mustChangePassword));
   const bootstrap = useAuthStore((state) => state.bootstrap);
   const [ready, setReady] = useState(checked);
@@ -140,6 +143,9 @@ function Protected() {
     // (or let tabs fetch data) before the initial password is replaced.
     return <div className="startup-loading" />;
   }
+  if (needsWorkspace(user)) {
+    return <Navigate replace to="/auth/no-workspace" />;
+  }
   return <AdminLayout />;
 }
 
@@ -150,7 +156,8 @@ function AuthGuest({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   if (token) {
     sessionStorage.removeItem(LOGOUT_REDIRECT_FLAG);
-    const redirect = safeRedirectPath(new URLSearchParams(location.search).get('redirect'), user?.homePath || prefs.app.defaultHomePath);
+    const fallback = workspaceHomePath(user, prefs.app.defaultHomePath || '/analytics');
+    const redirect = safeRedirectPath(new URLSearchParams(location.search).get('redirect'), fallback);
     return <Navigate replace to={redirect} />;
   }
   // Stay on login after intentional logout; drop flag once guest page is shown.
@@ -284,6 +291,7 @@ function AppRoutes() {
             place when a session exists, otherwise the page routes to login and
             comes straight back here. */}
         <Route element={<InvitePage />} path="/auth/invite/:token" />
+        <Route element={<NoWorkspacePage />} path="/auth/no-workspace" />
         <Route element={<OAuthCallbackPage />} path="/auth/oauth-callback" />
         <Route element={<ForbiddenPage />} path="/403" />
         <Route element={<NotFoundPage />} path="/404" />

@@ -682,6 +682,14 @@ func updateMemberHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
 			return
 		}
+		// Match the members UI: an administrator must not disable their own
+		// membership and lock themselves out of the workspace.
+		if req.Status != nil && *req.Status == 0 {
+			if currentID, ok := currentUserID(r.Context()); ok && currentID == userID {
+				fail(w, r, http.StatusConflict, apierrors.CodeConflict, "errors.member_disable_self")
+				return
+			}
+		}
 		err := ctx.Tenants.UpdateMember(r.Context(), tenantID, userID, store.MemberUpdate{
 			Status: req.Status, IsTenantAdmin: req.IsTenantAdmin,
 			DepartmentID: req.DepartmentID, RoleIDs: req.RoleIDs,
@@ -698,6 +706,11 @@ func updateMemberHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
+		// A disabled member loses the tenant immediately; close the live socket
+		// instead of waiting for the access token to expire.
+		if req.Status != nil && *req.Status == 0 {
+			_ = ctx.WS.KickUser(tenantID, userID)
+		}
 		ok(w, r, map[string]bool{"success": true})
 	}
 }
@@ -708,6 +721,12 @@ func removeMemberHandler(ctx *app.Context) http.HandlerFunc {
 		userID, okID := pathID(r)
 		if !okTenant || tenantID == 0 || !okID {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
+			return
+		}
+		// Match delete-user and the members UI: unbinding yourself would drop
+		// the only session that can still administer this tenant.
+		if currentID, ok := currentUserID(r.Context()); ok && currentID == userID {
+			fail(w, r, http.StatusConflict, apierrors.CodeConflict, "errors.member_unbind_self")
 			return
 		}
 		err := ctx.Tenants.RemoveMember(r.Context(), tenantID, userID)
@@ -722,6 +741,9 @@ func removeMemberHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
+		// The membership is gone, so a live socket must not keep receiving this
+		// tenant's broadcasts until its access token expires.
+		_ = ctx.WS.KickUser(tenantID, userID)
 		ok(w, r, map[string]bool{"success": true})
 	}
 }

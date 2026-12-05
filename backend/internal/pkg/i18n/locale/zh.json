@@ -299,6 +299,8 @@
   "errors.user_not_found": "用户不存在或已停用",
   "errors.member_last_admin": "租户必须至少保留一名管理员",
   "errors.member_not_found": "成员不存在",
+  "errors.member_unbind_self": "不能解绑当前登录账号",
+  "errors.member_disable_self": "不能停用当前登录账号",
   "errors.operator_not_found": "平台人员不存在",
   "errors.dashboard_load_failed": "仪表盘数据加载失败",
   "errors.notification_list_failed": "通知列表加载失败",

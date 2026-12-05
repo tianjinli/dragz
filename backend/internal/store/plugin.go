@@ -1129,6 +1129,13 @@ WHERE t.id = 1 AND p.code = 'free'
 SELECT 1, u.id, NULL::bigint, u.is_super_admin, u.is_super_admin
 FROM sys_user u
 ON CONFLICT (tenant_id, user_id) DO NOTHING`,
+	// Bootstrap memberships are inserted directly, so realign tenant 1's seat
+	// counter with the rows that exist. Without this a later unbind would
+	// decrement a counter that never counted these members.
+	`UPDATE sys_tenant_quota q
+SET used_value = (SELECT COUNT(*) FROM sys_tenant_member m WHERE m.tenant_id = 1),
+    updated_at = NOW()
+WHERE q.tenant_id = 1 AND q.quota_key = 'seats'`,
 	// ---------------------------------------------------------------------
 	// 019_tenant_lifecycle, repeated here because migrations only run against
 	// an empty data directory: an existing deployment reaches its schema

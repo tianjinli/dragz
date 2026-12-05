@@ -193,6 +193,9 @@ func TestUpdateMemberPromoteEnsuresTenantAdminRole(t *testing.T) {
 	admin := true
 	mock.ExpectBegin()
 	expectTenantSession(mock)
+	mock.ExpectExec(`SELECT pg_advisory_xact_lock`).
+		WithArgs(int64(3)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery(`SELECT user_id FROM sys_tenant_member`).
 		WithArgs(uint64(3), uint64(42)).
 		WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow(uint64(42)))
@@ -229,6 +232,9 @@ func TestUpdateMemberDemoteRevokesTenantAdminRole(t *testing.T) {
 	admin := false
 	mock.ExpectBegin()
 	expectTenantSession(mock)
+	mock.ExpectExec(`SELECT pg_advisory_xact_lock`).
+		WithArgs(int64(3)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery(`SELECT user_id FROM sys_tenant_member`).
 		WithArgs(uint64(3), uint64(42)).
 		WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow(uint64(42)))
@@ -270,6 +276,9 @@ func TestUpdateMemberKeepsTenantAdminRoleWhenFlagOn(t *testing.T) {
 
 	mock.ExpectBegin()
 	expectTenantSession(mock)
+	mock.ExpectExec(`SELECT pg_advisory_xact_lock`).
+		WithArgs(int64(3)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery(`SELECT user_id FROM sys_tenant_member`).
 		WithArgs(uint64(3), uint64(42)).
 		WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow(uint64(42)))

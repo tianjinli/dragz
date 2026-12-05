@@ -16,7 +16,7 @@ import {
   message,
 } from 'antd';
 import type { Dayjs } from 'dayjs';
-import { Pencil, RotateCcw, Search, Trash2, UserPlus } from 'lucide-react';
+import { Pencil, RotateCcw, Search, Unlink, UserPlus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   createInvite,
@@ -100,7 +100,7 @@ function departmentSubtreeIds(items: ResourceRecord[], rootId: number): Set<numb
 export function MemberPage() {
   const { t } = useTranslation();
   // userId is serialized as a string on the profile. Comparing it as a number
-  // keeps "you cannot disable or remove yourself" working across the two types.
+  // keeps "you cannot disable or unbind yourself" working across the two types.
   const currentUserId = Number(useAccessStore((state) => state.userInfo?.userId) ?? 0);
   const [members, setMembers] = useState<Member[]>([]);
   const [roles, setRoles] = useState<ResourceRecord[]>([]);
@@ -290,16 +290,16 @@ export function MemberPage() {
     }
   };
 
-  const confirmRemove = (row: Member) => {
+  const confirmUnbind = (row: Member) => {
     Modal.confirm({
-      title: t('system.members.removeConfirmTitle', { name: row.displayName || row.username }),
-      content: t('system.members.removeConfirmDesc'),
-      okText: t('common.confirm'),
+      title: t('system.members.unbindConfirmTitle', { name: row.displayName || row.username }),
+      content: t('system.members.unbindConfirmDesc'),
+      okText: t('system.members.unbindConfirmOk'),
       okButtonProps: { danger: true },
       cancelText: t('common.cancel'),
       onOk: async () => {
         await removeMember(row.userId);
-        void message.success(t('system.members.removed'));
+        void message.success(t('system.members.unbound'));
         await load();
       },
     });
@@ -518,11 +518,11 @@ export function MemberPage() {
                         onClick: () => openEdit(row),
                       },
                       {
-                        icon: <Trash2 size={16} />,
-                        label: t('system.members.remove'),
+                        icon: <Unlink size={16} />,
+                        label: t('system.members.unbind'),
                         danger: true,
                         disabled: row.userId === currentUserId,
-                        onClick: () => confirmRemove(row),
+                        onClick: () => confirmUnbind(row),
                       },
                     ]}
                   />

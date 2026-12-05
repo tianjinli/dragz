@@ -190,6 +190,137 @@ func TestHubPushTenantBroadcastsWithoutUserIDs(t *testing.T) {
 	}
 }
 
+// KickUser closes the local socket of the removed member, leaves other tenants
+// alone, and publishes a kick envelope so every process drops its own sockets.
+func TestHubKickUserClosesTenantSocketAndBroadcasts(t *testing.T) {
+	hub := newHub(nil)
+	published := &recordingPublisher{}
+	hub.remote = published
+	defer hub.Close()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hub.HandleHTTP(w, r, 1, 7)
+	}))
+	defer server.Close()
+
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer conn.Close()
+
+	// A kick scoped to another tenant must not close this socket.
+	if err := hub.KickUser(2, 7); err != nil {
+		t.Fatalf("KickUser other tenant: %v", err)
+	}
+	if err := hub.Push(1, []uint64{7}, map[string]any{"type": "ping"}); err != nil {
+		t.Fatalf("Push: %v", err)
+	}
+	if _, _, err := conn.ReadMessage(); err != nil {
+		t.Fatalf("socket closed by another tenant's kick: %v", err)
+	}
+
+	if err := hub.KickUser(1, 7); err != nil {
+		t.Fatalf("KickUser: %v", err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, _, err := conn.ReadMessage(); err == nil {
+		t.Fatal("socket stayed open after KickUser")
+	}
+
+	published.mu.Lock()
+	raw := append([]byte(nil), published.bodies[len(published.bodies)-1]...)
+	published.mu.Unlock()
+	var env envelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatalf("envelope: %v", err)
+	}
+	if env.Scope != scopeKick || env.TenantID != 1 {
+		t.Fatalf("envelope = %+v, want scope=%q tenant=1", env, scopeKick)
+	}
+	if len(env.UserIDs) != 1 || env.UserIDs[0] != 7 {
+		t.Fatalf("userIds = %v, want [7]", env.UserIDs)
+	}
+}
+
+// A global logout publishes scope=kick-all with no tenant, so sockets for the
+// same account in every tenant close.
+func TestHubKickUserEverywhereClosesAllTenants(t *testing.T) {
+	hub := newHub(nil)
+	published := &recordingPublisher{}
+	hub.remote = published
+	defer hub.Close()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hub.HandleHTTP(w, r, 9, 7)
+	}))
+	defer server.Close()
+
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer conn.Close()
+
+	if err := hub.KickUserEverywhere(7); err != nil {
+		t.Fatalf("KickUserEverywhere: %v", err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, _, err := conn.ReadMessage(); err == nil {
+		t.Fatal("socket stayed open after KickUserEverywhere")
+	}
+
+	published.mu.Lock()
+	raw := append([]byte(nil), published.bodies[len(published.bodies)-1]...)
+	published.mu.Unlock()
+	var env envelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatalf("envelope: %v", err)
+	}
+	if env.Scope != scopeKickAll || env.TenantID != 0 {
+		t.Fatalf("envelope = %+v, want scope=%q tenant=0", env, scopeKickAll)
+	}
+}
+
+// Disabling a tenant closes every socket of that tenant and publishes the
+// tenant kick scope so other processes do the same.
+func TestHubKickTenantClosesSocketsAndBroadcasts(t *testing.T) {
+	hub := newHub(nil)
+	published := &recordingPublisher{}
+	hub.remote = published
+	defer hub.Close()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hub.HandleHTTP(w, r, 5, 7)
+	}))
+	defer server.Close()
+
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer conn.Close()
+
+	if err := hub.KickTenant(5); err != nil {
+		t.Fatalf("KickTenant: %v", err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, _, err := conn.ReadMessage(); err == nil {
+		t.Fatal("socket stayed open after KickTenant")
+	}
+
+	published.mu.Lock()
+	raw := append([]byte(nil), published.bodies[len(published.bodies)-1]...)
+	published.mu.Unlock()
+	var env envelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatalf("envelope: %v", err)
+	}
+	if env.Scope != scopeKickTenant || env.TenantID != 5 {
+		t.Fatalf("envelope = %+v, want scope=%q tenant=5", env, scopeKickTenant)
+	}
+}
+
 func readOne(t *testing.T, incoming <-chan []byte) []byte {
 	t.Helper()
 	select {

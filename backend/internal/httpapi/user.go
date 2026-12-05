@@ -13,6 +13,7 @@ import (
 
 	"dragz-admin/backend/internal/app"
 	"dragz-admin/backend/internal/httpapi/logic"
+	"dragz-admin/backend/internal/pkg/ctxkey"
 	apierrors "dragz-admin/backend/internal/pkg/errors"
 	pkgi18n "dragz-admin/backend/internal/pkg/i18n"
 	"dragz-admin/backend/internal/store"
@@ -249,6 +250,11 @@ func updateUserHandler(ctx *app.Context) http.HandlerFunc {
 			writeSaveUserError(w, r, err)
 			return
 		}
+		if req.Status != 1 {
+			// Disabling the global account revokes its sessions; close live
+			// sockets in every tenant too.
+			_ = ctx.WS.KickUserEverywhere(userID)
+		}
 		ok(w, r, map[string]bool{"success": true})
 	}
 }
@@ -272,6 +278,9 @@ func updateUserStatusHandler(ctx *app.Context) http.HandlerFunc {
 			writeSaveUserError(w, r, err)
 			return
 		}
+		if req.Status != 1 {
+			_ = ctx.WS.KickUserEverywhere(userID)
+		}
 		ok(w, r, map[string]bool{"success": true})
 	}
 }
@@ -292,8 +301,20 @@ func deleteUserHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		if err := logic.NewUserLogic(logicContext(ctx)).DeleteUser(r.Context(), userID); err != nil {
-			fail(w, r, http.StatusConflict, 40902, "errors.user_delete_protected")
+			switch {
+			case errors.Is(err, store.ErrLastTenantAdmin):
+				fail(w, r, http.StatusConflict, 40903, "errors.member_last_admin")
+			case errors.Is(err, store.ErrTenantRequired):
+				fail(w, r, http.StatusBadRequest, 40001, "errors.tenant_required")
+			case errors.Is(err, store.ErrNotFound):
+				fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.member_not_found")
+			default:
+				fail(w, r, http.StatusConflict, 40902, "errors.user_delete_protected")
+			}
 			return
+		}
+		if tenantID, ok := ctxkey.TenantIDFrom(r.Context()); ok && tenantID != 0 {
+			_ = ctx.WS.KickUser(tenantID, userID)
 		}
 		ok(w, r, map[string]bool{"success": true})
 	}
@@ -359,6 +380,7 @@ func forceLogoutUserHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.user_kick_failed")
 			return
 		}
+		_ = ctx.WS.KickUserEverywhere(userID)
 		ok(w, r, map[string]bool{"success": true})
 	}
 }

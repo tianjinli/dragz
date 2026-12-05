@@ -1015,6 +1015,9 @@ ORDER BY m.created_at DESC, m.user_id DESC`, tenantID)
 // be recovered from inside the tenant.
 func (r *TenantRepository) UpdateMember(ctx context.Context, tenantID, userID uint64, in MemberUpdate) error {
 	return r.sessionTx(ctx, func(ctx context.Context, tx *Tx) error {
+		if err := lockTenantMembership(ctx, tx, tenantID); err != nil {
+			return err
+		}
 		if err := lockMember(ctx, tx, tenantID, userID); err != nil {
 			return err
 		}
@@ -1041,6 +1044,14 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&admin); err != n
 UPDATE sys_tenant_member SET status = $3, updated_at = NOW(), updated_by = $4
 WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID, *in.Status, actorID(ctx)); err != nil {
 				return err
+			}
+			if *in.Status != 1 {
+				// A disabled member must lose this tenant's sessions immediately.
+				// resolveTenant already blocks new requests, but without this the
+				// old refresh token would revive the sessions on re-enable.
+				if err := revokeTenantSessions(ctx, tx, tenantID, userID, "member disabled"); err != nil {
+					return err
+				}
 			}
 		}
 		if in.IsTenantAdmin != nil {
@@ -1114,54 +1125,114 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&admin); err != n
 	})
 }
 
-// RemoveMember drops the membership (and its tenant-scoped role grants) and
-// releases the seat. The global account survives: it may belong to other
-// tenants, and the person may be invited again later.
+// RemoveMember drops the membership (and its tenant-scoped role/position
+// grants) and releases the seat. The global account survives: it may belong to
+// other tenants, and the person may be invited again later.
+//
+// Sessions are scoped to this tenant only: refresh tokens issued for this
+// tenant are revoked, but token_version is left alone so memberships in other
+// tenants keep working. Access tokens that still claim this tenant fail in
+// resolveTenant; a later refresh re-derives another membership (or zero).
 func (r *TenantRepository) RemoveMember(ctx context.Context, tenantID, userID uint64) error {
 	return r.sessionTx(ctx, func(ctx context.Context, tx *Tx) error {
-		if err := lockMember(ctx, tx, tenantID, userID); err != nil {
-			return err
-		}
-		var admin bool
-		if err := tx.QueryRowContext(ctx, `
+		return removeMemberTx(ctx, tx, tenantID, userID)
+	})
+}
+
+// removeMemberTx performs the tenant-scoped half of unbinding an account: it
+// enforces the last-admin invariant, drops the tenant's grants, deletes the
+// membership, releases the seat, revokes this tenant's refresh sessions, and
+// kills any pending invitation still addressed to the account so the removal
+// cannot be undone with an old link. The global sys_user row is left alone.
+//
+// The transaction-scoped advisory lock serialises membership mutations for one
+// tenant. Without it two administrators could each see the other as "another
+// admin" and both remove or demote themselves, leaving the tenant without one.
+func removeMemberTx(ctx context.Context, tx *Tx, tenantID, userID uint64) error {
+	if err := lockTenantMembership(ctx, tx, tenantID); err != nil {
+		return err
+	}
+	if err := lockMember(ctx, tx, tenantID, userID); err != nil {
+		return err
+	}
+	var admin bool
+	if err := tx.QueryRowContext(ctx, `
 SELECT is_tenant_admin FROM sys_tenant_member
 WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&admin); err != nil {
+		return err
+	}
+	if admin {
+		if err := ensureOtherAdmin(ctx, tx, tenantID, userID); err != nil {
 			return err
 		}
-		if admin {
-			if err := ensureOtherAdmin(ctx, tx, tenantID, userID); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.ExecContext(ctx, `
+	}
+	if _, err := tx.ExecContext(ctx, `
 DELETE FROM sys_user_role WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID); err != nil {
-			return err
-		}
-		result, err := tx.ExecContext(ctx, `
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+DELETE FROM sys_user_position WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `
 DELETE FROM sys_tenant_member WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID)
-		if err != nil {
-			return err
-		}
-		affected, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if affected != 1 {
-			return ErrNotFound
-		}
-		if _, err := tx.ExecContext(ctx, `
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected != 1 {
+		return ErrNotFound
+	}
+	if _, err := tx.ExecContext(ctx, `
 UPDATE sys_tenant_quota
 SET used_value = GREATEST(used_value - 1, 0), updated_at = NOW()
 WHERE tenant_id = $1 AND quota_key = 'seats'`, tenantID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+UPDATE sys_tenant_invite SET status = 'revoked', updated_by = $3
+WHERE tenant_id = $1 AND status = 'pending'
+  AND (invited_user_id = $2
+       OR (email <> '' AND lower(email) = (SELECT lower(email) FROM sys_user WHERE id = $2)))`,
+		tenantID, userID, actorID(ctx)); err != nil {
+		return err
+	}
+	// Tenant inbox data belongs to the membership, not the global account. Drop
+	// it so a later re-invite starts clean instead of resurrecting old unread
+	// items, read receipts and channel preferences.
+	// sys_user_notify_pref was retired with the external notification channel
+	// plugin (migrations/033) and must not be listed here: the DELETE would
+	// fail on "relation does not exist" and roll back every unbind.
+	for _, table := range []string{"sys_notification", "sys_notice_read"} {
+		if _, err := tx.ExecContext(ctx, `
+DELETE FROM `+table+` WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID); err != nil {
 			return err
 		}
-		// The removed member's own sessions must not keep the tenant they just
-		// lost. Bumping the token version invalidates every access token; the
-		// refresh path re-derives the tenant anyway.
-		_, err = tx.ExecContext(ctx, `
-UPDATE sys_user SET token_version = token_version + 1 WHERE id = $1`, userID)
-		return err
-	})
+	}
+	return revokeTenantSessions(ctx, tx, tenantID, userID, "member removed")
+}
+
+// revokeTenantSessions revokes the account's refresh tokens for one tenant
+// without touching its sessions in other tenants.
+func revokeTenantSessions(ctx context.Context, tx *Tx, tenantID, userID uint64, reason string) error {
+	_, err := tx.ExecContext(ctx, `
+UPDATE sys_refresh_token
+SET revoked_at = COALESCE(revoked_at, NOW()),
+    revoke_reason = CASE WHEN revoked_at IS NULL THEN $3 ELSE revoke_reason END
+WHERE user_id = $1 AND tenant_id = $2 AND revoked_at IS NULL`, userID, tenantID, reason)
+	return err
+}
+
+// lockTenantMembership serialises membership mutations for one tenant until the
+// transaction ends. The key is the tenant id, so removals and demotions of
+// different members in the same tenant queue behind each other and the
+// last-admin check stays valid.
+func lockTenantMembership(ctx context.Context, tx *Tx, tenantID uint64) error {
+	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(tenantID))
+	return err
 }
 
 func lockMember(ctx context.Context, tx *Tx, tenantID, userID uint64) error {
@@ -1176,16 +1247,45 @@ WHERE tenant_id = $1 AND user_id = $2 FOR UPDATE`, tenantID, userID).Scan(&id)
 }
 
 // ensureOtherAdmin fails when userID is the tenant's only active administrator.
+// A membership row is not enough: the account behind it must still be able to
+// sign in, otherwise the tenant could be left with administrators nobody can
+// use.
 func ensureOtherAdmin(ctx context.Context, tx *Tx, tenantID, userID uint64) error {
 	var others int
 	if err := tx.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM sys_tenant_member
-WHERE tenant_id = $1 AND user_id <> $2 AND status = 1 AND is_tenant_admin = TRUE`,
+SELECT COUNT(*) FROM sys_tenant_member m
+INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL AND u.status = 1
+WHERE m.tenant_id = $1 AND m.user_id <> $2 AND m.status = 1 AND m.is_tenant_admin = TRUE`,
 		tenantID, userID).Scan(&others); err != nil {
 		return err
 	}
 	if others == 0 {
 		return ErrLastTenantAdmin
+	}
+	return nil
+}
+
+// guardLastTenantAdmin applies the last-administrator rule to global account
+// changes made from the users page. Disabling the account behind the tenant's
+// only administrator is refused just like removing or demoting the membership.
+func guardLastTenantAdmin(ctx context.Context, tx *Tx, tenantID, userID uint64) error {
+	if tenantID == 0 {
+		return nil
+	}
+	if err := lockTenantMembership(ctx, tx, tenantID); err != nil {
+		return err
+	}
+	if err := lockMember(ctx, tx, tenantID, userID); err != nil {
+		return err
+	}
+	var admin bool
+	if err := tx.QueryRowContext(ctx, `
+SELECT is_tenant_admin FROM sys_tenant_member
+WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&admin); err != nil {
+		return err
+	}
+	if admin {
+		return ensureOtherAdmin(ctx, tx, tenantID, userID)
 	}
 	return nil
 }
@@ -1206,7 +1306,7 @@ WHERE tenant_id = $1 AND quota_key = 'seats' FOR UPDATE`, tenantID).Scan(&used, 
 	if err != nil {
 		return err
 	}
-	if used >= limit {
+	if limit != 0 && used >= limit {
 		return ErrQuotaExceeded
 	}
 	_, err = tx.ExecContext(ctx, `

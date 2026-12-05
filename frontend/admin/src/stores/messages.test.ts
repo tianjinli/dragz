@@ -129,6 +129,58 @@ describe('useMessagesStore', () => {
     vi.useRealTimers();
   });
 
+  it('stops reconnecting when the server revokes realtime access', async () => {
+    vi.useFakeTimers();
+    class FakeWebSocket {
+      static instances: FakeWebSocket[] = [];
+      onopen: (() => void) | null = null;
+      onclose: ((event: { code: number }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onmessage: ((event: { data: string }) => void) | null = null;
+      close = vi.fn();
+      constructor(_url: string) { FakeWebSocket.instances.push(this); }
+    }
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    const { useMessagesStore } = await import('./messages');
+    const expired = vi.fn();
+    window.addEventListener('admin:login-expired', expired);
+    useMessagesStore.getState().startRealtime();
+    FakeWebSocket.instances[0].onclose?.({ code: 4403 });
+    expect(expired).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    useMessagesStore.getState().stopRealtime();
+    window.removeEventListener('admin:login-expired', expired);
+    vi.useRealTimers();
+  });
+
+  it('caps reconnect attempts when the handshake keeps failing', async () => {
+    vi.useFakeTimers();
+    class FakeWebSocket {
+      static instances: FakeWebSocket[] = [];
+      onopen: (() => void) | null = null;
+      onclose: ((event: { code: number }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onmessage: ((event: { data: string }) => void) | null = null;
+      close = vi.fn();
+      constructor(_url: string) { FakeWebSocket.instances.push(this); }
+    }
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    const { useMessagesStore } = await import('./messages');
+    useMessagesStore.getState().startRealtime();
+    for (let i = 0; i < 10; i += 1) {
+      FakeWebSocket.instances[FakeWebSocket.instances.length - 1].onclose?.({ code: 1006 });
+      await vi.advanceTimersByTimeAsync(31_000);
+    }
+    const attempts = FakeWebSocket.instances.length;
+    expect(attempts).toBeLessThanOrEqual(8);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(FakeWebSocket.instances).toHaveLength(attempts);
+    useMessagesStore.getState().stopRealtime();
+    vi.useRealTimers();
+  });
+
   it('bumps the notice badge locally for broadcast notices', async () => {
     const { useMessagesStore } = await import('./messages');
     useMessagesStore.setState({

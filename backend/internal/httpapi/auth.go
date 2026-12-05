@@ -574,6 +574,7 @@ func verifyPasswordHandler(ctx *app.Context) http.HandlerFunc {
 				locked := isAccountLockWait(user.FailedLoginCount, settings.MaxAttempts, remaining)
 				if locked {
 					_ = ctx.Auth.ForceLogoutUser(r.Context(), userID)
+					_ = ctx.WS.KickUserEverywhere(userID)
 					failData(w, r, http.StatusLocked, 42301, "errors.unlock_forced_logout", newLoginLockData(user.LockedUntil.Time, remaining, true, user.FailedLoginCount, settings.MaxAttempts, false))
 					return
 				}
@@ -590,6 +591,7 @@ func verifyPasswordHandler(ctx *app.Context) http.HandlerFunc {
 			data := newLoginLockData(until, duration, locked, nextCount, settings.MaxAttempts, false)
 			if locked {
 				_ = ctx.Auth.ForceLogoutUser(r.Context(), userID)
+				_ = ctx.WS.KickUserEverywhere(userID)
 				failData(w, r, http.StatusLocked, 42301, msg, data, msgData)
 				return
 			}

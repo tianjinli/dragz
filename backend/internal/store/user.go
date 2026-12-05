@@ -278,8 +278,9 @@ SET department_id = EXCLUDED.department_id,
 	return err
 }
 
-// requireTenantMember rejects work on an account that is not an active member of
-// the caller's tenant.
+// requireTenantMember rejects work on an account that is not a member of the
+// caller's tenant. Disabled memberships count: an administrator must still be
+// able to edit, re-enable, reset or delete a disabled member.
 //
 // sys_user is a global account table: the row carries no tenant_id and is not
 // protected by row-level security. An id alone must therefore never authorise a
@@ -291,7 +292,7 @@ func (r *AuthRepository) requireTenantMember(ctx context.Context, q *sqlcstore.Q
 	if tenantID == 0 {
 		return nil
 	}
-	ok, err := q.IsTenantMember(ctx, sqlcstore.IsTenantMemberParams{
+	ok, err := q.TenantMemberExists(ctx, sqlcstore.TenantMemberExistsParams{
 		TenantID: tenantID, UserID: userID,
 	})
 	if err != nil {
@@ -313,6 +314,12 @@ func (r *AuthRepository) UpdateUser(ctx context.Context, userID uint64, input Sa
 	q := r.qtx(tx)
 	if err := r.requireTenantMember(ctx, q, userID); err != nil {
 		return err
+	}
+	if input.Status != 1 {
+		tenantID, _ := ctxkey.TenantIDFrom(ctx)
+		if err := guardLastTenantAdmin(ctx, tx, tenantID, userID); err != nil {
+			return err
+		}
 	}
 	affected, err := q.UpdateUser(ctx, sqlcstore.UpdateUserParams{
 		DisplayName: input.DisplayName,
@@ -384,6 +391,12 @@ func (r *AuthRepository) UpdateUserStatus(ctx context.Context, userID uint64, st
 	if err := r.requireTenantMember(ctx, q, userID); err != nil {
 		return err
 	}
+	if status != 1 {
+		tenantID, _ := ctxkey.TenantIDFrom(ctx)
+		if err := guardLastTenantAdmin(ctx, tx, tenantID, userID); err != nil {
+			return err
+		}
+	}
 	affected, err := q.UpdateUserStatus(ctx, sqlcstore.UpdateUserStatusParams{
 		Status: int16(status), ID: int64(userID), UpdatedBy: actorID(ctx),
 	})
@@ -410,38 +423,37 @@ func (r *AuthRepository) UpdateUserStatus(ctx context.Context, userID uint64, st
 // row goes first and the account itself is only soft deleted once no tenant
 // claims it. Deleting the global row from one tenant would silently take the
 // account away from all the others.
+//
+// The tenant-scoped half is the same path RemoveMember takes: last-admin guard,
+// grant cleanup, seat release, invitation revocation and tenant session
+// revocation. Other tenants' sessions are left untouched while the account
+// still belongs to them. Deleting from the platform view (tenant 0) is refused:
+// it would skip every per-tenant cleanup and leave orphan memberships.
 func (r *AuthRepository) DeleteUser(ctx context.Context, userID uint64) error {
+	tenantID, _ := ctxkey.TenantIDFrom(ctx)
+	if tenantID == 0 {
+		return ErrTenantRequired
+	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := r.qtx(tx)
-	if err := r.requireTenantMember(ctx, q, userID); err != nil {
+	// removeMemberTx locks the row and accepts disabled memberships too, while
+	// requireTenantMember only accepts active ones. A disabled member must still
+	// be deletable from the users page.
+	if err := removeMemberTx(ctx, tx, tenantID, userID); err != nil {
 		return err
 	}
-	if err := q.RevokeAllUserRefreshTokens(ctx, sqlcstore.RevokeAllUserRefreshTokensParams{
-		RevokeReason: "user deleted", UserID: userID,
-	}); err != nil {
+	remaining, err := q.CountMembershipsForUser(ctx, userID)
+	if err != nil {
 		return err
 	}
-	if tenantID, _ := ctxkey.TenantIDFrom(ctx); tenantID != 0 {
-		if _, err := q.DeleteTenantMember(ctx, sqlcstore.DeleteTenantMemberParams{
-			TenantID: tenantID, UserID: userID,
-		}); err != nil {
-			return err
-		}
-		if err := releaseQuota(ctx, q, tenantID, "seats", 1); err != nil {
-			return err
-		}
-		remaining, err := q.CountMembershipsForUser(ctx, userID)
-		if err != nil {
-			return err
-		}
-		if remaining > 0 {
-			// Another tenant still owns this account; leave the global row alone.
-			return tx.Commit()
-		}
+	if remaining > 0 {
+		// Another tenant still owns this account; leave the global row alone
+		// and keep that tenant's sessions alive.
+		return tx.Commit()
 	}
 	affected, err := q.SoftDeleteUser(ctx, sqlcstore.SoftDeleteUserParams{
 		ID: int64(userID), UpdatedBy: actorID(ctx),
@@ -451,6 +463,12 @@ func (r *AuthRepository) DeleteUser(ctx context.Context, userID uint64) error {
 	}
 	if affected != 1 {
 		return ErrUserProtected
+	}
+	// The account is gone everywhere, so every remaining session must go too.
+	if err := q.RevokeAllUserRefreshTokens(ctx, sqlcstore.RevokeAllUserRefreshTokensParams{
+		RevokeReason: "user deleted", UserID: userID,
+	}); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

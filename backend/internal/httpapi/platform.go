@@ -239,6 +239,9 @@ func updatePlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
+		if req.Status != nil && *req.Status != 1 {
+			_ = ctx.WS.KickTenant(id)
+		}
 		ok(w, r, item)
 	}
 }
@@ -270,6 +273,9 @@ func updatePlatformTenantStatusHandler(ctx *app.Context) http.HandlerFunc {
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
+		}
+		if req.Status != 1 {
+			_ = ctx.WS.KickTenant(id)
 		}
 		ok(w, r, map[string]bool{"success": true, "purgeCancelled": purgeCancelled})
 	}

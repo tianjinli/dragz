@@ -8,14 +8,15 @@ WHERE m.user_id = sqlc.arg(user_id)
   AND t.status = 1
   AND t.deleted_at IS NULL;
 
--- name: IsTenantMember :one
--- sys_user is a global account table, so a user id alone never authorises a
--- read or a write. Every tenant-scoped user operation checks this first.
+-- name: TenantMemberExists :one
+-- Membership existence regardless of status. Administration actions on a
+-- disabled member (edit, re-enable, reset password, delete) must remain
+-- possible, so they check the row instead of an active membership.
 SELECT EXISTS (
   SELECT 1 FROM sys_tenant_member m
+  INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
   WHERE m.user_id = sqlc.arg(user_id)
     AND m.tenant_id = sqlc.arg(tenant_id)
-    AND m.status = 1
 ) AS is_member;
 
 -- name: CountTenantMembers :one
@@ -124,12 +125,14 @@ FROM sys_tenant_quota
 WHERE tenant_id = sqlc.arg(tenant_id) AND quota_key = sqlc.arg(quota_key);
 
 -- name: TryConsumeQuota :one
+-- limit_value = 0 means the plan does not cap this key (the console shows
+-- "unlimited"), so the increment always fits.
 UPDATE sys_tenant_quota
 SET used_value = used_value + sqlc.arg(amount),
     updated_at = NOW()
 WHERE tenant_id = sqlc.arg(tenant_id)
   AND quota_key = sqlc.arg(quota_key)
-  AND used_value + sqlc.arg(amount) <= limit_value
+  AND (limit_value = 0 OR used_value + sqlc.arg(amount) <= limit_value)
 RETURNING used_value, limit_value;
 
 -- name: GetPlanIDByCode :one

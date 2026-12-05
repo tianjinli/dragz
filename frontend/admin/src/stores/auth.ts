@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { getAccessCodesApi, getMenusApi, getUserInfoApi, loginApi, logoutApi, refreshTokenApi, switchTenantApi, type LoginInput } from '@/api/auth';
+import { workspaceHomePath } from '@/utils/workspace';
 import { useAccessStore } from './access';
 import { useLockScreenStore } from './lock-screen';
 import { useMessagesStore } from './messages';
@@ -76,7 +77,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
       const token = await loginApi(input);
       useAccessStore.getState().setAccessToken(token.accessToken);
       await get().loadAccess();
-      return useAccessStore.getState().userInfo?.homePath || '/analytics';
+      return workspaceHomePath(useAccessStore.getState().userInfo);
     } finally {
       set({ loading: false });
     }

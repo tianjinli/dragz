@@ -24,6 +24,7 @@ import {
   passwordError,
   usernameError,
 } from '@/utils/user-validation';
+import { workspaceHomePath } from '@/utils/workspace';
 
 type RegisterFormValues = {
   username: string;
@@ -108,7 +109,7 @@ export function InvitePage() {
     try {
       const result = await acceptInvite(token);
       await switchTenant(result.tenantId);
-      navigate(useAccessStore.getState().userInfo?.homePath || '/analytics', { replace: true });
+      navigate(workspaceHomePath(useAccessStore.getState().userInfo), { replace: true });
     } catch (err) {
       const envelope = (err as AxiosError<ApiEnvelope<unknown>>).response?.data;
       if (envelope?.code === 401) {
@@ -138,7 +139,7 @@ export function InvitePage() {
       useAccessStore.getState().setAccessToken(result.accessToken);
       useAccessStore.getState().setTenantId(result.tenantId);
       await loadAccess();
-      navigate(useAccessStore.getState().userInfo?.homePath || '/analytics', { replace: true });
+      navigate(workspaceHomePath(useAccessStore.getState().userInfo), { replace: true });
     } catch (err) {
       const envelope = (err as AxiosError<ApiEnvelope<unknown>>).response?.data;
       authToast.error(envelope?.message || t('invite.registerFailed'));

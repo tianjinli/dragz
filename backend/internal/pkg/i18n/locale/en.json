@@ -299,6 +299,8 @@
   "errors.user_not_found": "User not found or disabled",
   "errors.member_last_admin": "A tenant must keep at least one administrator",
   "errors.member_not_found": "Member not found",
+  "errors.member_unbind_self": "Cannot unbind the currently signed-in account",
+  "errors.member_disable_self": "Cannot disable the currently signed-in account",
   "errors.operator_not_found": "Platform operator not found",
   "errors.dashboard_load_failed": "Failed to load dashboard data",
   "errors.notification_list_failed": "Failed to load notifications",

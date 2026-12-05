@@ -71,6 +71,12 @@ func wsHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusServiceUnavailable, 50301, "errors.ws_unavailable")
 			return
 		}
-		ctx.WS.HandleHTTP(w, r, claims.TenantID, claims.UserID)
+		ctx.WS.HandleHTTPChecked(w, r, claims.TenantID, claims.UserID, func() bool {
+			// A kick broadcast can run between the check above and socket
+			// registration. Re-check after registering so that race cannot leave
+			// a removed member connected until the access token expires.
+			_, err := ctx.Tenants.Membership(wsCtx, claims.UserID, claims.TenantID)
+			return err == nil
+		})
 	}
 }
