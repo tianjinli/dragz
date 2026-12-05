@@ -63,9 +63,11 @@ WHERE tenant_id = sqlc.arg(tenant_id) AND user_id = sqlc.arg(user_id);
 
 -- name: CountMembershipsForUser :one
 -- How many tenants still claim this global account. Deleting the account itself
--- is only safe once this reaches zero.
+-- is only safe once this reaches zero. Disabled memberships count: "disabled"
+-- keeps the user bound to the tenant and can be re-enabled, so only an explicit
+-- remove (RemoveMember) releases the affiliation.
 SELECT COUNT(*) FROM sys_tenant_member
-WHERE user_id = sqlc.arg(user_id) AND status = 1;
+WHERE user_id = sqlc.arg(user_id);
 
 -- name: ReleaseQuota :exec
 -- Gives quota back, never below zero and never above the limit.
@@ -82,6 +84,7 @@ SELECT COUNT(*) FROM sys_tenant_member
 WHERE tenant_id = sqlc.arg(tenant_id) AND status = 1 AND is_tenant_admin = TRUE;
 
 -- name: ListTenantsForUser :many
+-- Stable UI order (tenant id). Login default uses FirstTenantForUser instead.
 SELECT t.id, t.code, t.name
 FROM sys_tenant_member m
 INNER JOIN sys_tenant t ON t.id = m.tenant_id
@@ -92,6 +95,9 @@ WHERE m.user_id = $1
 ORDER BY t.id;
 
 -- name: FirstTenantForUser :one
+-- Most recently entered live membership. Never-used rows (NULL last_used_at)
+-- sort after used ones; ties break on tenant id. Disabled memberships and
+-- deleted/disabled tenants are excluded, so an invalid "last" falls through.
 SELECT t.id, t.code, t.name
 FROM sys_tenant_member m
 INNER JOIN sys_tenant t ON t.id = m.tenant_id
@@ -99,8 +105,15 @@ WHERE m.user_id = $1
   AND m.status = 1
   AND t.status = 1
   AND t.deleted_at IS NULL
-ORDER BY t.id
+ORDER BY m.last_used_at DESC NULLS LAST, t.id
 LIMIT 1;
+
+-- name: TouchTenantMemberLastUsed :execrows
+-- Stamp the membership the user just entered. Zero rows is fine (platform
+-- admin on tenant 0, or impersonation without a membership row).
+UPDATE sys_tenant_member
+SET last_used_at = NOW(), updated_at = NOW()
+WHERE tenant_id = sqlc.arg(tenant_id) AND user_id = sqlc.arg(user_id);
 
 -- name: GetTenantSubscriptionStatus :one
 -- Latest subscription status. sql.ErrNoRows means the tenant has none.

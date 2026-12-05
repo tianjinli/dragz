@@ -41,6 +41,10 @@ var (
 	ErrFileInUse = errors.New("file still referenced")
 	// ErrUserProtected means the user is missing or is the built-in administrator.
 	ErrUserProtected = errors.New("user not found or protected")
+	// ErrUserHasMemberships means the global account still has tenant
+	// memberships (active or disabled). Remove every tenant membership first;
+	// deleting the account would orphan those memberships.
+	ErrUserHasMemberships = errors.New("user still belongs to a tenant")
 	// ErrRoleProtected means the role is missing or is the built-in super administrator.
 	ErrRoleProtected = errors.New("role not found or protected")
 	// ErrMenuHasChildren means a menu with children cannot be deleted.
@@ -134,10 +138,6 @@ var (
 	ErrLastTenantAdmin = errors.New("tenant must keep at least one administrator")
 	// ErrTenantInactive means the tenant is disabled, so it cannot be entered.
 	ErrTenantInactive = errors.New("tenant is disabled")
-	// ErrTenantRequired means the operation only makes sense inside one tenant.
-	// Deleting an account from the platform view would bypass every per-tenant
-	// cleanup (membership, seat, grants), so it is refused instead.
-	ErrTenantRequired = errors.New("tenant context required")
 	// ErrPlanMenuInvalid means a plan binding names a menu that cannot belong
 	// to a plan: an unknown id, a permission button, or a platform-only page.
 	ErrPlanMenuInvalid = errors.New("plan menu is invalid")

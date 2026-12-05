@@ -15,6 +15,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { verifyPasswordApi } from '@/api/auth';
+import { recordPageViewApi } from '@/api/system';
 import { AuthCopyright } from '@/components/auth/AuthCopyright';
 import { CheckUpdates } from '@/components/CheckUpdates';
 import { PreferencesDrawer } from '@/components/preferences/PreferencesDrawer';
@@ -48,6 +49,21 @@ import { TabsBar } from './TabsBar';
 
 const { Header, Sider, Content, Footer } = Layout;
 const SEMI_DARK_BG = '#151a23';
+
+/** Paths that never count as workbench page views. */
+function shouldRecordPageView(pathname: string) {
+  if (!pathname || pathname === '/') return false;
+  if (pathname.startsWith('/auth')) return false;
+  return true;
+}
+
+/**
+ * Paths already reported while their tab is still open. KeepAlive / tab switches
+ * reuse the same key and must not inflate PV; closing the tab drops the key so
+ * a later reopen counts again. Cleared on full reload (new JS context).
+ */
+const reportedOpenPaths = new Set<string>();
+
 /** Stable empty openKeys for collapsed inline menus — avoids antd Overflow/Menu update loops. */
 const EMPTY_OPEN_KEYS: string[] = [];
 
@@ -353,6 +369,9 @@ export function AdminLayout() {
   const tabs = useTabsStore((state) => state.tabs);
   const maximized = useTabsStore((state) => state.maximized);
   const addTab = useTabsStore((state) => state.add);
+  // Tenant switch / invite accept clear tabs then bump this so the current
+  // route is re-added even when pathname does not change (e.g. already home).
+  const resetEpoch = useTabsStore((state) => state.resetEpoch);
   const dark = effectiveDark(prefs);
   const semiDarkSidebar = !dark && prefs.theme.semiDarkSidebar;
   const semiDarkHeader = !dark && prefs.theme.semiDarkHeader;
@@ -492,22 +511,51 @@ export function AdminLayout() {
     }
   }, [homePath, location.pathname, navigate, prefs.app.defaultHomePath]);
 
+  // Drop PV dedupe keys when tabs reset (logout / tenant switch) or close.
   useEffect(() => {
-    const title = currentMenu?.meta?.title || fallbackRouteTitle(location.pathname, t);
+    reportedOpenPaths.clear();
+  }, [resetEpoch]);
+  useEffect(() => {
+    return useTabsStore.subscribe((state) => {
+      const open = new Set(state.tabs.map((tab) => tab.key));
+      for (const path of [...reportedOpenPaths]) {
+        if (!open.has(path)) reportedOpenPaths.delete(path);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    const pathname = location.pathname;
+    const tabsBefore = useTabsStore.getState().tabs;
+    const tabAlreadyOpen = tabsBefore.some(
+      (tab) => tab.key === pathname || tab.path.split('?')[0] === pathname,
+    );
+    const title = currentMenu?.meta?.title || fallbackRouteTitle(pathname, t);
     addTab(
       {
-        icon: currentMenu?.meta?.icon || (location.pathname === '/profile'
+        icon: currentMenu?.meta?.icon || (pathname === '/profile'
           ? 'lucide:user-round'
-          : location.pathname === '/messages/mine'
+          : pathname === '/messages/mine'
             ? 'lucide:bell'
-            : location.pathname === '/operations/job-logs' ? 'lucide:scroll-text' : undefined),
-        key: location.pathname,
+            : pathname === '/operations/job-logs' ? 'lucide:scroll-text' : undefined),
+        key: pathname,
         path: fullPath,
         title,
       },
       prefs.tabbar.maxCount,
     );
     document.title = prefs.app.dynamicTitle ? `${title} - ${prefs.app.name}` : prefs.app.name;
+
+    // First enter of a route counts as PV; KeepAlive / open-tab switches do not.
+    // After a hard refresh reportedOpenPaths is empty so the active route still
+    // records once even when persisted tabs already list it.
+    if (
+      shouldRecordPageView(pathname)
+      && !(reportedOpenPaths.has(pathname) && tabAlreadyOpen)
+    ) {
+      reportedOpenPaths.add(pathname);
+      void recordPageViewApi(pathname).catch(() => undefined);
+    }
   }, [
     addTab,
     currentMenu?.meta?.icon,
@@ -517,6 +565,7 @@ export function AdminLayout() {
     prefs.app.dynamicTitle,
     prefs.app.name,
     prefs.tabbar.maxCount,
+    resetEpoch,
     t,
   ]);
 

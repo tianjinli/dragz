@@ -311,6 +311,16 @@ type SysOutbox struct {
 	SentAt      sql.NullTime    `json:"sent_at"`
 }
 
+type SysPageView struct {
+	ID        int64     `json:"id"`
+	TenantID  uint64    `json:"tenant_id"`
+	UserID    uint64    `json:"user_id"`
+	Path      string    `json:"path"`
+	Ip        string    `json:"ip"`
+	UserAgent string    `json:"user_agent"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type SysPlan struct {
 	ID        int64     `json:"id"`
 	Code      string    `json:"code"`
@@ -554,6 +564,7 @@ type SysTenantMember struct {
 	DepartmentID  sql.NullInt64 `json:"department_id"`
 	IsTenantAdmin bool          `json:"is_tenant_admin"`
 	Status        int16         `json:"status"`
+	LastUsedAt    sql.NullTime  `json:"last_used_at"`
 	CreatedAt     time.Time     `json:"created_at"`
 	CreatedBy     uint64        `json:"created_by"`
 	UpdatedAt     time.Time     `json:"updated_at"`

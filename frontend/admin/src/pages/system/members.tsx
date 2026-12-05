@@ -6,7 +6,6 @@ import {
   Form,
   Input,
   InputNumber,
-  Modal,
   Select,
   Space,
   Switch,
@@ -100,7 +99,7 @@ function departmentSubtreeIds(items: ResourceRecord[], rootId: number): Set<numb
 export function MemberPage() {
   const { t } = useTranslation();
   // userId is serialized as a string on the profile. Comparing it as a number
-  // keeps "you cannot disable or unbind yourself" working across the two types.
+  // keeps "you cannot disable or remove yourself" working across the two types.
   const currentUserId = Number(useAccessStore((state) => state.userInfo?.userId) ?? 0);
   const [members, setMembers] = useState<Member[]>([]);
   const [roles, setRoles] = useState<ResourceRecord[]>([]);
@@ -290,19 +289,10 @@ export function MemberPage() {
     }
   };
 
-  const confirmUnbind = (row: Member) => {
-    Modal.confirm({
-      title: t('system.members.unbindConfirmTitle', { name: row.displayName || row.username }),
-      content: t('system.members.unbindConfirmDesc'),
-      okText: t('system.members.unbindConfirmOk'),
-      okButtonProps: { danger: true },
-      cancelText: t('common.cancel'),
-      onOk: async () => {
-        await removeMember(row.userId);
-        void message.success(t('system.members.unbound'));
-        await load();
-      },
-    });
+  const removeMemberAndReload = async (row: Member) => {
+    await removeMember(row.userId);
+    void message.success(t('system.members.removed'));
+    await load();
   };
 
   const submitInvite = async () => {
@@ -519,10 +509,15 @@ export function MemberPage() {
                       },
                       {
                         icon: <Unlink size={16} />,
-                        label: t('system.members.unbind'),
+                        label: t('system.members.removeMember'),
                         danger: true,
                         disabled: row.userId === currentUserId,
-                        onClick: () => confirmUnbind(row),
+                        confirmTitle: t('system.members.removeConfirmTitle', {
+                          name: row.displayName || row.username,
+                        }),
+                        confirmDescription: t('system.members.removeConfirmDesc'),
+                        confirmOkText: t('system.members.removeConfirmOk'),
+                        onClick: () => removeMemberAndReload(row),
                       },
                     ]}
                   />

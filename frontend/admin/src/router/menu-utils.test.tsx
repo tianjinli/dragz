@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fallbackRouteTitle, findMenu, firstLeafPath, flattenMenus, isExternalPath, menuAncestors, menuItems, openExternalPath } from './menu-utils';
+import { fallbackRouteTitle, findMenu, firstLeafPath, flattenMenus, isExternalPath, isFixedAppRoute, menuAncestors, menuItems, openExternalPath, resolveRouteTabTitle } from './menu-utils';
 import type { MenuRoute } from '@/types';
 
 const menus: MenuRoute[] = [
@@ -46,16 +46,34 @@ describe('dynamic menus', () => {
 
   it('titles fixed routes that are not present in the menu tree', () => {
     const titles: Record<string, string> = {
+      'pages.dashboard.title': '工作台',
       profile: '个人中心',
       'system.content.myMessages': '我的消息',
       'system.tools.logs': '执行日志',
-      'shell.page': '页面',
+      'pages.fallback.forbiddenTitle': '禁止访问',
     };
     const t = (key: string) => titles[key] || key;
+    expect(isFixedAppRoute('/analytics')).toBe(true);
+    expect(isFixedAppRoute('/profile')).toBe(true);
+    expect(isFixedAppRoute('/organization/users')).toBe(false);
+    expect(fallbackRouteTitle('/analytics', t)).toBe('工作台');
     expect(fallbackRouteTitle('/profile', t)).toBe('个人中心');
     expect(fallbackRouteTitle('/messages/mine', t)).toBe('我的消息');
     expect(fallbackRouteTitle('/operations/job-logs', t)).toBe('执行日志');
-    expect(fallbackRouteTitle('/unknown', t)).toBe('页面');
+    expect(fallbackRouteTitle('/unknown', t)).toBe('禁止访问');
+  });
+
+  it('keeps an opened tab title when the path leaves the accessible menu tree', () => {
+    const t = (key: string) => {
+      if (key === 'pages.fallback.forbiddenTitle') return '禁止访问';
+      if (key === 'pages.dashboard.title') return '工作台';
+      return key;
+    };
+    expect(resolveRouteTabTitle('/organization/users', '用户管理', '旧名', t)).toBe('用户管理');
+    expect(resolveRouteTabTitle('/organization/users', undefined, '用户管理', t)).toBe('用户管理');
+    expect(resolveRouteTabTitle('/organization/users', undefined, undefined, t)).toBe('禁止访问');
+    expect(resolveRouteTabTitle('/analytics', undefined, '旧名', t)).toBe('工作台');
+    expect(resolveRouteTabTitle('/profile', undefined, '旧名', t)).toBe('profile');
   });
 });
 

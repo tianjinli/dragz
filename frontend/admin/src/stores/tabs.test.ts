@@ -102,6 +102,30 @@ describe('tabs store', () => {
     expect(useTabsStore.getState().tabs.map((item) => item.title)).toEqual(['New name', '旧名二']);
   });
 
+  it('keeps the existing title when add passes an empty title', () => {
+    const s = useTabsStore.getState();
+    s.add({ ...tab('/a'), title: '用户管理' });
+    s.add({ ...tab('/a'), title: '' });
+    expect(useTabsStore.getState().tabs[0]?.title).toBe('用户管理');
+  });
+
+  it('clears tabs and bumps the reset epoch', () => {
+    const s = useTabsStore.getState();
+    s.add(tab('/a'));
+    s.add(tab('/b'));
+    s.refresh('/b');
+    s.setMaximized(true);
+    const before = useTabsStore.getState().resetEpoch;
+    s.reset();
+    const after = useTabsStore.getState();
+    expect(after.resetEpoch).toBe(before + 1);
+    expect(after.tabs).toEqual([]);
+    expect(after.activeKey).toBe('');
+    expect(after.visitHistory).toEqual([]);
+    expect(after.refreshKeys).toEqual({});
+    expect(after.maximized).toBe(false);
+  });
+
   it('bumps the locale epoch without touching tabs', () => {
     const s = useTabsStore.getState();
     s.add(tab('/a'));

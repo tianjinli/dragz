@@ -49,6 +49,13 @@ func TestPermissionCodesMenusAndRolesUseTenantFromContext(t *testing.T) {
 			"id", "parent_id", "type", "name", "code", "route_name", "route_path",
 			"component", "redirect", "icon", "sort",
 		}))
+	// Role grants omitted the workbench; Menus always injects it for home access.
+	mock.ExpectQuery(`code = 'dashboard'`).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "parent_id", "type", "name", "code", "route_name", "route_path",
+			"component", "redirect", "icon", "sort",
+		}).AddRow(1, 0, "page", "工作台", "dashboard", "Analytics", "/analytics",
+			"/dashboard/analytics/index", "", "lucide:layout-dashboard", 0))
 
 	repo := NewAuthRepository(&DB{DB: db})
 	ctx := ctxkey.WithTenantID(context.Background(), 7)
@@ -62,8 +69,12 @@ func TestPermissionCodesMenusAndRolesUseTenantFromContext(t *testing.T) {
 	if _, err := repo.UserRoles(ctx, 3); err != nil {
 		t.Fatalf("UserRoles: %v", err)
 	}
-	if _, err := repo.Menus(ctx, 3, false); err != nil {
+	menus, err := repo.Menus(ctx, 3, false)
+	if err != nil {
 		t.Fatalf("Menus: %v", err)
+	}
+	if len(menus) != 1 || menus[0].Code != "dashboard" || menus[0].RoutePath != "/analytics" {
+		t.Fatalf("menus = %+v, want workbench injected", menus)
 	}
 	if err := db.Close(); err != nil {
 		t.Fatalf("close db: %v", err)

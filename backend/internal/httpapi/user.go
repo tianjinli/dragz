@@ -13,7 +13,6 @@ import (
 
 	"dragz-admin/backend/internal/app"
 	"dragz-admin/backend/internal/httpapi/logic"
-	"dragz-admin/backend/internal/pkg/ctxkey"
 	apierrors "dragz-admin/backend/internal/pkg/errors"
 	pkgi18n "dragz-admin/backend/internal/pkg/i18n"
 	"dragz-admin/backend/internal/store"
@@ -150,6 +149,9 @@ func listUsersHandler(ctx *app.Context) http.HandlerFunc {
 			Keyword: query.Get("keyword"), DepartmentID: departmentID, Status: status,
 			CreatedFrom: createdFrom, CreatedTo: createdTo,
 			Page: page, PageSize: pageSize, Scope: &scope,
+			// Platform user console asks for every global account. The route is
+			// Platform-gated, so only the platform administrator reaches this.
+			AllTenants: query.Get("allTenants") == "true",
 		})
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.user_list_failed")
@@ -302,20 +304,19 @@ func deleteUserHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		if err := logic.NewUserLogic(logicContext(ctx)).DeleteUser(r.Context(), userID); err != nil {
 			switch {
-			case errors.Is(err, store.ErrLastTenantAdmin):
-				fail(w, r, http.StatusConflict, 40903, "errors.member_last_admin")
-			case errors.Is(err, store.ErrTenantRequired):
-				fail(w, r, http.StatusBadRequest, 40001, "errors.tenant_required")
+			case errors.Is(err, store.ErrUserHasMemberships):
+				fail(w, r, http.StatusConflict, 40904, "errors.user_has_memberships")
 			case errors.Is(err, store.ErrNotFound):
-				fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.member_not_found")
+				fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.user_not_found")
+			case errors.Is(err, store.ErrUserProtected):
+				fail(w, r, http.StatusConflict, 40902, "errors.user_delete_protected")
 			default:
 				fail(w, r, http.StatusConflict, 40902, "errors.user_delete_protected")
 			}
 			return
 		}
-		if tenantID, ok := ctxkey.TenantIDFrom(r.Context()); ok && tenantID != 0 {
-			_ = ctx.WS.KickUser(tenantID, userID)
-		}
+		// The account is deleted everywhere, so every tenant's socket closes.
+		_ = ctx.WS.KickUserEverywhere(userID)
 		ok(w, r, map[string]bool{"success": true})
 	}
 }

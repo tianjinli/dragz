@@ -174,11 +174,39 @@ export function menuTitlesByPath(menus: MenuRoute[]): Record<string, string> {
   return titles;
 }
 
+/** App routes that stay reachable without a sidebar menu row. */
+export function isFixedAppRoute(pathname: string): boolean {
+  return pathname === '/analytics'
+    || pathname === '/profile'
+    || pathname === '/messages/mine'
+    || pathname === '/operations/job-logs';
+}
+
 export function fallbackRouteTitle(pathname: string, t: (key: string) => string) {
+  if (pathname === '/analytics') return t('pages.dashboard.title');
   if (pathname === '/profile') return t('profile');
   if (pathname === '/messages/mine') return t('system.content.myMessages');
   if (pathname === '/operations/job-logs') return t('system.tools.logs');
-  return t('shell.page');
+  // Paths outside the accessible menu tree render ForbiddenPage — label the
+  // tab accordingly instead of the opaque generic "页面".
+  return t('pages.fallback.forbiddenTitle');
+}
+
+/**
+ * Title for the multi-tab bar and document.title.
+ * When the path is no longer in the accessible menu tree (403), keep a title
+ * we already opened this path with so the tab does not collapse to a generic label.
+ */
+export function resolveRouteTabTitle(
+  pathname: string,
+  menuTitle: string | undefined,
+  existingTitle: string | undefined,
+  t: (key: string) => string,
+): string {
+  if (menuTitle) return menuTitle;
+  if (isFixedAppRoute(pathname)) return fallbackRouteTitle(pathname, t);
+  if (existingTitle?.trim()) return existingTitle;
+  return fallbackRouteTitle(pathname, t);
 }
 
 /** Deepest first leaf under a menu (child → grandchild → …). */

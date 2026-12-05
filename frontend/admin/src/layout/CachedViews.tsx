@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { dropPendingGetDedupes } from '@/api/request';
 import { ForbiddenPage, NotFoundPage, UnknownComponentPage } from '@/pages/fallback/FallbackPages';
 import { pageMap } from '@/router/page-map';
-import { findMenu, menuTitlesByPath } from '@/router/menu-utils';
+import { findMenu, isFixedAppRoute, menuTitlesByPath } from '@/router/menu-utils';
 import { useAccessStore } from '@/stores/access';
 import { useAuthStore } from '@/stores/auth';
 import { usePreferencesStore } from '@/stores/preferences';
@@ -13,6 +13,9 @@ import type { MenuRoute, TabDefinition } from '@/types';
 
 function componentFor(path: string, menus: MenuRoute[]) {
   const pathname = path.split('?')[0]!;
+  // Workbench is the default home for every signed-in account, even when the
+  // role grant tree does not include the dashboard menu row.
+  if (pathname === '/analytics') return pageMap['/dashboard/analytics/index'];
   // Inbox stays reachable from the header bell after 我的消息 left the sidebar.
   if (pathname === '/profile') return pageMap['/profile/index'];
   if (pathname === '/messages/mine') return pageMap['/system/message/index'];
@@ -35,9 +38,6 @@ function PageNode({
   const pathname = tab.path.split('?')[0]!;
   const Component = componentFor(tab.path, menus);
   const menu = findMenu(menus, pathname);
-  const isFixedRoute = pathname === '/profile'
-    || pathname === '/messages/mine'
-    || pathname === '/operations/job-logs';
 
   return (
     <div className={transition.enable ? `transition-${transition.name}` : undefined} key={refreshKey}>
@@ -55,7 +55,7 @@ function PageNode({
           <Component />
         ) : menu ? (
           <UnknownComponentPage component={menu.component} />
-        ) : isFixedRoute ? (
+        ) : isFixedAppRoute(pathname) ? (
           <NotFoundPage />
         ) : (
           <ForbiddenPage />

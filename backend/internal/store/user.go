@@ -22,6 +22,11 @@ type UserListFilter struct {
 	Page         int
 	PageSize     int
 	Scope        *DataScope
+	// AllTenants lists every global account for the platform user console.
+	// sys_tenant_member is RLS-protected, so the query runs on the platform
+	// identity: membership counts span tenants and the tenant membership flag
+	// still refers to the caller's current tenant.
+	AllTenants bool
 }
 
 // NamedRef is a preset row a user row points at — its department, one of its
@@ -52,6 +57,12 @@ type UserListItem struct {
 	LastLoginAt        *time.Time `json:"lastLoginAt"`
 	LastLoginIP        string     `json:"lastLoginIp"`
 	CreatedAt          time.Time  `json:"createdAt"`
+	// MembershipCount counts every tenant membership row, disabled included:
+	// a disabled member is still bound and cannot be deleted globally.
+	MembershipCount uint64 `json:"membershipCount"`
+	// TenantMember reports an active membership in the caller's current
+	// tenant. It gates the tenant-scoped edit/status/reset actions.
+	TenantMember bool `json:"tenantMember"`
 
 	// Preset references, not part of the payload: the handler uses them to
 	// render DepartmentName/RoleNames/PositionNames in the request language.
@@ -131,6 +142,38 @@ type SaveUserInput struct {
 // ListUsers returns one page of users plus the total count. The data scope is applied in SQL, not in Go, so pagination stays correct.
 func (r *AuthRepository) ListUsers(ctx context.Context, filter UserListFilter) ([]UserListItem, int64, error) {
 	filter.Page, filter.PageSize = normalizePage(filter.Page, filter.PageSize)
+	if filter.AllTenants {
+		return r.listUsersAllTenants(ctx, filter)
+	}
+	return r.listUsersWithQueries(ctx, r.queries, filter)
+}
+
+// listUsersAllTenants serves the platform user console. The request transaction
+// is dropped so the query runs on the cross-tenant identity with RLS bypass:
+// membership_count must see every tenant or the delete guard would let an
+// account with another tenant's membership be soft deleted.
+func (r *AuthRepository) listUsersAllTenants(ctx context.Context, filter UserListFilter) ([]UserListItem, int64, error) {
+	db := r.platformHandle()
+	if db == nil {
+		return nil, 0, ErrNotFound
+	}
+	ctx = ctxkey.WithRLSBypass(ctxkey.WithoutTx(ctx), true)
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	items, total, err := r.listUsersWithQueries(ctx, r.qtx(tx), filter)
+	if err != nil {
+		return nil, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
+}
+
+func (r *AuthRepository) listUsersWithQueries(ctx context.Context, q *sqlcstore.Queries, filter UserListFilter) ([]UserListItem, int64, error) {
 	scopeAll := filter.Scope == nil || filter.Scope.All
 	var selfUserID sql.NullInt64
 	departmentIDs := []uint64{}
@@ -138,8 +181,16 @@ func (r *AuthRepository) ListUsers(ctx context.Context, filter UserListFilter) (
 		selfUserID = optionalUint64Null(filter.Scope.SelfUserID)
 		departmentIDs = uint64SliceOrEmpty(filter.Scope.DepartmentIDs)
 	}
+	tenantID := tenantFilter(ctx)
+	if filter.AllTenants {
+		// Platform view: no tenant membership filter, no department scope.
+		scopeAll = true
+		selfUserID = sql.NullInt64{}
+		departmentIDs = []uint64{}
+		tenantID = sql.NullInt64{}
+	}
 	params := sqlcstore.CountUsersFilteredParams{
-		TenantID:       tenantFilter(ctx),
+		TenantID:       tenantID,
 		KeywordPattern: optionalPattern(filter.Keyword),
 		DepartmentID:   optionalUint64Null(filter.DepartmentID),
 		Status:         optionalInt16(filter.Status),
@@ -149,14 +200,17 @@ func (r *AuthRepository) ListUsers(ctx context.Context, filter UserListFilter) (
 		SelfUserID:     selfUserID,
 		DepartmentIds:  departmentIDs,
 	}
-	total, err := r.queries.CountUsersFiltered(ctx, params)
+	total, err := q.CountUsersFiltered(ctx, params)
 	if err != nil {
 		return nil, 0, err
 	}
-	rows, err := r.queries.ListUsersFiltered(ctx, sqlcstore.ListUsersFilteredParams{
+	rows, err := q.ListUsersFiltered(ctx, sqlcstore.ListUsersFilteredParams{
 		Limit: int32(filter.PageSize), Offset: int32((filter.Page - 1) * filter.PageSize),
-		TenantID:       params.TenantID,
-		KeywordPattern: params.KeywordPattern, DepartmentID: params.DepartmentID, Status: params.Status,
+		// tenant_id is the list filter (NULL in the platform view), while
+		// current_tenant_id is the caller's tenant used by tenant_member.
+		CurrentTenantID: tenantFilter(ctx),
+		TenantID:        params.TenantID,
+		KeywordPattern:  params.KeywordPattern, DepartmentID: params.DepartmentID, Status: params.Status,
 		CreatedFrom: params.CreatedFrom, CreatedTo: params.CreatedTo,
 		ScopeAll: params.ScopeAll, SelfUserID: params.SelfUserID, DepartmentIds: params.DepartmentIds,
 	})
@@ -176,6 +230,7 @@ func (r *AuthRepository) ListUsers(ctx context.Context, filter UserListFilter) (
 			Roles:          parseNamedRefs(row.Roles),
 			Positions:      parseNamedRefs(row.Positions),
 			LastLoginAt:    nullTimePtr(row.LastLoginAt), LastLoginIP: row.LastLoginIp, CreatedAt: row.CreatedAt,
+			MembershipCount: row.MembershipCount, TenantMember: row.TenantMember,
 		})
 	}
 	return items, total, nil
@@ -239,7 +294,7 @@ func (r *AuthRepository) CreateUser(ctx context.Context, input SaveUserInput) (u
 
 	q := r.qtx(tx)
 	userID, err := q.CreateUser(txCtx, sqlcstore.CreateUserParams{
-		Username: input.Username,
+		Username:     input.Username,
 		PasswordHash: input.PasswordHash, DisplayName: input.DisplayName, Email: input.Email,
 		Mobile: input.Mobile, Gender: int16(input.Gender), Status: int16(input.Status),
 		MustChangePassword: boolSmallInt16(input.MustChangePassword), Remark: input.Remark,
@@ -323,7 +378,7 @@ func (r *AuthRepository) UpdateUser(ctx context.Context, userID uint64, input Sa
 	}
 	affected, err := q.UpdateUser(ctx, sqlcstore.UpdateUserParams{
 		DisplayName: input.DisplayName,
-		Email: input.Email, Mobile: input.Mobile, Gender: int16(input.Gender),
+		Email:       input.Email, Mobile: input.Mobile, Gender: int16(input.Gender),
 		Status: int16(input.Status), MustChangePassword: boolSmallInt16(input.MustChangePassword),
 		Remark: input.Remark, ID: int64(userID), UpdatedBy: actorID(ctx),
 	})
@@ -416,44 +471,49 @@ func (r *AuthRepository) UpdateUserStatus(ctx context.Context, userID uint64, st
 	return tx.Commit()
 }
 
-// DeleteUser removes the account from the caller's tenant and revokes its
-// sessions. The built-in administrator is protected by the query's WHERE clause.
+// DeleteUser soft deletes a global account. It is a platform operation: the
+// caller must have already removed every tenant membership (active or
+// disabled), otherwise the account is still bound and the delete is refused.
 //
-// sys_user is shared by every tenant the account belongs to, so the membership
-// row goes first and the account itself is only soft deleted once no tenant
-// claims it. Deleting the global row from one tenant would silently take the
-// account away from all the others.
+// sys_user is shared by every tenant, so this must never run inside a tenant
+// transaction: sys_tenant_member is RLS-protected and the membership count
+// would only see the current tenant. The platform identity plus RLS bypass
+// makes the count authoritative across tenants.
 //
-// The tenant-scoped half is the same path RemoveMember takes: last-admin guard,
-// grant cleanup, seat release, invitation revocation and tenant session
-// revocation. Other tenants' sessions are left untouched while the account
-// still belongs to them. Deleting from the platform view (tenant 0) is refused:
-// it would skip every per-tenant cleanup and leave orphan memberships.
+// Locking the account row with FOR UPDATE serialises against a concurrent
+// membership insert, whose app_guard_deleted_user_membership trigger reads the
+// same row FOR SHARE.
 func (r *AuthRepository) DeleteUser(ctx context.Context, userID uint64) error {
-	tenantID, _ := ctxkey.TenantIDFrom(ctx)
-	if tenantID == 0 {
-		return ErrTenantRequired
+	db := r.platformHandle()
+	if db == nil {
+		return ErrNotFound
 	}
-	tx, err := r.db.BeginTx(ctx, nil)
+	ctx = ctxkey.WithRLSBypass(ctxkey.WithoutTx(ctx), true)
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := r.qtx(tx)
-	// removeMemberTx locks the row and accepts disabled memberships too, while
-	// requireTenantMember only accepts active ones. A disabled member must still
-	// be deletable from the users page.
-	if err := removeMemberTx(ctx, tx, tenantID, userID); err != nil {
+	user, err := q.LockUserForDelete(ctx, int64(userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
 		return err
+	}
+	if user.DeletedAt.Valid {
+		return ErrNotFound
+	}
+	if user.IsSuperAdmin {
+		return ErrUserProtected
 	}
 	remaining, err := q.CountMembershipsForUser(ctx, userID)
 	if err != nil {
 		return err
 	}
 	if remaining > 0 {
-		// Another tenant still owns this account; leave the global row alone
-		// and keep that tenant's sessions alive.
-		return tx.Commit()
+		return ErrUserHasMemberships
 	}
 	affected, err := q.SoftDeleteUser(ctx, sqlcstore.SoftDeleteUserParams{
 		ID: int64(userID), UpdatedBy: actorID(ctx),

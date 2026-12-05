@@ -273,6 +273,18 @@ func failIssuedTenant(w http.ResponseWriter, r *http.Request, err error) bool {
 	return true
 }
 
+// failNoTenant rejects a session that resolved to the platform domain (tenant
+// 0) for a non-platform account. Such a token has no workspace context: the
+// account could authenticate but belongs nowhere ("ghost" session). Platform
+// administrators are still allowed to sign in on tenant 0.
+func failNoTenant(w http.ResponseWriter, r *http.Request, tenantID uint64, isSuperAdmin bool) bool {
+	if tenantID != 0 || isSuperAdmin {
+		return false
+	}
+	fail(w, r, http.StatusForbidden, apierrors.CodeTenantForbidden, "errors.user_no_tenant")
+	return true
+}
+
 func withClaimedTenant(r *http.Request, userID uint64, username string, tenantID uint64) *http.Request {
 	request := withUserContext(r, userID, username)
 	return request.WithContext(ctxkey.WithTenantID(request.Context(), tenantID))
@@ -341,9 +353,20 @@ func switchTenantHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.token_issue_failed")
 			return
 		}
+		touchTenantLastUsed(ctx, r.Context(), user.ID, req.TenantID)
 		writeRefreshCookie(w, ctx, pair.RefreshToken)
 		ok(w, r, pairResponse(ctx, pair))
 	}
+}
+
+// touchTenantLastUsed records the membership just entered so the next
+// platform login prefers it. Failures are ignored: token issue already
+// succeeded and a stale stamp only affects default selection.
+func touchTenantLastUsed(appCtx *app.Context, ctx context.Context, userID, tenantID uint64) {
+	if appCtx == nil || appCtx.Tenants == nil || userID == 0 || tenantID == 0 {
+		return
+	}
+	_ = appCtx.Tenants.TouchLastUsed(ctx, userID, tenantID)
 }
 
 func profileTenants(r *http.Request, ctx *app.Context, userID uint64) (uint64, []profileTenant, error) {

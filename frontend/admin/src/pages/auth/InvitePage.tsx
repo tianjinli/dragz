@@ -15,6 +15,7 @@ import { AuthLoginActionSurface, authToast } from '@/components/auth/AuthToast';
 import { ValidatedFormItem } from '@/components/FormItemLabel';
 import { AuthLayout } from '@/layout/AuthLayout';
 import { useAccessStore } from '@/stores/access';
+import { useTabsStore } from '@/stores/tabs';
 import { useAuthStore } from '@/stores/auth';
 import type { ApiEnvelope } from '@/types';
 import { formatDateTime } from '@/utils/format-time';
@@ -110,6 +111,7 @@ export function InvitePage() {
       const result = await acceptInvite(token);
       await switchTenant(result.tenantId);
       navigate(workspaceHomePath(useAccessStore.getState().userInfo), { replace: true });
+      useTabsStore.getState().reset();
     } catch (err) {
       const envelope = (err as AxiosError<ApiEnvelope<unknown>>).response?.data;
       if (envelope?.code === 401) {
@@ -140,6 +142,7 @@ export function InvitePage() {
       useAccessStore.getState().setTenantId(result.tenantId);
       await loadAccess();
       navigate(workspaceHomePath(useAccessStore.getState().userInfo), { replace: true });
+      useTabsStore.getState().reset();
     } catch (err) {
       const envelope = (err as AxiosError<ApiEnvelope<unknown>>).response?.data;
       authToast.error(envelope?.message || t('invite.registerFailed'));

@@ -400,26 +400,17 @@ function TenantConsole() {
     }
   };
 
-  const confirmSchedulePurge = (row: PlatformTenant) => {
+  const schedulePurge = async (row: PlatformTenant, days: number) => {
     if (isDefaultTenant(row) || isPurgePending(row)) return;
-    const purgeDays = getScheduledPurgeDays();
-    Modal.confirm({
-      title: t("platform.schedulePurgeFor", { name: row.name }),
-      content: t("platform.schedulePurgeConfirm", { days: purgeDays }),
-      okText: t("common.confirm"),
-      cancelText: t("common.cancel"),
-      onOk: async () => {
-        const key = `${row.id}:purge`;
-        setPending(key);
-        try {
-          await scheduleTenantPurge(row.id, purgeDays);
-          void message.success(t("platform.purgeScheduled"));
-          await load();
-        } finally {
-          setPending(undefined);
-        }
-      },
-    });
+    const key = `${row.id}:purge`;
+    setPending(key);
+    try {
+      await scheduleTenantPurge(row.id, days);
+      void message.success(t("platform.purgeScheduled"));
+      await load();
+    } finally {
+      setPending(undefined);
+    }
   };
 
   const confirmCancelPurge = (row: PlatformTenant) => {
@@ -628,6 +619,9 @@ function TenantConsole() {
                 ellipsis: false,
                 render: (_: unknown, row: PlatformTenant) => {
                   const purgePending = isPurgePending(row);
+                  // Keep the popconfirm copy in sync with the store at the
+                  // moment the row is rendered, not with a stale module value.
+                  const purgeDays = getScheduledPurgeDays();
                   return (
                     <TableActionGroup
                       actions={[
@@ -645,10 +639,19 @@ function TenantConsole() {
                           : {
                               icon: <TimerReset size={16} />,
                               label: t("platform.schedulePurge"),
+                              danger: true,
                               disabled:
                                 isDefaultTenant(row) ||
                                 pending === `${row.id}:purge`,
-                              onClick: () => confirmSchedulePurge(row),
+                              confirmTitle: t("platform.schedulePurgeFor", {
+                                name: row.name,
+                              }),
+                              confirmDescription: t("platform.schedulePurgeConfirm", {
+                                days: purgeDays,
+                              }),
+                              confirmOkText: t("common.confirm"),
+                              confirmClassName: "tenant-purge-popconfirm",
+                              onClick: () => void schedulePurge(row, purgeDays),
                             },
                       ]}
                     />

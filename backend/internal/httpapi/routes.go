@@ -42,6 +42,9 @@ func Routes() []plugin.Route {
 		{Method: http.MethodGet, Path: "/api/auth/codes", Handler: permissionCodesHandler},
 		{Method: http.MethodGet, Path: "/api/auth/menus", Handler: menusHandler},
 		{Method: http.MethodGet, Path: "/api/dashboard", Handler: dashboardHandler},
+		// SPA page-enter beacon for workbench PV/UV. Login-only, no audit row
+		// (high volume; not an operator action).
+		{Method: http.MethodPost, Path: "/api/analytics/page-view", Audit: boolPtr(false), Handler: recordPageViewHandler},
 
 		// ---- users ----
 		{Method: http.MethodGet, Path: "/api/system/users", Permission: "system:user:query", Handler: listUsersHandler},
@@ -291,6 +294,8 @@ func Hooks(ctx *app.Context) plugin.Hooks {
 		Gate:         func(pluginID string, next http.HandlerFunc) http.HandlerFunc { return pluginGate(ctx, pluginID, next) },
 	}
 }
+
+func boolPtr(value bool) *bool { return &value }
 
 // guard nests wrappers so the last wrap runs first: platform, then permission.
 func guard(ctx *app.Context, route plugin.Route, next http.HandlerFunc) http.HandlerFunc {

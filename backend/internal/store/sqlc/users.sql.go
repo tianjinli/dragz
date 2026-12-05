@@ -752,42 +752,50 @@ SELECT u.id, m.department_id, COALESCE(d.name, '') AS department_name,
   COALESCE((SELECT json_agg(json_build_object('code', p.code, 'name', p.name) ORDER BY p.sort)::text
     FROM sys_user_position up INNER JOIN sys_position p ON p.id = up.position_id
     WHERE up.user_id = u.id AND p.deleted_at IS NULL), '[]')::text AS positions,
-  u.last_login_at, u.last_login_ip, u.created_at
+  u.last_login_at, u.last_login_ip, u.created_at,
+  (SELECT COUNT(*) FROM sys_tenant_member tm WHERE tm.user_id = u.id)::bigint AS membership_count,
+  EXISTS (
+    SELECT 1 FROM sys_tenant_member tm2
+    WHERE tm2.user_id = u.id
+      AND tm2.tenant_id = $3::bigint
+      AND tm2.status = 1
+  ) AS tenant_member
 FROM sys_user u
 LEFT JOIN sys_tenant_member m
-  ON m.user_id = u.id AND m.tenant_id = $3::bigint AND m.status = 1
+  ON m.user_id = u.id AND m.tenant_id = $4::bigint AND m.status = 1
 LEFT JOIN sys_department d ON d.id = m.department_id AND d.deleted_at IS NULL
 WHERE u.deleted_at IS NULL
-  AND ($3::bigint IS NULL OR m.user_id IS NOT NULL)
-  AND ($4::text IS NULL OR (
-    u.username LIKE $4
-    OR u.mobile LIKE $4))
-  AND ($5::bigint IS NULL OR m.department_id = $5)
-  AND ($6::smallint IS NULL OR u.status = $6)
-  AND ($7::timestamptz IS NULL OR u.created_at >= $7)
-  AND ($8::timestamptz IS NULL OR u.created_at <= $8)
+  AND ($4::bigint IS NULL OR m.user_id IS NOT NULL)
+  AND ($5::text IS NULL OR (
+    u.username LIKE $5
+    OR u.mobile LIKE $5))
+  AND ($6::bigint IS NULL OR m.department_id = $6)
+  AND ($7::smallint IS NULL OR u.status = $7)
+  AND ($8::timestamptz IS NULL OR u.created_at >= $8)
+  AND ($9::timestamptz IS NULL OR u.created_at <= $9)
   AND (
-    $9::boolean
-    OR ($10::bigint IS NOT NULL AND u.id = $10)
-    OR (cardinality(COALESCE($11::bigint[], '{}'::bigint[])) > 0
-        AND m.department_id = ANY(COALESCE($11::bigint[], '{}'::bigint[])))
+    $10::boolean
+    OR ($11::bigint IS NOT NULL AND u.id = $11)
+    OR (cardinality(COALESCE($12::bigint[], '{}'::bigint[])) > 0
+        AND m.department_id = ANY(COALESCE($12::bigint[], '{}'::bigint[])))
   )
 ORDER BY u.id DESC
 LIMIT $1 OFFSET $2
 `
 
 type ListUsersFilteredParams struct {
-	Limit          int32          `json:"limit"`
-	Offset         int32          `json:"offset"`
-	TenantID       sql.NullInt64  `json:"tenant_id"`
-	KeywordPattern sql.NullString `json:"keyword_pattern"`
-	DepartmentID   sql.NullInt64  `json:"department_id"`
-	Status         sql.NullInt16  `json:"status"`
-	CreatedFrom    sql.NullTime   `json:"created_from"`
-	CreatedTo      sql.NullTime   `json:"created_to"`
-	ScopeAll       bool           `json:"scope_all"`
-	SelfUserID     sql.NullInt64  `json:"self_user_id"`
-	DepartmentIds  []uint64       `json:"department_ids"`
+	Limit           int32          `json:"limit"`
+	Offset          int32          `json:"offset"`
+	CurrentTenantID sql.NullInt64  `json:"current_tenant_id"`
+	TenantID        sql.NullInt64  `json:"tenant_id"`
+	KeywordPattern  sql.NullString `json:"keyword_pattern"`
+	DepartmentID    sql.NullInt64  `json:"department_id"`
+	Status          sql.NullInt16  `json:"status"`
+	CreatedFrom     sql.NullTime   `json:"created_from"`
+	CreatedTo       sql.NullTime   `json:"created_to"`
+	ScopeAll        bool           `json:"scope_all"`
+	SelfUserID      sql.NullInt64  `json:"self_user_id"`
+	DepartmentIds   []uint64       `json:"department_ids"`
 }
 
 type ListUsersFilteredRow struct {
@@ -811,6 +819,8 @@ type ListUsersFilteredRow struct {
 	LastLoginAt        sql.NullTime  `json:"last_login_at"`
 	LastLoginIp        string        `json:"last_login_ip"`
 	CreatedAt          time.Time     `json:"created_at"`
+	MembershipCount    uint64        `json:"membership_count"`
+	TenantMember       bool          `json:"tenant_member"`
 }
 
 // The department, role and position names are preset data, so they travel with
@@ -823,6 +833,7 @@ func (q *Queries) ListUsersFiltered(ctx context.Context, arg ListUsersFilteredPa
 	rows, err := q.db.QueryContext(ctx, listUsersFiltered,
 		arg.Limit,
 		arg.Offset,
+		arg.CurrentTenantID,
 		arg.TenantID,
 		arg.KeywordPattern,
 		arg.DepartmentID,
@@ -861,6 +872,8 @@ func (q *Queries) ListUsersFiltered(ctx context.Context, arg ListUsersFilteredPa
 			&i.LastLoginAt,
 			&i.LastLoginIp,
 			&i.CreatedAt,
+			&i.MembershipCount,
+			&i.TenantMember,
 		); err != nil {
 			return nil, err
 		}
@@ -873,6 +886,27 @@ func (q *Queries) ListUsersFiltered(ctx context.Context, arg ListUsersFilteredPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockUserForDelete = `-- name: LockUserForDelete :one
+SELECT id, is_super_admin, deleted_at FROM sys_user
+WHERE id = $1 FOR UPDATE
+`
+
+type LockUserForDeleteRow struct {
+	ID           int64        `json:"id"`
+	IsSuperAdmin bool         `json:"is_super_admin"`
+	DeletedAt    sql.NullTime `json:"deleted_at"`
+}
+
+// Delete-user is global: lock the account row so a concurrent membership insert
+// (app_guard_deleted_user_membership takes FOR SHARE on the same row) either
+// commits before the membership count or fails after the soft delete.
+func (q *Queries) LockUserForDelete(ctx context.Context, id int64) (LockUserForDeleteRow, error) {
+	row := q.db.QueryRowContext(ctx, lockUserForDelete, id)
+	var i LockUserForDeleteRow
+	err := row.Scan(&i.ID, &i.IsSuperAdmin, &i.DeletedAt)
+	return i, err
 }
 
 const recordLoginSuccessUser = `-- name: RecordLoginSuccessUser :exec

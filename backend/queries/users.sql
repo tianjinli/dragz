@@ -106,6 +106,13 @@ UPDATE sys_user SET display_name = $1,
   updated_by = $8
 WHERE id = $9 AND deleted_at IS NULL AND is_super_admin = FALSE;
 
+-- name: LockUserForDelete :one
+-- Delete-user is global: lock the account row so a concurrent membership insert
+-- (app_guard_deleted_user_membership takes FOR SHARE on the same row) either
+-- commits before the membership count or fails after the soft delete.
+SELECT id, is_super_admin, deleted_at FROM sys_user
+WHERE id = sqlc.arg(id) FOR UPDATE;
+
 -- name: UpdateUserStatus :execrows
 UPDATE sys_user SET status = $1, updated_at = NOW(), updated_by = $3
 WHERE id = $2 AND deleted_at IS NULL AND is_super_admin = FALSE;
@@ -225,7 +232,14 @@ SELECT u.id, m.department_id, COALESCE(d.name, '') AS department_name,
   COALESCE((SELECT json_agg(json_build_object('code', p.code, 'name', p.name) ORDER BY p.sort)::text
     FROM sys_user_position up INNER JOIN sys_position p ON p.id = up.position_id
     WHERE up.user_id = u.id AND p.deleted_at IS NULL), '[]')::text AS positions,
-  u.last_login_at, u.last_login_ip, u.created_at
+  u.last_login_at, u.last_login_ip, u.created_at,
+  (SELECT COUNT(*) FROM sys_tenant_member tm WHERE tm.user_id = u.id)::bigint AS membership_count,
+  EXISTS (
+    SELECT 1 FROM sys_tenant_member tm2
+    WHERE tm2.user_id = u.id
+      AND tm2.tenant_id = sqlc.narg('current_tenant_id')::bigint
+      AND tm2.status = 1
+  ) AS tenant_member
 FROM sys_user u
 LEFT JOIN sys_tenant_member m
   ON m.user_id = u.id AND m.tenant_id = sqlc.narg('tenant_id')::bigint AND m.status = 1

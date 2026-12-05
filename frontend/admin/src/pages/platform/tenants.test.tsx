@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import dayjs from "dayjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import i18n from "@/i18n";
 import { useAccessStore } from "@/stores/access";
 
 const apiMocks = vi.hoisted(() => ({
@@ -84,8 +85,9 @@ describe("platform tenants page", () => {
     ]);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     cleanup();
+    await i18n.changeLanguage("zh-CN");
     vi.clearAllMocks();
     vi.unstubAllEnvs();
   });
@@ -149,6 +151,39 @@ describe("platform tenants page", () => {
     expect(screen.getByRole("button", { name: /计划清除|Schedule purge/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /订阅|Subscription/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /模拟登录|Impersonate/i })).toBeNull();
+  });
+
+  it("schedules a purge from an inline popconfirm named after the tenant", async () => {
+    apiMocks.scheduleTenantPurge.mockResolvedValue({ success: true, days: 7 });
+    render(<PlatformTenantsPage />);
+    await screen.findByText("Acme");
+
+    fireEvent.click(screen.getByRole("button", { name: /计划清除|Schedule purge/i }));
+
+    expect(await screen.findByText("计划清除「Acme」")).toBeInTheDocument();
+    // The user-management delete dialog is a Popconfirm anchored to the row
+    // action, not a centred Modal.confirm.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const popover = document.querySelector(".ant-popover");
+    expect(popover).not.toBeNull();
+    expect(popover!.classList.contains("tenant-purge-popconfirm")).toBe(true);
+    // Ant Design inserts a space between two CJK characters in buttons.
+    fireEvent.click(
+      within(popover as HTMLElement).getByRole("button", { name: /确\s*定/ }),
+    );
+
+    await waitFor(() =>
+      expect(apiMocks.scheduleTenantPurge).toHaveBeenCalledWith(2, expect.any(Number)),
+    );
+  });
+
+  it("quotes the tenant name in the English schedule-purge title", async () => {
+    await i18n.changeLanguage("en-US");
+    render(<PlatformTenantsPage />);
+    await screen.findByText("Acme");
+
+    fireEvent.click(screen.getByRole("button", { name: /Schedule purge/i }));
+    expect(await screen.findByText('Schedule purge for "Acme"')).toBeInTheDocument();
   });
 
   it("has no purge column or tag when no purge is scheduled", async () => {

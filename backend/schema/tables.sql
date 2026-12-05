@@ -505,6 +505,24 @@ CREATE INDEX idx_mail_log_tenant_created
 CREATE INDEX idx_mail_log_created
   ON sys_mail_log (created_at DESC, id DESC);
 
+-- One row per authenticated SPA page enter (PV). UV is COUNT(DISTINCT user_id).
+-- Writer supplies tenant_id explicitly; no app_fill_tenant_id trigger.
+CREATE TABLE sys_page_view (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id BIGINT NOT NULL DEFAULT 0,
+  user_id BIGINT NOT NULL,
+  path VARCHAR(500) NOT NULL DEFAULT '',
+  ip VARCHAR(64) NOT NULL DEFAULT '',
+  user_agent VARCHAR(1000) NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_page_view_tenant_created
+  ON sys_page_view (tenant_id, created_at DESC, id DESC);
+
+CREATE INDEX idx_page_view_tenant_created_user
+  ON sys_page_view (tenant_id, created_at, user_id);
+
 CREATE TABLE sys_scheduled_job (
   id BIGSERIAL,
   name VARCHAR(128) NOT NULL,
@@ -855,6 +873,9 @@ CREATE TABLE sys_tenant_member (
   department_id BIGINT NULL,
   is_tenant_admin BOOLEAN NOT NULL DEFAULT FALSE,
   status SMALLINT NOT NULL DEFAULT 1,
+  -- Last time this membership was entered (login / switch). Platform login
+  -- prefers the newest live row; NULL means never entered and sorts last.
+  last_used_at TIMESTAMPTZ NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_by BIGINT NOT NULL DEFAULT 0,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -863,6 +884,7 @@ CREATE TABLE sys_tenant_member (
 );
 
 CREATE INDEX idx_tenant_member_user ON sys_tenant_member (user_id);
+CREATE INDEX idx_tenant_member_user_last_used ON sys_tenant_member (user_id, last_used_at DESC NULLS LAST);
 
 CREATE TABLE sys_tenant_invite (
   id BIGSERIAL PRIMARY KEY,

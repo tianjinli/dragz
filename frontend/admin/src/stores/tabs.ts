@@ -10,9 +10,13 @@ interface TabsStore {
   refreshKeys: Record<string, number>;
   /** Bumped on every language change; keep-alive pages remount when it moves. */
   localeEpoch: number;
+  /** Bumped when tabs are rebuilt (tenant switch / invite accept) so the layout re-adds the current route. */
+  resetEpoch: number;
   tabs: TabDefinition[];
   visitHistory: string[];
   add: (tab: TabDefinition, maxCount?: number) => void;
+  /** Clear all tabs and force the layout to rebuild the tab for the current route. */
+  reset: () => void;
   close: (key: string) => string;
   closeAll: () => string;
   closeLeft: (key: string) => string;
@@ -70,8 +74,18 @@ export const useTabsStore = create<TabsStore>()(
       maximized: false,
       refreshKeys: {},
       localeEpoch: 0,
+      resetEpoch: 0,
       tabs: [],
       visitHistory: [],
+      reset: () =>
+        set((state) => ({
+          activeKey: '',
+          tabs: [],
+          visitHistory: [],
+          refreshKeys: {},
+          maximized: false,
+          resetEpoch: state.resetEpoch + 1,
+        })),
       add: (tab, maxCount = 0) =>
         set((state) => {
           const pathname = tab.path.split('?')[0]!;
@@ -93,7 +107,13 @@ export const useTabsStore = create<TabsStore>()(
           }
           let tabs = existing
             ? state.tabs
-              .map((item) => (item === existing ? { ...item, ...tab } : item))
+              .map((item) => {
+                if (item !== existing) return item;
+                // Keep a concrete label when the caller passes an empty title
+                // (e.g. unresolved forbidden route) so the tab stays readable.
+                const title = tab.title || item.title;
+                return { ...item, ...tab, title };
+              })
               .filter((item) => item.path.split('?')[0] !== pathname || item.key === tab.key)
             : [...state.tabs, tab];
           let removedKeys: string[] = [];

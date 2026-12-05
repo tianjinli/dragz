@@ -24,6 +24,21 @@ func dashboardHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.dashboard_load_failed")
 			return
 		}
-		ok(w, r, map[string]any{"summary": summary, "loginTrend": trend, "access": access})
+		// Workbench recent/last login used to hit /system/logs/login and 403 for
+		// accounts without system:login-log:query. Keep a trimmed copy here.
+		recent, err := ctx.Auth.DashboardRecentLogins(r.Context(), 8)
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.dashboard_load_failed")
+			return
+		}
+		lastLogin, err := ctx.Auth.DashboardLastLogin(r.Context(), userID)
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.dashboard_load_failed")
+			return
+		}
+		ok(w, r, map[string]any{
+			"summary": summary, "loginTrend": trend, "access": access,
+			"recentLogins": recent, "lastLogin": lastLogin,
+		})
 	}
 }

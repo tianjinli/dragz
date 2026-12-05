@@ -140,8 +140,21 @@ import { useSystemConfigStore } from '@/stores/system-config';
 import { RolePage, UserPage } from './users';
 
 function mockUsersList(result: { items: Record<string, unknown>[]; total: number } | Record<string, unknown>[]) {
+  // The platform user page now derives row actions from tenant membership:
+  // default rows to an active member with no other affiliations unless a test
+  // overrides those fields explicitly.
+  const normalized = Array.isArray(result)
+    ? result
+    : {
+        ...result,
+        items: result.items.map((item) => ({
+          tenantMember: true,
+          membershipCount: 0,
+          ...item,
+        })),
+      };
   listResourceApi.mockImplementation((path: string) => {
-    if (path === '/system/users') return Promise.resolve(result);
+    if (path === '/system/users') return Promise.resolve(normalized);
     if (path === '/system/roles') return Promise.resolve([]);
     return Promise.resolve([]);
   });
@@ -210,7 +223,7 @@ describe('UserPage query form', () => {
   it('loads the first page without filters initially', async () => {
     render(<UserPage />);
 
-    await waitFor(() => expect(listResourceApi).toHaveBeenCalledWith('/system/users', expect.objectContaining({ page: 1, pageSize: 20 })));
+    await waitFor(() => expect(listResourceApi).toHaveBeenCalledWith('/system/users', expect.objectContaining({ page: 1, pageSize: 20, allTenants: true })));
   });
 
   it('opens the fullscreen image preview when clicking a list avatar', async () => {
@@ -417,6 +430,41 @@ describe('UserPage query form', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
     await waitFor(() => expect(updateResourceApi).toHaveBeenCalledWith('/system/users', 9, expect.objectContaining({ mustChangePassword: true })));
+  });
+
+  it('disables deleting a user that still belongs to a tenant', async () => {
+    mockUsersList({
+      items: [
+        { id: 9, username: 'alice', displayName: 'Alice', status: 1, membershipCount: 1, tenantMember: true },
+        { id: 10, username: 'bob', displayName: 'Bob', status: 1, membershipCount: 0, tenantMember: false },
+      ],
+      total: 2,
+    });
+
+    render(<UserPage />);
+    await screen.findByText('Alice');
+
+    const rowOf = (name: string) =>
+      screen.getByText(name).closest('div[data-testid="user-table"] > div');
+    expect(within(rowOf('Alice')!).getByRole('button', { name: '删除' })).toBeDisabled();
+    expect(within(rowOf('Bob')!).getByRole('button', { name: '删除' })).toBeEnabled();
+  });
+
+  it('disables tenant-scoped actions for users outside the current tenant', async () => {
+    mockUsersList({
+      items: [
+        { id: 10, username: 'bob', displayName: 'Bob', status: 1, membershipCount: 0, tenantMember: false },
+      ],
+      total: 1,
+    });
+
+    render(<UserPage />);
+    await screen.findByText('Bob');
+
+    const row = screen.getByText('Bob').closest('div[data-testid="user-table"] > div')!;
+    expect(within(row).getByRole('button', { name: '修改' })).toBeDisabled();
+    expect(within(row).getByRole('button', { name: '重置密码' })).toBeDisabled();
+    expect(within(row).getByRole('switch')).toBeDisabled();
   });
 });
 

@@ -147,7 +147,7 @@ func oauthCallbackHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		tenantID, tenantErr := issueTenantID(r.Context(), ctx, user.ID)
-		if failIssuedTenant(w, r, tenantErr) {
+		if failIssuedTenant(w, r, tenantErr) || failNoTenant(w, r, tenantID, user.IsSuperAdmin) {
 			return
 		}
 		pair, err := ctx.Tokens.Issue(user.ID, user.Username, user.TokenVersion, tenantID, 0)
@@ -167,6 +167,7 @@ func oauthCallbackHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		_ = ctx.Auth.RecordOAuthLogin(r.Context(), user.ID, tenantID, user.Username, loginMethod, clientIP(r), r.UserAgent())
+		touchTenantLastUsed(ctx, r.Context(), user.ID, tenantID)
 		exchangeCode := uuid.NewString()
 		payload, _ := json.Marshal(pairResponse(ctx, pair))
 		if err := ctx.Cache.SetexCtx(r.Context(), "oauth:exchange:"+exchangeCode, string(payload), 60); err != nil {

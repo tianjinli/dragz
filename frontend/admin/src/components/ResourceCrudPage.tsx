@@ -381,6 +381,8 @@ interface Props {
   ) => Record<string, unknown>;
   /** Extra guard for the delete action (e.g. rows owned by a startup sync). */
   deleteDisabled?: (record: ResourceRecord) => boolean;
+  /** Tooltip shown when deleteDisabled rejects the row. */
+  deleteDisabledReason?: (record: ResourceRecord) => string;
   /** Map form values before create/update submit (e.g. MB → bytes). */
   mapSubmitValues?: (
     values: Record<string, unknown>,
@@ -711,6 +713,7 @@ export function ResourceCrudPage({
   defaultValues = { sort: 0, status: 1 },
   deleteCode,
   deleteDisabled,
+  deleteDisabledReason,
   description,
   endpoint,
   extraSearchFilters = EMPTY_SEARCH_FILTERS,
@@ -1434,6 +1437,7 @@ export function ResourceCrudPage({
             ...(!hideDelete && hasAccessByCodes([deleteCode]) ? [{}] : []),
           ], actionsShowAll),
           render: (_, record) => {
+            const deleteGuard = !!deleteDisabled?.(record);
             const actions: TableAction[] = [
               ...rowActions
                 .filter((action) => !action.hidden?.(record))
@@ -1468,7 +1472,10 @@ export function ResourceCrudPage({
                       confirmName: labelOf(record),
                       icon: <Trash2 size={16} />,
                       label: t("common.delete"),
-                      disabled: !!record[protectedField] || !!deleteDisabled?.(record),
+                      disabled: !!record[protectedField] || deleteGuard,
+                      disabledReason: deleteGuard
+                        ? deleteDisabledReason?.(record)
+                        : undefined,
                       onClick: () => remove(record),
                     },
                   ]
@@ -1483,6 +1490,7 @@ export function ResourceCrudPage({
       columns,
       deleteCode,
       deleteDisabled,
+      deleteDisabledReason,
       hideDelete,
       labelOf,
       load,

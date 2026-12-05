@@ -69,8 +69,9 @@ func (r *TenantRepository) Membership(ctx context.Context, userID, tenantID uint
 	return out, err
 }
 
-// ListForUser returns every active tenant the user belongs to, oldest id first.
-// The list spans tenants, so it bypasses the request tenant filter.
+// ListForUser returns every active tenant the user belongs to, oldest id first
+// so the switcher order stays stable. Login still prefers last-used via
+// FirstForUser. The list spans tenants, so it bypasses the request tenant filter.
 func (r *TenantRepository) ListForUser(ctx context.Context, userID uint64) ([]TenantMembership, error) {
 	var items []TenantMembership
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
@@ -93,8 +94,8 @@ func (r *TenantRepository) ListForUser(ctx context.Context, userID uint64) ([]Te
 	return items, nil
 }
 
-// FirstForUser returns the user's oldest active membership.
-// sql.ErrNoRows means the user belongs to no tenant.
+// FirstForUser returns the user's most recently used active membership.
+// Never-used memberships sort after used ones; sql.ErrNoRows means none.
 // The call runs before a tenant is selected, so it cannot use that tenant's filter.
 func (r *TenantRepository) FirstForUser(ctx context.Context, userID uint64) (TenantMembership, error) {
 	var out TenantMembership
@@ -107,6 +108,21 @@ func (r *TenantRepository) FirstForUser(ctx context.Context, userID uint64) (Ten
 		return nil
 	})
 	return out, err
+}
+
+// TouchLastUsed stamps the membership the user just entered (login / switch /
+// invite). Zero rows is not an error: platform admins on tenant 0 and
+// impersonation without a membership row skip quietly.
+func (r *TenantRepository) TouchLastUsed(ctx context.Context, userID, tenantID uint64) error {
+	if userID == 0 || tenantID == 0 {
+		return nil
+	}
+	return r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
+		_, err := sqlcstore.New(tx).TouchTenantMemberLastUsed(ctx, sqlcstore.TouchTenantMemberLastUsedParams{
+			TenantID: tenantID, UserID: userID,
+		})
+		return err
+	})
 }
 
 // SubscriptionStatus returns the latest subscription status for the tenant.

@@ -171,6 +171,39 @@ func TestIssueTenantIDRequiresHostMembership(t *testing.T) {
 	}
 }
 
+// A non-platform account without a tenant gets no workspace context at all; it
+// must not be issued a session. The platform administrator may stay on tenant 0.
+func TestFailNoTenant(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", nil)
+	cases := []struct {
+		name       string
+		tenantID   uint64
+		superAdmin bool
+		want       bool
+	}{
+		{name: "platform admin stays on tenant 0", tenantID: 0, superAdmin: true, want: false},
+		{name: "active member", tenantID: 3, superAdmin: false, want: false},
+		{name: "zero-tenant account", tenantID: 0, superAdmin: false, want: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			got := failNoTenant(rec, req, tc.tenantID, tc.superAdmin)
+			if got != tc.want {
+				t.Fatalf("failNoTenant = %v, want %v", got, tc.want)
+			}
+			if tc.want {
+				if rec.Code != http.StatusForbidden {
+					t.Fatalf("status = %d, want 403", rec.Code)
+				}
+				if !strings.Contains(rec.Body.String(), "errors.user_no_tenant") {
+					t.Fatalf("body = %s, want errors.user_no_tenant", rec.Body.String())
+				}
+			}
+		})
+	}
+}
+
 func TestIssueTenantIDUsesHostTenant(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
@@ -201,6 +234,34 @@ func TestIssueTenantIDUsesHostTenant(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), `"tenantId":9`) {
 		t.Fatalf("body = %s, want tenant 9", rec.Body.String())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
+	}
+}
+
+// Platform / shared-host login has no HostTenantID, so issueTenantID takes the
+// most recently used live membership (FirstTenantForUser ORDER BY last_used_at).
+func TestIssueTenantIDPrefersMostRecentlyUsed(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	mock.ExpectBegin()
+	expectTenantSession(mock, "0", "true")
+	mock.ExpectQuery(`ORDER BY m\.last_used_at DESC NULLS LAST`).
+		WithArgs(uint64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "code", "name"}).
+			AddRow(int64(22), "beta", "Beta"))
+	mock.ExpectCommit()
+
+	appCtx := &app.Context{Tenants: store.NewTenantRepository(&store.DB{DB: db})}
+	id, issueErr := issueTenantID(httptest.NewRequest(http.MethodPost, "/api/auth/login", nil).Context(), appCtx, 7)
+	if issueErr != nil {
+		t.Fatalf("issueTenantID: %v", issueErr)
+	}
+	if id != 22 {
+		t.Fatalf("tenantId = %d, want 22 (most recently used)", id)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("sql expectations: %v", err)

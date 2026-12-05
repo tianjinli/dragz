@@ -523,6 +523,10 @@ func (r *AuthRepository) PermissionCodes(ctx context.Context, userID uint64, sup
 }
 
 // Menus returns the sidebar tree source rows for one user, or every visible menu for a super administrator. Pruning of disabled plugins happens in SQL.
+//
+// The workbench (code=dashboard, /analytics) is always included for signed-in
+// accounts: it is the default home and must not depend on role grants or the
+// plan menu bound.
 func (r *AuthRepository) Menus(ctx context.Context, userID uint64, superAdmin bool) ([]Menu, error) {
 	var menus []Menu
 	if superAdmin {
@@ -537,7 +541,7 @@ func (r *AuthRepository) Menus(ctx context.Context, userID uint64, superAdmin bo
 				Icon: row.Icon, Sort: int(row.Sort),
 			})
 		}
-		return menus, nil
+		return ensureWorkbenchMenu(ctx, r, menus)
 	}
 	rows, err := r.queries.ListUserVisibleMenus(ctx, sqlcstore.ListUserVisibleMenusParams{
 		UserID: userID, TenantID: requestTenantID(ctx),
@@ -564,5 +568,39 @@ func (r *AuthRepository) Menus(ctx context.Context, userID uint64, superAdmin bo
 	if menus == nil {
 		menus = []Menu{}
 	}
-	return menus, nil
+	return ensureWorkbenchMenu(ctx, r, menus)
+}
+
+const workbenchMenuSQL = `
+SELECT id, parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort
+FROM sys_menu
+WHERE code = 'dashboard'
+  AND deleted_at IS NULL
+  AND status = 1
+  AND visible = TRUE
+  AND type <> 'button'
+LIMIT 1`
+
+// ensureWorkbenchMenu prepends the workbench page when role grants or the plan
+// bound omitted it. No-op when the row is already present or the menu is off.
+func ensureWorkbenchMenu(ctx context.Context, r *AuthRepository, menus []Menu) ([]Menu, error) {
+	for _, menu := range menus {
+		if menu.Code == "dashboard" || menu.RoutePath == "/analytics" {
+			return menus, nil
+		}
+	}
+	var item Menu
+	var sort int32
+	err := DBTX(ctx, r.db).QueryRowContext(ctx, workbenchMenuSQL).Scan(
+		&item.ID, &item.ParentID, &item.Type, &item.Name, &item.Code,
+		&item.RouteName, &item.RoutePath, &item.Component, &item.Redirect, &item.Icon, &sort,
+	)
+	if err == sql.ErrNoRows {
+		return menus, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	item.Sort = int(sort)
+	return append([]Menu{item}, menus...), nil
 }

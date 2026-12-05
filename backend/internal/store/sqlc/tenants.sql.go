@@ -78,11 +78,13 @@ func (q *Queries) ClaimPendingOutbox(ctx context.Context, arg ClaimPendingOutbox
 
 const countMembershipsForUser = `-- name: CountMembershipsForUser :one
 SELECT COUNT(*) FROM sys_tenant_member
-WHERE user_id = $1 AND status = 1
+WHERE user_id = $1
 `
 
 // How many tenants still claim this global account. Deleting the account itself
-// is only safe once this reaches zero.
+// is only safe once this reaches zero. Disabled memberships count: "disabled"
+// keeps the user bound to the tenant and can be re-enabled, so only an explicit
+// remove (RemoveMember) releases the affiliation.
 func (q *Queries) CountMembershipsForUser(ctx context.Context, userID uint64) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countMembershipsForUser, userID)
 	var count int64
@@ -157,7 +159,7 @@ WHERE m.user_id = $1
   AND m.status = 1
   AND t.status = 1
   AND t.deleted_at IS NULL
-ORDER BY t.id
+ORDER BY m.last_used_at DESC NULLS LAST, t.id
 LIMIT 1
 `
 
@@ -167,6 +169,9 @@ type FirstTenantForUserRow struct {
 	Name string `json:"name"`
 }
 
+// Most recently entered live membership. Never-used rows (NULL last_used_at)
+// sort after used ones; ties break on tenant id. Disabled memberships and
+// deleted/disabled tenants are excluded, so an invalid "last" falls through.
 func (q *Queries) FirstTenantForUser(ctx context.Context, userID uint64) (FirstTenantForUserRow, error) {
 	row := q.db.QueryRowContext(ctx, firstTenantForUser, userID)
 	var i FirstTenantForUserRow
@@ -445,6 +450,7 @@ type ListTenantsForUserRow struct {
 	Name string `json:"name"`
 }
 
+// Stable UI order (tenant id). Login default uses FirstTenantForUser instead.
 func (q *Queries) ListTenantsForUser(ctx context.Context, userID uint64) ([]ListTenantsForUserRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTenantsForUser, userID)
 	if err != nil {
@@ -593,6 +599,27 @@ func (q *Queries) TenantMemberExists(ctx context.Context, arg TenantMemberExists
 	var is_member bool
 	err := row.Scan(&is_member)
 	return is_member, err
+}
+
+const touchTenantMemberLastUsed = `-- name: TouchTenantMemberLastUsed :execrows
+UPDATE sys_tenant_member
+SET last_used_at = NOW(), updated_at = NOW()
+WHERE tenant_id = $1 AND user_id = $2
+`
+
+type TouchTenantMemberLastUsedParams struct {
+	TenantID uint64 `json:"tenant_id"`
+	UserID   uint64 `json:"user_id"`
+}
+
+// Stamp the membership the user just entered. Zero rows is fine (platform
+// admin on tenant 0, or impersonation without a membership row).
+func (q *Queries) TouchTenantMemberLastUsed(ctx context.Context, arg TouchTenantMemberLastUsedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, touchTenantMemberLastUsed, arg.TenantID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const tryConsumeQuota = `-- name: TryConsumeQuota :one

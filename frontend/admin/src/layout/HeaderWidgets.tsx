@@ -548,6 +548,9 @@ export function HeaderWidgets({
     void switchTenant(tenantId)
       .then(() => {
         navigate(useAccessStore.getState().userInfo?.homePath || '/analytics', { replace: true });
+        // The pathname can stay the same when the user switches while already
+        // on the workbench. Force a rebuild so its tab is present again.
+        useTabsStore.getState().reset();
       })
       .catch(() => {
         void message.error(t('shell.switchTenantFailed'));

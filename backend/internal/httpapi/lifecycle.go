@@ -352,6 +352,7 @@ func registerInviteHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		_ = ctx.Auth.RecordLoginSuccess(r.Context(), result.UserID, result.TenantID, result.Username, clientIP(r), r.UserAgent())
+		touchTenantLastUsed(ctx, r.Context(), result.UserID, result.TenantID)
 		writeRefreshCookie(w, ctx, pair.RefreshToken)
 		w.WriteHeader(http.StatusCreated)
 		resp := pairResponse(ctx, pair)

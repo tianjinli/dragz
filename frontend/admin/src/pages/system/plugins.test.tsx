@@ -206,7 +206,8 @@ describe('PluginPage', () => {
     await screen.findByText('示例插件');
 
     fireEvent.click(screen.getByRole('button', { name: '卸载' }));
-    fireEvent.click(await screen.findByRole('button', { name: '确认卸载' }));
+    // Ant Design inserts a space between two CJK characters in buttons.
+    fireEvent.click(await screen.findByRole('button', { name: /确\s*定/ }));
 
     await waitFor(() => {
       expect(apiMocks.uninstallPluginApi).toHaveBeenCalledWith('demo');

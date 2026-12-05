@@ -853,6 +853,7 @@ $$`,
   is_tenant_admin BOOLEAN NOT NULL DEFAULT FALSE,
   is_platform_operator BOOLEAN NOT NULL DEFAULT FALSE,
   status SMALLINT NOT NULL DEFAULT 1,
+  last_used_at TIMESTAMPTZ NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_by BIGINT NOT NULL DEFAULT 0,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -863,8 +864,11 @@ $$`,
 	`ALTER TABLE sys_tenant_member ADD COLUMN IF NOT EXISTS is_tenant_admin BOOLEAN NOT NULL DEFAULT FALSE`,
 	`ALTER TABLE sys_tenant_member ADD COLUMN IF NOT EXISTS is_platform_operator BOOLEAN NOT NULL DEFAULT FALSE`,
 	`ALTER TABLE sys_tenant_member ADD COLUMN IF NOT EXISTS status SMALLINT NOT NULL DEFAULT 1`,
+	`ALTER TABLE sys_tenant_member ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ NULL`,
 	`ALTER TABLE sys_tenant_member ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`,
 	`ALTER TABLE sys_tenant_member ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`,
+	`CREATE INDEX IF NOT EXISTS idx_tenant_member_user_last_used
+  ON sys_tenant_member (user_id, last_used_at DESC NULLS LAST)`,
 	`CREATE TABLE IF NOT EXISTS sys_plan (
   id BIGSERIAL,
   code VARCHAR(64) NOT NULL,
@@ -1123,11 +1127,43 @@ WHERE t.id = 1 AND p.code = 'free'
     SELECT 1 FROM sys_tenant_subscription s
     WHERE s.tenant_id = t.id AND s.status IN ('trial', 'active', 'overdue')
   )`,
+	// Soft-deleted accounts must not keep or regain memberships. Clean
+	// legacy orphans first, then install the write guard (migrations/076),
+	// then seed only live users into the default tenant.
+	`DELETE FROM sys_tenant_member m
+USING sys_user u
+WHERE m.user_id = u.id AND u.deleted_at IS NOT NULL`,
+	`CREATE OR REPLACE FUNCTION app_guard_deleted_user_membership()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  is_deleted TIMESTAMPTZ;
+BEGIN
+  SELECT u.deleted_at INTO is_deleted
+  FROM sys_user u
+  WHERE u.id = NEW.user_id
+  FOR SHARE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'user % does not exist', NEW.user_id USING ERRCODE = '23503';
+  END IF;
+  IF is_deleted IS NOT NULL THEN
+    RAISE EXCEPTION 'user % is deleted', NEW.user_id USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END
+$$`,
+	`DROP TRIGGER IF EXISTS trg_guard_deleted_user_membership ON sys_tenant_member`,
+	`CREATE TRIGGER trg_guard_deleted_user_membership
+  BEFORE INSERT OR UPDATE ON sys_tenant_member
+  FOR EACH ROW EXECUTE FUNCTION app_guard_deleted_user_membership()`,
 	`INSERT INTO sys_tenant_member (
   tenant_id, user_id, department_id, is_tenant_admin, is_platform_operator
 )
 SELECT 1, u.id, NULL::bigint, u.is_super_admin, u.is_super_admin
 FROM sys_user u
+WHERE u.deleted_at IS NULL
 ON CONFLICT (tenant_id, user_id) DO NOTHING`,
 	// Bootstrap memberships are inserted directly, so realign tenant 1's seat
 	// counter with the rows that exist. Without this a later unbind would
@@ -1237,6 +1273,28 @@ WHERE m.is_tenant_admin = TRUE
 	`ALTER TABLE sys_mail_log FORCE ROW LEVEL SECURITY`,
 	`DROP POLICY IF EXISTS tenant_isolation ON sys_mail_log`,
 	`CREATE POLICY tenant_isolation ON sys_mail_log
+  USING (app_rls_bypass() OR tenant_id = app_current_tenant_id())
+  WITH CHECK (app_rls_bypass() OR tenant_id = app_current_tenant_id())`,
+	// Page-view beacon for workbench PV/UV (migrations/077). Created here too
+	// because migrations only run against an empty volume. tenant_id is always
+	// written explicitly under the request transaction; no fill trigger.
+	`CREATE TABLE IF NOT EXISTS sys_page_view (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id BIGINT NOT NULL DEFAULT 0,
+  user_id BIGINT NOT NULL,
+  path VARCHAR(500) NOT NULL DEFAULT '',
+  ip VARCHAR(64) NOT NULL DEFAULT '',
+  user_agent VARCHAR(1000) NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+)`,
+	`CREATE INDEX IF NOT EXISTS idx_page_view_tenant_created
+  ON sys_page_view (tenant_id, created_at DESC, id DESC)`,
+	`CREATE INDEX IF NOT EXISTS idx_page_view_tenant_created_user
+  ON sys_page_view (tenant_id, created_at, user_id)`,
+	`ALTER TABLE sys_page_view ENABLE ROW LEVEL SECURITY`,
+	`ALTER TABLE sys_page_view FORCE ROW LEVEL SECURITY`,
+	`DROP POLICY IF EXISTS tenant_isolation ON sys_page_view`,
+	`CREATE POLICY tenant_isolation ON sys_page_view
   USING (app_rls_bypass() OR tenant_id = app_current_tenant_id())
   WITH CHECK (app_rls_bypass() OR tenant_id = app_current_tenant_id())`,
 	// System-level mail service (SMTP engine in platform/mailer). tenant_id 0

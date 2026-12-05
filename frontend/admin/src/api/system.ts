@@ -355,7 +355,7 @@ export interface DashboardTrendItem {
 export interface DashboardAccessCount {
   label: string;
   count: number;
-  /** Distinct source IPs — only populated for the daily trend. */
+  /** Distinct users (UV) — only populated for the daily trend. */
   unique: number;
 }
 export interface DashboardAccess {
@@ -364,13 +364,27 @@ export interface DashboardAccess {
   terminals: DashboardAccessCount[];
   browsers: DashboardAccessCount[];
 }
+/** Trimmed login row from /dashboard (no system:login-log:query required). */
+export interface DashboardLoginRecord {
+  id: number;
+  username: string;
+  displayName: string;
+  ip: string;
+  createdAt: string;
+}
 export interface DashboardData {
   summary: DashboardSummary;
   loginTrend: DashboardTrendItem[];
   access: DashboardAccess;
+  recentLogins?: DashboardLoginRecord[];
+  lastLogin?: DashboardLoginRecord | null;
 }
 export const getDashboardApi = () =>
   apiGet<DashboardData>("/dashboard");
+
+/** SPA page-enter beacon for workbench PV/UV. Failures stay silent. */
+export const recordPageViewApi = (path: string) =>
+  apiPost<{ recorded: boolean }>("/analytics/page-view", { path }, { silent: true });
 
 export interface JobRunnerQueueStatus {
   name: string;

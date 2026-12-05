@@ -68,10 +68,10 @@ const Tree = (props: ComponentProps<typeof AntTree>) => (
   <AntTree expandAction="doubleClick" {...props} />
 );
 
-function statusField(): FieldConfig {
+function statusField(labelKey = "common.status"): FieldConfig {
   return {
     key: "status",
-    label: i18n.t("common.status"),
+    label: i18n.t(labelKey),
     numeric: true,
     type: "switch",
   };
@@ -139,7 +139,16 @@ function userColumns(
         "2": i18n.t("system.users.genderFemale"),
       },
     },
-    { title: i18n.t("common.status"), dataIndex: "status", width: 90 },
+    {
+      title: i18n.t("system.users.membershipCount"),
+      dataIndex: "membershipCount",
+      width: 110,
+    },
+    {
+      title: i18n.t("common.status"),
+      dataIndex: "status",
+      width: 90,
+    },
     createdAtColumn(),
   ];
 }
@@ -260,6 +269,9 @@ export function UserPage() {
     [passwordMinLength, i18n.language],
   );
   const columns = useMemo(() => userColumns(setPreviewFile), [i18n.language]);
+  // The platform user console lists every global account. The backend honours
+  // this only on the Platform-gated user routes.
+  const extraQuery = useMemo(() => ({ allTenants: true }), []);
   const extraSearchFilters = useMemo(
     () => [
       {
@@ -306,9 +318,10 @@ export function UserPage() {
       icon: <KeyRound size={16} />,
       label: t("system.users.resetPassword"),
       // The backend refuses to reset the built-in super administrator's
-      // password (ResetUserPassword excludes is_super_admin). Keep this
-      // action disabled so the UI never offers a guaranteed 404.
-      disabled: (row) => !!row.isSuperAdmin,
+      // password (ResetUserPassword excludes is_super_admin). Reset is also
+      // tenant-scoped, so users outside the current tenant have no target here.
+      // Keep this action disabled so the UI never offers a guaranteed 404.
+      disabled: (row) => !!row.isSuperAdmin || !row.tenantMember,
       onClick: (row) => {
         openReset(row);
       },
@@ -327,7 +340,10 @@ export function UserPage() {
           mustChangePassword: true,
         }}
         deleteCode="system:user:delete"
+        deleteDisabled={(record) => Number(record.membershipCount ?? 0) > 0}
+        deleteDisabledReason={() => t("system.users.deleteBlockedMemberships")}
         endpoint="/system/users"
+        extraQuery={extraQuery}
         extraSearchFilters={extraSearchFilters}
         fields={fields}
         loadDetailOnEdit
@@ -348,9 +364,12 @@ export function UserPage() {
         // already typed, so the reason has to be readable in the drawer — a
         // placeholder can only carry "required" on an empty control.
         showFieldErrors
-        statusSwitchDisabled={(record) => String(record.id) === currentUserId}
+        statusSwitchDisabled={(record) =>
+          String(record.id) === currentUserId || !record.tenantMember
+        }
         title={t("system.users.title")}
         updateCode="system:user:update"
+        updateDisabled={(record) => !record.tenantMember}
       />
       <FilePreviewOverlay
         file={previewFile}

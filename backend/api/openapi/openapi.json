@@ -845,6 +845,24 @@
         ]
       }
     },
+    "/api/system/configs/public": {
+      "get": {
+        "operationId": "get_api_system_configs_public",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/system/departments": {
       "get": {
         "operationId": "get_api_system_departments",
@@ -1416,6 +1434,42 @@
         ]
       }
     },
+    "/api/system/mail-logs": {
+      "get": {
+        "operationId": "get_api_system_mail-logs",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/mail/test": {
+      "post": {
+        "operationId": "post_api_system_mail_test",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/system/menus": {
       "get": {
         "operationId": "get_api_system_menus",
@@ -1595,6 +1649,24 @@
     "/api/system/my-notifications/read-all": {
       "post": {
         "operationId": "post_api_system_my-notifications_read-all",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/notice-targets": {
+      "get": {
+        "operationId": "get_api_system_notice-targets",
         "responses": {
           "200": {
             "description": "OK"

@@ -17,8 +17,8 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import {
   getDashboardApi,
-  listLoginLogsApi,
   type DashboardAccessCount,
+  type DashboardLoginRecord,
   type DashboardSummary,
 } from '@/api/system';
 import { Page } from '@/components/Page';
@@ -30,14 +30,6 @@ import { formatFileSize } from '@/utils/format-file-size';
 function num(value: unknown): number {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
-}
-
-interface LoginRecord {
-  id?: number | string;
-  username?: string;
-  displayName?: string;
-  ip?: string;
-  createdAt?: string;
 }
 
 const PALETTE = ['#5b8ff9', '#5ad8a6', '#f6bd16', '#e8684a', '#9270ca', '#6dc8ec'];
@@ -397,7 +389,7 @@ function DonutChart({ items, nameOf, emptyLabel }: {
 }
 
 /** Compact recent-login list, one row per account. */
-function RecentUsers({ logins }: { logins: LoginRecord[] }) {
+function RecentUsers({ logins }: { logins: DashboardLoginRecord[] }) {
   const { t } = useTranslation();
   if (!logins.length) {
     return (
@@ -435,7 +427,8 @@ export function AnalyticsPage() {
     terminals: DashboardAccessCount[];
     browsers: DashboardAccessCount[];
   }>({ trend: [], hours: [], terminals: [], browsers: [] });
-  const [logins, setLogins] = useState<LoginRecord[]>([]);
+  const [logins, setLogins] = useState<DashboardLoginRecord[]>([]);
+  const [lastLogin, setLastLogin] = useState<DashboardLoginRecord | null>(null);
   const [trendDays, setTrendDays] = useState<'7' | '30'>('7');
   const user = useAccessStore((state) => state.userInfo);
 
@@ -446,25 +439,12 @@ export function AnalyticsPage() {
         if (cancelled) return;
         setData(value.summary ?? null);
         setAccess(value.access ?? { trend: [], hours: [], terminals: [], browsers: [] });
+        setLogins(Array.isArray(value.recentLogins) ? value.recentLogins : []);
+        setLastLogin(value.lastLogin ?? null);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
-    void listLoginLogsApi({ page: 1, pageSize: 30 })
-      .then((value) => {
-        if (cancelled) return;
-        const rows = Array.isArray(value.items) ? (value.items as LoginRecord[]) : [];
-        // One row per account: the list is newest-first, so the first hit wins.
-        const seen = new Set<string>();
-        const unique = rows.filter((row) => {
-          const key = String(row.username ?? row.displayName ?? row.id ?? '').toLowerCase();
-          if (!key || seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        });
-        setLogins(unique.slice(0, 8));
-      })
-      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -477,7 +457,6 @@ export function AnalyticsPage() {
     return t(`pages.dashboard.${key}`, { name: displayName });
   }, [t, displayName]);
 
-  const lastLogin = logins.find((row) => row.username === user?.username) ?? logins[0];
   const lastLoginIp = lastLogin?.ip || '—';
   const lastLoginAt = lastLogin?.createdAt
     ? dayjs(lastLogin.createdAt).format('YYYY-MM-DD HH:mm:ss')

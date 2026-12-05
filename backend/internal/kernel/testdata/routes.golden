@@ -68,6 +68,7 @@ POST|/api/auth/verify-password|-|-|protected
 GET|/api/auth/codes|-|-|protected
 GET|/api/auth/menus|-|-|protected
 GET|/api/dashboard|-|-|protected
+POST|/api/analytics/page-view|-|-|protected
 GET|/api/system/users|system:user:query|-|protected
 GET|/api/system/users/:id|system:user:query|-|protected
 POST|/api/system/users|system:user:create|system:user:create|protected

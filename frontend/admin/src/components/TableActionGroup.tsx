@@ -7,6 +7,8 @@ import { MIN_LIST_COLUMN_WIDTH } from "@/utils/table-columns";
 export interface TableAction {
   danger?: boolean;
   disabled?: boolean;
+  /** Shown instead of the label when the action is disabled (e.g. why). */
+  disabledReason?: string;
   /** Force this action into the 「更多」overflow menu. */
   inMore?: boolean;
   /** Visible control is icon-only; label is used for tooltip / aria / confirm. */
@@ -19,6 +21,12 @@ export interface TableAction {
    * from memory, not from the screen.
    */
   confirmName?: string;
+  /** Override the generic destructive-confirm copy for this action. */
+  confirmTitle?: string;
+  confirmDescription?: string;
+  confirmOkText?: string;
+  /** Extra class on the Popconfirm root, e.g. for a page-specific fixed height. */
+  confirmClassName?: string;
   onClick: () => void | Promise<void>;
 }
 
@@ -116,10 +124,16 @@ export function TableActionGroup({
   const renderAction = (action: TableAction, options?: { closeMore?: boolean }) => {
     const run = () => {
       if (options?.closeMore) setMoreOpen(false);
-      void action.onClick();
+      return action.onClick();
     };
     const button = (
-      <Tooltip title={action.label}>
+      <Tooltip
+        title={
+          action.disabled && action.disabledReason
+            ? action.disabledReason
+            : action.label
+        }
+      >
         <span className="table-action-trigger">
           <Button
             aria-label={action.label}
@@ -135,12 +149,17 @@ export function TableActionGroup({
     return action.danger ? (
       <Popconfirm
         key={action.label}
-        title={t("common.confirmDeleteTitle", {
-          name: action.confirmName || action.label,
-        })}
-        description={t("common.confirmDeleteDetail")}
-        okText={t("common.confirm")}
+        title={
+          action.confirmTitle ??
+          t("common.confirmDeleteTitle", {
+            name: action.confirmName || action.label,
+          })
+        }
+        description={action.confirmDescription ?? t("common.confirmDeleteDetail")}
+        okText={action.confirmOkText ?? t("common.confirm")}
+        okButtonProps={action.danger ? { danger: true } : undefined}
         cancelText={t("common.cancel")}
+        rootClassName={action.confirmClassName}
         onConfirm={() => run()}
       >
         {button}

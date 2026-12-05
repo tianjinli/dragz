@@ -210,7 +210,7 @@ func loginHandler(ctx *app.Context) http.HandlerFunc {
 
 		clearUnknownFailCount(ctx, r.Context(), req.Username)
 		tenantID, tenantErr := issueTenantID(r.Context(), ctx, user.ID)
-		if failIssuedTenant(w, r, tenantErr) {
+		if failIssuedTenant(w, r, tenantErr) || failNoTenant(w, r, tenantID, user.IsSuperAdmin) {
 			return
 		}
 		pair, err := ctx.Tokens.Issue(user.ID, user.Username, user.TokenVersion, tenantID, 0)
@@ -229,6 +229,7 @@ func loginHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		_ = ctx.Auth.RecordLoginSuccess(r.Context(), user.ID, tenantID, user.Username, clientIP(r), r.UserAgent())
+		touchTenantLastUsed(ctx, r.Context(), user.ID, tenantID)
 		writeRefreshCookie(w, ctx, pair.RefreshToken)
 		ok(w, r, pairResponse(ctx, pair))
 	}
@@ -272,7 +273,7 @@ func refreshHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		tenantID, tenantErr := refreshTenantID(r.Context(), ctx, session)
-		if failIssuedTenant(w, r, tenantErr) {
+		if failIssuedTenant(w, r, tenantErr) || failNoTenant(w, r, tenantID, user.IsSuperAdmin) {
 			return
 		}
 		pair, err := ctx.Tokens.Issue(session.UserID, session.Username, user.TokenVersion, tenantID, 0)
