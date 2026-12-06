@@ -341,13 +341,33 @@ func switchTenantHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.token_issue_failed")
 			return
 		}
-		// Record the tenant the switch moved to: the next refresh must stay
-		// here instead of resolving the user's first membership again.
-		sessionID, err := ctx.Auth.SaveRefreshToken(r.Context(), user.ID, req.TenantID, pair.RefreshHash, pair.RefreshFamilyID,
-			"", "", clientIP(r), r.UserAgent(), pair.RefreshExpiresAt)
-		if err != nil {
-			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.session_create_failed")
-			return
+		// Rotate the caller's current refresh session into the target tenant.
+		// Without this, every switch inserts another live row and online-session
+		// lists grow with each hop. Same family as refreshHandler so reuse
+		// detection still covers the previous cookie.
+		var sessionID uint64
+		if current, ok := currentRefreshSession(ctx, r); ok {
+			pair.RefreshFamilyID = current.FamilyID
+			sessionID, err = ctx.Auth.RotateRefreshToken(r.Context(), current.ID, user.ID, req.TenantID, pair.RefreshHash,
+				pair.RefreshFamilyID, "", "", clientIP(r), r.UserAgent(), pair.RefreshExpiresAt)
+			if err != nil {
+				if errors.Is(err, store.ErrTokenReused) {
+					_ = ctx.Auth.RevokeRefreshFamily(r.Context(), current.FamilyID, "switch tenant reuse detected")
+					fail(w, r, http.StatusUnauthorized, 40103, "errors.refresh_reuse")
+					return
+				}
+				fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.session_create_failed")
+				return
+			}
+		} else {
+			// No live session (cookie/sid missing): fall back to a fresh row so
+			// the switch still succeeds for clients that only carry an access token.
+			sessionID, err = ctx.Auth.SaveRefreshToken(r.Context(), user.ID, req.TenantID, pair.RefreshHash, pair.RefreshFamilyID,
+				"", "", clientIP(r), r.UserAgent(), pair.RefreshExpiresAt)
+			if err != nil {
+				fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.session_create_failed")
+				return
+			}
 		}
 		if err := bindAccessSession(ctx, &pair, user.ID, user.Username, user.TokenVersion, req.TenantID, sessionID); err != nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.token_issue_failed")

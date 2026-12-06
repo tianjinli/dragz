@@ -208,7 +208,8 @@ func Routes() []plugin.Route {
 		{Method: http.MethodPost, Path: "/api/system/notifications/test", Permission: "system:notice:manage", AuditModule: "system.notice", AuditAction: "execute", Handler: testNotificationHandler},
 		{Method: http.MethodGet, Path: "/api/ws", Public: true, Handler: wsHandler},
 
-		// Login-only: reissue the access token for a tenant the caller belongs to.
+		// Login-only: reissue access for a tenant the caller belongs to, rotating
+		// the current refresh session so switches do not pile up live tokens.
 		{Method: http.MethodPost, Path: "/api/auth/switch-tenant", AuditModule: "auth.session", AuditAction: "switch_tenant", Handler: switchTenantHandler},
 
 		// Platform operator console. requirePlatform still gates the whole

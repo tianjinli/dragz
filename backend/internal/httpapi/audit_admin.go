@@ -185,26 +185,41 @@ func revokeSessionsBatchHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
-// currentRefreshSessionID resolves the caller's live refresh-token row.
-// Prefer the refresh cookie when the browser sends it to /api/system/*; otherwise
-// fall back to the access JWT sid claim so 令牌列表 can still mark isCurrent.
-func currentRefreshSessionID(ctx *app.Context, r *http.Request) (uint64, bool) {
+// currentRefreshSession resolves the caller's live refresh-token row.
+// Prefer the refresh cookie; otherwise fall back to the access JWT sid claim
+// so 令牌列表 / switch-tenant can still find the active session.
+func currentRefreshSession(ctx *app.Context, r *http.Request) (store.RefreshSession, bool) {
+	if ctx == nil || ctx.Auth == nil {
+		return store.RefreshSession{}, false
+	}
 	if cookie, err := r.Cookie(ctx.Config.RefreshCookieName); err == nil && strings.TrimSpace(cookie.Value) != "" {
 		session, err := ctx.Auth.FindRefreshSession(r.Context(), security.HashOpaqueToken(cookie.Value))
 		if err == nil && !session.RevokedAt.Valid {
-			return session.ID, true
+			return session, true
 		}
+	}
+	if ctx.Tokens == nil {
+		return store.RefreshSession{}, false
 	}
 	header := strings.TrimSpace(r.Header.Get("Authorization"))
 	if len(header) < 8 || !strings.EqualFold(header[:7], "Bearer ") {
-		return 0, false
+		return store.RefreshSession{}, false
 	}
 	claims, err := ctx.Tokens.ValidateAccess(strings.TrimSpace(header[7:]))
 	if err != nil || claims.SessionID == 0 {
-		return 0, false
+		return store.RefreshSession{}, false
 	}
 	session, err := ctx.Auth.FindRefreshSessionByID(r.Context(), claims.SessionID)
 	if err != nil || session.RevokedAt.Valid {
+		return store.RefreshSession{}, false
+	}
+	return session, true
+}
+
+// currentRefreshSessionID is the id form of currentRefreshSession for 令牌列表.
+func currentRefreshSessionID(ctx *app.Context, r *http.Request) (uint64, bool) {
+	session, ok := currentRefreshSession(ctx, r)
+	if !ok {
 		return 0, false
 	}
 	return session.ID, true
