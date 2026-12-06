@@ -71,7 +71,7 @@ export function RegisterPage() {
         password: values.password,
         email: values.email?.trim() || undefined,
         mobile: values.mobile?.trim() || undefined,
-        displayName: values.displayName?.trim() || undefined,
+        nickname: values.nickname?.trim() || undefined,
       });
       setCreated(result);
     } catch (err) {
@@ -154,7 +154,7 @@ export function RegisterPage() {
             >
               <Input autoComplete="username" maxLength={64} size="large" />
             </ValidatedFormItem>
-            <ValidatedFormItem label={t('signup.displayName')} name="displayName">
+            <ValidatedFormItem label={t('signup.nickname')} name="nickname">
               <Input maxLength={64} size="large" />
             </ValidatedFormItem>
             <ValidatedFormItem

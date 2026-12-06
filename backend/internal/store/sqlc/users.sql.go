@@ -138,7 +138,7 @@ func (q *Queries) CountUsersFiltered(ctx context.Context, arg CountUsersFiltered
 
 const createBootstrapAdmin = `-- name: CreateBootstrapAdmin :one
 INSERT INTO sys_user
-  (username, password_hash, display_name, status, is_super_admin, must_change_password)
+  (username, password_hash, nickname, status, is_super_admin, must_change_password)
 VALUES ($1, $2, 'Administrator', 1, 1, 0)
 RETURNING id
 `
@@ -157,7 +157,7 @@ func (q *Queries) CreateBootstrapAdmin(ctx context.Context, arg CreateBootstrapA
 
 const createOAuthUser = `-- name: CreateOAuthUser :one
 INSERT INTO sys_user
-  (username, password_hash, display_name, email, mobile, status,
+  (username, password_hash, nickname, email, mobile, status,
    must_change_password, password_changed_at)
 VALUES ($1, $2, $3, $4, $5, 1, 0, NOW())
 RETURNING id
@@ -166,7 +166,7 @@ RETURNING id
 type CreateOAuthUserParams struct {
 	Username     string `json:"username"`
 	PasswordHash string `json:"password_hash"`
-	DisplayName  string `json:"display_name"`
+	Nickname     string `json:"nickname"`
 	Email        string `json:"email"`
 	Mobile       string `json:"mobile"`
 }
@@ -175,7 +175,7 @@ func (q *Queries) CreateOAuthUser(ctx context.Context, arg CreateOAuthUserParams
 	row := q.db.QueryRowContext(ctx, createOAuthUser,
 		arg.Username,
 		arg.PasswordHash,
-		arg.DisplayName,
+		arg.Nickname,
 		arg.Email,
 		arg.Mobile,
 	)
@@ -186,7 +186,7 @@ func (q *Queries) CreateOAuthUser(ctx context.Context, arg CreateOAuthUserParams
 
 const createUser = `-- name: CreateUser :one
 INSERT INTO sys_user
-  (username, password_hash, display_name, email, mobile, gender, status,
+  (username, password_hash, nickname, email, mobile, gender, status,
    must_change_password, remark, created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
 RETURNING id
@@ -195,7 +195,7 @@ RETURNING id
 type CreateUserParams struct {
 	Username           string `json:"username"`
 	PasswordHash       string `json:"password_hash"`
-	DisplayName        string `json:"display_name"`
+	Nickname           string `json:"nickname"`
 	Email              string `json:"email"`
 	Mobile             string `json:"mobile"`
 	Gender             int16  `json:"gender"`
@@ -209,7 +209,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (int64, 
 	row := q.db.QueryRowContext(ctx, createUser,
 		arg.Username,
 		arg.PasswordHash,
-		arg.DisplayName,
+		arg.Nickname,
 		arg.Email,
 		arg.Mobile,
 		arg.Gender,
@@ -271,9 +271,9 @@ func (q *Queries) FindUserIDByMobile(ctx context.Context, mobile string) (int64,
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, password_hash, display_name, email, mobile, status,
+SELECT id, username, password_hash, nickname, email, mobile, status,
   is_super_admin, must_change_password, failed_login_count, locked_until, token_version, avatar_file_id,
-  gender, created_at, updated_at, last_login_at, password_changed_at
+  gender, birthday, bio, created_at, updated_at, last_login_at, password_changed_at
 FROM sys_user
 WHERE id = $1 AND deleted_at IS NULL
 LIMIT 1
@@ -283,7 +283,7 @@ type GetUserByIDRow struct {
 	ID                 int64         `json:"id"`
 	Username           string        `json:"username"`
 	PasswordHash       string        `json:"password_hash"`
-	DisplayName        string        `json:"display_name"`
+	Nickname           string        `json:"nickname"`
 	Email              string        `json:"email"`
 	Mobile             string        `json:"mobile"`
 	Status             int16         `json:"status"`
@@ -294,6 +294,8 @@ type GetUserByIDRow struct {
 	TokenVersion       uint64        `json:"token_version"`
 	AvatarFileID       sql.NullInt64 `json:"avatar_file_id"`
 	Gender             int16         `json:"gender"`
+	Birthday           sql.NullTime  `json:"birthday"`
+	Bio                string        `json:"bio"`
 	CreatedAt          time.Time     `json:"created_at"`
 	UpdatedAt          time.Time     `json:"updated_at"`
 	LastLoginAt        sql.NullTime  `json:"last_login_at"`
@@ -307,7 +309,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (GetUserByIDRow, er
 		&i.ID,
 		&i.Username,
 		&i.PasswordHash,
-		&i.DisplayName,
+		&i.Nickname,
 		&i.Email,
 		&i.Mobile,
 		&i.Status,
@@ -318,6 +320,8 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (GetUserByIDRow, er
 		&i.TokenVersion,
 		&i.AvatarFileID,
 		&i.Gender,
+		&i.Birthday,
+		&i.Bio,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LastLoginAt,
@@ -327,10 +331,10 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (GetUserByIDRow, er
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, password_hash, display_name, email, mobile, status,
+SELECT id, username, password_hash, nickname, email, mobile, status,
   is_super_admin, must_change_password, failed_login_count, locked_until, token_version
 FROM sys_user
-WHERE username = $1 AND deleted_at IS NULL
+WHERE lower(username) = lower($1) AND deleted_at IS NULL
 LIMIT 1
 `
 
@@ -338,7 +342,7 @@ type GetUserByUsernameRow struct {
 	ID                 int64        `json:"id"`
 	Username           string       `json:"username"`
 	PasswordHash       string       `json:"password_hash"`
-	DisplayName        string       `json:"display_name"`
+	Nickname           string       `json:"nickname"`
 	Email              string       `json:"email"`
 	Mobile             string       `json:"mobile"`
 	Status             int16        `json:"status"`
@@ -349,6 +353,7 @@ type GetUserByUsernameRow struct {
 	TokenVersion       uint64       `json:"token_version"`
 }
 
+// Username uniqueness is on lower(username); login must match the same way.
 func (q *Queries) GetUserByUsername(ctx context.Context, username string) (GetUserByUsernameRow, error) {
 	row := q.db.QueryRowContext(ctx, getUserByUsername, username)
 	var i GetUserByUsernameRow
@@ -356,7 +361,7 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (GetUs
 		&i.ID,
 		&i.Username,
 		&i.PasswordHash,
-		&i.DisplayName,
+		&i.Nickname,
 		&i.Email,
 		&i.Mobile,
 		&i.Status,
@@ -393,7 +398,7 @@ func (q *Queries) GetUserDepartmentID(ctx context.Context, arg GetUserDepartment
 const getUserDetail = `-- name: GetUserDetail :one
 SELECT u.id, m.department_id, COALESCE(d.name, '') AS department_name,
   COALESCE(d.code, '') AS department_code, u.username,
-  u.display_name, u.email, u.mobile, u.gender, u.status, u.is_super_admin,
+  u.nickname, u.email, u.mobile, u.gender, u.status, u.is_super_admin,
   u.must_change_password, u.last_login_at, u.last_login_ip, u.created_at, u.remark
 FROM sys_user u
 LEFT JOIN sys_tenant_member m
@@ -417,7 +422,7 @@ type GetUserDetailRow struct {
 	DepartmentName     string        `json:"department_name"`
 	DepartmentCode     string        `json:"department_code"`
 	Username           string        `json:"username"`
-	DisplayName        string        `json:"display_name"`
+	Nickname           string        `json:"nickname"`
 	Email              string        `json:"email"`
 	Mobile             string        `json:"mobile"`
 	Gender             int16         `json:"gender"`
@@ -443,7 +448,7 @@ func (q *Queries) GetUserDetail(ctx context.Context, arg GetUserDetailParams) (G
 		&i.DepartmentName,
 		&i.DepartmentCode,
 		&i.Username,
-		&i.DisplayName,
+		&i.Nickname,
 		&i.Email,
 		&i.Mobile,
 		&i.Gender,
@@ -485,7 +490,7 @@ func (q *Queries) GetUserScopeBasics(ctx context.Context, arg GetUserScopeBasics
 
 const incrementFailedLogin = `-- name: IncrementFailedLogin :exec
 UPDATE sys_user SET failed_login_count = failed_login_count + 1
-WHERE username = $1 AND deleted_at IS NULL
+WHERE lower(username) = lower($1) AND deleted_at IS NULL
 `
 
 func (q *Queries) IncrementFailedLogin(ctx context.Context, username string) error {
@@ -495,7 +500,7 @@ func (q *Queries) IncrementFailedLogin(ctx context.Context, username string) err
 
 const incrementFailedLoginWithLock = `-- name: IncrementFailedLoginWithLock :exec
 UPDATE sys_user SET failed_login_count = failed_login_count + 1, locked_until = $1
-WHERE username = $2 AND deleted_at IS NULL
+WHERE lower(username) = lower($2) AND deleted_at IS NULL
 `
 
 type IncrementFailedLoginWithLockParams struct {
@@ -628,7 +633,7 @@ func (q *Queries) InsertUserRoleIfActive(ctx context.Context, arg InsertUserRole
 }
 
 const listNoticeTargetUsers = `-- name: ListNoticeTargetUsers :many
-SELECT u.id, u.username, u.display_name
+SELECT u.id, u.username, u.nickname
 FROM sys_user u
 LEFT JOIN sys_tenant_member m
   ON m.user_id = u.id AND m.tenant_id = $1::bigint AND m.status = 1
@@ -636,7 +641,7 @@ WHERE u.deleted_at IS NULL
   AND ($1::bigint IS NULL OR m.user_id IS NOT NULL)
   AND ($2::text IS NULL OR (
     u.username LIKE $2
-    OR u.display_name LIKE $2
+    OR u.nickname LIKE $2
     OR u.mobile LIKE $2))
 ORDER BY u.id
 `
@@ -647,9 +652,9 @@ type ListNoticeTargetUsersParams struct {
 }
 
 type ListNoticeTargetUsersRow struct {
-	ID          int64  `json:"id"`
-	Username    string `json:"username"`
-	DisplayName string `json:"display_name"`
+	ID       int64  `json:"id"`
+	Username string `json:"username"`
+	Nickname string `json:"nickname"`
 }
 
 // Every account of the current tenant, for the notice audience picker. It is
@@ -668,7 +673,7 @@ func (q *Queries) ListNoticeTargetUsers(ctx context.Context, arg ListNoticeTarge
 	items := []ListNoticeTargetUsersRow{}
 	for rows.Next() {
 		var i ListNoticeTargetUsersRow
-		if err := rows.Scan(&i.ID, &i.Username, &i.DisplayName); err != nil {
+		if err := rows.Scan(&i.ID, &i.Username, &i.Nickname); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -738,7 +743,7 @@ func (q *Queries) ListUserRoleIDs(ctx context.Context, userID uint64) ([]uint64,
 
 const listUsersFiltered = `-- name: ListUsersFiltered :many
 SELECT u.id, m.department_id, COALESCE(d.name, '') AS department_name,
-  COALESCE(d.code, '') AS department_code, u.username, u.display_name,
+  COALESCE(d.code, '') AS department_code, u.username, u.nickname,
   u.email, u.mobile, u.gender, u.status, u.is_super_admin, u.avatar_file_id, u.must_change_password,
   COALESCE((SELECT string_agg(r.name, ', ' ORDER BY r.sort)
     FROM sys_user_role ur INNER JOIN sys_role r ON r.id = ur.role_id
@@ -804,7 +809,7 @@ type ListUsersFilteredRow struct {
 	DepartmentName     string        `json:"department_name"`
 	DepartmentCode     string        `json:"department_code"`
 	Username           string        `json:"username"`
-	DisplayName        string        `json:"display_name"`
+	Nickname           string        `json:"nickname"`
 	Email              string        `json:"email"`
 	Mobile             string        `json:"mobile"`
 	Gender             int16         `json:"gender"`
@@ -857,7 +862,7 @@ func (q *Queries) ListUsersFiltered(ctx context.Context, arg ListUsersFilteredPa
 			&i.DepartmentName,
 			&i.DepartmentCode,
 			&i.Username,
-			&i.DisplayName,
+			&i.Nickname,
 			&i.Email,
 			&i.Mobile,
 			&i.Gender,
@@ -963,33 +968,79 @@ func (q *Queries) SoftDeleteUser(ctx context.Context, arg SoftDeleteUserParams) 
 	return result.RowsAffected()
 }
 
+const updateSelfEmail = `-- name: UpdateSelfEmail :execrows
+UPDATE sys_user
+SET email = $1, updated_at = NOW(), updated_by = $2
+WHERE id = $3 AND deleted_at IS NULL
+`
+
+type UpdateSelfEmailParams struct {
+	Email     string `json:"email"`
+	UpdatedBy uint64 `json:"updated_by"`
+	ID        int64  `json:"id"`
+}
+
+func (q *Queries) UpdateSelfEmail(ctx context.Context, arg UpdateSelfEmailParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateSelfEmail, arg.Email, arg.UpdatedBy, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateSelfMobile = `-- name: UpdateSelfMobile :execrows
+UPDATE sys_user
+SET mobile = $1, updated_at = NOW(), updated_by = $2
+WHERE id = $3 AND deleted_at IS NULL
+`
+
+type UpdateSelfMobileParams struct {
+	Mobile    string `json:"mobile"`
+	UpdatedBy uint64 `json:"updated_by"`
+	ID        int64  `json:"id"`
+}
+
+func (q *Queries) UpdateSelfMobile(ctx context.Context, arg UpdateSelfMobileParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateSelfMobile, arg.Mobile, arg.UpdatedBy, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateSelfProfile = `-- name: UpdateSelfProfile :execrows
 UPDATE sys_user
-SET display_name = $1, email = $2, mobile = $3, avatar_file_id = $4,
-  gender = COALESCE($7::smallint, gender),
-  updated_at = NOW(), updated_by = $5
-WHERE id = $6 AND deleted_at IS NULL
+SET nickname = $1, avatar_file_id = $2,
+  gender = COALESCE($5::smallint, gender),
+  birthday = CASE WHEN $6::boolean THEN NULL ELSE COALESCE($7::date, birthday) END,
+  bio = COALESCE($8::text, bio),
+  updated_at = NOW(), updated_by = $3
+WHERE id = $4 AND deleted_at IS NULL
 `
 
 type UpdateSelfProfileParams struct {
-	DisplayName  string        `json:"display_name"`
-	Email        string        `json:"email"`
-	Mobile       string        `json:"mobile"`
-	AvatarFileID sql.NullInt64 `json:"avatar_file_id"`
-	UpdatedBy    uint64        `json:"updated_by"`
-	ID           int64         `json:"id"`
-	Gender       sql.NullInt16 `json:"gender"`
+	Nickname      string         `json:"nickname"`
+	AvatarFileID  sql.NullInt64  `json:"avatar_file_id"`
+	UpdatedBy     uint64         `json:"updated_by"`
+	ID            int64          `json:"id"`
+	Gender        sql.NullInt16  `json:"gender"`
+	ClearBirthday sql.NullBool   `json:"clear_birthday"`
+	Birthday      sql.NullTime   `json:"birthday"`
+	Bio           sql.NullString `json:"bio"`
 }
 
+// Email and mobile move through verified contact endpoints; this only covers
+// the self-service profile fields (nickname / birthday / gender / bio / avatar).
 func (q *Queries) UpdateSelfProfile(ctx context.Context, arg UpdateSelfProfileParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateSelfProfile,
-		arg.DisplayName,
-		arg.Email,
-		arg.Mobile,
+		arg.Nickname,
 		arg.AvatarFileID,
 		arg.UpdatedBy,
 		arg.ID,
 		arg.Gender,
+		arg.ClearBirthday,
+		arg.Birthday,
+		arg.Bio,
 	)
 	if err != nil {
 		return 0, err
@@ -998,14 +1049,14 @@ func (q *Queries) UpdateSelfProfile(ctx context.Context, arg UpdateSelfProfilePa
 }
 
 const updateUser = `-- name: UpdateUser :execrows
-UPDATE sys_user SET display_name = $1,
+UPDATE sys_user SET nickname = $1,
   email = $2, mobile = $3, gender = $4, status = $5, must_change_password = $6, remark = $7,
   updated_by = $8
 WHERE id = $9 AND deleted_at IS NULL AND is_super_admin = FALSE
 `
 
 type UpdateUserParams struct {
-	DisplayName        string `json:"display_name"`
+	Nickname           string `json:"nickname"`
 	Email              string `json:"email"`
 	Mobile             string `json:"mobile"`
 	Gender             int16  `json:"gender"`
@@ -1021,7 +1072,7 @@ type UpdateUserParams struct {
 // operation log, and stamping them here would replace the last real editor.
 func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateUser,
-		arg.DisplayName,
+		arg.Nickname,
 		arg.Email,
 		arg.Mobile,
 		arg.Gender,

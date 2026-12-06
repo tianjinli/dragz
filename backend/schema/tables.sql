@@ -37,11 +37,13 @@ CREATE TABLE sys_user (
   id BIGSERIAL,
   username VARCHAR(64) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
-  display_name VARCHAR(128) NOT NULL,
+  nickname VARCHAR(128) NOT NULL,
   email VARCHAR(255) NOT NULL DEFAULT '',
   mobile VARCHAR(32) NOT NULL DEFAULT '',
   avatar_file_id BIGINT NULL,
   gender SMALLINT NOT NULL DEFAULT 0,
+  birthday DATE NULL,
+  bio VARCHAR(500) NOT NULL DEFAULT '',
   status SMALLINT NOT NULL DEFAULT 1,
   is_super_admin BOOLEAN NOT NULL DEFAULT FALSE,
 
@@ -573,7 +575,7 @@ CREATE UNIQUE INDEX uk_department_code ON sys_department (tenant_id, code) WHERE
 
 CREATE UNIQUE INDEX uk_position_code ON sys_position (tenant_id, code) WHERE deleted_at IS NULL;
 
-CREATE UNIQUE INDEX uk_user_username ON sys_user (username) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX uk_user_username ON sys_user (lower(username)) WHERE deleted_at IS NULL;
 
 CREATE UNIQUE INDEX uk_role_code ON sys_role (tenant_id, code) WHERE deleted_at IS NULL;
 

@@ -61,8 +61,8 @@ describe('DepartmentPage edit drawer', () => {
     apiMocks.listDepartmentsApi.mockResolvedValue(departments);
     apiMocks.listUsersApi.mockImplementation(({ departmentId }: { departmentId: number }) => Promise.resolve({
       items: departmentId === 1
-        ? [{ id: 11, username: 'zhangsan', displayName: '张三', departmentId: 1 }]
-        : [{ id: 12, username: 'lisi', displayName: '李四', departmentId: 2 }],
+        ? [{ id: 11, username: 'zhangsan', nickname: '张三', departmentId: 1 }]
+        : [{ id: 12, username: 'lisi', nickname: '李四', departmentId: 2 }],
       total: 1,
     }));
 
@@ -177,7 +177,7 @@ describe('DepartmentPage edit drawer', () => {
   it('still shows the leader name even when the leader is outside the loaded department options', async () => {
     apiMocks.listResourceApi.mockResolvedValue([departments[1]]);
     apiMocks.listDepartmentsApi.mockResolvedValue(departments);
-    apiMocks.listUsersApi.mockResolvedValue({ items: [{ id: 99, username: 'other', displayName: '其他人', departmentId: 1 }], total: 1 });
+    apiMocks.listUsersApi.mockResolvedValue({ items: [{ id: 99, username: 'other', nickname: '其他人', departmentId: 1 }], total: 1 });
 
     render(<StrictMode><DepartmentPage /></StrictMode>);
     fireEvent.click(await screen.findByRole('button', { name: '修改' }));

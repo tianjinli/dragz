@@ -275,8 +275,8 @@ export function LoginFormPanel() {
       });
       localStorage.setItem(REMEMBER_ME_KEY, remember ? values.username : '');
       const user = useAccessStore.getState().userInfo;
-      if (user?.realName) {
-        authToast.success(t('auth.loginSuccessDesc', { name: user.realName }));
+      if (user?.nickname) {
+        authToast.success(t('auth.loginSuccessDesc', { name: user.nickname }));
       } else {
         authToast.success(t('auth.loginSuccess'));
       }

@@ -796,6 +796,8 @@ export function FilePage() {
       icon: <Trash2 size={16} />,
       label: t("common.delete"),
       danger: true,
+      confirmName: (row: ResourceRecord) =>
+        String(row.originalName ?? row.name ?? ""),
       onClick: async (
         row: ResourceRecord,
         reloadTable: () => Promise<void>,

@@ -138,10 +138,10 @@ const getNoticeDetail = `-- name: GetNoticeDetail :one
 SELECT n.id, n.title, n.notice_type, n.priority, n.content,
   n.target_type, COALESCE(n.target_ids, '[]'::jsonb) AS target_ids, n.status, n.is_pinned,
   n.publish_at, n.published_by, n.notified_at, n.revoked_at, n.revoked_by,
-  n.created_by, COALESCE(u.display_name, '') AS creator_name,
-  COALESCE(p.display_name, '') AS publisher_name,
-  COALESCE(r.display_name, '') AS revoker_name,
-  n.updated_by, COALESCE(ub.display_name, '') AS updater_name,
+  n.created_by, COALESCE(u.nickname, '') AS creator_name,
+  COALESCE(p.nickname, '') AS publisher_name,
+  COALESCE(r.nickname, '') AS revoker_name,
+  n.updated_by, COALESCE(ub.nickname, '') AS updater_name,
   EXISTS(SELECT 1 FROM sys_notice_read nr WHERE nr.notice_id = n.id AND nr.user_id = $1) AS is_read,
   (SELECT COUNT(*) FROM sys_notice_read nr WHERE nr.notice_id = n.id) AS read_count,
   n.created_at, n.updated_at
@@ -219,7 +219,7 @@ func (q *Queries) GetNoticeDetail(ctx context.Context, arg GetNoticeDetailParams
 
 const listDueNoticesForNotify = `-- name: ListDueNoticesForNotify :many
 SELECT n.id, n.tenant_id, n.title, n.notice_type, n.priority, n.content, n.target_type, n.publish_at, n.published_by,
-  COALESCE(p.display_name, '') AS publisher_name,
+  COALESCE(p.nickname, '') AS publisher_name,
   COALESCE(p.avatar_file_id, 0) AS publisher_avatar_file_id
 FROM sys_notice n
 LEFT JOIN sys_user p ON p.id = n.published_by
@@ -284,8 +284,8 @@ func (q *Queries) ListDueNoticesForNotify(ctx context.Context, limit int32) ([]L
 const listMyNotices = `-- name: ListMyNotices :many
 SELECT n.id, n.title, n.notice_type, n.priority, n.content,
   n.target_type, COALESCE(n.target_ids, '[]'::jsonb) AS target_ids, n.status, n.is_pinned,
-  n.publish_at, n.published_by, n.created_by, COALESCE(u.display_name, '') AS creator_name,
-  COALESCE(p.display_name, '') AS publisher_name,
+  n.publish_at, n.published_by, n.created_by, COALESCE(u.nickname, '') AS creator_name,
+  COALESCE(p.nickname, '') AS publisher_name,
   COALESCE(p.avatar_file_id, 0) AS publisher_avatar_file_id,
   EXISTS(SELECT 1 FROM sys_notice_read nr WHERE nr.notice_id = n.id AND nr.user_id = $3) AS is_read,
   (SELECT nr.read_at FROM sys_notice_read nr WHERE nr.notice_id = n.id AND nr.user_id = $3 LIMIT 1) AS read_at,
@@ -389,8 +389,8 @@ func (q *Queries) ListMyNotices(ctx context.Context, arg ListMyNoticesParams) ([
 const listNoticesFiltered = `-- name: ListNoticesFiltered :many
 SELECT n.id, n.title, n.notice_type, n.priority,
   n.target_type, COALESCE(n.target_ids, '[]'::jsonb) AS target_ids, n.status, n.is_pinned,
-  n.publish_at, n.published_by, n.created_by, COALESCE(u.display_name, '') AS creator_name,
-  COALESCE(p.display_name, '') AS publisher_name,
+  n.publish_at, n.published_by, n.created_by, COALESCE(u.nickname, '') AS creator_name,
+  COALESCE(p.nickname, '') AS publisher_name,
   (SELECT COUNT(*) FROM sys_notice_read nr WHERE nr.notice_id = n.id) AS read_count,
   n.created_at, n.updated_at
 FROM sys_notice n

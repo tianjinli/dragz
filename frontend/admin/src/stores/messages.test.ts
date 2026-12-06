@@ -106,6 +106,28 @@ describe('useMessagesStore', () => {
     useMessagesStore.getState().stopRealtime();
   });
 
+  it('waits for the handshake before closing a connecting socket', async () => {
+    vi.useFakeTimers();
+    class FakeWebSocket {
+      static instances: FakeWebSocket[] = [];
+      readyState = 0;
+      onopen: (() => void) | null = null;
+      onclose: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onmessage: ((event: { data: string }) => void) | null = null;
+      close = vi.fn();
+      constructor(_url: string) { FakeWebSocket.instances.push(this); }
+    }
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    const { useMessagesStore } = await import('./messages');
+    useMessagesStore.getState().startRealtime();
+    const connecting = FakeWebSocket.instances[0];
+    useMessagesStore.getState().stopRealtime();
+    expect(connecting.close).not.toHaveBeenCalled();
+    connecting.onopen?.();
+    expect(connecting.close).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps polling active while retrying a failed socket', async () => {
     vi.useFakeTimers();
     class FakeWebSocket {

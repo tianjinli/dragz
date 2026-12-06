@@ -29,7 +29,7 @@ vi.mock('@/stores/auth', () => ({
 }));
 
 vi.mock('@/stores/access', () => ({
-  useAccessStore: { getState: () => ({ userInfo: { homePath: '/analytics', realName: '管理员' } }) },
+  useAccessStore: { getState: () => ({ userInfo: { homePath: '/analytics', nickname: '管理员' } }) },
 }));
 
 vi.mock('@/components/auth/AuthToast', () => ({

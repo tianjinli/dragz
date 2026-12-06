@@ -34,6 +34,10 @@ import {
   storageFileContentUrl,
   type ResourceRecord,
 } from "@/api/system";
+import {
+  GENDER_CODE_TO_NUMBER,
+  useDictionaryValues,
+} from "@/hooks/useDictionary";
 import { FormDrawer } from "@/components/FormDrawer";
 import { FilePreviewOverlay } from "@/components/FilePreviewOverlay";
 import { formFieldTooltip, ValidatedFormItem } from "@/components/FormItemLabel";
@@ -97,6 +101,7 @@ function createdAtColumn(): ColumnConfig {
 
 function userColumns(
   onPreviewAvatar: (file: ResourceRecord) => void,
+  genderNumberLabelMap: Record<number, string>,
 ): ColumnConfig[] {
   return [
     {
@@ -108,14 +113,14 @@ function userColumns(
         return (
           <UserAvatarCell
             label={i18n.t("common.preview")}
-            name={String(record.displayName || record.username || "")}
+            name={String(record.nickname || record.username || "")}
             src={fileId ? storageFileContentUrl(fileId) : undefined}
             onClick={
               fileId
                 ? () =>
                     onPreviewAvatar({
                       id: fileId,
-                      name: String(record.displayName || record.username || fileId),
+                      name: String(record.nickname || record.username || fileId),
                       mimeType: "image/*",
                       accessType: "public",
                     })
@@ -126,7 +131,7 @@ function userColumns(
       },
     },
     { title: i18n.t("pages.profile.account"), dataIndex: "username", width: 140 },
-    { title: i18n.t("pages.profile.realName"), dataIndex: "displayName", width: 120 },
+    { title: i18n.t("pages.profile.nickname"), dataIndex: "nickname", width: 120 },
     { title: i18n.t("pages.profile.mobile"), dataIndex: "mobile", width: 140 },
     { title: i18n.t("pages.profile.email"), dataIndex: "email", width: 200 },
     {
@@ -134,9 +139,9 @@ function userColumns(
       dataIndex: "gender",
       width: 80,
       labelMap: {
-        "0": i18n.t("system.users.genderSecret"),
-        "1": i18n.t("system.users.genderMale"),
-        "2": i18n.t("system.users.genderFemale"),
+        "0": genderNumberLabelMap[0] ?? i18n.t("system.users.genderSecret"),
+        "1": genderNumberLabelMap[1] ?? i18n.t("system.users.genderMale"),
+        "2": genderNumberLabelMap[2] ?? i18n.t("system.users.genderFemale"),
       },
     },
     {
@@ -153,7 +158,10 @@ function userColumns(
   ];
 }
 
-function userFields(passwordMinLength: number): FieldConfig[] {
+function userFields(
+  passwordMinLength: number,
+  genderOptions: SelectOption[],
+): FieldConfig[] {
   return [
     {
       key: "username",
@@ -188,19 +196,15 @@ function userFields(passwordMinLength: number): FieldConfig[] {
       ],
     },
     {
-      key: "displayName",
-      label: i18n.t("system.users.displayName"),
+      key: "nickname",
+      label: i18n.t("system.users.nickname"),
       required: true,
     },
     {
       key: "gender",
       label: i18n.t("system.users.gender"),
       type: "segmented",
-      options: [
-        { label: i18n.t("system.users.genderSecret"), value: 0 },
-        { label: i18n.t("system.users.genderMale"), value: 1 },
-        { label: i18n.t("system.users.genderFemale"), value: 2 },
-      ],
+      options: genderOptions,
     },
     {
       key: "mobile",
@@ -264,11 +268,35 @@ export function UserPage() {
   const [previewFile, setPreviewFile] = useState<ResourceRecord | null>(null);
   const [resetSaving, setResetSaving] = useState(false);
   const [resetForm] = Form.useForm();
-  const fields = useMemo(
-    () => userFields(passwordMinLength),
-    [passwordMinLength, i18n.language],
+  const { items: genderDict } = useDictionaryValues("user_sex");
+  // Dictionary value is a string code; the user record stores a SMALLINT.
+  // Build both directions once so the table and the form stay in sync.
+  const genderNumberLabelMap = useMemo(() => {
+    const map: Record<number, string> = {};
+    genderDict.forEach((item) => {
+      const num = GENDER_CODE_TO_NUMBER[item.value];
+      if (num !== undefined) map[num] = item.label;
+    });
+    return map;
+  }, [genderDict]);
+  const genderOptions = useMemo<SelectOption[]>(
+    () =>
+      genderDict
+        .map((item) => ({
+          label: item.label,
+          value: GENDER_CODE_TO_NUMBER[item.value],
+        }))
+        .filter((option) => typeof option.value === "number"),
+    [genderDict],
   );
-  const columns = useMemo(() => userColumns(setPreviewFile), [i18n.language]);
+  const fields = useMemo(
+    () => userFields(passwordMinLength, genderOptions),
+    [passwordMinLength, genderOptions, i18n.language],
+  );
+  const columns = useMemo(
+    () => userColumns(setPreviewFile, genderNumberLabelMap),
+    [genderNumberLabelMap, i18n.language],
+  );
   // The platform user console lists every global account. The backend honours
   // this only on the Platform-gated user routes.
   const extraQuery = useMemo(() => ({ allTenants: true }), []);
@@ -390,7 +418,7 @@ export function UserPage() {
             <Input disabled value={String(resetTarget?.username ?? "")} />
           </Form.Item>
           <Form.Item label={t("system.users.userNickname")}>
-            <Input disabled value={String(resetTarget?.displayName ?? "")} />
+            <Input disabled value={String(resetTarget?.nickname ?? "")} />
           </Form.Item>
           <Form.Item
             label={t("system.users.newPassword")}

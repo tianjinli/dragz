@@ -24,8 +24,8 @@ func TestAuditRouteRecordsPasswordActionAnnotation(t *testing.T) {
 	mock.ExpectExec("INSERT INTO sys_operation_log").
 		WithArgs(
 			uint64(42), "admin", "change-password", "change_password", sqlmock.AnyArg(), http.MethodPost,
-			"/api/auth/change-password", "password", "42", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
-			int16(1), int32(http.StatusOK), sqlmock.AnyArg(), "", "",
+			"/api/auth/change-password", "password", "42", "", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+			int16(1), int32(http.StatusOK), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "", "",
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 

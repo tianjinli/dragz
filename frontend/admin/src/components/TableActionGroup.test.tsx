@@ -35,3 +35,72 @@ describe('TableActionGroup more menu', () => {
     });
   });
 });
+
+describe('TableActionGroup destructive confirm', () => {
+  it('never quotes the button label as the deleted object name', async () => {
+    const actions: TableAction[] = [
+      { icon: <span>d</span>, label: '删除', danger: true, onClick: vi.fn() },
+    ];
+
+    render(<TableActionGroup actions={actions} />);
+    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+
+    expect(await screen.findByText('确定删除吗？')).toBeInTheDocument();
+    expect(screen.queryByText('确定删除「删除」吗？')).not.toBeInTheDocument();
+  });
+
+  it('names the deleted row when confirmName is provided', async () => {
+    const actions: TableAction[] = [
+      {
+        icon: <span>d</span>,
+        label: '删除',
+        danger: true,
+        confirmName: 'photo.png',
+        onClick: vi.fn(),
+      },
+    ];
+
+    render(<TableActionGroup actions={actions} />);
+    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+
+    expect(await screen.findByText('确定删除「photo.png」吗？')).toBeInTheDocument();
+  });
+
+  it('uses a custom confirm title for non-delete destructive actions', async () => {
+    const actions: TableAction[] = [
+      {
+        icon: <span>f</span>,
+        label: '强制下线',
+        danger: true,
+        confirmTitle: '确定强制下线「admin」吗？',
+        onClick: vi.fn(),
+      },
+    ];
+
+    render(<TableActionGroup actions={actions} />);
+    fireEvent.click(screen.getByRole('button', { name: '强制下线' }));
+
+    expect(await screen.findByText('确定强制下线「admin」吗？')).toBeInTheDocument();
+  });
+
+  it('uses a custom description instead of the generic delete detail', async () => {
+    const actions: TableAction[] = [
+      {
+        icon: <span>f</span>,
+        label: '强制下线',
+        danger: true,
+        confirmTitle: '确定强制下线「admin」吗？',
+        confirmDescription: '该用户的会话将被撤销，需要重新登录。',
+        onClick: vi.fn(),
+      },
+    ];
+
+    render(<TableActionGroup actions={actions} />);
+    fireEvent.click(screen.getByRole('button', { name: '强制下线' }));
+
+    expect(
+      await screen.findByText('该用户的会话将被撤销，需要重新登录。'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('删除后无法恢复，请确认该记录已不再需要。')).not.toBeInTheDocument();
+  });
+});

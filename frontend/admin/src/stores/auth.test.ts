@@ -21,7 +21,7 @@ function user(tenantId: number): AdminUserInfo {
   return {
     avatar: '', departmentName: '', email: '', homePath: '/analytics',
     isSuperAdmin: false, mobile: '', mustChangePassword: false, passwordMinLength: 8,
-    permissions: [], realName: '', roleNames: [], roles: [], tenantId,
+    permissions: [], nickname: '', roleNames: [], roles: [], tenantId,
     tenants: [{ id: 1, code: 'a', name: 'A' }, { id: 2, code: 'b', name: 'B' }],
     userId: '1', username: 'tester',
   };

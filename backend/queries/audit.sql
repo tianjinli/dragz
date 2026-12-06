@@ -1,12 +1,13 @@
 -- name: InsertOperationLog :exec
 INSERT INTO sys_operation_log
   (user_id, username, module, action, permission, method, path, target_type,
-   target_id, request_id, ip, user_agent, success, status_code, duration_ms,
-   error_code, error_message, created_by)
+   target_id, target_name, request_id, ip, user_agent, success, status_code, duration_ms,
+   before_json, after_json, error_code, error_message, created_by)
 VALUES (NULLIF(sqlc.arg(user_id)::bigint, 0), sqlc.arg(username), sqlc.arg(module), sqlc.arg(action),
   sqlc.arg(permission), sqlc.arg(method), sqlc.arg(path), sqlc.arg(target_type),
-  sqlc.arg(target_id), sqlc.arg(request_id), sqlc.arg(ip), sqlc.arg(user_agent),
+  sqlc.arg(target_id), sqlc.arg(target_name), sqlc.arg(request_id), sqlc.arg(ip), sqlc.arg(user_agent),
   sqlc.arg(success), sqlc.arg(status_code), sqlc.arg(duration_ms),
+  sqlc.narg(before_json), sqlc.narg(after_json),
   sqlc.arg(error_code), sqlc.arg(error_message), COALESCE(sqlc.arg(user_id)::bigint, 0));
 
 -- name: GetDashboardSummary :one
@@ -62,7 +63,7 @@ SELECT COUNT(*) FROM (
     -- non-platform caller only sees tokens issued under their tenant.
     AND (sqlc.narg('tenant_id')::bigint IS NULL OR rt.tenant_id = sqlc.narg('tenant_id')::bigint)
     AND (sqlc.narg('username_pattern')::text IS NULL OR u.username LIKE sqlc.narg('username_pattern'))
-    AND (sqlc.narg('display_name_pattern')::text IS NULL OR u.display_name LIKE sqlc.narg('display_name_pattern'))
+    AND (sqlc.narg('nickname_pattern')::text IS NULL OR u.nickname LIKE sqlc.narg('nickname_pattern'))
     AND (sqlc.narg('ip_pattern')::text IS NULL OR rt.ip LIKE sqlc.narg('ip_pattern'))
     AND (sqlc.narg('location_none')::boolean IS NOT TRUE)
     AND (
@@ -98,7 +99,7 @@ WHERE (sqlc.narg('login_from')::timestamptz IS NULL OR last_login_at >= sqlc.nar
 -- Latest live session per account, plus how many tokens that account still holds.
 SELECT * FROM (
   SELECT DISTINCT ON (rt.user_id)
-    rt.id, rt.user_id, u.username, u.display_name,
+    rt.id, rt.user_id, u.username, u.nickname,
     rt.device_id, rt.device_name, rt.login_method, rt.ip, rt.user_agent, rt.expires_at,
     rt.last_used_at, rt.created_at,
     (SELECT COUNT(*)::bigint FROM sys_refresh_token t
@@ -111,7 +112,7 @@ SELECT * FROM (
     -- non-platform caller only sees tokens issued under their tenant.
     AND (sqlc.narg('tenant_id')::bigint IS NULL OR rt.tenant_id = sqlc.narg('tenant_id')::bigint)
     AND (sqlc.narg('username_pattern')::text IS NULL OR u.username LIKE sqlc.narg('username_pattern'))
-    AND (sqlc.narg('display_name_pattern')::text IS NULL OR u.display_name LIKE sqlc.narg('display_name_pattern'))
+    AND (sqlc.narg('nickname_pattern')::text IS NULL OR u.nickname LIKE sqlc.narg('nickname_pattern'))
     AND (sqlc.narg('ip_pattern')::text IS NULL OR rt.ip LIKE sqlc.narg('ip_pattern'))
     AND (sqlc.narg('location_none')::boolean IS NOT TRUE)
     AND (
@@ -160,7 +161,7 @@ WHERE rt.user_id = $1
 
 -- name: ListSessionsByUser :many
 -- tenant_id follows the online-users page: NULL = platform view.
-SELECT rt.id, rt.user_id, u.username, u.display_name,
+SELECT rt.id, rt.user_id, u.username, u.nickname,
   rt.device_id, rt.device_name, rt.login_method, rt.ip, rt.user_agent, rt.expires_at,
   rt.last_used_at, rt.created_at
 FROM sys_refresh_token rt
@@ -176,7 +177,7 @@ ORDER BY COALESCE(rt.last_used_at, rt.created_at) DESC
 LIMIT $2 OFFSET $3;
 
 -- name: GetSessionByID :one
-SELECT rt.id, rt.user_id, u.username, u.display_name,
+SELECT rt.id, rt.user_id, u.username, u.nickname,
   rt.device_id, rt.device_name, rt.login_method, rt.ip, rt.user_agent, rt.expires_at,
   rt.last_used_at, rt.created_at
 FROM sys_refresh_token rt
@@ -199,7 +200,7 @@ WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
 -- name: ListLoginLogsFiltered :many
 SELECT l.id, l.user_id, l.username, l.login_method, l.success,
   l.failure_reason, l.ip, l.location, l.user_agent, l.is_suspicious, l.created_at,
-  COALESCE(u.display_name, '') AS display_name
+  COALESCE(u.nickname, '') AS nickname
 FROM sys_login_log l
 LEFT JOIN sys_user u ON u.deleted_at IS NULL
   AND (u.id = l.user_id OR (l.user_id IS NULL AND u.username = l.username))

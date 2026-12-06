@@ -31,8 +31,8 @@ function AutoDeriveFixture() {
   const [form] = Form.useForm();
   return (
     <Form form={form} onFinish={() => undefined}>
-      <ValidatedFormItem label="姓名" name="displayName">
-        <Input id="displayName" />
+      <ValidatedFormItem label="姓名" name="nickname">
+        <Input id="nickname" />
       </ValidatedFormItem>
       <ValidatedFormItem label="角色" name="roleIds" placeholderKind="select">
         <Select id="roleIds" mode="multiple" options={[]} />
@@ -159,7 +159,7 @@ describe('ValidatedFormItem', () => {
   });
 
   it('auto-derives resting placeholders from the field label', () => {    render(<AutoDeriveFixture />);
-    expect(document.getElementById('displayName')).toHaveAttribute(
+    expect(document.getElementById('nickname')).toHaveAttribute(
       'placeholder',
       '请输入姓名',
     );

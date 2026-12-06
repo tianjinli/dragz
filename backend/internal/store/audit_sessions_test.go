@@ -31,7 +31,7 @@ func TestListSessionsGroupsByUserAndSetsLastLogin(t *testing.T) {
 	mock.ExpectQuery(`DISTINCT ON \(rt\.user_id\)`).
 		WithArgs(int32(20), int32(0), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "user_id", "username", "display_name", "device_id", "device_name",
+			"id", "user_id", "username", "nickname", "device_id", "device_name",
 			"login_method", "ip", "user_agent", "expires_at", "last_used_at", "created_at", "token_count",
 		}).AddRow(
 			11, uint64(7), "admin", "管理员", "d1", "Chrome",
@@ -85,7 +85,7 @@ func TestListSessionsAppliesUsernameAndPrivateLocationFilters(t *testing.T) {
 	mock.ExpectQuery(`DISTINCT ON \(rt\.user_id\)`).
 		WithArgs(int32(20), int32(0), nil, username, nil, nil, nil, locAny, locPrivate, nil, nil, nil, nil, nil, nil).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "user_id", "username", "display_name", "device_id", "device_name",
+			"id", "user_id", "username", "nickname", "device_id", "device_name",
 			"login_method", "ip", "user_agent", "expires_at", "last_used_at", "created_at", "token_count",
 		}).AddRow(
 			11, uint64(7), "admin", "管理员", "d1", "Chrome",
@@ -127,7 +127,7 @@ func TestListUserSessionsReturnsTokensForAccount(t *testing.T) {
 	mock.ExpectQuery(`ListSessionsByUser|ORDER BY COALESCE\(rt\.last_used_at, rt\.created_at\) DESC`).
 		WithArgs(uint64(7), int32(20), int32(0), nil, nil).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "user_id", "username", "display_name", "device_id", "device_name",
+			"id", "user_id", "username", "nickname", "device_id", "device_name",
 			"login_method", "ip", "user_agent", "expires_at", "last_used_at", "created_at",
 		}).AddRow(
 			11, uint64(7), "admin", "管理员", "d1", "Chrome",

@@ -52,7 +52,7 @@ func TestListLoginLogsHandlerPassesFiltersAndReturnsDisplayFields(t *testing.T) 
 		WithArgs(int32(20), int32(0), nil, success, username, ip, from, to).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "user_id", "username", "login_method", "success", "failure_reason",
-			"ip", "location", "user_agent", "is_suspicious", "created_at", "display_name",
+			"ip", "location", "user_agent", "is_suspicious", "created_at", "nickname",
 		}).AddRow(
 			11, sql.NullInt64{Int64: 7, Valid: true}, "admin", "password", int16(0),
 			"Invalid credentials", "10.0.0.8", "", "Mozilla/5.0", false, createdAt, "管理员",
@@ -71,7 +71,7 @@ func TestListLoginLogsHandlerPassesFiltersAndReturnsDisplayFields(t *testing.T) 
 	var envelope struct {
 		Data struct {
 			Items []struct {
-				DisplayName   string `json:"displayName"`
+				Nickname   string `json:"Nickname"`
 				FailureReason string `json:"failureReason"`
 				Location      string `json:"location"`
 			} `json:"items"`
@@ -84,7 +84,7 @@ func TestListLoginLogsHandlerPassesFiltersAndReturnsDisplayFields(t *testing.T) 
 		t.Fatalf("items=%+v, want one row", envelope.Data.Items)
 	}
 	got := envelope.Data.Items[0]
-	if got.DisplayName != "管理员" || got.FailureReason != "Invalid credentials" || got.Location != "ipgeo.private" {
+	if got.Nickname != "管理员" || got.FailureReason != "Invalid credentials" || got.Location != "ipgeo.private" {
 		t.Fatalf("unexpected response row: %+v", got)
 	}
 	if err := db.Close(); err != nil {

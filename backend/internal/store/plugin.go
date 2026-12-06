@@ -508,7 +508,21 @@ END $$`,
 	`DROP INDEX IF EXISTS uk_position_code`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_position_code ON sys_position (tenant_id, code) WHERE deleted_at IS NULL`,
 	`ALTER TABLE sys_user DROP CONSTRAINT IF EXISTS uk_user_username`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS uk_user_username ON sys_user (username) WHERE deleted_at IS NULL`,
+	`DROP INDEX IF EXISTS uk_user_username`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS uk_user_username ON sys_user (lower(username)) WHERE deleted_at IS NULL`,
+	`DO $$ BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'sys_user' AND column_name = 'display_name'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'sys_user' AND column_name = 'nickname'
+  ) THEN
+    ALTER TABLE sys_user RENAME COLUMN display_name TO nickname;
+  END IF;
+END $$`,
+	`ALTER TABLE sys_user ADD COLUMN IF NOT EXISTS birthday DATE NULL`,
+	`ALTER TABLE sys_user ADD COLUMN IF NOT EXISTS bio VARCHAR(500) NOT NULL DEFAULT ''`,
 	`ALTER TABLE sys_role DROP CONSTRAINT IF EXISTS uk_role_code`,
 	`DROP INDEX IF EXISTS uk_role_code`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_role_code ON sys_role (tenant_id, code) WHERE deleted_at IS NULL`,
@@ -2305,7 +2319,8 @@ ON CONFLICT DO NOTHING`,
 SELECT v.code, v.name, v.display_type, 1, TRUE, v.remark
 FROM (VALUES
   ('user_sex', '性别', 'segmented', '通用性别选项'),
-  ('priority', '优先级', 'segmented', '通用优先级选项')
+  ('priority', '优先级', 'segmented', '通用优先级选项'),
+  ('mail_source', '邮件来源', 'dropdown', '系统邮件来源选项')
 ) AS v(code, name, display_type, remark)
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_dict_type t
@@ -2316,32 +2331,50 @@ SELECT t.id, v.label, v.value, v.color, v.css_class, v.sort, 1, v.is_default, ''
 FROM (VALUES
   ('user_sex', '男', 'male', 'blue', '', 1, TRUE),
   ('user_sex', '女', 'female', 'pink', '', 2, FALSE),
-  ('user_sex', '未知', 'unknown', '', '', 3, FALSE),
+  ('user_sex', '保密', 'unknown', '', '', 3, FALSE),
   ('priority', '低', 'low', '', '', 1, FALSE),
   ('priority', '中', 'middle', 'blue', '', 2, TRUE),
-  ('priority', '高', 'high', 'red', '', 3, FALSE)
+  ('priority', '高', 'high', 'red', '', 3, FALSE),
+  ('mail_source', '邀请邮件', 'invite', 'blue', '', 1, TRUE),
+  ('mail_source', '测试邮件', 'test', 'default', '', 2, FALSE),
+  ('mail_source', '验证码邮件', 'verify', 'green', '', 3, FALSE)
 ) AS v(type_code, label, value, color, css_class, sort, is_default)
 JOIN sys_dict_type t ON t.code = v.type_code AND t.deleted_at IS NULL
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_dict_item i
   WHERE i.dict_type_id = t.id AND i.value = v.value AND i.deleted_at IS NULL
 )`,
+	// Databases seeded before 080 still carry the old "未知" label. Keep the
+	// code (`unknown`) so the code→gender mapping stays stable, only fix the
+	// presentation label. Operators who edited it deliberately are left alone.
+	`UPDATE sys_dict_item i SET label = '保密', updated_at = NOW()
+FROM sys_dict_type t
+WHERE i.dict_type_id = t.id AND t.code = 'user_sex'
+  AND i.value = 'unknown' AND i.label = '未知' AND i.deleted_at IS NULL`,
 	`INSERT INTO sys_translation (code, lang, value)
 SELECT v.code, 'en', v.value
 FROM (VALUES
   ('dict.user_sex', 'Gender'),
   ('dict.priority', 'Priority'),
+  ('dict.mail_source', 'Mail Source'),
   ('dict.user_sex.male', 'Male'),
   ('dict.user_sex.female', 'Female'),
-  ('dict.user_sex.unknown', 'Unknown'),
+  ('dict.user_sex.unknown', 'Undisclosed'),
   ('dict.priority.low', 'Low'),
   ('dict.priority.middle', 'Medium'),
-  ('dict.priority.high', 'High')
+  ('dict.priority.high', 'High'),
+  ('dict.mail_source.invite', 'Invitation'),
+  ('dict.mail_source.test', 'Test email'),
+  ('dict.mail_source.verify', 'Verification code')
 ) AS v(code, value)
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_translation t
   WHERE t.code = v.code AND t.lang = 'en'
 )`,
+	// Existing databases keep the old "Unknown" English value; bring it in line
+	// with the Chinese label fix without touching operator customisations.
+	`UPDATE sys_translation SET value = 'Undisclosed', updated_at = NOW()
+WHERE code = 'dict.user_sex.unknown' AND lang = 'en' AND value = 'Unknown'`,
 	// ---------------------------------------------------------------------
 	// 055_plan_menus_subscription_constraints
 	// ---------------------------------------------------------------------

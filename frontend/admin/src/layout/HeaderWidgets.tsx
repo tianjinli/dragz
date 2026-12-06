@@ -538,8 +538,8 @@ export function HeaderWidgets({
   });
 
   // The header avatar and label must use the person's name, falling back to
-  // the login account only when no realName is set.
-  const displayName = user?.realName || user?.username || '';
+  // the login account only when no nickname is set.
+  const nickname = user?.nickname || user?.username || '';
   const description = user?.email || '';
   const tenants = user?.tenants ?? [];
   const onSwitchTenant = (tenantId: number) => {
@@ -633,7 +633,6 @@ export function HeaderWidgets({
 
   return (
     <Space align="center" className="header-widgets-inner" size={2}>
-      {headerItems}
       {tenants.length > 1 ? (
         <Select
           aria-label={t('shell.switchTenant')}
@@ -643,11 +642,13 @@ export function HeaderWidgets({
           options={tenants.map((item) => ({ label: item.name || item.code, value: item.id }))}
           popupMatchSelectWidth={false}
           size="small"
+          style={{ width: 160 }}
           value={user?.tenantId}
           variant="borderless"
           onChange={onSwitchTenant}
         />
       ) : null}
+      {headerItems}
       <Dropdown
         getPopupContainer={() => document.body}
         menu={{ items: dropdownItems }}
@@ -655,10 +656,10 @@ export function HeaderWidgets({
         popupRender={(menu) => (
           <div className="user-dropdown">
             <div className="user-dropdown-profile">
-              <UserAvatar key={user?.avatar || 'profile'} name={displayName} size={32} src={user?.avatar} />
+              <UserAvatar key={user?.avatar || 'profile'} name={nickname} size={32} src={user?.avatar} />
               <div className="user-dropdown-meta">
                 <div className="user-dropdown-name">
-                  <span className="user-dropdown-name-text" title={displayName}>{displayName}</span>
+                  <span className="user-dropdown-name-text" title={nickname}>{nickname}</span>
                 </div>
                 {description ? <div className="user-dropdown-desc" title={description}>{description}</div> : null}
               </div>
@@ -669,8 +670,8 @@ export function HeaderWidgets({
         rootClassName="user-dropdown-overlay"
         trigger={['click']}
       >
-        <button aria-label={displayName || t('shell.userMenu')} className="user-avatar-trigger" type="button">
-          <UserAvatar key={user?.avatar || 'header'} name={displayName} size={32} src={user?.avatar} />
+        <button aria-label={nickname || t('shell.userMenu')} className="user-avatar-trigger" type="button">
+          <UserAvatar key={user?.avatar || 'header'} name={nickname} size={32} src={user?.avatar} />
         </button>
       </Dropdown>
       <Modal

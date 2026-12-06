@@ -1094,7 +1094,7 @@ function ConfigField({
   } else if (type === "number") {
     control = (
       <InputNumber
-        addonAfter={unit ? t(unit) : undefined}
+        suffix={unit ? t(unit) : undefined}
         aria-label={label}
         id={inputId}
         max={key === "mail.smtp.port" ? 65535 : undefined}

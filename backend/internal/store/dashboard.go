@@ -58,16 +58,16 @@ type DashboardAccess struct {
 type DashboardLogin struct {
 	ID          uint64    `json:"id"`
 	Username    string    `json:"username"`
-	DisplayName string    `json:"displayName"`
+	Nickname string    `json:"Nickname"`
 	IP          string    `json:"ip"`
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
 // One row per account: the newest successful login wins, then order by time.
-const dashboardRecentLoginsSQL = `SELECT id, username, display_name, ip, created_at
+const dashboardRecentLoginsSQL = `SELECT id, username, nickname, ip, created_at
 FROM (
   SELECT DISTINCT ON (lower(l.username))
-    l.id, l.username, COALESCE(u.display_name, '') AS display_name, l.ip, l.created_at
+    l.id, l.username, COALESCE(u.nickname, '') AS nickname, l.ip, l.created_at
   FROM sys_login_log l
   LEFT JOIN sys_user u ON u.deleted_at IS NULL
     AND (u.id = l.user_id OR (l.user_id IS NULL AND u.username = l.username))
@@ -77,7 +77,7 @@ FROM (
 ORDER BY created_at DESC, id DESC
 LIMIT $1`
 
-const dashboardLastLoginSQL = `SELECT l.id, l.username, COALESCE(u.display_name, '') AS display_name, l.ip, l.created_at
+const dashboardLastLoginSQL = `SELECT l.id, l.username, COALESCE(u.nickname, '') AS nickname, l.ip, l.created_at
 FROM sys_login_log l
 LEFT JOIN sys_user u ON u.deleted_at IS NULL AND u.id = l.user_id
 WHERE l.user_id = $1 AND l.success = 1
@@ -177,7 +177,7 @@ func (r *AuthRepository) DashboardRecentLogins(ctx context.Context, limit int) (
 	for rows.Next() {
 		var item DashboardLogin
 		var id int64
-		if err := rows.Scan(&id, &item.Username, &item.DisplayName, &item.IP, &item.CreatedAt); err != nil {
+		if err := rows.Scan(&id, &item.Username, &item.Nickname, &item.IP, &item.CreatedAt); err != nil {
 			return nil, fmt.Errorf("scan dashboard recent login: %w", err)
 		}
 		item.ID = uint64(id)
@@ -205,7 +205,7 @@ func (r *AuthRepository) DashboardLastLogin(ctx context.Context, userID uint64) 
 	}
 	var item DashboardLogin
 	var id int64
-	if err := rows.Scan(&id, &item.Username, &item.DisplayName, &item.IP, &item.CreatedAt); err != nil {
+	if err := rows.Scan(&id, &item.Username, &item.Nickname, &item.IP, &item.CreatedAt); err != nil {
 		return nil, fmt.Errorf("scan dashboard last login: %w", err)
 	}
 	item.ID = uint64(id)

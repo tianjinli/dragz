@@ -73,7 +73,7 @@ func TestDashboardRecentLogins(t *testing.T) {
 	mock.ExpectQuery(`DISTINCT ON \(lower\(l\.username\)\)`).
 		WithArgs(8).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "username", "display_name", "ip", "created_at",
+			"id", "username", "nickname", "ip", "created_at",
 		}).AddRow(int64(3), "alice", "Alice", "1.1.1.1", created))
 
 	repo := NewAuthRepository(&DB{DB: db})
@@ -81,7 +81,7 @@ func TestDashboardRecentLogins(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DashboardRecentLogins: %v", err)
 	}
-	if len(items) != 1 || items[0].Username != "alice" || items[0].DisplayName != "Alice" {
+	if len(items) != 1 || items[0].Username != "alice" || items[0].Nickname != "Alice" {
 		t.Fatalf("items = %+v", items)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -100,7 +100,7 @@ func TestDashboardLastLogin(t *testing.T) {
 	mock.ExpectQuery(`l\.user_id = \$1`).
 		WithArgs(uint64(42)).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "username", "display_name", "ip", "created_at",
+			"id", "username", "nickname", "ip", "created_at",
 		}).AddRow(int64(9), "bob", "Bob", "2.2.2.2", created))
 
 	repo := NewAuthRepository(&DB{DB: db})
@@ -126,7 +126,7 @@ func TestDashboardLastLoginEmpty(t *testing.T) {
 	mock.ExpectQuery(`l\.user_id = \$1`).
 		WithArgs(uint64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "username", "display_name", "ip", "created_at",
+			"id", "username", "nickname", "ip", "created_at",
 		}))
 
 	repo := NewAuthRepository(&DB{DB: db})

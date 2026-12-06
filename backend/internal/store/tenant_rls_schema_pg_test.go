@@ -137,9 +137,9 @@ func seedTenantFixtures(t *testing.T, ctx context.Context, db *DB, tenantA, tena
 			[]any{tenantA, "rls-probe-a", "RLS probe A"}},
 		{`INSERT INTO sys_tenant (id, code, name, status) VALUES ($1, $2, $3, 1) ON CONFLICT (id) DO NOTHING`,
 			[]any{tenantB, "rls-probe-b", "RLS probe B"}},
-		{`INSERT INTO sys_user (id, username, password_hash, display_name, status) VALUES ($1, $2, 'x', 'probe a', 1)
+		{`INSERT INTO sys_user (id, username, password_hash, nickname, status) VALUES ($1, $2, 'x', 'probe a', 1)
 		  ON CONFLICT (id) DO NOTHING`, []any{userA, "rls-probe-a"}},
-		{`INSERT INTO sys_user (id, username, password_hash, display_name, status) VALUES ($1, $2, 'x', 'probe b', 1)
+		{`INSERT INTO sys_user (id, username, password_hash, nickname, status) VALUES ($1, $2, 'x', 'probe b', 1)
 		  ON CONFLICT (id) DO NOTHING`, []any{userB, "rls-probe-b"}},
 		{`INSERT INTO sys_tenant_member (tenant_id, user_id, status) VALUES ($1, $2, 1)
 		  ON CONFLICT (tenant_id, user_id) DO NOTHING`, []any{tenantA, userA}},

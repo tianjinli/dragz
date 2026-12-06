@@ -23,7 +23,7 @@ type saveUserRequest struct {
 	DepartmentID       *uint64  `json:"departmentId"`
 	Username           string   `json:"username"`
 	Password           string   `json:"password"`
-	DisplayName        string   `json:"displayName"`
+	Nickname        string   `json:"Nickname"`
 	Email              string   `json:"email"`
 	Mobile             string   `json:"mobile"`
 	Gender             int8     `json:"gender"`
@@ -248,6 +248,32 @@ func updateUserHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusForbidden, 40302, "errors.user_move_scope")
 			return
 		}
+		current, err := ctx.Auth.FindUserByID(r.Context(), userID)
+		if err != nil {
+			fail(w, r, http.StatusNotFound, 40401, "errors.user_not_found")
+			return
+		}
+		nextEmail := strings.TrimSpace(req.Email)
+		nextMobile := strings.TrimSpace(req.Mobile)
+		emailChanged := !strings.EqualFold(current.Email, nextEmail)
+		mobileChanged := current.Mobile != nextMobile
+		switch {
+		case emailChanged && mobileChanged:
+			annotateAuditChange(r, "change_contact", "user", strconv.FormatUint(userID, 10), current.Username,
+				map[string]string{"email": current.Email, "mobile": current.Mobile},
+				map[string]string{"email": nextEmail, "mobile": nextMobile},
+			)
+		case emailChanged:
+			annotateAuditChange(r, "change_email", "user", strconv.FormatUint(userID, 10), current.Username,
+				map[string]string{"email": current.Email},
+				map[string]string{"email": nextEmail},
+			)
+		case mobileChanged:
+			annotateAuditChange(r, "change_mobile", "user", strconv.FormatUint(userID, 10), current.Username,
+				map[string]string{"mobile": current.Mobile},
+				map[string]string{"mobile": nextMobile},
+			)
+		}
 		if err := logic.NewUserLogic(logicContext(ctx)).UpdateUser(r.Context(), userID, saveUserInput(req, "")); err != nil {
 			writeSaveUserError(w, r, err)
 			return
@@ -426,8 +452,8 @@ func validateSaveUser(w http.ResponseWriter, r *http.Request, req saveUserReques
 		fail(w, r, http.StatusBadRequest, 40001, "errors.username_invalid")
 		return false
 	}
-	if strings.TrimSpace(req.DisplayName) == "" || len(req.DisplayName) > 128 {
-		fail(w, r, http.StatusBadRequest, 40001, "errors.user_display_name_invalid")
+	if strings.TrimSpace(req.Nickname) == "" || len(req.Nickname) > 128 {
+		fail(w, r, http.StatusBadRequest, 40001, "errors.user_nickname_invalid")
 		return false
 	}
 	if create && validation.ValidatePassword(req.Password, req.Username, passwordMinLength) != nil {
@@ -452,7 +478,7 @@ func validateSaveUser(w http.ResponseWriter, r *http.Request, req saveUserReques
 func saveUserInput(req saveUserRequest, passwordHash string) store.SaveUserInput {
 	return store.SaveUserInput{
 		DepartmentID: req.DepartmentID, Username: strings.TrimSpace(req.Username), PasswordHash: passwordHash,
-		DisplayName: strings.TrimSpace(req.DisplayName), Email: strings.TrimSpace(req.Email),
+		Nickname: strings.TrimSpace(req.Nickname), Email: strings.TrimSpace(req.Email),
 		Mobile: strings.TrimSpace(req.Mobile), Gender: req.Gender, Status: req.Status,
 		MustChangePassword: req.MustChangePassword, Remark: strings.TrimSpace(req.Remark),
 		RoleIDs: req.RoleIDs, PositionIDs: req.PositionIDs,

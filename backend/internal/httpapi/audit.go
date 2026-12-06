@@ -120,6 +120,29 @@ func annotateAudit(r *http.Request, action, targetType, targetID string) {
 	input.TargetID = targetID
 }
 
+// annotateAuditChange labels an audited mutation and stores before/after
+// snapshots for later review (contact changes, admin edits, …).
+func annotateAuditChange(r *http.Request, action, targetType, targetID, targetName string, before, after any) {
+	input := auditInputFrom(r.Context())
+	if input == nil {
+		return
+	}
+	input.Action = action
+	input.TargetType = targetType
+	input.TargetID = targetID
+	input.TargetName = targetName
+	if before != nil {
+		if raw, err := json.Marshal(before); err == nil {
+			input.BeforeJSON = raw
+		}
+	}
+	if after != nil {
+		if raw, err := json.Marshal(after); err == nil {
+			input.AfterJSON = raw
+		}
+	}
+}
+
 // auditAttribution resolves the permission code recorded in audit rows:
 // explicit AuditPermission first, then Permission, then AnyOf[0].
 func auditAttribution(route plugin.Route) string {

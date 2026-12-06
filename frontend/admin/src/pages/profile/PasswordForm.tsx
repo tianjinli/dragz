@@ -28,11 +28,17 @@ function strengthScore(value: string) {
 }
 
 /**
- * 修改密码 form. It fills the 密码设置 panel (the panel owns the title and the
- * description), so a successful change either re-issues the session or sends
- * the user back to the login page.
+ * 修改密码 form. Rendered inside a modal, styled like the 修改邮箱/修改手机号
+ * dialogs (vertical fields plus a bottom cancel/confirm row). A successful
+ * change either re-issues the session or sends the user back to the login page.
  */
-export function PasswordForm({ user }: { user: AdminUserInfo }) {
+export function PasswordForm({
+  onCancel,
+  user,
+}: {
+  onCancel: () => void;
+  user: AdminUserInfo;
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [form] = Form.useForm<PasswordValues>();
@@ -65,16 +71,8 @@ export function PasswordForm({ user }: { user: AdminUserInfo }) {
   };
 
   return (
-    <div className="settings-password-block">
-      <Form
-        className="settings-form"
-        form={form}
-        labelAlign="left"
-        labelCol={{ flex: '0 0 96px' }}
-        layout="horizontal"
-        onFinish={(values) => void submit(values)}
-        wrapperCol={{ flex: '1 1 auto' }}
-      >
+    <>
+      <Form form={form} layout="vertical" onFinish={(values) => void submit(values)}>
         <Form.Item
           label={t('pages.profile.currentPassword')}
           name="oldPassword"
@@ -139,19 +137,19 @@ export function PasswordForm({ user }: { user: AdminUserInfo }) {
           />
         </Form.Item>
       </Form>
-      {/* The action bar lives outside the form so the grid can keep one
-          shared label column; the button triggers validation itself. */}
-      {/* Always visible; it only unlocks once the user starts typing. */}
-      <div className="settings-actions">
+      {/* Same bottom action row as the contact-change dialogs; the confirm
+          button stays locked until the user starts typing. */}
+      <div className="settings-modal-actions">
+        <Button onClick={onCancel}>{t('common.cancel')}</Button>
         <Button
           disabled={saving || !hasInput}
           loading={saving}
           onClick={() => form.submit()}
           type="primary"
         >
-          {t('pages.profile.changePassword')}
+          {t('common.confirm')}
         </Button>
       </div>
-    </div>
+    </>
   );
 }

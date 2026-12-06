@@ -192,7 +192,7 @@ func (q *Queries) GetPlanIDByCode(ctx context.Context, code string) (int64, erro
 
 const getTenantMember = `-- name: GetTenantMember :one
 SELECT m.user_id, m.department_id, m.is_tenant_admin,
-       m.status, m.created_at, u.username, u.display_name, u.email, u.mobile
+       m.status, m.created_at, u.username, u.nickname, u.email, u.mobile
 FROM sys_tenant_member m
 INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
 WHERE m.tenant_id = $1 AND m.user_id = $2
@@ -210,7 +210,7 @@ type GetTenantMemberRow struct {
 	Status        int16         `json:"status"`
 	CreatedAt     time.Time     `json:"created_at"`
 	Username      string        `json:"username"`
-	DisplayName   string        `json:"display_name"`
+	Nickname      string        `json:"nickname"`
 	Email         string        `json:"email"`
 	Mobile        string        `json:"mobile"`
 }
@@ -225,7 +225,7 @@ func (q *Queries) GetTenantMember(ctx context.Context, arg GetTenantMemberParams
 		&i.Status,
 		&i.CreatedAt,
 		&i.Username,
-		&i.DisplayName,
+		&i.Nickname,
 		&i.Email,
 		&i.Mobile,
 	)
@@ -381,7 +381,7 @@ func (q *Queries) ListPlanQuotaEntitlements(ctx context.Context, planID uint64) 
 
 const listTenantMembers = `-- name: ListTenantMembers :many
 SELECT m.user_id, m.department_id, m.is_tenant_admin,
-       m.status, m.created_at, u.username, u.display_name, u.email, u.mobile
+       m.status, m.created_at, u.username, u.nickname, u.email, u.mobile
 FROM sys_tenant_member m
 INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
 WHERE m.tenant_id = $1
@@ -395,7 +395,7 @@ type ListTenantMembersRow struct {
 	Status        int16         `json:"status"`
 	CreatedAt     time.Time     `json:"created_at"`
 	Username      string        `json:"username"`
-	DisplayName   string        `json:"display_name"`
+	Nickname      string        `json:"nickname"`
 	Email         string        `json:"email"`
 	Mobile        string        `json:"mobile"`
 }
@@ -416,7 +416,7 @@ func (q *Queries) ListTenantMembers(ctx context.Context, tenantID uint64) ([]Lis
 			&i.Status,
 			&i.CreatedAt,
 			&i.Username,
-			&i.DisplayName,
+			&i.Nickname,
 			&i.Email,
 			&i.Mobile,
 		); err != nil {

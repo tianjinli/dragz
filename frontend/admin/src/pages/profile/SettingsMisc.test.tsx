@@ -1,16 +1,26 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AdminUserInfo } from '@/types';
 import { PasswordSettings } from './PasswordSettings';
 
-vi.mock('@/api/auth', () => ({
+const mocks = vi.hoisted(() => ({
   changePasswordApi: vi.fn(),
+  sendContactCodeApi: vi.fn(),
+  updateEmailApi: vi.fn(),
+  loadAccess: vi.fn(),
+}));
+
+vi.mock('@/api/auth', () => ({
+  changePasswordApi: mocks.changePasswordApi,
+  sendContactCodeApi: mocks.sendContactCodeApi,
+  updateEmailApi: mocks.updateEmailApi,
 }));
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: Object.assign(
-    (selector: (state: { loadAccess: () => void }) => unknown) => selector({ loadAccess: vi.fn() }),
-    { getState: () => ({ logout: vi.fn(), loadAccess: vi.fn() }) },
+    (selector: (state: { loadAccess: typeof mocks.loadAccess }) => unknown) =>
+      selector({ loadAccess: mocks.loadAccess }),
+    { getState: () => ({ logout: vi.fn(), loadAccess: mocks.loadAccess }) },
   ),
 }));
 
@@ -30,7 +40,7 @@ const user = {
   passwordChangedAt: '2026-01-03T00:00:00Z',
   passwordMinLength: 8,
   permissions: [],
-  realName: '张三',
+  nickname: '张三',
   roleNames: ['管理员'],
   roles: ['admin'],
   status: 1,
@@ -40,36 +50,40 @@ const user = {
   username: 'alice',
 } as AdminUserInfo;
 
-describe('profile password settings', () => {
+describe('profile account security settings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.sendContactCodeApi.mockResolvedValue({ expiresIn: 600, success: true });
+    mocks.updateEmailApi.mockResolvedValue({ success: true });
+    mocks.loadAccess.mockResolvedValue(undefined);
   });
 
   afterEach(cleanup);
 
-  it('is the password form alone, titled 密码设置', () => {
+  it('is titled 账号安全 and lists masked email, mobile and password', () => {
     render(<PasswordSettings user={user} />);
 
-    expect(screen.getByRole('heading', { name: '密码设置' })).toBeInTheDocument();
-    expect(screen.getByText('当前密码')).toBeInTheDocument();
-    // Untouched form: the submit button is present but unusable.
-    expect(screen.getByRole('button', { name: '修改密码' })).toBeDisabled();
+    expect(screen.getByRole('heading', { name: '账号安全' })).toBeInTheDocument();
+    expect(screen.getByText('a***e@example.com')).toBeInTheDocument();
+    expect(screen.getByText('138****8000')).toBeInTheDocument();
+    expect(screen.getByText('暂未开通短信服务，请联系管理员修改')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '修改手机号' })).toBeDisabled();
   });
 
-  it('puts the policy in a hint icon instead of a paragraph', () => {
+  it('opens the email edit dialog from the pencil control', async () => {
     render(<PasswordSettings user={user} />);
 
-    expect(screen.queryByText(/至少 8 个字符/)).toBeNull();
-    // Same disclosure icon the user create/edit drawer uses for its password hint.
+    fireEvent.click(screen.getByRole('button', { name: '修改邮箱' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByLabelText('新邮箱')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '获取验证码' })).toBeInTheDocument();
+  });
+
+  it('opens the password form in a modal', async () => {
+    render(<PasswordSettings user={user} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '修改密码' }));
+    await waitFor(() => expect(screen.getByText('当前密码')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: '字段说明' })).toBeInTheDocument();
-  });
-
-  it('no longer renders the account security summary', () => {
-    render(<PasswordSettings user={user} />);
-
-    expect(screen.queryByText('alice@example.com')).toBeNull();
-    expect(screen.queryByText('13800138000')).toBeNull();
-    expect(screen.queryByText('账户安全')).toBeNull();
-    expect(screen.queryByText('安全状态')).toBeNull();
   });
 });

@@ -41,12 +41,12 @@ const STATUS_COLORS: Record<InviteStatus, string> = {
 };
 
 /** 同时展示登录账号和姓名；缺失或重复时只保留有区分度的那一个。 */
-function currentAccountLabel(user?: { username?: string; realName?: string } | null) {
+function currentAccountLabel(user?: { username?: string; nickname?: string } | null) {
   const username = user?.username?.trim() ?? '';
-  const realName = user?.realName?.trim() ?? '';
-  if (!username) return realName;
-  if (!realName || realName === username) return username;
-  return `${username}（${realName}）`;
+  const nickname = user?.nickname?.trim() ?? '';
+  if (!username) return nickname;
+  if (!nickname || nickname === username) return username;
+  return `${username}（${nickname}）`;
 }
 
 /**

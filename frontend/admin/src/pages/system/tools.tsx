@@ -703,6 +703,7 @@ export function JobPage() {
             icon: <Trash2 size={16} />,
             label: t("common.delete"),
             danger: true,
+            confirmName: (row) => String(row.name ?? ""),
             onClick: async (row, reload) => {
               await deleteJobApi(row.id);
               void message.success(t("system.tools.jobDeleted"));
@@ -862,7 +863,7 @@ export function JobPage() {
             ]}
           >
             <InputNumber
-              addonAfter={t("system.tools.timeoutUnit")}
+              suffix={t("system.tools.timeoutUnit")}
               min={1}
               max={3600}
               placeholder={t("system.tools.timeoutPlaceholder")}

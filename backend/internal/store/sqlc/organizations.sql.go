@@ -216,7 +216,7 @@ func (q *Queries) ListDepartmentNames(ctx context.Context) ([]ListDepartmentName
 
 const listDepartmentsFiltered = `-- name: ListDepartmentsFiltered :many
 SELECT d.id, d.parent_id, d.ancestors, d.code, d.name, d.remark,
-  d.leader_user_id, COALESCE(u.display_name, '') AS leader_name, d.sort, d.status, d.created_at
+  d.leader_user_id, COALESCE(u.nickname, '') AS leader_name, d.sort, d.status, d.created_at
 FROM sys_department d
 LEFT JOIN sys_user u ON u.id = d.leader_user_id AND u.deleted_at IS NULL
 WHERE d.deleted_at IS NULL

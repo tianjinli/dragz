@@ -311,7 +311,7 @@ function LockScreen() {
 
   if (!locked) return null;
 
-  const avatarText = avatarInitial(user?.realName || user?.username);
+  const avatarText = avatarInitial(user?.nickname || user?.username);
 
   return (
     <div className="lock-screen">
@@ -334,7 +334,7 @@ function LockScreen() {
           size={80}
           src={user?.avatar || undefined}
         />
-        <Typography.Title level={3}>{user?.realName || user?.username}</Typography.Title>
+        <Typography.Title level={3}>{user?.nickname || user?.username}</Typography.Title>
         <Typography.Paragraph type="secondary">{t('shell.screenLocked')}</Typography.Paragraph>
         {unlockError ? <Alert className="lock-alert" showIcon type="error" message={unlockError} /> : null}
         <Input.Password
@@ -891,7 +891,7 @@ export function AdminLayout() {
     </Layout>
   );
 
-  const watermarkContent = (prefs.app.watermarkContent || '').trim() || userInfo?.realName || userInfo?.username || prefs.app.name;
+  const watermarkContent = (prefs.app.watermarkContent || '').trim() || userInfo?.nickname || userInfo?.username || prefs.app.name;
   const shell = (
     <Layout
       className={`admin-layout layout-${prefs.app.layout}`}

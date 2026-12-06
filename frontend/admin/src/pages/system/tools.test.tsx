@@ -21,7 +21,7 @@ const apiMocks = vi.hoisted(() => ({
     filters: Record<string, unknown>;
   }) => Promise<unknown>) | null,
   lastColumns: [] as Array<{ title?: string; dataIndex?: string }>,
-  lastActions: [] as Array<{ label: string }>,
+  lastActions: [] as Array<{ label: string; confirmName?: (row: Record<string, unknown>) => string }>,
   lastLogLoadData: null as ((query: {
     keyword: string;
     page: number;
@@ -93,6 +93,7 @@ vi.mock('@/components/DataTablePage', () => ({
     actions?: Array<{
       label: string;
       danger?: boolean;
+      confirmName?: (row: Record<string, unknown>) => string;
       onClick: (row: Record<string, unknown>, reload: () => Promise<void>) => unknown;
     }>;
     extra?: React.ReactNode;
@@ -495,6 +496,8 @@ describe('JobPage', () => {
     expect(apiMocks.lastActions.map((action) => action.label)).toEqual([
       '立即执行', '执行日志', '编辑', '删除',
     ]);
+    const deleteAction = apiMocks.lastActions.find((action) => action.label === '删除');
+    expect(deleteAction?.confirmName?.({ name: '数据清理任务' })).toBe('数据清理任务');
 
     const create = screen.getByRole('button', { name: '新建任务' });
     expect(create.textContent).toBe('');

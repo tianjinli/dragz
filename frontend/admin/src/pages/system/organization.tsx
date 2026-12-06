@@ -244,14 +244,14 @@ export const DepartmentPage = resource(() => ({
           .forEach((item) => users.set(Number(item.id), item));
         const options = Array.from(users.values()).map((item) => {
           const username = String(item.username || "");
-          const displayName = String(item.displayName || username || item.id);
+          const nickname = String(item.nickname || username || item.id);
           const outsideCurrentDepartment =
             Number(item.departmentId || 0) !== currentDepartmentId;
           return {
             className: outsideCurrentDepartment
               ? "department-leader-option-outside-current"
               : undefined,
-            label: displayName,
+            label: nickname,
             value: item.id,
           };
         });

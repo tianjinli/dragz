@@ -264,12 +264,120 @@
   max-width: none;
 }
 
-.settings-page .settings-password-block,
-.settings-page .settings-form-block {
+.settings-page .settings-form-block,
+.settings-page .settings-security-block {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
+}
+
+.settings-page .settings-security-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-page .settings-security-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-page .settings-security-item:last-child {
+  border-bottom: 0;
+}
+
+.settings-page .settings-security-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+
+.settings-page .settings-security-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.settings-page .settings-security-label {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.settings-page .settings-security-value {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-page .settings-security-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.settings-page .settings-security-edit:hover {
+  background: var(--surface-soft);
+  color: var(--primary);
+}
+
+.settings-page .settings-security-edit.is-disabled,
+.settings-page .settings-security-edit:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.settings-page .settings-security-edit.is-disabled:hover,
+.settings-page .settings-security-edit:disabled:hover {
+  background: transparent;
+  color: var(--muted);
+}
+
+.settings-page .settings-security-hint {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.settings-code-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+
+.settings-code-row .ant-input {
+  flex: 1 1 auto;
+}
+
+.settings-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 .settings-page .settings-form .ant-form-item {
@@ -281,6 +389,10 @@
    (divider included) runs the full panel width. */
 .settings-page .settings-form .ant-form-item-control {
   max-width: 260px;
+}
+
+.settings-page .settings-form .ant-form-item:has(textarea) .ant-form-item-control {
+  max-width: 420px;
 }
 
 .settings-page .settings-form .ant-form-item-label > label {
@@ -326,12 +438,6 @@
     grid-column: 1 / -1;
     grid-template-columns: subgrid;
   }
-
-  .settings-page .settings-form .settings-strength {
-    grid-column: 2;
-    margin: -8px 0 0;
-    padding-left: 0;
-  }
 }
 
 .settings-page .settings-form .ant-select {
@@ -348,21 +454,22 @@
   border-top: 1px solid var(--border);
 }
 
-.settings-page .settings-strength {
+/* Password strength meter: rendered inside the 修改密码 modal portal, so it is
+   deliberately not scoped to .settings-page. Sits directly under the vertical
+   new-password field. */
+.settings-strength {
   display: flex;
   align-items: center;
   gap: 10px;
-  /* Aligned with the control column of the horizontal form above. */
-  margin: -8px 0 18px;
-  padding-left: 96px;
+  margin: -14px 0 18px;
 }
 
-.settings-page .settings-strength-bar {
+.settings-strength-bar {
   display: flex;
   gap: 4px;
 }
 
-.settings-page .settings-strength-segment {
+.settings-strength-segment {
   width: 28px;
   height: 3px;
   border-radius: 2px;
@@ -370,19 +477,19 @@
   transition: background 0.2s ease;
 }
 
-.settings-page .settings-strength-segment.is-level-1 {
+.settings-strength-segment.is-level-1 {
   background: #dc2626;
 }
 
-.settings-page .settings-strength-segment.is-level-2 {
+.settings-strength-segment.is-level-2 {
   background: #d97706;
 }
 
-.settings-page .settings-strength-segment.is-level-3 {
+.settings-strength-segment.is-level-3 {
   background: #0284c7;
 }
 
-.settings-page .settings-strength-segment.is-level-4 {
+.settings-strength-segment.is-level-4 {
   background: #16a34a;
 }
 
@@ -391,7 +498,7 @@
   max-width: 100%;
 }
 
-.settings-page .settings-strength-label {
+.settings-strength-label {
   color: var(--muted);
   font-size: 12px;
 }

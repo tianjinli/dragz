@@ -46,7 +46,7 @@ vi.mock('@/components/DataTablePage', () => ({
   }: {
     title: string;
     loadData: (query: { keyword: string; page: number; pageSize: number }) => unknown;
-    actions?: Array<{ label: string; onClick: (row: { id: number; originalName: string }, reload: () => Promise<void>) => unknown }>;
+    actions?: Array<{ label: string; confirmName?: (row: { id: number; originalName: string }) => string; onClick: (row: { id: number; originalName: string }, reload: () => Promise<void>) => unknown }>;
     extra?: React.ReactNode;
     selectionActions?: (selection: { selectedKeys: number[]; clear: () => void }) => React.ReactNode;
   }) => {
@@ -58,7 +58,7 @@ vi.mock('@/components/DataTablePage', () => ({
         <div>{selectionActions?.({ selectedKeys: [], clear: vi.fn() })}</div>
         <div>{extra}</div>
         {actions.map((action) => (
-          <button key={action.label} onClick={() => void action.onClick(row, apiMocks.reload)}>
+          <button key={action.label} data-confirm-name={action.confirmName?.(row)} onClick={() => void action.onClick(row, apiMocks.reload)}>
             {action.label}
           </button>
         ))}
@@ -215,6 +215,11 @@ describe('FilePage', () => {
       <StrictMode>
         <FilePage />
       </StrictMode>,
+    );
+
+    expect(screen.getByRole('button', { name: '删除' })).toHaveAttribute(
+      'data-confirm-name',
+      'photo.png',
     );
 
     fireEvent.click(screen.getByRole('button', { name: '删除' }));

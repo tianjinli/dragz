@@ -114,7 +114,7 @@ describe('HeaderWidgets notifications', () => {
         mustChangePassword: false,
         passwordMinLength: 8,
         permissions: [],
-        realName: '管理员',
+        nickname: '管理员',
         roleNames: [],
         roles: [],
         tenantId: 1,
@@ -142,6 +142,28 @@ describe('HeaderWidgets notifications', () => {
     usePreferencesStore.setState({ preferences: structuredClone(defaultPreferences) });
     useAccessStore.setState({ userInfo: null });
   });
+
+  it('renders the tenant switcher first in the widget row at a fixed width', () => {
+    const current = useAccessStore.getState().userInfo!;
+    useAccessStore.setState({
+      userInfo: {
+        ...current,
+        tenants: [
+          { id: 1, code: 'default', name: '默认租户' },
+          { id: 2, code: 'other', name: '其他租户' },
+        ],
+      },
+    });
+    renderWidgets();
+
+    const switcher = document.querySelector('.tenant-switcher') as HTMLElement;
+    expect(switcher).not.toBeNull();
+    expect(switcher.style.width).toBe('160px');
+    const firstItem = document.querySelector('.header-widgets-inner .ant-space-item');
+    expect(firstItem?.contains(switcher)).toBe(true);
+    const firstWidget = document.querySelector('.widget-globalSearch')!;
+    expect(switcher.compareDocumentPosition(firstWidget) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }, 120000);
 
   it('opens notification and announcement details with the messages drawer', async () => {
     renderWidgets();

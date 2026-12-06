@@ -36,7 +36,7 @@ type signupRequest struct {
 	Password    string `json:"password"`
 	Email       string `json:"email"`
 	Mobile      string `json:"mobile"`
-	DisplayName string `json:"displayName"`
+	Nickname string `json:"Nickname"`
 }
 
 type signupStatusResponse struct {
@@ -79,7 +79,7 @@ func registerHandler(ctx *app.Context) http.HandlerFunc {
 		req.Username = strings.TrimSpace(req.Username)
 		req.Email = strings.TrimSpace(req.Email)
 		req.Mobile = strings.TrimSpace(req.Mobile)
-		req.DisplayName = strings.TrimSpace(req.DisplayName)
+		req.Nickname = strings.TrimSpace(req.Nickname)
 		if req.TenantName == "" || utf8.RuneCountInString(req.TenantName) > 128 {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
 			return
@@ -125,7 +125,7 @@ func registerHandler(ctx *app.Context) http.HandlerFunc {
 		result, err := ctx.Tenants.SignupTenant(r.Context(), store.SignupInput{
 			TenantCode: req.TenantCode, TenantName: req.TenantName,
 			Username: req.Username, PasswordHash: string(hash),
-			Email: req.Email, Mobile: req.Mobile, DisplayName: req.DisplayName,
+			Email: req.Email, Mobile: req.Mobile, Nickname: req.Nickname,
 			PlanCode: planCode,
 		})
 		if err != nil {
@@ -149,6 +149,8 @@ func writeSignupError(w http.ResponseWriter, r *http.Request, err error) {
 		fail(w, r, http.StatusConflict, apierrors.CodeDuplicate, "errors.username_exists")
 	case "uk_user_email":
 		fail(w, r, http.StatusConflict, apierrors.CodeDuplicate, "errors.invite_email_registered")
+	case "uk_user_mobile":
+		fail(w, r, http.StatusConflict, apierrors.CodeDuplicate, "errors.mobile_exists")
 	case "uk_tenant_code":
 		fail(w, r, http.StatusConflict, apierrors.CodeDuplicate, "errors.tenant_code_exists")
 	case "uk_tenant_slug":
@@ -242,7 +244,7 @@ type acceptInviteResponse struct {
 type registerInviteRequest struct {
 	Username    string `json:"username"`
 	Password    string `json:"password"`
-	DisplayName string `json:"displayName"`
+	Nickname string `json:"Nickname"`
 	DeviceID    string `json:"deviceId"`
 	DeviceName  string `json:"deviceName"`
 }
@@ -293,7 +295,7 @@ func registerInviteHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		req.Username = strings.TrimSpace(req.Username)
-		req.DisplayName = strings.TrimSpace(req.DisplayName)
+		req.Nickname = strings.TrimSpace(req.Nickname)
 		if err := validation.ValidateUsername(req.Username); err != nil {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.username_invalid")
 			return
@@ -314,7 +316,7 @@ func registerInviteHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		result, err := ctx.Tenants.RegisterAndAcceptInvite(r.Context(), store.RegisterInviteInput{
 			Token: pathvarValue(r, "token"), Username: req.Username,
-			PasswordHash: string(hash), DisplayName: req.DisplayName,
+			PasswordHash: string(hash), Nickname: req.Nickname,
 		})
 		switch {
 		case errors.Is(err, store.ErrInviteEmailRegistered):
@@ -545,7 +547,7 @@ func sendInviteEmail(ctx *app.Context, baseURL, token string, inviteID, inviterI
 	}
 	inviter, inviterEmail := "", ""
 	if user, err := ctx.Auth.FindUserByID(bgCtx, inviterID); err == nil {
-		inviter = user.DisplayName
+		inviter = user.Nickname
 		if strings.TrimSpace(inviter) == "" {
 			inviter = user.Username
 		}

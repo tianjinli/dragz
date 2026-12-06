@@ -35,7 +35,7 @@ type SignupInput struct {
 	PasswordHash string
 	Email        string
 	Mobile       string
-	DisplayName  string
+	Nickname  string
 	// PlanCode is the plan the tenant starts on. Empty means the lowest-sorted
 	// active plan.
 	PlanCode string
@@ -121,7 +121,7 @@ type InviteInput struct {
 type Member struct {
 	UserID        uint64    `json:"userId"`
 	Username      string    `json:"username"`
-	DisplayName   string    `json:"displayName"`
+	Nickname   string    `json:"Nickname"`
 	Email         string    `json:"email"`
 	Mobile        string    `json:"mobile"`
 	AvatarFileID  *uint64   `json:"avatarFileId"`
@@ -165,9 +165,9 @@ func (r *TenantRepository) SignupTenant(ctx context.Context, in SignupInput) (Si
 	if code == "" || name == "" || username == "" || in.PasswordHash == "" {
 		return SignupResult{}, ErrNotFound
 	}
-	displayName := strings.TrimSpace(in.DisplayName)
-	if displayName == "" {
-		displayName = username
+	Nickname := strings.TrimSpace(in.Nickname)
+	if Nickname == "" {
+		Nickname = username
 	}
 	out := SignupResult{TenantCode: code, TenantName: name}
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
@@ -182,9 +182,9 @@ RETURNING id`, code, name, SlugFromCode(code)).Scan(&out.TenantID); err != nil {
 			return err
 		}
 		if err := tx.QueryRowContext(ctx, `
-INSERT INTO sys_user (username, password_hash, display_name, email, mobile, status, must_change_password)
+INSERT INTO sys_user (username, password_hash, nickname, email, mobile, status, must_change_password)
 VALUES ($1, $2, $3, $4, $5, 1, 0)
-RETURNING id`, username, in.PasswordHash, displayName, in.Email, in.Mobile).Scan(&out.UserID); err != nil {
+RETURNING id`, username, in.PasswordHash, Nickname, in.Email, in.Mobile).Scan(&out.UserID); err != nil {
 			return wrapDuplicate(err)
 		}
 		if _, err := tx.ExecContext(ctx, `
@@ -666,7 +666,7 @@ WHERE i.token_hash = $1`, HashInviteToken(token))
 func (r *TenantRepository) InviteNames(ctx context.Context, invite Invite) (inviter string, roles []string, department string, err error) {
 	err = r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		_ = tx.QueryRowContext(ctx, `
-SELECT COALESCE(NULLIF(u.display_name, ''), u.username)
+SELECT COALESCE(NULLIF(u.nickname, ''), u.username)
 FROM sys_user u
 WHERE u.id = $1 AND u.deleted_at IS NULL`, invite.InvitedBy).Scan(&inviter)
 
@@ -802,7 +802,7 @@ type RegisterInviteInput struct {
 	Token        string
 	Username     string
 	PasswordHash string
-	DisplayName  string
+	Nickname  string
 }
 
 // RegisterInviteResult is enough for the HTTP layer to mint a session already
@@ -820,12 +820,12 @@ type RegisterInviteResult struct {
 // this path — those visitors must sign in as the selected account.
 func (r *TenantRepository) RegisterAndAcceptInvite(ctx context.Context, in RegisterInviteInput) (RegisterInviteResult, error) {
 	username := strings.TrimSpace(in.Username)
-	displayName := strings.TrimSpace(in.DisplayName)
+	Nickname := strings.TrimSpace(in.Nickname)
 	if username == "" || in.PasswordHash == "" || strings.TrimSpace(in.Token) == "" {
 		return RegisterInviteResult{}, ErrNotFound
 	}
-	if displayName == "" {
-		displayName = username
+	if Nickname == "" {
+		Nickname = username
 	}
 	var out RegisterInviteResult
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
@@ -865,9 +865,9 @@ LIMIT 1`, email).Scan(&existingID)
 			return err
 		}
 		if err := tx.QueryRowContext(ctx, `
-INSERT INTO sys_user (username, password_hash, display_name, email, status, must_change_password)
+INSERT INTO sys_user (username, password_hash, nickname, email, status, must_change_password)
 VALUES ($1, $2, $3, $4, 1, 0)
-RETURNING id`, username, in.PasswordHash, displayName, email).Scan(&out.UserID); err != nil {
+RETURNING id`, username, in.PasswordHash, Nickname, email).Scan(&out.UserID); err != nil {
 			return wrapDuplicate(err)
 		}
 		out.Username = username
@@ -933,7 +933,7 @@ func (r *TenantRepository) ListMembers(ctx context.Context, tenantID uint64) ([]
 	var items []Member
 	err := r.sessionTx(ctx, func(ctx context.Context, tx *Tx) error {
 		rows, err := tx.QueryContext(ctx, `
-SELECT m.user_id, u.username, u.display_name, u.email, u.mobile, u.avatar_file_id, m.department_id,
+SELECT m.user_id, u.username, u.nickname, u.email, u.mobile, u.avatar_file_id, m.department_id,
        m.is_tenant_admin, m.status, m.created_at,
        COALESCE((
          SELECT string_agg(r.code, ',' ORDER BY r.code)
@@ -986,7 +986,7 @@ ORDER BY m.created_at DESC, m.user_id DESC`, tenantID)
 				postNames string
 				postIDs   string
 			)
-			if err := rows.Scan(&item.UserID, &item.Username, &item.DisplayName, &item.Email,
+			if err := rows.Scan(&item.UserID, &item.Username, &item.Nickname, &item.Email,
 				&item.Mobile, &avatar, &dept, &admin, &item.Status, &item.CreatedAt,
 				&roleText, &roleNames, &deptName, &postNames, &postIDs); err != nil {
 				return err
@@ -1568,7 +1568,7 @@ ON CONFLICT (user_id, position_id) DO NOTHING`,
 type InviteCandidate struct {
 	ID          uint64 `json:"id"`
 	Username    string `json:"username"`
-	DisplayName string `json:"displayName"`
+	Nickname string `json:"Nickname"`
 	Email       string `json:"email"`
 }
 
@@ -1582,7 +1582,7 @@ func (r *TenantRepository) ListInviteCandidates(ctx context.Context, tenantID ui
 	var items []InviteCandidate
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		rows, err := tx.QueryContext(ctx, `
-SELECT u.id, u.username, COALESCE(u.display_name, ''), COALESCE(u.email, '')
+SELECT u.id, u.username, COALESCE(u.nickname, ''), COALESCE(u.email, '')
 FROM sys_user u
 WHERE u.deleted_at IS NULL AND u.status = 1
   AND NOT EXISTS (
@@ -1591,7 +1591,7 @@ WHERE u.deleted_at IS NULL AND u.status = 1
   )
   AND (
     $2 = '' OR u.username ILIKE '%' || $2 || '%'
-    OR COALESCE(u.display_name, '') ILIKE '%' || $2 || '%'
+    OR COALESCE(u.nickname, '') ILIKE '%' || $2 || '%'
     OR COALESCE(u.email, '') ILIKE '%' || $2 || '%'
   )
 ORDER BY u.username
@@ -1603,7 +1603,7 @@ LIMIT $3`, tenantID, keyword, limit)
 		items = make([]InviteCandidate, 0)
 		for rows.Next() {
 			var item InviteCandidate
-			if err := rows.Scan(&item.ID, &item.Username, &item.DisplayName, &item.Email); err != nil {
+			if err := rows.Scan(&item.ID, &item.Username, &item.Nickname, &item.Email); err != nil {
 				return err
 			}
 			items = append(items, item)

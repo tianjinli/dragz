@@ -44,7 +44,7 @@ type UserListItem struct {
 	DepartmentID       *uint64    `json:"departmentId"`
 	DepartmentName     string     `json:"departmentName"`
 	Username           string     `json:"username"`
-	DisplayName        string     `json:"displayName"`
+	Nickname        string     `json:"Nickname"`
 	Email              string     `json:"email"`
 	Mobile             string     `json:"mobile"`
 	Gender             int8       `json:"gender"`
@@ -75,7 +75,7 @@ type UserListItem struct {
 type NoticeTargetUser struct {
 	ID          uint64
 	Username    string
-	DisplayName string
+	Nickname string
 }
 
 // ListNoticeTargetUsers returns every account of the current tenant for the
@@ -95,7 +95,7 @@ func (r *AuthRepository) ListNoticeTargetUsers(ctx context.Context, keyword stri
 		items = append(items, NoticeTargetUser{
 			ID:          uint64(row.ID),
 			Username:    row.Username,
-			DisplayName: row.DisplayName,
+			Nickname: row.Nickname,
 		})
 	}
 	return items, nil
@@ -128,7 +128,7 @@ type SaveUserInput struct {
 	DepartmentID       *uint64
 	Username           string
 	PasswordHash       string
-	DisplayName        string
+	Nickname        string
 	Email              string
 	Mobile             string
 	Gender             int8
@@ -221,7 +221,7 @@ func (r *AuthRepository) listUsersWithQueries(ctx context.Context, q *sqlcstore.
 	for _, row := range rows {
 		items = append(items, UserListItem{
 			ID: uint64(row.ID), DepartmentID: nullInt64Ptr(row.DepartmentID),
-			DepartmentName: row.DepartmentName, Username: row.Username, DisplayName: row.DisplayName,
+			DepartmentName: row.DepartmentName, Username: row.Username, Nickname: row.Nickname,
 			Email: row.Email, Mobile: row.Mobile, Gender: int8(row.Gender), Status: int8(row.Status),
 			AvatarFileID: nullInt64Ptr(row.AvatarFileID),
 			IsSuperAdmin: row.IsSuperAdmin, MustChangePassword: smallIntBool(row.MustChangePassword),
@@ -248,7 +248,7 @@ func (r *AuthRepository) UserDetail(ctx context.Context, userID uint64) (UserDet
 		UserListItem: UserListItem{
 			ID: uint64(row.ID), DepartmentID: nullInt64Ptr(row.DepartmentID),
 			DepartmentName: row.DepartmentName, DepartmentCode: row.DepartmentCode,
-			Username: row.Username, DisplayName: row.DisplayName,
+			Username: row.Username, Nickname: row.Nickname,
 			Email: row.Email, Mobile: row.Mobile, Gender: int8(row.Gender), Status: int8(row.Status),
 			IsSuperAdmin: row.IsSuperAdmin, MustChangePassword: smallIntBool(row.MustChangePassword),
 			LastLoginAt: nullTimePtr(row.LastLoginAt), LastLoginIP: row.LastLoginIp, CreatedAt: row.CreatedAt,
@@ -295,7 +295,7 @@ func (r *AuthRepository) CreateUser(ctx context.Context, input SaveUserInput) (u
 	q := r.qtx(tx)
 	userID, err := q.CreateUser(txCtx, sqlcstore.CreateUserParams{
 		Username:     input.Username,
-		PasswordHash: input.PasswordHash, DisplayName: input.DisplayName, Email: input.Email,
+		PasswordHash: input.PasswordHash, Nickname: input.Nickname, Email: input.Email,
 		Mobile: input.Mobile, Gender: int16(input.Gender), Status: int16(input.Status),
 		MustChangePassword: boolSmallInt16(input.MustChangePassword), Remark: input.Remark,
 		CreatedBy: actorID(ctx),
@@ -377,7 +377,7 @@ func (r *AuthRepository) UpdateUser(ctx context.Context, userID uint64, input Sa
 		}
 	}
 	affected, err := q.UpdateUser(ctx, sqlcstore.UpdateUserParams{
-		DisplayName: input.DisplayName,
+		Nickname: input.Nickname,
 		Email:       input.Email, Mobile: input.Mobile, Gender: int16(input.Gender),
 		Status: int16(input.Status), MustChangePassword: boolSmallInt16(input.MustChangePassword),
 		Remark: input.Remark, ID: int64(userID), UpdatedBy: actorID(ctx),

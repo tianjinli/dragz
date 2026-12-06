@@ -406,14 +406,14 @@ export function MemberPage() {
                   return (
                     <UserAvatarCell
                       label={t('common.preview')}
-                      name={row.displayName || row.username}
+                      name={row.nickname || row.username}
                       src={fileId ? storageFileContentUrl(fileId) : undefined}
                       onClick={
                         fileId
                           ? () =>
                               setPreviewFile({
                                 id: fileId,
-                                name: row.displayName || row.username || String(fileId),
+                                name: row.nickname || row.username || String(fileId),
                                 mimeType: 'image/*',
                                 accessType: 'public',
                               })
@@ -426,7 +426,7 @@ export function MemberPage() {
               { title: t('system.members.account'), dataIndex: 'username', width: 150 },
               {
                 title: t('system.members.name'),
-                dataIndex: 'displayName',
+                dataIndex: 'nickname',
                 width: 150,
                 render: (value: string) => value || null,
               },
@@ -513,7 +513,7 @@ export function MemberPage() {
                         danger: true,
                         disabled: row.userId === currentUserId,
                         confirmTitle: t('system.members.removeConfirmTitle', {
-                          name: row.displayName || row.username,
+                          name: row.nickname || row.username,
                         }),
                         confirmDescription: t('system.members.removeConfirmDesc'),
                         confirmOkText: t('system.members.removeConfirmOk'),
@@ -675,7 +675,7 @@ export function MemberPage() {
             tooltip={formFieldTooltip(t('system.members.ttlHint'))}
           >
             <InputNumber
-              addonAfter={t('system.members.ttlUnit')}
+              suffix={t('system.members.ttlUnit')}
               className="full-width"
               disabled
               precision={0}

@@ -17,7 +17,7 @@ type Session struct {
 	ID          uint64 `json:"id"`
 	UserID      uint64 `json:"userId"`
 	Username    string `json:"username"`
-	DisplayName string `json:"displayName"`
+	Nickname string `json:"Nickname"`
 	DeviceID    string `json:"deviceId"`
 	DeviceName  string `json:"deviceName"`
 	LoginMethod string `json:"loginMethod"`
@@ -44,7 +44,7 @@ type LoginLog struct {
 	ID            uint64    `json:"id"`
 	UserID        *uint64   `json:"userId"`
 	Username      string    `json:"username"`
-	DisplayName   string    `json:"displayName"`
+	Nickname   string    `json:"Nickname"`
 	LoginMethod   string    `json:"loginMethod"`
 	Success       bool      `json:"success"`
 	FailureReason string    `json:"failureReason"`
@@ -108,12 +108,15 @@ type OperationLogInput struct {
 	Path         string
 	TargetType   string
 	TargetID     string
+	TargetName   string
 	RequestID    string
 	IP           string
 	UserAgent    string
 	Success      bool
 	StatusCode   int
 	DurationMS   int64
+	BeforeJSON   json.RawMessage
+	AfterJSON    json.RawMessage
 	ErrorCode    string
 	ErrorMessage string
 }
@@ -124,7 +127,7 @@ type OnlineUserFilter struct {
 	// view (super admins see every tenant), matching GetDashboardSummary.
 	TenantID    *uint64
 	Username    string
-	DisplayName string
+	Nickname string
 	IP          string
 	// LocationKinds comes from ipgeo.MatchKinds; nil = no location filter,
 	// empty non-nil = filter text matched nothing (force zero rows).
@@ -149,7 +152,7 @@ func onlineUserFilterParams(filter OnlineUserFilter, limit, offset int32) (
 	count := sqlcstore.CountOnlineUsersFilteredParams{
 		TenantID:           nullInt64FromUint64(filter.TenantID),
 		UsernamePattern:    optionalPattern(filter.Username),
-		DisplayNamePattern: optionalPattern(filter.DisplayName),
+		NicknamePattern: optionalPattern(filter.Nickname),
 		IpPattern:          optionalPattern(filter.IP),
 		LoginFrom:          nullTimeFromPtr(filter.LoginFrom),
 		LoginTo:            nullTimeFromPtr(filter.LoginTo),
@@ -180,7 +183,7 @@ func onlineUserFilterParams(filter OnlineUserFilter, limit, offset int32) (
 		Offset:              offset,
 		TenantID:            count.TenantID,
 		UsernamePattern:     count.UsernamePattern,
-		DisplayNamePattern:  count.DisplayNamePattern,
+		NicknamePattern:  count.NicknamePattern,
 		IpPattern:           count.IpPattern,
 		LocationNone:        count.LocationNone,
 		LocationAny:         count.LocationAny,
@@ -252,7 +255,7 @@ func (r *AuthRepository) SessionByID(ctx context.Context, sessionID uint64) (Ses
 	}
 	lastUsed := nullTimePtr(row.LastUsedAt)
 	return Session{
-		ID: uint64(row.ID), UserID: row.UserID, Username: row.Username, DisplayName: row.DisplayName,
+		ID: uint64(row.ID), UserID: row.UserID, Username: row.Username, Nickname: row.Nickname,
 		DeviceID: row.DeviceID, DeviceName: row.DeviceName, LoginMethod: row.LoginMethod,
 		IP: row.Ip, Location: ipgeo.Lookup(row.Ip), UserAgent: row.UserAgent, ExpiresAt: row.ExpiresAt,
 		LastUsedAt: lastUsed, LastLoginAt: lastLoginAt(lastUsed, row.CreatedAt), CreatedAt: row.CreatedAt,
@@ -262,7 +265,7 @@ func (r *AuthRepository) SessionByID(ctx context.Context, sessionID uint64) (Ses
 func sessionFromOnlineUser(row sqlcstore.ListOnlineUsersFilteredRow) Session {
 	lastUsed := nullTimePtr(row.LastUsedAt)
 	return Session{
-		ID: uint64(row.ID), UserID: row.UserID, Username: row.Username, DisplayName: row.DisplayName,
+		ID: uint64(row.ID), UserID: row.UserID, Username: row.Username, Nickname: row.Nickname,
 		DeviceID: row.DeviceID, DeviceName: row.DeviceName, LoginMethod: row.LoginMethod,
 		IP: row.Ip, Location: ipgeo.Lookup(row.Ip), UserAgent: row.UserAgent, ExpiresAt: row.ExpiresAt,
 		LastUsedAt: lastUsed, LastLoginAt: lastLoginAt(lastUsed, row.CreatedAt), CreatedAt: row.CreatedAt,
@@ -273,7 +276,7 @@ func sessionFromOnlineUser(row sqlcstore.ListOnlineUsersFilteredRow) Session {
 func sessionFromUserToken(row sqlcstore.ListSessionsByUserRow) Session {
 	lastUsed := nullTimePtr(row.LastUsedAt)
 	return Session{
-		ID: uint64(row.ID), UserID: row.UserID, Username: row.Username, DisplayName: row.DisplayName,
+		ID: uint64(row.ID), UserID: row.UserID, Username: row.Username, Nickname: row.Nickname,
 		DeviceID: row.DeviceID, DeviceName: row.DeviceName, LoginMethod: row.LoginMethod,
 		IP: row.Ip, Location: ipgeo.Lookup(row.Ip), UserAgent: row.UserAgent, ExpiresAt: row.ExpiresAt,
 		LastUsedAt: lastUsed, LastLoginAt: lastLoginAt(lastUsed, row.CreatedAt), CreatedAt: row.CreatedAt,
@@ -378,7 +381,7 @@ func (r *AuthRepository) ListLoginLogs(ctx context.Context, filter LoginLogFilte
 		}
 		items = append(items, LoginLog{
 			ID: uint64(row.ID), UserID: nullInt64Ptr(row.UserID), Username: row.Username,
-			DisplayName: row.DisplayName, LoginMethod: row.LoginMethod, Success: smallIntBool(row.Success),
+			Nickname: row.Nickname, LoginMethod: row.LoginMethod, Success: smallIntBool(row.Success),
 			FailureReason: row.FailureReason, IP: row.Ip, Location: location, UserAgent: row.UserAgent,
 			IsSuspicious: row.IsSuspicious, CreatedAt: row.CreatedAt,
 		})
@@ -474,8 +477,10 @@ func (r *AuthRepository) InsertOperationLog(ctx context.Context, input Operation
 	return r.queries.InsertOperationLog(ctx, sqlcstore.InsertOperationLogParams{
 		UserID: input.UserID, Username: input.Username, Module: input.Module, Action: input.Action,
 		Permission: input.Permission, Method: input.Method, Path: input.Path, TargetType: input.TargetType,
-		TargetID: input.TargetID, RequestID: input.RequestID, Ip: input.IP, UserAgent: input.UserAgent,
+		TargetID: input.TargetID, TargetName: input.TargetName, RequestID: input.RequestID,
+		Ip: input.IP, UserAgent: input.UserAgent,
 		Success: boolSmallInt16(input.Success), StatusCode: int32(input.StatusCode),
-		DurationMs: uint64(input.DurationMS), ErrorCode: input.ErrorCode, ErrorMessage: input.ErrorMessage,
+		DurationMs: uint64(input.DurationMS), BeforeJson: jsonNullRaw(input.BeforeJSON),
+		AfterJson: jsonNullRaw(input.AfterJSON), ErrorCode: input.ErrorCode, ErrorMessage: input.ErrorMessage,
 	})
 }

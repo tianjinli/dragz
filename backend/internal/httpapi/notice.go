@@ -290,7 +290,7 @@ func listNoticeTargetsHandler(ctx *app.Context) http.HandlerFunc {
 				return
 			}
 			for _, row := range rows {
-				label := strings.TrimSpace(row.DisplayName)
+				label := strings.TrimSpace(row.Nickname)
 				if label == "" {
 					label = row.Username
 				}

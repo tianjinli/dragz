@@ -16,7 +16,7 @@ WHERE id = $2 AND status = 'pending';
 -- name: GetFileByID :one
 SELECT f.id, f.storage_id, s.name AS storage_name, s.storage_type,
   f.original_name, f.object_key, f.extension, f.mime_type, f.size, f.sha256, f.access_type, f.status,
-  f.uploader_id, COALESCE(u.display_name, '') AS uploader_name, f.uploaded_at, f.recycle_at, f.purge_after,
+  f.uploader_id, COALESCE(u.nickname, '') AS uploader_name, f.uploaded_at, f.recycle_at, f.purge_after,
   ((SELECT COUNT(*) FROM sys_file_reference fr WHERE fr.file_id = f.id)
     + (SELECT COUNT(*) FROM sys_user au WHERE au.avatar_file_id = f.id AND au.deleted_at IS NULL))::bigint AS reference_count,
   f.created_at, f.updated_at
@@ -50,7 +50,7 @@ DELETE FROM sys_file_reference WHERE id = $1;
 -- name: ListFileReferences :many
 SELECT fr.id, fr.file_id, fr.business_type, fr.business_id, fr.field_name, fr.created_by, fr.created_at,
   CASE
-    WHEN fr.business_type IN ('user', 'user_avatar') THEN COALESCE(bu.display_name, fr.business_id)
+    WHEN fr.business_type IN ('user', 'user_avatar') THEN COALESCE(bu.nickname, fr.business_id)
     ELSE fr.business_id
   END::text AS business_name
 FROM sys_file_reference fr
@@ -60,7 +60,7 @@ WHERE fr.file_id = $1
 ORDER BY fr.id;
 
 -- name: ListAvatarReferences :many
-SELECT u.id AS user_id, COALESCE(u.display_name, u.username) AS display_name
+SELECT u.id AS user_id, COALESCE(u.nickname, u.username) AS nickname
 FROM sys_user u
 WHERE u.avatar_file_id = $1 AND u.deleted_at IS NULL
 ORDER BY u.id;
@@ -99,7 +99,7 @@ WHERE f.deleted_at IS NULL
   AND (sqlc.narg('exclude_status')::text IS NULL OR f.status <> sqlc.narg('exclude_status'))
   AND (sqlc.narg('uploader_id')::bigint IS NULL OR f.uploader_id = sqlc.narg('uploader_id'))
   AND (sqlc.narg('uploader_pattern')::text IS NULL OR (
-    u.display_name LIKE sqlc.narg('uploader_pattern') ESCAPE '\'
+    u.nickname LIKE sqlc.narg('uploader_pattern') ESCAPE '\'
     OR u.username LIKE sqlc.narg('uploader_pattern') ESCAPE '\'))
   AND (sqlc.narg('created_from')::timestamptz IS NULL OR f.uploaded_at >= sqlc.narg('created_from'))
   AND (sqlc.narg('created_to')::timestamptz IS NULL OR f.uploaded_at <= sqlc.narg('created_to'))
@@ -128,7 +128,7 @@ WHERE f.deleted_at IS NULL
 -- name: ListFilesFiltered :many
 SELECT f.id, f.storage_id, s.name AS storage_name, s.storage_type,
   f.original_name, f.extension, f.mime_type, f.size, f.sha256, f.access_type, f.status,
-  f.uploader_id, COALESCE(u.display_name, '') AS uploader_name, f.uploaded_at, f.recycle_at, f.purge_after,
+  f.uploader_id, COALESCE(u.nickname, '') AS uploader_name, f.uploaded_at, f.recycle_at, f.purge_after,
   ((SELECT COUNT(*) FROM sys_file_reference fr WHERE fr.file_id = f.id)
     + (SELECT COUNT(*) FROM sys_user au WHERE au.avatar_file_id = f.id AND au.deleted_at IS NULL))::bigint AS reference_count,
   COALESCE(biz.business_type, '') AS business_type,
@@ -142,7 +142,7 @@ LEFT JOIN sys_user u ON u.id = f.uploader_id
 LEFT JOIN LATERAL (
   SELECT x.business_type, x.business_id, x.field_name,
     CASE
-      WHEN x.business_type IN ('user', 'user_avatar') THEN COALESCE(bu.display_name, x.business_id)
+      WHEN x.business_type IN ('user', 'user_avatar') THEN COALESCE(bu.nickname, x.business_id)
       ELSE x.business_id
     END::text AS business_name
   FROM (
@@ -167,7 +167,7 @@ WHERE f.deleted_at IS NULL
   AND (sqlc.narg('exclude_status')::text IS NULL OR f.status <> sqlc.narg('exclude_status'))
   AND (sqlc.narg('uploader_id')::bigint IS NULL OR f.uploader_id = sqlc.narg('uploader_id'))
   AND (sqlc.narg('uploader_pattern')::text IS NULL OR (
-    u.display_name LIKE sqlc.narg('uploader_pattern') ESCAPE '\'
+    u.nickname LIKE sqlc.narg('uploader_pattern') ESCAPE '\'
     OR u.username LIKE sqlc.narg('uploader_pattern') ESCAPE '\'))
   AND (sqlc.narg('created_from')::timestamptz IS NULL OR f.uploaded_at >= sqlc.narg('created_from'))
   AND (sqlc.narg('created_to')::timestamptz IS NULL OR f.uploaded_at <= sqlc.narg('created_to'))

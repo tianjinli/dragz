@@ -9,7 +9,7 @@ vi.mock('@/api/lifecycle', () => ({
   listMembers: vi.fn().mockResolvedValue([{
     userId: 7,
     username: 'alice',
-    displayName: 'Alice',
+    nickname: 'Alice',
     email: 'alice@example.com',
     mobile: '',
     departmentId: 2,
@@ -21,7 +21,7 @@ vi.mock('@/api/lifecycle', () => ({
   }, {
     userId: 8,
     username: 'bob',
-    displayName: 'Bob',
+    nickname: 'Bob',
     email: 'bob@example.com',
     mobile: '',
     departmentId: 2,

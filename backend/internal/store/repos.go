@@ -39,7 +39,9 @@ type UserStore interface {
 	UpdateUser(ctx context.Context, userID uint64, input SaveUserInput) error
 	DeleteUser(ctx context.Context, userID uint64) error
 	ResetUserPassword(ctx context.Context, userID uint64, passwordHash string, mustChangePassword bool) error
-	UpdateSelfProfile(ctx context.Context, userID uint64, displayName, email, mobile string, gender sql.NullInt16, avatarFileID sql.NullInt64) error
+	UpdateSelfProfile(ctx context.Context, userID uint64, input SelfProfileInput) error
+	UpdateSelfEmail(ctx context.Context, userID uint64, email string) error
+	UpdateSelfMobile(ctx context.Context, userID uint64, mobile string) error
 	ChangeSelfPassword(ctx context.Context, userID uint64, oldHash, passwordHash string) error
 }
 

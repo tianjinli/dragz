@@ -7,7 +7,6 @@ import {
   CalendarClock,
   CalendarPlus,
   Camera,
-  KeyRound,
   ShieldCheck,
   UserRound,
 } from 'lucide-react';
@@ -28,7 +27,7 @@ type SectionKey = 'basic' | 'password';
 
 const SECTIONS: Array<{ icon: typeof UserRound; key: SectionKey; labelKey: string }> = [
   { icon: UserRound, key: 'basic', labelKey: 'pages.profile.basicTab' },
-  { icon: KeyRound, key: 'password', labelKey: 'pages.profile.passwordTab' },
+  { icon: ShieldCheck, key: 'password', labelKey: 'pages.profile.passwordTab' },
 ];
 
 /**
@@ -43,7 +42,7 @@ const SECTIONS: Array<{ icon: typeof UserRound; key: SectionKey; labelKey: strin
 export function ProfilePage() {
   const { t } = useTranslation();
   const user = useAccessStore((state) => state.userInfo);
-  const avatarText = avatarInitial(user?.realName || user?.username);
+  const avatarText = avatarInitial(user?.nickname || user?.username);
   const loadAccess = useAuthStore((state) => state.loadAccess);
   const [section, setSection] = useState<SectionKey>('basic');
   const [dirty, setDirty] = useState(false);
@@ -69,7 +68,7 @@ export function ProfilePage() {
       const uploaded = await uploadStorageFileApi(new File([blob], 'avatar.jpg', { type: 'image/jpeg' }), {
         accessType: 'public',
       });
-      await updateProfileApi({ avatarFileId: Number(uploaded.id), realName: user?.realName ?? '' });
+      await updateProfileApi({ avatarFileId: Number(uploaded.id), nickname: user?.nickname ?? '' });
       await loadAccess();
       setCropFile(null);
       void message.success(t('pages.profile.profileUpdated'));
@@ -120,7 +119,7 @@ export function ProfilePage() {
               </span>
             </button>
             <input accept="image/*" hidden onChange={pickAvatar} ref={fileInputRef} type="file" />
-            <div className="settings-identity-name">{user?.realName || user?.username}</div>
+            <div className="settings-identity-name">{user?.nickname || user?.username}</div>
           </div>
 
           <hr className="settings-rail-sep" />

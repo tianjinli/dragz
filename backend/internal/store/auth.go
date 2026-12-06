@@ -46,10 +46,12 @@ type User struct {
 	ID                 uint64
 	Username           string
 	PasswordHash       string
-	DisplayName        string
+	Nickname           string
 	Email              string
 	Mobile             string
 	Gender             int8
+	Birthday           sql.NullTime
+	Bio                string
 	Status             int8
 	IsSuperAdmin       bool
 	MustChangePassword bool
@@ -61,6 +63,16 @@ type User struct {
 	UpdatedAt          time.Time
 	LastLoginAt        sql.NullTime
 	PasswordChangedAt  sql.NullTime
+}
+
+// SelfProfileInput is the subset of fields a user may change without contact verification.
+type SelfProfileInput struct {
+	Nickname     string
+	Gender       sql.NullInt16
+	Birthday     sql.NullTime
+	ClearBirthday bool
+	Bio          sql.NullString
+	AvatarFileID sql.NullInt64
 }
 
 // RefreshSession is one refresh-token row, resolved by the hash of the token the client presented.
@@ -170,12 +182,15 @@ func (r *AuthRepository) FindUserByID(ctx context.Context, userID uint64) (User,
 	return mapAuthUser(row), nil
 }
 
-// UpdateSelfProfile writes the fields a user may change about themselves, including the avatar file id.
-// `gender` is optional: a nil value keeps the stored one (avatar-only saves must not reset it).
-func (r *AuthRepository) UpdateSelfProfile(ctx context.Context, userID uint64, displayName, email, mobile string, gender sql.NullInt16, avatarFileID sql.NullInt64) error {
+// UpdateSelfProfile writes nickname / birthday / gender / bio / avatar. Email
+ // and mobile go through verified contact endpoints so a basic-profile save
+ // cannot change login identities.
+func (r *AuthRepository) UpdateSelfProfile(ctx context.Context, userID uint64, input SelfProfileInput) error {
 	affected, err := r.queries.UpdateSelfProfile(ctx, sqlcstore.UpdateSelfProfileParams{
-		DisplayName: displayName, Email: email, Mobile: mobile, Gender: gender,
-		AvatarFileID: avatarFileID, UpdatedBy: actorID(ctx), ID: int64(userID),
+		Nickname: input.Nickname, AvatarFileID: input.AvatarFileID, Gender: input.Gender,
+		ClearBirthday: sql.NullBool{Bool: input.ClearBirthday, Valid: true},
+		Birthday: input.Birthday, Bio: input.Bio,
+		UpdatedBy: actorID(ctx), ID: int64(userID),
 	})
 	if err != nil {
 		return err
@@ -184,6 +199,47 @@ func (r *AuthRepository) UpdateSelfProfile(ctx context.Context, userID uint64, d
 		return ErrNotFound
 	}
 	return nil
+}
+
+// UpdateSelfEmail sets the account email after a verification code has been checked.
+func (r *AuthRepository) UpdateSelfEmail(ctx context.Context, userID uint64, email string) error {
+	affected, err := r.queries.UpdateSelfEmail(ctx, sqlcstore.UpdateSelfEmailParams{
+		Email: email, UpdatedBy: actorID(ctx), ID: int64(userID),
+	})
+	if err != nil {
+		return wrapDuplicate(err)
+	}
+	if affected != 1 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// UpdateSelfMobile sets the account mobile after a verification code has been checked.
+func (r *AuthRepository) UpdateSelfMobile(ctx context.Context, userID uint64, mobile string) error {
+	affected, err := r.queries.UpdateSelfMobile(ctx, sqlcstore.UpdateSelfMobileParams{
+		Mobile: mobile, UpdatedBy: actorID(ctx), ID: int64(userID),
+	})
+	if err != nil {
+		return wrapDuplicate(err)
+	}
+	if affected != 1 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// FindActiveUserIDByMobile resolves a live account by mobile. sql.ErrNoRows means none.
+func (r *AuthRepository) FindActiveUserIDByMobile(ctx context.Context, mobile string) (uint64, error) {
+	mobile = strings.TrimSpace(mobile)
+	if mobile == "" {
+		return 0, sql.ErrNoRows
+	}
+	id, err := r.queries.FindUserIDByMobile(ctx, mobile)
+	if err != nil {
+		return 0, err
+	}
+	return uint64(id), nil
 }
 
 // ChangeSelfPassword replaces the password hash and revokes every refresh token of the user, so other devices are logged out.

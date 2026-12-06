@@ -151,9 +151,11 @@ export function TableActionGroup({
         key={action.label}
         title={
           action.confirmTitle ??
-          t("common.confirmDeleteTitle", {
-            name: action.confirmName || action.label,
-          })
+          // A missing confirmName must never fall back to label ("删除"):
+          // the generic button label is not the name of the row being deleted.
+          (action.confirmName
+            ? t("common.confirmDeleteTitle", { name: action.confirmName })
+            : t("common.confirmDeletePlain"))
         }
         description={action.confirmDescription ?? t("common.confirmDeleteDetail")}
         okText={action.confirmOkText ?? t("common.confirm")}

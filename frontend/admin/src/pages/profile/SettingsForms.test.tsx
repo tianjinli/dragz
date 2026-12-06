@@ -6,9 +6,9 @@ import { BasicSettings } from './BasicSettings';
 import { PasswordForm } from './PasswordForm';
 
 const mocks = vi.hoisted(() => ({
-  listDictionaryValuesApi: vi.fn(),
   updateProfileApi: vi.fn(),
   changePasswordApi: vi.fn(),
+  listDictionaryValuesApi: vi.fn(),
   loadAccess: vi.fn(),
   logout: vi.fn(),
   navigate: vi.fn(),
@@ -55,7 +55,7 @@ const user = {
   passwordChangedAt: null,
   passwordMinLength: 8,
   permissions: [],
-  realName: '张三',
+  nickname: '张三',
   roleNames: ['管理员'],
   roles: ['admin'],
   status: 1,
@@ -83,22 +83,22 @@ async function fillPasswordForm(container: HTMLElement, confirm = 'NewPass9!x') 
   });
   // The submit bar appears via Form.useWatch, which resolves a tick later.
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: '修改密码' })).toBeInTheDocument(),
+    expect(screen.getByRole('button', { name: /确\s*定/ })).toBeInTheDocument(),
   );
 }
 
 describe('profile settings forms', () => {
   beforeEach(() => {
     mocks.updateProfileApi.mockReset().mockResolvedValue(undefined);
+    mocks.changePasswordApi.mockReset().mockResolvedValue({ reloginRequired: true, success: true });
     mocks.listDictionaryValuesApi.mockReset().mockResolvedValue({
       displayType: 'segmented',
       items: [
         { id: 5, label: '男', value: 'male' },
         { id: 6, label: '女', value: 'female' },
-        { id: 7, label: '未知', value: 'unknown' },
+        { id: 7, label: '保密', value: 'unknown' },
       ],
     });
-    mocks.changePasswordApi.mockReset().mockResolvedValue({ reloginRequired: true, success: true });
     mocks.loadAccess.mockReset().mockResolvedValue(undefined);
     mocks.logout.mockReset().mockResolvedValue(undefined);
     mocks.navigate.mockReset();
@@ -108,7 +108,7 @@ describe('profile settings forms', () => {
 
   afterEach(cleanup);
 
-  it('blocks invalid profile saves', async () => {
+  it('blocks empty nickname saves', async () => {
     const onDirty = vi.fn();
     const { container } = render(
       <BasicSettings onDirty={onDirty} user={user} />,
@@ -116,24 +116,16 @@ describe('profile settings forms', () => {
     await waitFor(() => expect(onDirty).toHaveBeenCalledWith(false));
     onDirty.mockClear();
 
-    // Untouched form: the button is there but unusable.
-    expect(screen.getByRole('button', { name: '更新资料' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /保\s*存/ })).toBeDisabled();
 
-    fireEvent.change(container.querySelector<HTMLInputElement>('#realName')!, {
-      target: { value: '张三改' },
+    fireEvent.change(container.querySelector<HTMLInputElement>('#nickname')!, {
+      target: { value: '   ' },
     });
-    fireEvent.change(container.querySelector<HTMLInputElement>('#email')!, {
-      target: { value: 'not-an-email' },
-    });
-    fireEvent.change(container.querySelector<HTMLInputElement>('#mobile')!, {
-      target: { value: '123' },
-    });
-
     await waitFor(() => expect(onDirty).toHaveBeenCalledWith(true));
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: '更新资料' })).toBeEnabled(),
+      expect(screen.getByRole('button', { name: /保\s*存/ })).toBeEnabled(),
     );
-    fireEvent.click(screen.getByRole('button', { name: '更新资料' }));
+    fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
     await settleValidation();
 
     expect(mocks.updateProfileApi).not.toHaveBeenCalled();
@@ -146,27 +138,23 @@ describe('profile settings forms', () => {
     );
     onDirty.mockClear();
 
-    fireEvent.change(container.querySelector<HTMLInputElement>('#realName')!, {
+    fireEvent.change(container.querySelector<HTMLInputElement>('#nickname')!, {
       target: { value: '张三改' },
     });
-    fireEvent.change(container.querySelector<HTMLInputElement>('#email')!, {
-      target: { value: 'new@example.com' },
+    fireEvent.change(container.querySelector<HTMLTextAreaElement>('#bio')!, {
+      target: { value: '前端工程师' },
     });
-    fireEvent.change(container.querySelector<HTMLInputElement>('#mobile')!, {
-      target: { value: '13900139000' },
-    });
-    // The button unlocks once the watched values differ from the profile.
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: '更新资料' })).toBeEnabled(),
+      expect(screen.getByRole('button', { name: /保\s*存/ })).toBeEnabled(),
     );
-    fireEvent.click(screen.getByRole('button', { name: '更新资料' }));
+    fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
 
     await waitFor(() =>
       expect(mocks.updateProfileApi).toHaveBeenCalledWith({
-        email: 'new@example.com',
+        bio: '前端工程师',
+        birthday: '',
         gender: 0,
-        mobile: '13900139000',
-        realName: '张三改',
+        nickname: '张三改',
       }),
     );
     expect(mocks.loadAccess).toHaveBeenCalledTimes(1);
@@ -174,31 +162,55 @@ describe('profile settings forms', () => {
     expect(message.success).toHaveBeenCalled();
   });
 
-  it('renders the gender control the user_sex dictionary type asks for', async () => {
+  it('renders gender options from the user_sex dictionary (secret label, not unknown)', async () => {
     const { container } = render(<BasicSettings onDirty={vi.fn()} user={user} />);
 
     await waitFor(() => expect(mocks.listDictionaryValuesApi).toHaveBeenCalledWith('user_sex'));
-    // displayType=segmented → antd Segmented with the dictionary labels.
     await waitFor(() => expect(container.querySelector('.ant-segmented')).not.toBeNull());
+    expect(screen.getByText('保密')).toBeInTheDocument();
     expect(screen.getByText('男')).toBeInTheDocument();
     expect(screen.getByText('女')).toBeInTheDocument();
-    expect(screen.getByText('未知')).toBeInTheDocument();
+    expect(screen.queryByText('未知')).not.toBeInTheDocument();
   });
 
-  it('switches the gender control to a dropdown when the dictionary says so', async () => {
+  it('honours the dictionary display type for the gender control', async () => {
     mocks.listDictionaryValuesApi.mockResolvedValue({
       displayType: 'dropdown',
       items: [
         { id: 5, label: '男', value: 'male' },
         { id: 6, label: '女', value: 'female' },
-        { id: 7, label: '未知', value: 'unknown' },
+        { id: 7, label: '保密', value: 'unknown' },
       ],
     });
     const { container } = render(<BasicSettings onDirty={vi.fn()} user={user} />);
 
     await waitFor(() => expect(container.querySelector('.ant-select')).not.toBeNull());
     fireEvent.mouseDown(screen.getByLabelText('性别'));
-    expect(await screen.findByTitle('男')).toBeInTheDocument();
+    expect(
+      await screen.findByText('保密', { selector: '.ant-select-item-option-content' }),
+    ).toBeInTheDocument();
+  });
+
+  it('saves the gender chosen from the segmented control', async () => {
+    const { container } = render(<BasicSettings onDirty={vi.fn()} user={user} />);
+
+    // antd Segmented renders its labels as radio inputs; click the label's input.
+    const female = screen.getByRole('radio', { name: '女' });
+    fireEvent.click(female);
+    await waitFor(() => expect(container.querySelector('#gender .ant-segmented-item-selected')?.textContent).toBe('女'));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /保\s*存/ })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
+
+    await waitFor(() =>
+      expect(mocks.updateProfileApi).toHaveBeenCalledWith({
+        bio: '',
+        birthday: '',
+        gender: 2,
+        nickname: '张三',
+      }),
+    );
   });
 
   it('has no reset control and keeps the label beside its field', async () => {
@@ -214,34 +226,34 @@ describe('profile settings forms', () => {
 
   it('disables the update button once the values match the profile again', async () => {
     const { container } = render(<BasicSettings onDirty={vi.fn()} user={user} />);
-    const realName = container.querySelector<HTMLInputElement>('#realName')!;
+    const nickname = container.querySelector<HTMLInputElement>('#nickname')!;
 
-    fireEvent.change(realName, { target: { value: '张三改' } });
+    fireEvent.change(nickname, { target: { value: '张三改' } });
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: '更新资料' })).toBeEnabled(),
+      expect(screen.getByRole('button', { name: /保\s*存/ })).toBeEnabled(),
     );
 
-    fireEvent.change(realName, { target: { value: '张三' } });
+    fireEvent.change(nickname, { target: { value: '张三' } });
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: '更新资料' })).toBeDisabled(),
+      expect(screen.getByRole('button', { name: /保\s*存/ })).toBeDisabled(),
     );
   });
 
   it('disables the submit button until the password form has input', async () => {
-    const { container } = render(<PasswordForm user={user} />);
+    const { container } = render(<PasswordForm onCancel={vi.fn()} user={user} />);
 
-    expect(screen.getByRole('button', { name: '修改密码' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /确\s*定/ })).toBeDisabled();
 
     fireEvent.change(container.querySelector<HTMLInputElement>('#oldPassword')!, {
       target: { value: 'x' },
     });
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: '修改密码' })).toBeEnabled(),
+      expect(screen.getByRole('button', { name: /确\s*定/ })).toBeEnabled(),
     );
   });
 
   it('shows a placeholder in every password field and disables the button when they are empty again', async () => {
-    const { container } = render(<PasswordForm user={user} />);
+    const { container } = render(<PasswordForm onCancel={vi.fn()} user={user} />);
     const oldField = container.querySelector<HTMLInputElement>('#oldPassword')!;
     const newField = container.querySelector<HTMLInputElement>('#newPassword')!;
     const confirmField = container.querySelector<HTMLInputElement>('#confirm')!;
@@ -252,17 +264,17 @@ describe('profile settings forms', () => {
 
     fireEvent.change(oldField, { target: { value: 'OldPass1!' } });
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: '修改密码' })).toBeEnabled(),
+      expect(screen.getByRole('button', { name: /确\s*定/ })).toBeEnabled(),
     );
 
     fireEvent.change(oldField, { target: { value: '' } });
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: '修改密码' })).toBeDisabled(),
+      expect(screen.getByRole('button', { name: /确\s*定/ })).toBeDisabled(),
     );
   });
 
   it('shows password strength and rejects mismatched confirmation', async () => {
-    const { container } = render(<PasswordForm user={user} />);
+    const { container } = render(<PasswordForm onCancel={vi.fn()} user={user} />);
     expect(container.querySelector('.settings-strength')).toBeNull();
 
     fireEvent.change(container.querySelector<HTMLInputElement>('#newPassword')!, {
@@ -274,16 +286,16 @@ describe('profile settings forms', () => {
     expect(container.querySelectorAll('.settings-strength-segment')).toHaveLength(4);
 
     await fillPasswordForm(container, 'Different9!');
-    fireEvent.click(screen.getByRole('button', { name: '修改密码' }));
+    fireEvent.click(screen.getByRole('button', { name: /确\s*定/ }));
     await settleValidation();
 
     expect(mocks.changePasswordApi).not.toHaveBeenCalled();
   });
 
   it('logs out and redirects when a server response requires relogin', async () => {
-    const { container } = render(<PasswordForm user={user} />);
+    const { container } = render(<PasswordForm onCancel={vi.fn()} user={user} />);
     await fillPasswordForm(container);
-    fireEvent.click(screen.getByRole('button', { name: '修改密码' }));
+    fireEvent.click(screen.getByRole('button', { name: /确\s*定/ }));
 
     await waitFor(() =>
       expect(mocks.changePasswordApi).toHaveBeenCalledWith({
@@ -298,9 +310,9 @@ describe('profile settings forms', () => {
 
   it('stays in place and clears fields when relogin is not required', async () => {
     mocks.changePasswordApi.mockResolvedValue({ reloginRequired: false, success: true });
-    const { container } = render(<PasswordForm user={user} />);
+    const { container } = render(<PasswordForm onCancel={vi.fn()} user={user} />);
     await fillPasswordForm(container);
-    fireEvent.click(screen.getByRole('button', { name: '修改密码' }));
+    fireEvent.click(screen.getByRole('button', { name: /确\s*定/ }));
 
     await waitFor(() => expect(mocks.loadAccess).toHaveBeenCalledTimes(1));
     expect(mocks.logout).not.toHaveBeenCalled();

@@ -129,12 +129,28 @@ function PlanCatalog() {
 
   const pickerMenus = useMemo(() => planPickerMenus(menus), [menus]);
   /**
+   * The workbench is granted to every signed-in member regardless of plan, so
+   * the tree locks it on: always checked, never togglable.
+   */
+  const requiredMenuIds = useMemo(
+    () =>
+      pickerMenus
+        .filter((menu) => String(menu.code) === "dashboard")
+        .map((menu) => Number(menu.id)),
+    [pickerMenus],
+  );
+  const withRequiredMenus = useCallback(
+    (ids?: number[]) => Array.from(new Set([...(ids ?? []), ...requiredMenuIds])),
+    [requiredMenuIds],
+  );
+  /**
    * Every live row is checkable, buttons included. Required rows are locked on
    * because the bound resolver adds them regardless of what the form says.
    */
   const treeData = useMemo(
     () =>
       buildMenuTree(pickerMenus, {
+        disableCheckbox: (item) => requiredMenuIds.includes(Number(item.id)),
         title: (item) => {
           const icon = String(item.icon || "");
           const isButton = String(item.type) === "button";
@@ -154,7 +170,7 @@ function PlanCatalog() {
           );
         },
       }),
-    [pickerMenus, t],
+    [pickerMenus, requiredMenuIds, t],
   );
 
   const filteredItems = useMemo(
@@ -203,7 +219,9 @@ function PlanCatalog() {
     }
     setSaving(true);
     try {
-      await createPlan(toPlanWrite(values, values.code.trim()));
+      await createPlan(
+        toPlanWrite({ ...values, menus: withRequiredMenus(values.menus) }, values.code.trim()),
+      );
       void message.success(t("platform.planCreated"));
       setCreateOpen(false);
       await load();
@@ -222,7 +240,7 @@ function PlanCatalog() {
     } catch {
       return;
     }
-    const nextMenus = values.menus ?? [];
+    const nextMenus = withRequiredMenus(values.menus);
     const removed = (editing.menus ?? []).filter((id) => !nextMenus.includes(id));
     if (removed.length > 0) {
       const confirmed = await new Promise<boolean>((resolve) => {
@@ -242,7 +260,11 @@ function PlanCatalog() {
     try {
       await updatePlan(
         editing.id,
-        toPlanWrite(values, editing.code, advancedQuotas(editing.entitlements)),
+        toPlanWrite(
+          { ...values, menus: nextMenus },
+          editing.code,
+          advancedQuotas(editing.entitlements),
+        ),
       );
       void message.success(t("platform.planUpdated"));
       setEditing(undefined);
@@ -402,6 +424,7 @@ function PlanCatalog() {
         >
           <PlanFields
             includeCode
+            requiredKeys={requiredMenuIds}
             treeData={treeData}
           />
         </Form>
@@ -435,7 +458,7 @@ function PlanCatalog() {
               : EMPTY_PLAN_VALUES
           }
         >
-          <PlanFields treeData={treeData} />
+          <PlanFields requiredKeys={requiredMenuIds} treeData={treeData} />
         </Form>
       </FormDrawer>
     </Page>
@@ -513,9 +536,11 @@ function storageText(bytes: number, unlimited: string): string {
  */
 function PlanFields({
   includeCode = false,
+  requiredKeys,
   treeData,
 }: {
   includeCode?: boolean;
+  requiredKeys: number[];
   treeData: MenuTreeNode[];
 }) {
   const { t } = useTranslation();
@@ -560,7 +585,7 @@ function PlanFields({
         ]}
       >
         <InputNumber
-          addonAfter={t("platform.seatsUnit")}
+          suffix={t("platform.seatsUnit")}
           className="full-width"
           max={1000000}
           min={0}
@@ -577,7 +602,7 @@ function PlanFields({
         ]}
       >
         <InputNumber
-          addonAfter={t("platform.storageUnit")}
+          suffix={t("platform.storageUnit")}
           className="full-width"
           max={1000000}
           min={0}
@@ -616,14 +641,14 @@ function PlanFields({
             // An empty binding falls back to the legacy tenant_admin pages, so
             // "no menus" is not a state an operator can actually get.
             validator: async (_, value: number[] | undefined) => {
-              if (!value || value.length === 0) {
+              if (requiredKeys.length === 0 && (!value || value.length === 0)) {
                 throw new Error(t("platform.planMenusRequired"));
               }
             },
           },
         ]}
       >
-        <PlanMenuTree treeData={treeData} />
+        <PlanMenuTree requiredKeys={requiredKeys} treeData={treeData} />
       </Form.Item>
       <Form.Item
         name="remark"
@@ -649,11 +674,13 @@ function PlanFields({
  * need a narrower bound.
  */
 function PlanMenuTree({
+  requiredKeys = [],
   treeData,
   value = [],
   onChange,
 }: {
   onChange?: (value: number[]) => void;
+  requiredKeys?: number[];
   treeData: MenuTreeNode[];
   value?: number[];
 }) {
@@ -680,7 +707,10 @@ function PlanMenuTree({
     walk(treeData);
     return map;
   }, [treeData]);
-  const checkedValue = value;
+  const checkedValue = useMemo(
+    () => Array.from(new Set([...value, ...requiredKeys])),
+    [value, requiredKeys],
+  );
   const allSelected =
     checkableKeys.length > 0 &&
     checkableKeys.every((key) => checkedValue.includes(key));
@@ -722,7 +752,9 @@ function PlanMenuTree({
           checked={allSelected}
           onChange={(event) =>
             onChange?.(
-              event.target.checked ? checkableKeys : [],
+              event.target.checked
+                ? Array.from(new Set([...checkableKeys, ...requiredKeys]))
+                : [...requiredKeys],
             )
           }
         >
@@ -752,11 +784,10 @@ function PlanMenuTree({
           onCheck={(keys) => {
             const checked = Array.isArray(keys) ? keys : keys.checked;
             const allowed = new Set(checkableKeys);
-            onChange?.(
-              checked
-                .map((key) => Number(key))
-                .filter((key) => Number.isFinite(key) && key > 0 && allowed.has(key)),
-            );
+            const next = checked
+              .map((key) => Number(key))
+              .filter((key) => Number.isFinite(key) && key > 0 && allowed.has(key));
+            onChange?.(Array.from(new Set([...next, ...requiredKeys])));
           }}
           onExpand={(keys) => setExpandedKeys(keys.map((key) => Number(key)))}
         />

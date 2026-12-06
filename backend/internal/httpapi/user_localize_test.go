@@ -13,7 +13,7 @@ func sampleUserRow() store.UserListItem {
 	return store.UserListItem{
 		ID:             7,
 		Username:       "zhangsan",
-		DisplayName:    "张三",
+		Nickname:    "张三",
 		Email:          "zhangsan@example.com",
 		DepartmentName: "总部",
 		DepartmentCode: "root",
@@ -51,7 +51,7 @@ func TestLocalizeUserRowsRewritesPresetNames(t *testing.T) {
 		t.Fatalf("positions = %q, want the translated label", row.PositionNames)
 	}
 	// The user's own data is not preset text and must survive untouched.
-	if row.DisplayName != "张三" || row.Username != "zhangsan" || row.Email != "zhangsan@example.com" {
+	if row.Nickname != "张三" || row.Username != "zhangsan" || row.Email != "zhangsan@example.com" {
 		t.Fatalf("user's own fields changed: %+v", row)
 	}
 }

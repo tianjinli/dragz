@@ -85,6 +85,29 @@ let socketGeneration = 0;
 let started = false;
 const desktopNotified = new Set<string>();
 
+/**
+ * Calling close() while a WebSocket is still CONNECTING makes Chromium log
+ * "WebSocket is closed before the connection is established". StrictMode's
+ * double-invoked effect hits this on every dev mount, so let the handshake
+ * settle first and only then close the stale socket.
+ */
+function closeSocket(ws: WebSocket | null) {
+  if (!ws) return;
+  ws.onopen = null;
+  ws.onclose = null;
+  ws.onerror = null;
+  ws.onmessage = null;
+  if (ws.readyState === 0) {
+    ws.onopen = () => ws.close();
+    return;
+  }
+  try {
+    ws.close();
+  } catch {
+    /* ignore */
+  }
+}
+
 function asBool(value: unknown) {
   return value === true || value === 1 || value === "1";
 }
@@ -274,11 +297,7 @@ export const useMessagesStore = create<MessagesState>((set, get) => ({
         window.clearTimeout(reconnectTimer);
         reconnectTimer = null;
       }
-      try {
-        socket?.close();
-      } catch {
-        /* ignore */
-      }
+      closeSocket(socket);
       const generation = ++socketGeneration;
       const currentSocket = new WebSocket(wsUrl(token));
       socket = currentSocket;
@@ -381,17 +400,7 @@ export const useMessagesStore = create<MessagesState>((set, get) => ({
     desktopNotified.clear();
     const previousSocket = socket;
     socket = null;
-    if (previousSocket) {
-      previousSocket.onopen = null;
-      previousSocket.onclose = null;
-      previousSocket.onerror = null;
-      previousSocket.onmessage = null;
-      try {
-        previousSocket.close();
-      } catch {
-        /* ignore */
-      }
-    }
+    closeSocket(previousSocket);
     set({
       connected: false,
       items: [],

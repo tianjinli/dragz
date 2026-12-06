@@ -20,11 +20,14 @@ export interface TenantMembership {
 export interface AdminUserInfo {
   avatar: string; departmentName: string; email: string; homePath: string;
   isSuperAdmin: boolean; mobile: string; mustChangePassword: boolean; passwordMinLength: number;
-  permissions: string[]; realName: string; roleNames: string[]; roles: string[];
+  permissions: string[]; nickname: string; roleNames: string[]; roles: string[];
   tenantId: number; tenants: TenantMembership[];
   userId: string; username: string;
   /** Read-only profile facts the self-service page displays. 0 = secret, 1 = male, 2 = female. */
   gender?: number;
+  /** YYYY-MM-DD when set. */
+  birthday?: string | null;
+  bio?: string;
   /** 1 = active, 0 = disabled. */
   status?: number;
   createdAt?: string | null;

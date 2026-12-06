@@ -68,7 +68,7 @@ func listSessionsHandler(ctx *app.Context) http.HandlerFunc {
 			items, total, err = ctx.Auth.ListSessions(r.Context(), store.OnlineUserFilter{
 				TenantID:      tenantScope,
 				Username:      query.Get("username"),
-				DisplayName:   query.Get("displayName"),
+				Nickname:   query.Get("Nickname"),
 				IP:            query.Get("ip"),
 				LocationKinds: kinds,
 				LoginFrom:     loginFrom,

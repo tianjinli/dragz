@@ -402,8 +402,8 @@ function RecentUsers({ logins }: { logins: DashboardLoginRecord[] }) {
     <div className="dashboard-recent-users">
       {logins.map((row, index) => (
         <div className="dashboard-recent-row" key={String(row.id ?? `${row.username}-${row.createdAt}`)}>
-          <span className="dashboard-recent-name" title={row.displayName || row.username}>
-            {row.displayName || row.username || '—'}
+          <span className="dashboard-recent-name" title={row.nickname || row.username}>
+            {row.nickname || row.username || '—'}
           </span>
           <span className="dashboard-recent-ip">{row.ip || '—'}</span>
           <span className="dashboard-recent-time">
@@ -450,12 +450,12 @@ export function AnalyticsPage() {
     };
   }, []);
 
-  const displayName = user?.realName || user?.username || t('pages.dashboard.greetingFallback');
+  const nickname = user?.nickname || user?.username || t('pages.dashboard.greetingFallback');
   const greeting = useMemo(() => {
     const hour = dayjs().hour();
     const key = hour < 12 ? 'greetingMorning' : hour < 18 ? 'greetingAfternoon' : 'greetingEvening';
-    return t(`pages.dashboard.${key}`, { name: displayName });
-  }, [t, displayName]);
+    return t(`pages.dashboard.${key}`, { name: nickname });
+  }, [t, nickname]);
 
   const lastLoginIp = lastLogin?.ip || '—';
   const lastLoginAt = lastLogin?.createdAt
@@ -517,7 +517,7 @@ export function AnalyticsPage() {
           <Card className="dashboard-hero">
             <div className="dashboard-hero-main">
               <div className="dashboard-hero-avatar">
-                <UserAvatar name={displayName} size={52} src={user?.avatar} />
+                <UserAvatar name={nickname} size={52} src={user?.avatar} />
               </div>
               <div className="dashboard-hero-body">
                 <Typography.Title level={4} className="dashboard-hero-title">

@@ -89,7 +89,7 @@ describe('LoginLogPage', () => {
         {
           id: 11,
           username: 'admin',
-          displayName: '管理员',
+          nickname: '管理员',
           ip: '10.0.0.8',
           location: '内网',
           userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 10 Build/AP3A) Chrome/157.0.0.0 Mobile Safari/537.36',
@@ -100,7 +100,7 @@ describe('LoginLogPage', () => {
         {
           id: 12,
           username: 'editor',
-          displayName: '编辑',
+          nickname: '编辑',
           ip: '8.8.8.8',
           location: '美国',
           userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Version/18.0 Mobile/15E148 Safari/604.1',
@@ -120,7 +120,7 @@ describe('LoginLogPage', () => {
     expect(screen.getByText('Chrome 157')).toBeInTheDocument();
     expect(screen.getByText('iPhone')).toBeInTheDocument();
     expect(screen.getByText('管理员')).toBeInTheDocument();
-    for (const title of ['账号', '姓名', 'IP 地址', 'IP 归属地', '设备', '浏览器', '登录时间', '结果']) {
+    for (const title of ['账号', '昵称', 'IP 地址', 'IP 归属地', '设备', '浏览器', '登录时间', '结果']) {
       expect(screen.getByRole('columnheader', { name: title })).toBeInTheDocument();
     }
     expect(screen.getByText('失败')).toBeInTheDocument();

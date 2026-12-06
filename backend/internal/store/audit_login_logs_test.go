@@ -34,7 +34,7 @@ func TestListLoginLogsAppliesFiltersAndMapsDisplayNameAndLocation(t *testing.T) 
 		WithArgs(int32(10), int32(10), nil, success, username, ip, from, to).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "user_id", "username", "login_method", "success", "failure_reason",
-			"ip", "location", "user_agent", "is_suspicious", "created_at", "display_name",
+			"ip", "location", "user_agent", "is_suspicious", "created_at", "nickname",
 		}).AddRow(
 			11, sql.NullInt64{Int64: 7, Valid: true}, "admin", "password", int16(0),
 			"errors.invalid_credentials", "10.0.0.8", "", "Mozilla/5.0", false, createdAt, "管理员",
@@ -52,7 +52,7 @@ func TestListLoginLogsAppliesFiltersAndMapsDisplayNameAndLocation(t *testing.T) 
 		t.Fatalf("got total=%d len=%d, want 1/1", total, len(items))
 	}
 	got := items[0]
-	if got.DisplayName != "管理员" || got.FailureReason != "errors.invalid_credentials" {
+	if got.Nickname != "管理员" || got.FailureReason != "errors.invalid_credentials" {
 		t.Fatalf("unexpected row: %+v", got)
 	}
 	if got.Location != "ipgeo.private" {

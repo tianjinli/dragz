@@ -1,16 +1,17 @@
 -- name: GetUserByID :one
-SELECT id, username, password_hash, display_name, email, mobile, status,
+SELECT id, username, password_hash, nickname, email, mobile, status,
   is_super_admin, must_change_password, failed_login_count, locked_until, token_version, avatar_file_id,
-  gender, created_at, updated_at, last_login_at, password_changed_at
+  gender, birthday, bio, created_at, updated_at, last_login_at, password_changed_at
 FROM sys_user
 WHERE id = $1 AND deleted_at IS NULL
 LIMIT 1;
 
 -- name: GetUserByUsername :one
-SELECT id, username, password_hash, display_name, email, mobile, status,
+-- Username uniqueness is on lower(username); login must match the same way.
+SELECT id, username, password_hash, nickname, email, mobile, status,
   is_super_admin, must_change_password, failed_login_count, locked_until, token_version
 FROM sys_user
-WHERE username = $1 AND deleted_at IS NULL
+WHERE lower(username) = lower(sqlc.arg(username)) AND deleted_at IS NULL
 LIMIT 1;
 
 -- name: CountActiveUsers :one
@@ -18,7 +19,7 @@ SELECT COUNT(*) FROM sys_user WHERE deleted_at IS NULL;
 
 -- name: CreateBootstrapAdmin :one
 INSERT INTO sys_user
-  (username, password_hash, display_name, status, is_super_admin, must_change_password)
+  (username, password_hash, nickname, status, is_super_admin, must_change_password)
 VALUES ($1, $2, 'Administrator', 1, 1, 0)
 RETURNING id;
 
@@ -26,11 +27,25 @@ RETURNING id;
 INSERT INTO sys_user_role (user_id, role_id, created_by) VALUES ($1, $2, $3);
 
 -- name: UpdateSelfProfile :execrows
+-- Email and mobile move through verified contact endpoints; this only covers
+-- the self-service profile fields (nickname / birthday / gender / bio / avatar).
 UPDATE sys_user
-SET display_name = $1, email = $2, mobile = $3, avatar_file_id = $4,
+SET nickname = $1, avatar_file_id = $2,
   gender = COALESCE(sqlc.narg(gender)::smallint, gender),
-  updated_at = NOW(), updated_by = $5
-WHERE id = $6 AND deleted_at IS NULL;
+  birthday = CASE WHEN sqlc.narg(clear_birthday)::boolean THEN NULL ELSE COALESCE(sqlc.narg(birthday)::date, birthday) END,
+  bio = COALESCE(sqlc.narg(bio)::text, bio),
+  updated_at = NOW(), updated_by = $3
+WHERE id = $4 AND deleted_at IS NULL;
+
+-- name: UpdateSelfEmail :execrows
+UPDATE sys_user
+SET email = $1, updated_at = NOW(), updated_by = $2
+WHERE id = $3 AND deleted_at IS NULL;
+
+-- name: UpdateSelfMobile :execrows
+UPDATE sys_user
+SET mobile = $1, updated_at = NOW(), updated_by = $2
+WHERE id = $3 AND deleted_at IS NULL;
 
 -- name: ChangeSelfPassword :execrows
 -- The old hash is part of the predicate so two concurrent submissions (or an
@@ -43,11 +58,11 @@ WHERE id = $2 AND password_hash = $3 AND deleted_at IS NULL;
 
 -- name: IncrementFailedLogin :exec
 UPDATE sys_user SET failed_login_count = failed_login_count + 1
-WHERE username = $1 AND deleted_at IS NULL;
+WHERE lower(username) = lower(sqlc.arg(username)) AND deleted_at IS NULL;
 
 -- name: IncrementFailedLoginWithLock :exec
 UPDATE sys_user SET failed_login_count = failed_login_count + 1, locked_until = $1
-WHERE username = $2 AND deleted_at IS NULL;
+WHERE lower(username) = lower(sqlc.arg(username)) AND deleted_at IS NULL;
 
 -- name: RecordLoginSuccessUser :exec
 UPDATE sys_user SET failed_login_count = 0, locked_until = NULL,
@@ -72,7 +87,7 @@ VALUES ($1, $2, $3, $4, 1, $5, $6, $2);
 -- account table no longer carries one.
 SELECT u.id, m.department_id, COALESCE(d.name, '') AS department_name,
   COALESCE(d.code, '') AS department_code, u.username,
-  u.display_name, u.email, u.mobile, u.gender, u.status, u.is_super_admin,
+  u.nickname, u.email, u.mobile, u.gender, u.status, u.is_super_admin,
   u.must_change_password, u.last_login_at, u.last_login_ip, u.created_at, u.remark
 FROM sys_user u
 LEFT JOIN sys_tenant_member m
@@ -92,7 +107,7 @@ SELECT position_id FROM sys_user_position WHERE user_id = $1 ORDER BY position_i
 
 -- name: CreateUser :one
 INSERT INTO sys_user
-  (username, password_hash, display_name, email, mobile, gender, status,
+  (username, password_hash, nickname, email, mobile, gender, status,
    must_change_password, remark, created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
 RETURNING id;
@@ -101,7 +116,7 @@ RETURNING id;
 -- updated_by is the editor. Credential operations (password reset, token
 -- version, login state) deliberately leave it alone: they are recorded in the
 -- operation log, and stamping them here would replace the last real editor.
-UPDATE sys_user SET display_name = $1,
+UPDATE sys_user SET nickname = $1,
   email = $2, mobile = $3, gender = $4, status = $5, must_change_password = $6, remark = $7,
   updated_by = $8
 WHERE id = $9 AND deleted_at IS NULL AND is_super_admin = FALSE;
@@ -174,7 +189,7 @@ SELECT id FROM sys_user WHERE mobile = $1 AND status = 1 AND deleted_at IS NULL 
 
 -- name: CreateOAuthUser :one
 INSERT INTO sys_user
-  (username, password_hash, display_name, email, mobile, status,
+  (username, password_hash, nickname, email, mobile, status,
    must_change_password, password_changed_at)
 VALUES ($1, $2, $3, $4, $5, 1, 0, NOW())
 RETURNING id;
@@ -218,7 +233,7 @@ WHERE u.deleted_at IS NULL
 -- fallback. The user's own columns (username, display name, email, mobile) are
 -- never translated — they are facts the administrator typed, not preset text.
 SELECT u.id, m.department_id, COALESCE(d.name, '') AS department_name,
-  COALESCE(d.code, '') AS department_code, u.username, u.display_name,
+  COALESCE(d.code, '') AS department_code, u.username, u.nickname,
   u.email, u.mobile, u.gender, u.status, u.is_super_admin, u.avatar_file_id, u.must_change_password,
   COALESCE((SELECT string_agg(r.name, ', ' ORDER BY r.sort)
     FROM sys_user_role ur INNER JOIN sys_role r ON r.id = ur.role_id
@@ -270,7 +285,7 @@ LIMIT $1 OFFSET $2;
 -- of a newest-first page. Data scope is not applied either: the picker is gated
 -- by the notice permission alone, so an author with a narrow scope can still
 -- address the whole tenant.
-SELECT u.id, u.username, u.display_name
+SELECT u.id, u.username, u.nickname
 FROM sys_user u
 LEFT JOIN sys_tenant_member m
   ON m.user_id = u.id AND m.tenant_id = sqlc.narg('tenant_id')::bigint AND m.status = 1
@@ -278,6 +293,6 @@ WHERE u.deleted_at IS NULL
   AND (sqlc.narg('tenant_id')::bigint IS NULL OR m.user_id IS NOT NULL)
   AND (sqlc.narg('keyword_pattern')::text IS NULL OR (
     u.username LIKE sqlc.narg('keyword_pattern')
-    OR u.display_name LIKE sqlc.narg('keyword_pattern')
+    OR u.nickname LIKE sqlc.narg('keyword_pattern')
     OR u.mobile LIKE sqlc.narg('keyword_pattern')))
 ORDER BY u.id;

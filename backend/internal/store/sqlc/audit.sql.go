@@ -61,7 +61,7 @@ SELECT COUNT(*) FROM (
     -- non-platform caller only sees tokens issued under their tenant.
     AND ($1::bigint IS NULL OR rt.tenant_id = $1::bigint)
     AND ($2::text IS NULL OR u.username LIKE $2)
-    AND ($3::text IS NULL OR u.display_name LIKE $3)
+    AND ($3::text IS NULL OR u.nickname LIKE $3)
     AND ($4::text IS NULL OR rt.ip LIKE $4)
     AND ($5::boolean IS NOT TRUE)
     AND (
@@ -97,7 +97,7 @@ WHERE ($12::timestamptz IS NULL OR last_login_at >= $12)
 type CountOnlineUsersFilteredParams struct {
 	TenantID            sql.NullInt64  `json:"tenant_id"`
 	UsernamePattern     sql.NullString `json:"username_pattern"`
-	DisplayNamePattern  sql.NullString `json:"display_name_pattern"`
+	NicknamePattern     sql.NullString `json:"nickname_pattern"`
 	IpPattern           sql.NullString `json:"ip_pattern"`
 	LocationNone        sql.NullBool   `json:"location_none"`
 	LocationAny         sql.NullBool   `json:"location_any"`
@@ -116,7 +116,7 @@ func (q *Queries) CountOnlineUsersFiltered(ctx context.Context, arg CountOnlineU
 	row := q.db.QueryRowContext(ctx, countOnlineUsersFiltered,
 		arg.TenantID,
 		arg.UsernamePattern,
-		arg.DisplayNamePattern,
+		arg.NicknamePattern,
 		arg.IpPattern,
 		arg.LocationNone,
 		arg.LocationAny,
@@ -276,7 +276,7 @@ func (q *Queries) GetDashboardSummary(ctx context.Context, arg GetDashboardSumma
 }
 
 const getSessionByID = `-- name: GetSessionByID :one
-SELECT rt.id, rt.user_id, u.username, u.display_name,
+SELECT rt.id, rt.user_id, u.username, u.nickname,
   rt.device_id, rt.device_name, rt.login_method, rt.ip, rt.user_agent, rt.expires_at,
   rt.last_used_at, rt.created_at
 FROM sys_refresh_token rt
@@ -289,7 +289,7 @@ type GetSessionByIDRow struct {
 	ID          int64        `json:"id"`
 	UserID      uint64       `json:"user_id"`
 	Username    string       `json:"username"`
-	DisplayName string       `json:"display_name"`
+	Nickname    string       `json:"nickname"`
 	DeviceID    string       `json:"device_id"`
 	DeviceName  string       `json:"device_name"`
 	LoginMethod string       `json:"login_method"`
@@ -307,7 +307,7 @@ func (q *Queries) GetSessionByID(ctx context.Context, id int64) (GetSessionByIDR
 		&i.ID,
 		&i.UserID,
 		&i.Username,
-		&i.DisplayName,
+		&i.Nickname,
 		&i.DeviceID,
 		&i.DeviceName,
 		&i.LoginMethod,
@@ -323,33 +323,37 @@ func (q *Queries) GetSessionByID(ctx context.Context, id int64) (GetSessionByIDR
 const insertOperationLog = `-- name: InsertOperationLog :exec
 INSERT INTO sys_operation_log
   (user_id, username, module, action, permission, method, path, target_type,
-   target_id, request_id, ip, user_agent, success, status_code, duration_ms,
-   error_code, error_message, created_by)
+   target_id, target_name, request_id, ip, user_agent, success, status_code, duration_ms,
+   before_json, after_json, error_code, error_message, created_by)
 VALUES (NULLIF($1::bigint, 0), $2, $3, $4,
   $5, $6, $7, $8,
-  $9, $10, $11, $12,
-  $13, $14, $15,
-  $16, $17, COALESCE($1::bigint, 0))
+  $9, $10, $11, $12, $13,
+  $14, $15, $16,
+  $17, $18,
+  $19, $20, COALESCE($1::bigint, 0))
 `
 
 type InsertOperationLogParams struct {
-	UserID       uint64 `json:"user_id"`
-	Username     string `json:"username"`
-	Module       string `json:"module"`
-	Action       string `json:"action"`
-	Permission   string `json:"permission"`
-	Method       string `json:"method"`
-	Path         string `json:"path"`
-	TargetType   string `json:"target_type"`
-	TargetID     string `json:"target_id"`
-	RequestID    string `json:"request_id"`
-	Ip           string `json:"ip"`
-	UserAgent    string `json:"user_agent"`
-	Success      int16  `json:"success"`
-	StatusCode   int32  `json:"status_code"`
-	DurationMs   uint64 `json:"duration_ms"`
-	ErrorCode    string `json:"error_code"`
-	ErrorMessage string `json:"error_message"`
+	UserID       uint64                `json:"user_id"`
+	Username     string                `json:"username"`
+	Module       string                `json:"module"`
+	Action       string                `json:"action"`
+	Permission   string                `json:"permission"`
+	Method       string                `json:"method"`
+	Path         string                `json:"path"`
+	TargetType   string                `json:"target_type"`
+	TargetID     string                `json:"target_id"`
+	TargetName   string                `json:"target_name"`
+	RequestID    string                `json:"request_id"`
+	Ip           string                `json:"ip"`
+	UserAgent    string                `json:"user_agent"`
+	Success      int16                 `json:"success"`
+	StatusCode   int32                 `json:"status_code"`
+	DurationMs   uint64                `json:"duration_ms"`
+	BeforeJson   pqtype.NullRawMessage `json:"before_json"`
+	AfterJson    pqtype.NullRawMessage `json:"after_json"`
+	ErrorCode    string                `json:"error_code"`
+	ErrorMessage string                `json:"error_message"`
 }
 
 func (q *Queries) InsertOperationLog(ctx context.Context, arg InsertOperationLogParams) error {
@@ -363,12 +367,15 @@ func (q *Queries) InsertOperationLog(ctx context.Context, arg InsertOperationLog
 		arg.Path,
 		arg.TargetType,
 		arg.TargetID,
+		arg.TargetName,
 		arg.RequestID,
 		arg.Ip,
 		arg.UserAgent,
 		arg.Success,
 		arg.StatusCode,
 		arg.DurationMs,
+		arg.BeforeJson,
+		arg.AfterJson,
 		arg.ErrorCode,
 		arg.ErrorMessage,
 	)
@@ -378,7 +385,7 @@ func (q *Queries) InsertOperationLog(ctx context.Context, arg InsertOperationLog
 const listLoginLogsFiltered = `-- name: ListLoginLogsFiltered :many
 SELECT l.id, l.user_id, l.username, l.login_method, l.success,
   l.failure_reason, l.ip, l.location, l.user_agent, l.is_suspicious, l.created_at,
-  COALESCE(u.display_name, '') AS display_name
+  COALESCE(u.nickname, '') AS nickname
 FROM sys_login_log l
 LEFT JOIN sys_user u ON u.deleted_at IS NULL
   AND (u.id = l.user_id OR (l.user_id IS NULL AND u.username = l.username))
@@ -418,7 +425,7 @@ type ListLoginLogsFilteredRow struct {
 	UserAgent     string        `json:"user_agent"`
 	IsSuspicious  bool          `json:"is_suspicious"`
 	CreatedAt     time.Time     `json:"created_at"`
-	DisplayName   string        `json:"display_name"`
+	Nickname      string        `json:"nickname"`
 }
 
 func (q *Queries) ListLoginLogsFiltered(ctx context.Context, arg ListLoginLogsFilteredParams) ([]ListLoginLogsFilteredRow, error) {
@@ -451,7 +458,7 @@ func (q *Queries) ListLoginLogsFiltered(ctx context.Context, arg ListLoginLogsFi
 			&i.UserAgent,
 			&i.IsSuspicious,
 			&i.CreatedAt,
-			&i.DisplayName,
+			&i.Nickname,
 		); err != nil {
 			return nil, err
 		}
@@ -504,9 +511,9 @@ func (q *Queries) ListLoginTrendLast7Days(ctx context.Context) ([]ListLoginTrend
 }
 
 const listOnlineUsersFiltered = `-- name: ListOnlineUsersFiltered :many
-SELECT id, user_id, username, display_name, device_id, device_name, login_method, ip, user_agent, expires_at, last_used_at, created_at, token_count FROM (
+SELECT id, user_id, username, nickname, device_id, device_name, login_method, ip, user_agent, expires_at, last_used_at, created_at, token_count FROM (
   SELECT DISTINCT ON (rt.user_id)
-    rt.id, rt.user_id, u.username, u.display_name,
+    rt.id, rt.user_id, u.username, u.nickname,
     rt.device_id, rt.device_name, rt.login_method, rt.ip, rt.user_agent, rt.expires_at,
     rt.last_used_at, rt.created_at,
     (SELECT COUNT(*)::bigint FROM sys_refresh_token t
@@ -519,7 +526,7 @@ SELECT id, user_id, username, display_name, device_id, device_name, login_method
     -- non-platform caller only sees tokens issued under their tenant.
     AND ($3::bigint IS NULL OR rt.tenant_id = $3::bigint)
     AND ($4::text IS NULL OR u.username LIKE $4)
-    AND ($5::text IS NULL OR u.display_name LIKE $5)
+    AND ($5::text IS NULL OR u.nickname LIKE $5)
     AND ($6::text IS NULL OR rt.ip LIKE $6)
     AND ($7::boolean IS NOT TRUE)
     AND (
@@ -559,7 +566,7 @@ type ListOnlineUsersFilteredParams struct {
 	Offset              int32          `json:"offset"`
 	TenantID            sql.NullInt64  `json:"tenant_id"`
 	UsernamePattern     sql.NullString `json:"username_pattern"`
-	DisplayNamePattern  sql.NullString `json:"display_name_pattern"`
+	NicknamePattern     sql.NullString `json:"nickname_pattern"`
 	IpPattern           sql.NullString `json:"ip_pattern"`
 	LocationNone        sql.NullBool   `json:"location_none"`
 	LocationAny         sql.NullBool   `json:"location_any"`
@@ -576,7 +583,7 @@ type ListOnlineUsersFilteredRow struct {
 	ID          int64        `json:"id"`
 	UserID      uint64       `json:"user_id"`
 	Username    string       `json:"username"`
-	DisplayName string       `json:"display_name"`
+	Nickname    string       `json:"nickname"`
 	DeviceID    string       `json:"device_id"`
 	DeviceName  string       `json:"device_name"`
 	LoginMethod string       `json:"login_method"`
@@ -595,7 +602,7 @@ func (q *Queries) ListOnlineUsersFiltered(ctx context.Context, arg ListOnlineUse
 		arg.Offset,
 		arg.TenantID,
 		arg.UsernamePattern,
-		arg.DisplayNamePattern,
+		arg.NicknamePattern,
 		arg.IpPattern,
 		arg.LocationNone,
 		arg.LocationAny,
@@ -618,7 +625,7 @@ func (q *Queries) ListOnlineUsersFiltered(ctx context.Context, arg ListOnlineUse
 			&i.ID,
 			&i.UserID,
 			&i.Username,
-			&i.DisplayName,
+			&i.Nickname,
 			&i.DeviceID,
 			&i.DeviceName,
 			&i.LoginMethod,
@@ -757,7 +764,7 @@ func (q *Queries) ListOperationLogsFiltered(ctx context.Context, arg ListOperati
 }
 
 const listSessionsByUser = `-- name: ListSessionsByUser :many
-SELECT rt.id, rt.user_id, u.username, u.display_name,
+SELECT rt.id, rt.user_id, u.username, u.nickname,
   rt.device_id, rt.device_name, rt.login_method, rt.ip, rt.user_agent, rt.expires_at,
   rt.last_used_at, rt.created_at
 FROM sys_refresh_token rt
@@ -785,7 +792,7 @@ type ListSessionsByUserRow struct {
 	ID          int64        `json:"id"`
 	UserID      uint64       `json:"user_id"`
 	Username    string       `json:"username"`
-	DisplayName string       `json:"display_name"`
+	Nickname    string       `json:"nickname"`
 	DeviceID    string       `json:"device_id"`
 	DeviceName  string       `json:"device_name"`
 	LoginMethod string       `json:"login_method"`
@@ -816,7 +823,7 @@ func (q *Queries) ListSessionsByUser(ctx context.Context, arg ListSessionsByUser
 			&i.ID,
 			&i.UserID,
 			&i.Username,
-			&i.DisplayName,
+			&i.Nickname,
 			&i.DeviceID,
 			&i.DeviceName,
 			&i.LoginMethod,

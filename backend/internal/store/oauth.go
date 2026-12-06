@@ -27,7 +27,7 @@ type PublicAuthProvider struct {
 type ExternalProfile struct {
 	ExternalUserID string
 	Username       string
-	DisplayName    string
+	Nickname    string
 	Email          string
 	Mobile         string
 	Avatar         string
@@ -146,15 +146,15 @@ func resolveBindingUser(ctx context.Context, q *sqlcstore.Queries, provider Auth
 	if len(username) > 56 {
 		username = username[:56]
 	}
-	displayName := strings.TrimSpace(profile.DisplayName)
-	if displayName == "" {
-		displayName = strings.TrimSpace(profile.Username)
+	Nickname := strings.TrimSpace(profile.Nickname)
+	if Nickname == "" {
+		Nickname = strings.TrimSpace(profile.Username)
 	}
-	if displayName == "" {
-		displayName = "OAuth User"
+	if Nickname == "" {
+		Nickname = "OAuth User"
 	}
 	userID, err = q.CreateOAuthUser(ctx, sqlcstore.CreateOAuthUserParams{
-		Username: username, PasswordHash: passwordHash, DisplayName: displayName,
+		Username: username, PasswordHash: passwordHash, Nickname: Nickname,
 		Email: profile.Email, Mobile: profile.Mobile,
 	})
 	if err != nil {

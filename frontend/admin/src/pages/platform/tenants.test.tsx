@@ -52,7 +52,7 @@ describe("platform tenants page", () => {
       userInfo: {
         userId: "1",
         username: "admin",
-        displayName: "Admin",
+        nickname: "Admin",
         homePath: "/",
         isSuperAdmin: true,
       },

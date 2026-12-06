@@ -25,7 +25,7 @@ WHERE tenant_id = sqlc.arg(tenant_id) AND status = 1;
 
 -- name: ListTenantMembers :many
 SELECT m.user_id, m.department_id, m.is_tenant_admin,
-       m.status, m.created_at, u.username, u.display_name, u.email, u.mobile
+       m.status, m.created_at, u.username, u.nickname, u.email, u.mobile
 FROM sys_tenant_member m
 INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
 WHERE m.tenant_id = sqlc.arg(tenant_id)
@@ -33,7 +33,7 @@ ORDER BY m.created_at, m.user_id;
 
 -- name: GetTenantMember :one
 SELECT m.user_id, m.department_id, m.is_tenant_admin,
-       m.status, m.created_at, u.username, u.display_name, u.email, u.mobile
+       m.status, m.created_at, u.username, u.nickname, u.email, u.mobile
 FROM sys_tenant_member m
 INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
 WHERE m.tenant_id = sqlc.arg(tenant_id) AND m.user_id = sqlc.arg(user_id);

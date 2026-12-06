@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type Key } from "react";
-import { Button, Drawer, Space, Tag, Tooltip, message, type TableColumnsType } from "antd";
+import { App as AntApp, Button, Drawer, Space, Tag, Tooltip, type TableColumnsType } from "antd";
 import { CircleAlert, KeyRound, LogOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -49,6 +49,7 @@ export function selectableTokenKeys(
 
 export function OnlineUserPage() {
   const { t } = useTranslation();
+  const { message } = AntApp.useApp();
   const currentUserId = Number(useAccessStore((state) => state.userInfo?.userId) ?? 0);
   const [tokenUser, setTokenUser] = useState<ResourceRecord | null>(null);
   const [listVersion, setListVersion] = useState(0);
@@ -97,7 +98,7 @@ export function OnlineUserPage() {
         ]}
         columns={[
           { title: t("system.security.account"), dataIndex: "username" },
-          { title: t("system.security.displayName"), dataIndex: "displayName" },
+          { title: t("system.security.nickname"), dataIndex: "nickname" },
           { title: t("system.security.ipAddress"), dataIndex: "ip" },
           { title: t("system.security.ipLocation"), dataIndex: "location" },
           {
@@ -122,6 +123,11 @@ export function OnlineUserPage() {
             icon: <LogOut size={16} />,
             label: t("system.security.forceLogout"),
             danger: true,
+            confirmTitle: (row) =>
+              t("system.security.forceLogoutConfirm", {
+                name: String(row.username ?? row.nickname ?? ""),
+              }),
+            confirmDescription: t("system.security.forceLogoutConfirmDetail"),
             hidden: (row) =>
               currentUserId > 0 && Number(row.userId) === currentUserId,
             onClick: async (row, reload) => {
@@ -151,6 +157,7 @@ function UserTokenDrawer({
   onChanged: () => void;
 }) {
   const { t } = useTranslation();
+  const { message } = AntApp.useApp();
   const [items, setItems] = useState<ResourceRecord[]>([]);
   const [currentSessionId, setCurrentSessionId] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -419,7 +426,7 @@ export function LoginLogPage() {
       ]}
       columns={[
         { title: t("system.security.account"), dataIndex: "username" },
-        { title: t("system.security.displayName"), dataIndex: "displayName" },
+        { title: t("system.security.nickname"), dataIndex: "nickname" },
         { title: t("system.security.ipAddress"), dataIndex: "ip" },
         { title: t("system.security.ipLocation"), dataIndex: "location" },
         {

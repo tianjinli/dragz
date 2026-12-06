@@ -28,6 +28,15 @@ import { actionColumnWidth, TableActionGroup } from "./TableActionGroup";
 
 export interface RowAction {
   danger?: boolean;
+  /**
+   * Destructive confirm shows *what* is being deleted. Computed per row —
+   * without it the dialog falls back to a generic "确定删除吗？".
+   */
+  confirmName?: (row: ResourceRecord) => string;
+  /** Full confirm title for non-delete destructive actions (e.g. 强制下线). */
+  confirmTitle?: (row: ResourceRecord) => string;
+  /** Confirm description; overrides the generic "delete" description. */
+  confirmDescription?: string;
   hidden?: (row: ResourceRecord) => boolean;
   icon: ReactNode;
   /** Force this action into the 「更多」overflow menu. */
@@ -211,6 +220,8 @@ export function DataTablePage({
                   .filter((action) => !action.hidden?.(row))
                   .map((action) => ({
                     ...action,
+                    confirmName: action.confirmName?.(row),
+                    confirmTitle: action.confirmTitle?.(row),
                     onClick: () => action.onClick(row, load),
                   }))}
               />

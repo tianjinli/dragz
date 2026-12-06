@@ -22,7 +22,7 @@ export interface SignupInput {
   email?: string;
   mobile?: string;
   avatarFileId?: number;
-  displayName?: string;
+  nickname?: string;
 }
 
 export interface SignupResult {
@@ -80,7 +80,7 @@ export interface Invite {
 export interface InviteCandidate {
   id: number;
   username: string;
-  displayName: string;
+  nickname: string;
   email: string;
 }
 
@@ -96,7 +96,7 @@ export interface CreateInviteInput {
 export interface RegisterInviteInput {
   username: string;
   password: string;
-  displayName?: string;
+  nickname?: string;
 }
 
 export interface RegisterInviteResult {
@@ -116,7 +116,7 @@ export interface CreateInviteResult {
 export interface Member {
   userId: number;
   username: string;
-  displayName: string;
+  nickname: string;
   email: string;
   mobile: string;
   departmentId?: number | null;

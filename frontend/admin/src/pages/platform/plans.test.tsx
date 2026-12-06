@@ -27,6 +27,13 @@ const GIB = 1024 ** 3;
 
 const menus = [
   {
+    id: 5,
+    parentId: 0,
+    name: "Workbench",
+    type: "page",
+    code: "dashboard",
+  },
+  {
     id: 1,
     parentId: 0,
     name: "System",
@@ -80,7 +87,7 @@ describe("platform plans page", () => {
       userInfo: {
         userId: "1",
         username: "admin",
-        displayName: "Admin",
+        nickname: "Admin",
         homePath: "/",
         isSuperAdmin: true,
       },
@@ -148,7 +155,9 @@ describe("platform plans page", () => {
         code: "free",
         seats: 100,
         storageBytes: 10 * GIB,
-        menus: [12],
+        // The workbench is locked on, so it rides along even though the plan
+        // row only ever bound menu 12.
+        menus: [12, 5],
         quotas: [{ key: "quota.api_calls", value: "500" }],
       }),
     );
@@ -181,6 +190,30 @@ describe("platform plans page", () => {
     const saved = apiMocks.updatePlan.mock.calls[0][1];
     expect(saved.menus).toEqual(expect.arrayContaining([1, 12, 73]));
     expect(saved.menus).not.toContain(90);
+  });
+
+  it("locks the workbench checked and untogglable", async () => {
+    render(<PlatformPlansPage />);
+    await screen.findByText("Free");
+    fireEvent.click(screen.getByRole("button", { name: /编辑|Edit/i }));
+    await waitFor(() => expect(document.querySelector(".ant-tree")).toBeTruthy());
+
+    const node = screen.getByText("Workbench").closest(".ant-tree-treenode") as HTMLElement;
+    const checkbox = node.querySelector(".ant-tree-checkbox") as HTMLElement;
+    expect(checkbox).toHaveClass("ant-tree-checkbox-checked");
+    expect(checkbox).toHaveClass("ant-tree-checkbox-disabled");
+
+    // Clicking the locked checkbox is a no-op, and selecting everything keeps
+    // the workbench in the saved binding without a removal confirmation.
+    fireEvent.click(checkbox);
+    const selectAll = screen.getByRole("checkbox", { name: /全选|Select all/i });
+    fireEvent.click(selectAll);
+    fireEvent.click(screen.getByRole("button", { name: /保存|Save/i }));
+
+    await waitFor(() => expect(apiMocks.updatePlan).toHaveBeenCalledTimes(1), { timeout: 10000 });
+    const saved = apiMocks.updatePlan.mock.calls[0][1];
+    expect(saved.menus).toContain(5);
+    expect(saved.menus).toContain(12);
   });
 
   it("keeps parent and child checks independent when cascade is off", async () => {

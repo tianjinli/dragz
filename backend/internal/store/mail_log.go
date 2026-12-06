@@ -19,6 +19,7 @@ const (
 const (
 	MailSourceInvite = "invite"
 	MailSourceTest   = "test"
+	MailSourceVerify = "verify"
 )
 
 // MailLog is one row of the outbound mail audit trail.

@@ -238,7 +238,7 @@ async function resolveTargetNames(detail: ResourceRecord) {
     const page = await listUsersApi({ page: 1, pageSize: 200 });
     return (page.items || [])
       .filter((row) => want.has(Number(row.id)))
-      .map((row) => String(row.displayName || row.username || row.id));
+      .map((row) => String(row.nickname || row.username || row.id));
   }
   if (type === "department") {
     const rows = await listDepartmentsApi();

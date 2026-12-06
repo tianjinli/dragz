@@ -8,6 +8,7 @@ const apiMocks = vi.hoisted(() => ({
   getResourceApi: vi.fn(),
   getRoleGrantsApi: vi.fn(),
   listDepartmentsApi: vi.fn(),
+  listDictionaryValuesApi: vi.fn(),
   listMenusApi: vi.fn(),
   listPositionsApi: vi.fn(),
   listResourceApi: vi.fn(),
@@ -21,6 +22,7 @@ const {
   getResourceApi,
   getRoleGrantsApi,
   listDepartmentsApi,
+  listDictionaryValuesApi,
   listMenusApi,
   listPositionsApi,
   listResourceApi,
@@ -29,6 +31,15 @@ const {
   updateResourceApi,
   updateResourceStatusApi,
 } = apiMocks;
+
+const GENDER_DICT = {
+  displayType: 'segmented',
+  items: [
+    { id: 5, label: '男', value: 'male' },
+    { id: 6, label: '女', value: 'female' },
+    { id: 7, label: '保密', value: 'unknown' },
+  ],
+};
 
 const resizeObserverCallbacks: ResizeObserverCallback[] = [];
 class ResizeObserverMock {
@@ -62,6 +73,7 @@ vi.mock('@/api/system', () => ({
   getResourceApi: apiMocks.getResourceApi,
   getRoleGrantsApi: apiMocks.getRoleGrantsApi,
   listDepartmentsApi: apiMocks.listDepartmentsApi,
+  listDictionaryValuesApi: apiMocks.listDictionaryValuesApi,
   listMenusApi: apiMocks.listMenusApi,
   listPositionsApi: apiMocks.listPositionsApi,
   listResourceApi: apiMocks.listResourceApi,
@@ -201,6 +213,7 @@ describe('UserPage query form', () => {
   beforeEach(() => {
     resizeObserverCallbacks.length = 0;
     listDepartmentsApi.mockReset();
+    listDictionaryValuesApi.mockReset().mockResolvedValue(GENDER_DICT);
     listPositionsApi.mockReset();
     listRolesApi.mockReset();
     listResourceApi.mockReset();
@@ -228,7 +241,7 @@ describe('UserPage query form', () => {
 
   it('opens the fullscreen image preview when clicking a list avatar', async () => {
     mockUsersList({
-      items: [{ id: 9, username: 'alice', displayName: 'Alice', avatarFileId: 12, status: 1 }],
+      items: [{ id: 9, username: 'alice', nickname: 'Alice', avatarFileId: 12, status: 1 }],
       total: 1,
     });
     render(<UserPage />);
@@ -239,7 +252,7 @@ describe('UserPage query form', () => {
 
   it('leaves cells with missing list data blank', async () => {
     mockUsersList({
-      items: [{ id: 9, username: 'alice', displayName: null, mobile: '', roleNames: '', positionNames: null, departmentName: '', status: null, createdAt: null }],
+      items: [{ id: 9, username: 'alice', nickname: null, mobile: '', roleNames: '', positionNames: null, departmentName: '', status: null, createdAt: null }],
       total: 1,
     });
     const { container } = render(<UserPage />);
@@ -296,7 +309,7 @@ describe('UserPage query form', () => {
 
     expect(screen.getByPlaceholderText('请输入账号')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('请输入密码')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('请输入姓名')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('请输入昵称')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('请输入手机号')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('请输入邮箱')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('请输入备注')).toBeInTheDocument();
@@ -309,7 +322,7 @@ describe('UserPage query form', () => {
     await openCreateUserDrawer();
     fireEvent.change(screen.getByLabelText('账号', { selector: 'input' }), { target: { value: 'admin1' } });
     fireEvent.change(screen.getByLabelText('密码', { selector: 'input' }), { target: { value: 'StrongPwd1!' } });
-    fireEvent.change(screen.getByLabelText('姓名', { selector: 'input' }), { target: { value: '管理员' } });
+    fireEvent.change(screen.getByLabelText('昵称', { selector: 'input' }), { target: { value: '管理员' } });
     fireEvent.change(screen.getByLabelText('手机号'), { target: { value: '123' } });
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
@@ -320,7 +333,7 @@ describe('UserPage query form', () => {
   });
 
   it('opens the edit drawer with the selected row while user details load', async () => {
-    mockUsersList({ items: [{ id: 9, username: 'alice', displayName: 'Alice', status: 1 }], total: 1 });
+    mockUsersList({ items: [{ id: 9, username: 'alice', nickname: 'Alice', status: 1 }], total: 1 });
     let resolveUserDetail: (detail: Record<string, unknown>) => void = () => undefined;
     getResourceApi.mockImplementation(() => new Promise((resolve) => { resolveUserDetail = resolve; }));
 
@@ -329,20 +342,20 @@ describe('UserPage query form', () => {
     fireEvent.click(await screen.findByRole('button', { name: '修改' }));
 
     expect((await screen.findByLabelText('账号', { selector: 'input' }))).toHaveValue('alice');
-    expect(screen.getByLabelText('姓名')).toHaveValue('Alice');
+    expect(screen.getByLabelText('昵称')).toHaveValue('Alice');
     expect(getResourceApi).toHaveBeenCalledWith('/system/users/9');
-    resolveUserDetail({ id: 9, username: 'alice', displayName: 'Alice', status: 1 });
+    resolveUserDetail({ id: 9, username: 'alice', nickname: 'Alice', status: 1 });
   });
 
   it('does not send role, department or position fields when editing a user', async () => {
-    mockUsersList({ items: [{ id: 9, username: 'alice', displayName: 'Alice', status: 1 }], total: 1 });
-    getResourceApi.mockResolvedValue({ id: 9, username: 'alice', displayName: 'Alice', gender: 0, status: 1, mustChangePassword: true });
+    mockUsersList({ items: [{ id: 9, username: 'alice', nickname: 'Alice', status: 1 }], total: 1 });
+    getResourceApi.mockResolvedValue({ id: 9, username: 'alice', nickname: 'Alice', gender: 0, status: 1, mustChangePassword: true });
 
     render(<UserPage />);
     await waitForUserPageReady();
     fireEvent.click(await screen.findByRole('button', { name: '修改' }));
     await waitFor(() => expect(getResourceApi).toHaveBeenCalledWith('/system/users/9'));
-    await waitFor(() => expect(screen.getByLabelText('姓名')).toHaveValue('Alice'));
+    await waitFor(() => expect(screen.getByLabelText('昵称')).toHaveValue('Alice'));
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
     await waitFor(() =>
@@ -359,7 +372,7 @@ describe('UserPage query form', () => {
   });
 
   it('toggles user status through the dedicated endpoint', async () => {
-    mockUsersList({ items: [{ id: 9, username: 'alice', displayName: 'Alice', status: 1 }], total: 1 });
+    mockUsersList({ items: [{ id: 9, username: 'alice', nickname: 'Alice', status: 1 }], total: 1 });
 
     render(<UserPage />);
 
@@ -375,8 +388,8 @@ describe('UserPage query form', () => {
   it('disables password reset for the built-in super admin only', async () => {
     mockUsersList({
       items: [
-        { id: 1, username: 'admin', displayName: 'Super Admin', status: 1, isSuperAdmin: true },
-        { id: 2, username: 'alice', displayName: 'Alice', status: 1, isSuperAdmin: false },
+        { id: 1, username: 'admin', nickname: 'Super Admin', status: 1, isSuperAdmin: true },
+        { id: 2, username: 'alice', nickname: 'Alice', status: 1, isSuperAdmin: false },
       ],
       total: 2,
     });
@@ -390,13 +403,13 @@ describe('UserPage query form', () => {
   });
 
   it('hides the first-login password-change switch while editing a user', async () => {
-    mockUsersList({ items: [{ id: 9, username: 'alice', displayName: 'Alice', status: 1 }], total: 1 });
-    getResourceApi.mockResolvedValue({ id: 9, username: 'alice', displayName: 'Alice', status: 1, mustChangePassword: true });
+    mockUsersList({ items: [{ id: 9, username: 'alice', nickname: 'Alice', status: 1 }], total: 1 });
+    getResourceApi.mockResolvedValue({ id: 9, username: 'alice', nickname: 'Alice', status: 1, mustChangePassword: true });
 
     render(<UserPage />);
     await waitForUserPageReady();
     fireEvent.click(await screen.findByRole('button', { name: '修改' }));
-    await waitFor(() => expect(screen.getByLabelText('姓名')).toHaveValue('Alice'));
+    await waitFor(() => expect(screen.getByLabelText('昵称')).toHaveValue('Alice'));
 
     expect(screen.queryByText('首次改密')).not.toBeInTheDocument();
   });
@@ -404,26 +417,26 @@ describe('UserPage query form', () => {
   it('does not validate the account when editing a legacy user', async () => {
     // 'legacy user' violates usernamePattern (/^[A-Za-z][A-Za-z0-9_]{3,63}$/).
     // Editing must not re-validate an immutable account, or saving is blocked.
-    mockUsersList({ items: [{ id: 9, username: 'legacy user', displayName: 'Alice', status: 1 }], total: 1 });
-    getResourceApi.mockResolvedValue({ id: 9, username: 'legacy user', displayName: 'Alice', status: 1, mustChangePassword: true });
+    mockUsersList({ items: [{ id: 9, username: 'legacy user', nickname: 'Alice', status: 1 }], total: 1 });
+    getResourceApi.mockResolvedValue({ id: 9, username: 'legacy user', nickname: 'Alice', status: 1, mustChangePassword: true });
 
     render(<UserPage />);
     await waitForUserPageReady();
     fireEvent.click(await screen.findByRole('button', { name: '修改' }));
-    await waitFor(() => expect(screen.getByLabelText('姓名')).toHaveValue('Alice'));
+    await waitFor(() => expect(screen.getByLabelText('昵称')).toHaveValue('Alice'));
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
     await waitFor(() => expect(updateResourceApi).toHaveBeenCalledWith('/system/users', 9, expect.objectContaining({ username: 'legacy user' })));
   });
 
   it('keeps mustChangePassword in the edit payload after hiding the switch', async () => {
-    mockUsersList({ items: [{ id: 9, username: 'alice', displayName: 'Alice', status: 1 }], total: 1 });
-    getResourceApi.mockResolvedValue({ id: 9, username: 'alice', displayName: 'Alice', status: 1, mustChangePassword: true });
+    mockUsersList({ items: [{ id: 9, username: 'alice', nickname: 'Alice', status: 1 }], total: 1 });
+    getResourceApi.mockResolvedValue({ id: 9, username: 'alice', nickname: 'Alice', status: 1, mustChangePassword: true });
 
     render(<UserPage />);
     await waitForUserPageReady();
     fireEvent.click(await screen.findByRole('button', { name: '修改' }));
-    await waitFor(() => expect(screen.getByLabelText('姓名')).toHaveValue('Alice'));
+    await waitFor(() => expect(screen.getByLabelText('昵称')).toHaveValue('Alice'));
     // Wait for loadDetailOnEdit so mapSubmitValues sees editing.mustChangePassword.
     await waitFor(() => expect(getResourceApi).toHaveBeenCalledWith('/system/users/9'));
     await flushPendingUi();
@@ -435,8 +448,8 @@ describe('UserPage query form', () => {
   it('disables deleting a user that still belongs to a tenant', async () => {
     mockUsersList({
       items: [
-        { id: 9, username: 'alice', displayName: 'Alice', status: 1, membershipCount: 1, tenantMember: true },
-        { id: 10, username: 'bob', displayName: 'Bob', status: 1, membershipCount: 0, tenantMember: false },
+        { id: 9, username: 'alice', nickname: 'Alice', status: 1, membershipCount: 1, tenantMember: true },
+        { id: 10, username: 'bob', nickname: 'Bob', status: 1, membershipCount: 0, tenantMember: false },
       ],
       total: 2,
     });
@@ -453,7 +466,7 @@ describe('UserPage query form', () => {
   it('disables tenant-scoped actions for users outside the current tenant', async () => {
     mockUsersList({
       items: [
-        { id: 10, username: 'bob', displayName: 'Bob', status: 1, membershipCount: 0, tenantMember: false },
+        { id: 10, username: 'bob', nickname: 'Bob', status: 1, membershipCount: 0, tenantMember: false },
       ],
       total: 1,
     });

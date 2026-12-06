@@ -56,7 +56,7 @@ type profileResponse struct {
 	ID                 uint64          `json:"id"`
 	UserID             string          `json:"userId"`
 	Username           string          `json:"username"`
-	RealName           string          `json:"realName"`
+	Nickname           string          `json:"nickname"`
 	Email              string          `json:"email"`
 	Mobile             string          `json:"mobile"`
 	Avatar             string          `json:"avatar"`
@@ -71,6 +71,8 @@ type profileResponse struct {
 	TenantID           uint64          `json:"tenantId"`
 	Tenants            []profileTenant `json:"tenants"`
 	Gender             int8            `json:"gender"`
+	Birthday           *string         `json:"birthday"`
+	Bio                string          `json:"bio"`
 	Status             int8            `json:"status"`
 	CreatedAt          time.Time       `json:"createdAt"`
 	UpdatedAt          time.Time       `json:"updatedAt"`
@@ -86,6 +88,15 @@ func nullTimePtr(value sql.NullTime) *time.Time {
 	}
 	stamp := value.Time
 	return &stamp
+}
+
+// nullDatePtr renders an optional calendar date as YYYY-MM-DD, or null.
+func nullDatePtr(value sql.NullTime) *string {
+	if !value.Valid {
+		return nil
+	}
+	day := value.Time.Format("2006-01-02")
+	return &day
 }
 
 type routeNode struct {
@@ -404,12 +415,13 @@ func profileHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		ok(w, r, profileResponse{
 			ID: user.ID, UserID: strconv.FormatUint(user.ID, 10),
-			Username: user.Username, RealName: user.DisplayName, Email: user.Email,
+			Username: user.Username, Nickname: user.Nickname, Email: user.Email,
 			Mobile: user.Mobile, Avatar: avatar, DepartmentName: department.Name,
 			Roles: roleCodes, RoleNames: roleNames, Permissions: permissions, HomePath: "/analytics",
 			IsSuperAdmin: user.IsSuperAdmin, MustChangePassword: user.MustChangePassword, PasswordMinLength: settings.PasswordMinLength,
 			TenantID: tenantID, Tenants: tenants,
-			Gender: user.Gender, Status: user.Status, CreatedAt: user.CreatedAt, UpdatedAt: user.UpdatedAt,
+			Gender: user.Gender, Birthday: nullDatePtr(user.Birthday), Bio: user.Bio,
+			Status: user.Status, CreatedAt: user.CreatedAt, UpdatedAt: user.UpdatedAt,
 			LastLoginAt: nullTimePtr(user.LastLoginAt), PasswordChangedAt: nullTimePtr(user.PasswordChangedAt),
 			PositionNames: positionNames,
 		})
@@ -417,12 +429,12 @@ func profileHandler(ctx *app.Context) http.HandlerFunc {
 }
 
 type updateProfileRequest struct {
-	RealName string `json:"realName"`
-	// Email/Mobile/Gender are optional: a nil value keeps the stored one, so an
-	// avatar-only save cannot wipe the contact details.
-	Email        *string `json:"email"`
-	Mobile       *string `json:"mobile"`
+	Nickname string `json:"nickname"`
+	// Gender/Birthday/Bio/Avatar are optional: a nil value keeps the stored one,
+	// so an avatar-only save cannot wipe the rest of the profile.
 	Gender       *int16  `json:"gender"`
+	Birthday     *string `json:"birthday"`
+	Bio          *string `json:"bio"`
 	AvatarFileID *uint64 `json:"avatarFileId"`
 }
 
@@ -446,9 +458,9 @@ func updateProfileHandler(ctx *app.Context) http.HandlerFunc {
 		if !decode(w, r, &req) {
 			return
 		}
-		req.RealName = strings.TrimSpace(req.RealName)
-		if req.RealName == "" || len(req.RealName) > 128 {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.profile_display_name_invalid")
+		req.Nickname = strings.TrimSpace(req.Nickname)
+		if req.Nickname == "" || len(req.Nickname) > 128 {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.profile_nickname_invalid")
 			return
 		}
 		current, err := ctx.Auth.FindUserByID(r.Context(), userID)
@@ -456,39 +468,44 @@ func updateProfileHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusNotFound, 40401, "errors.user_not_found")
 			return
 		}
-		email, mobile := current.Email, current.Mobile
-		if req.Email != nil {
-			email = strings.TrimSpace(*req.Email)
-			if validation.ValidateEmail(email) != nil {
-				fail(w, r, http.StatusBadRequest, 40001, "errors.email_invalid")
-				return
-			}
-		}
-		if req.Mobile != nil {
-			mobile = strings.TrimSpace(*req.Mobile)
-			if validation.ValidateMobile(mobile) != nil {
-				fail(w, r, http.StatusBadRequest, 40001, "errors.mobile_invalid")
-				return
-			}
-		}
-		var gender sql.NullInt16
+		input := store.SelfProfileInput{Nickname: req.Nickname, AvatarFileID: current.AvatarFileID}
 		if req.Gender != nil {
 			if *req.Gender < 0 || *req.Gender > 2 {
 				fail(w, r, http.StatusBadRequest, 40001, "errors.profile_gender_invalid")
 				return
 			}
-			gender = sql.NullInt16{Int16: *req.Gender, Valid: true}
+			input.Gender = sql.NullInt16{Int16: *req.Gender, Valid: true}
 		}
-		avatarFileID := current.AvatarFileID
+		if req.Birthday != nil {
+			day := strings.TrimSpace(*req.Birthday)
+			if day == "" {
+				input.ClearBirthday = true
+			} else {
+				parsed, parseErr := time.ParseInLocation("2006-01-02", day, time.Local)
+				if parseErr != nil {
+					fail(w, r, http.StatusBadRequest, 40001, "errors.profile_birthday_invalid")
+					return
+				}
+				input.Birthday = sql.NullTime{Time: parsed, Valid: true}
+			}
+		}
+		if req.Bio != nil {
+			bio := strings.TrimSpace(*req.Bio)
+			if len([]rune(bio)) > 500 {
+				fail(w, r, http.StatusBadRequest, 40001, "errors.profile_bio_invalid")
+				return
+			}
+			input.Bio = sql.NullString{String: bio, Valid: true}
+		}
 		if req.AvatarFileID != nil {
-			file, err := ctx.Auth.FileByID(r.Context(), *req.AvatarFileID)
-			if err != nil || file.Status != "ready" || file.AccessType != "public" || !strings.HasPrefix(file.MimeType, "image/") {
+			file, fileErr := ctx.Auth.FileByID(r.Context(), *req.AvatarFileID)
+			if fileErr != nil || file.Status != "ready" || file.AccessType != "public" || !strings.HasPrefix(file.MimeType, "image/") {
 				fail(w, r, http.StatusBadRequest, 40002, "errors.file_not_found")
 				return
 			}
-			avatarFileID = sql.NullInt64{Int64: int64(*req.AvatarFileID), Valid: true}
+			input.AvatarFileID = sql.NullInt64{Int64: int64(*req.AvatarFileID), Valid: true}
 		}
-		if err := ctx.Auth.UpdateSelfProfile(r.Context(), userID, req.RealName, email, mobile, gender, avatarFileID); err != nil {
+		if err := ctx.Auth.UpdateSelfProfile(r.Context(), userID, input); err != nil {
 			fail(w, r, http.StatusNotFound, 40401, "errors.user_not_found")
 			return
 		}

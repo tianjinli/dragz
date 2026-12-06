@@ -50,6 +50,8 @@ vi.mock('@/components/DataTablePage', () => ({
     }) => unknown;
     actions?: Array<{
       label: string;
+      confirmTitle?: (row: { id: number; userId: number; username: string }) => string;
+      confirmDescription?: string;
       hidden?: (row: { id: number; userId: number; username: string }) => boolean;
       onClick: (row: { id: number; userId: number; username: string }, reload: () => Promise<void>) => unknown;
     }>;
@@ -82,6 +84,8 @@ vi.mock('@/components/DataTablePage', () => ({
             <button
               key={action.label}
               type="button"
+              data-confirm-title={action.confirmTitle?.(row)}
+              data-confirm-description={action.confirmDescription}
               onClick={() => void action.onClick(row, apiMocks.reload)}
             >
               {action.label}
@@ -190,7 +194,7 @@ describe('OnlineUserPage', () => {
       userInfo: {
         userId: '1',
         username: 'me',
-        displayName: 'Me',
+        nickname: 'Me',
         homePath: '/',
         isSuperAdmin: false,
         mustChangePassword: false,
@@ -232,6 +236,15 @@ describe('OnlineUserPage', () => {
       ),
     );
 
+    expect(screen.getByRole('button', { name: '强制下线' })).toHaveAttribute(
+      'data-confirm-title',
+      '确定强制下线「admin」吗？',
+    );
+    expect(screen.getByRole('button', { name: '强制下线' })).toHaveAttribute(
+      'data-confirm-description',
+      '该用户的会话将被撤销，需要重新登录。',
+    );
+
     fireEvent.click(screen.getByRole('button', { name: '强制下线' }));
 
     await waitFor(() => expect(apiMocks.revokeUserSessionsApi).toHaveBeenCalledWith(7));
@@ -243,7 +256,7 @@ describe('OnlineUserPage', () => {
       userInfo: {
         userId: '7',
         username: 'admin',
-        displayName: 'Admin',
+        nickname: 'Admin',
         homePath: '/',
         isSuperAdmin: true,
         mustChangePassword: false,

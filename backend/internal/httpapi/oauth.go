@@ -274,7 +274,7 @@ func fetchExternalProfile(ctx context.Context, userInfoURL, accessToken string) 
 	}
 	return store.ExternalProfile{
 		ExternalUserID: externalID, Username: firstString(values, "preferred_username", "login", "username"),
-		DisplayName: firstString(values, "name", "display_name"), Email: email,
+		Nickname: firstString(values, "name", "nickname", "display_name"), Email: email,
 		Mobile: firstString(values, "phone_number", "mobile"), Avatar: firstString(values, "picture", "avatar_url"),
 		RawJSON: raw,
 	}, nil

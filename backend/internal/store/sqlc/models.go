@@ -637,11 +637,13 @@ type SysUser struct {
 	ID                 int64         `json:"id"`
 	Username           string        `json:"username"`
 	PasswordHash       string        `json:"password_hash"`
-	DisplayName        string        `json:"display_name"`
+	Nickname           string        `json:"nickname"`
 	Email              string        `json:"email"`
 	Mobile             string        `json:"mobile"`
 	AvatarFileID       sql.NullInt64 `json:"avatar_file_id"`
 	Gender             int16         `json:"gender"`
+	Birthday           sql.NullTime  `json:"birthday"`
+	Bio                string        `json:"bio"`
 	Status             int16         `json:"status"`
 	IsSuperAdmin       bool          `json:"is_super_admin"`
 	MustChangePassword int16         `json:"must_change_password"`

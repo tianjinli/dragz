@@ -23,7 +23,7 @@ func TenantPurgeAllowed(tenantID uint64) bool {
 type TenantMemberSnapshot struct {
 	UserID        uint64  `json:"userId"`
 	Username      string  `json:"username"`
-	DisplayName   string  `json:"displayName"`
+	Nickname   string  `json:"Nickname"`
 	DepartmentID  *uint64 `json:"departmentId,omitempty"`
 	IsTenantAdmin bool    `json:"isTenantAdmin"`
 	Status        int16   `json:"status"`
@@ -78,7 +78,7 @@ func (r *TenantRepository) ExportTenant(ctx context.Context, tenantID uint64) (T
 		}
 		snap.Tenant = tenant
 		members, err := tx.QueryContext(ctx, `
-SELECT m.user_id, COALESCE(u.username, ''), COALESCE(u.display_name, ''),
+SELECT m.user_id, COALESCE(u.username, ''), COALESCE(u.nickname, ''),
        m.department_id, m.is_tenant_admin, m.status
 FROM sys_tenant_member m
 LEFT JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
@@ -95,7 +95,7 @@ LIMIT $2`, tenantID, tenantExportLimit)
 				item TenantMemberSnapshot
 				dept sql.NullInt64
 			)
-			if err := members.Scan(&item.UserID, &item.Username, &item.DisplayName, &dept, &item.IsTenantAdmin, &item.Status); err != nil {
+			if err := members.Scan(&item.UserID, &item.Username, &item.Nickname, &dept, &item.IsTenantAdmin, &item.Status); err != nil {
 				return err
 			}
 			if dept.Valid && dept.Int64 > 0 {

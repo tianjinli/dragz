@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProfilePage } from './ProfilePage';
 
 const mocks = vi.hoisted(() => ({
-  listDictionaryValuesApi: vi.fn(),
   updateProfileApi: vi.fn(),
   changePasswordApi: vi.fn(),
+  listDictionaryValuesApi: vi.fn(),
   uploadStorageFileApi: vi.fn(),
   loadAccess: vi.fn(),
   logout: vi.fn(),
@@ -81,7 +81,7 @@ describe('ProfilePage', () => {
       mustChangePassword: false,
       passwordChangedAt: '2026-01-03T00:00:00Z',
       passwordMinLength: 8,
-      realName: '张三',
+      nickname: '张三',
       roleNames: ['管理员'],
       status: 1,
       tenantId: 1,
@@ -90,15 +90,15 @@ describe('ProfilePage', () => {
     };
     mocks.updateProfileApi.mockReset().mockResolvedValue(undefined);
     mocks.changePasswordApi.mockReset().mockResolvedValue({ reloginRequired: true, success: true });
-    mocks.uploadStorageFileApi.mockReset().mockResolvedValue({ id: 42 });
     mocks.listDictionaryValuesApi.mockReset().mockResolvedValue({
       displayType: 'segmented',
       items: [
         { id: 5, label: '男', value: 'male' },
         { id: 6, label: '女', value: 'female' },
-        { id: 7, label: '未知', value: 'unknown' },
+        { id: 7, label: '保密', value: 'unknown' },
       ],
     });
+    mocks.uploadStorageFileApi.mockReset().mockResolvedValue({ id: 42 });
     mocks.loadAccess.mockReset().mockResolvedValue(undefined);
     mocks.logout.mockReset().mockResolvedValue(undefined);
     mocks.navigate.mockReset();
@@ -130,9 +130,10 @@ describe('ProfilePage', () => {
   it('switches settings sections with the rail navigation', async () => {
     renderPage();
 
-    fireEvent.click(screen.getByRole('button', { name: '密码设置' }));
-    await waitFor(() => expect(screen.getByText('当前密码')).toBeInTheDocument());
-    expect(screen.getByRole('button', { name: '密码设置' })).toHaveAttribute('aria-current', 'page');
+    fireEvent.click(screen.getByRole('button', { name: '账号安全' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: '账号安全' })).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: '账号安全' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByText('a***e@example.com')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '基本资料' }));
     await waitFor(() =>
@@ -145,14 +146,14 @@ describe('ProfilePage', () => {
     const addSpy = vi.spyOn(window, 'addEventListener');
     const { container } = renderPage();
 
-    fireEvent.change(container.querySelector<HTMLInputElement>('#realName')!, {
+    fireEvent.change(container.querySelector<HTMLInputElement>('#nickname')!, {
       target: { value: '张三改' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '密码设置' }));
+    fireEvent.click(screen.getByRole('button', { name: '账号安全' }));
 
     // Leaving 基本资料 drops the edit silently: no confirm dialog, no unload hook.
-    await waitFor(() => expect(screen.getByText('当前密码')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: '账号安全' })).toBeInTheDocument());
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(addSpy).not.toHaveBeenCalledWith('beforeunload', expect.any(Function));
   });
@@ -170,7 +171,7 @@ describe('ProfilePage', () => {
       expect(mocks.uploadStorageFileApi).toHaveBeenCalledWith(file, { accessType: 'public' }),
     );
     await waitFor(() =>
-      expect(mocks.updateProfileApi).toHaveBeenCalledWith({ realName: '张三', avatarFileId: 42 }),
+      expect(mocks.updateProfileApi).toHaveBeenCalledWith({ nickname: '张三', avatarFileId: 42 }),
     );
     expect(mocks.loadAccess).toHaveBeenCalledTimes(1);
     expect(message.success).toHaveBeenCalled();

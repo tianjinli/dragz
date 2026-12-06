@@ -13,7 +13,7 @@ function user(partial: Partial<AdminUserInfo>): AdminUserInfo {
     mustChangePassword: false,
     passwordMinLength: 8,
     permissions: [],
-    realName: '',
+    nickname: '',
     roleNames: [],
     roles: [],
     tenantId: 0,

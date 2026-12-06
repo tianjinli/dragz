@@ -323,7 +323,7 @@ func (r *AuthRepository) ListFileReferences(ctx context.Context, fileID uint64) 
 	for _, row := range avatars {
 		items = append(items, FileReference{
 			FileID: fileID, BusinessType: "user_avatar",
-			BusinessID: strconv.FormatInt(row.UserID, 10), BusinessName: row.DisplayName, FieldName: "avatar",
+			BusinessID: strconv.FormatInt(row.UserID, 10), BusinessName: row.Nickname, FieldName: "avatar",
 		})
 	}
 	return items, nil

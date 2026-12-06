@@ -295,7 +295,7 @@ export const listSessionsApi = (
   params?: ListQuery & {
     userId?: number;
     username?: string;
-    displayName?: string;
+    nickname?: string;
     ip?: string;
     location?: string;
     loginFrom?: string;
@@ -368,7 +368,7 @@ export interface DashboardAccess {
 export interface DashboardLoginRecord {
   id: number;
   username: string;
-  displayName: string;
+  nickname: string;
   ip: string;
   createdAt: string;
 }
@@ -416,7 +416,7 @@ export const listJobLogsApi = (id: number, params?: ListQuery) =>
 
 export interface UserInput {
   departmentId?: number;
-  displayName: string;
+  nickname: string;
   email?: string;
   gender: number;
   mobile?: string;

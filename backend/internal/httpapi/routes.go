@@ -37,6 +37,9 @@ func Routes() []plugin.Route {
 		// ---- auth / profile (login only) ----
 		{Method: http.MethodGet, Path: "/api/auth/profile", Handler: profileHandler},
 		{Method: http.MethodPut, Path: "/api/auth/profile", Handler: updateProfileHandler},
+		{Method: http.MethodPost, Path: "/api/auth/contact/send-code", Handler: sendContactCodeHandler},
+		{Method: http.MethodPut, Path: "/api/auth/email", Handler: updateEmailHandler},
+		{Method: http.MethodPut, Path: "/api/auth/mobile", Handler: updateMobileHandler},
 		{Method: http.MethodPost, Path: "/api/auth/change-password", Handler: changePasswordHandler},
 		{Method: http.MethodPost, Path: "/api/auth/verify-password", Handler: verifyPasswordHandler},
 		{Method: http.MethodGet, Path: "/api/auth/codes", Handler: permissionCodesHandler},

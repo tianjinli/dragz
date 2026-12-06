@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Card, Input, Select, Space, Tag, Tooltip } from 'antd';
 import { CircleHelp, RotateCcw, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -6,6 +6,7 @@ import { listMailLogsApi, type MailLog } from '@/api/system';
 import { ListPagePanel } from '@/components/ListPagePanel';
 import { Page } from '@/components/Page';
 import { TablePanel } from '@/components/TablePanel';
+import { dictionaryLabelMap, useDictionaryValues } from '@/hooks/useDictionary';
 import { formatDateTime } from '@/utils/format-time';
 import { normalizeListColumns } from '@/utils/table-columns';
 
@@ -40,6 +41,8 @@ export function MailLogPage() {
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState<MailLogFilters>(EMPTY_FILTERS);
   const [query, setQuery] = useState<MailLogQuery>({ ...EMPTY_FILTERS, page: 1, pageSize: 20 });
+  const { items: sourceDict } = useDictionaryValues('mail_source');
+  const sourceLabels = useMemo(() => dictionaryLabelMap(sourceDict), [sourceDict]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -158,8 +161,9 @@ export function MailLogPage() {
                 dataIndex: 'source',
                 width: 120,
                 render: (value: string) => {
-                  const key = value === 'test' ? 'test' : value === 'invite' ? 'invite' : '';
-                  return key ? <Tag>{t(`system.mailLog.sources.${key}`)}</Tag> : (value || null);
+                  if (!value) return null;
+                  const label = sourceLabels[value] ?? t(`system.mailLog.sources.${value}`, { defaultValue: value });
+                  return <Tag>{label}</Tag>;
                 },
               },
               {

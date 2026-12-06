@@ -6,10 +6,12 @@ import i18n from '@/i18n';
 
 const apiMocks = vi.hoisted(() => ({
   listMailLogsApi: vi.fn(),
+  listDictionaryValuesApi: vi.fn(),
 }));
 
 vi.mock('@/api/system', () => ({
   listMailLogsApi: apiMocks.listMailLogsApi,
+  listDictionaryValuesApi: apiMocks.listDictionaryValuesApi,
 }));
 
 vi.mock('@/components/Page', () => ({
@@ -76,6 +78,14 @@ describe('MailLogPage', () => {
   beforeEach(() => {
     void i18n.changeLanguage('zh-CN');
     apiMocks.listMailLogsApi.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 });
+    apiMocks.listDictionaryValuesApi.mockResolvedValue({
+      displayType: 'dropdown',
+      items: [
+        { id: 1, label: '邀请邮件', value: 'invite' },
+        { id: 2, label: '测试邮件', value: 'test' },
+        { id: 3, label: '验证码邮件', value: 'verify' },
+      ],
+    });
   });
 
   afterEach(() => {
@@ -133,6 +143,30 @@ describe('MailLogPage', () => {
     expect(hint).toBeInTheDocument();
     fireEvent.mouseEnter(hint!);
     expect(await screen.findByRole('tooltip')).toHaveTextContent('dial tcp 465: connection refused');
+  });
+
+  it('renders source labels from the mail_source dictionary, not the i18n keys', async () => {
+    apiMocks.listDictionaryValuesApi.mockResolvedValue({
+      displayType: 'dropdown',
+      items: [
+        { id: 1, label: '字典-邀请', value: 'invite' },
+        { id: 2, label: '字典-测试', value: 'test' },
+      ],
+    });
+    apiMocks.listMailLogsApi.mockResolvedValue({
+      items: [{ id: 1, tenantId: 0, source: 'invite', recipient: 'a@b.com', subject: 's', content: 'c', status: 'sent', error: '', createdAt: '2026-12-05T01:20:00Z' }],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    });
+
+    render(<MailLogPage />);
+
+    expect(await screen.findByText('字典-邀请')).toBeInTheDocument();
+    expect(screen.queryByText('邀请邮件')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(apiMocks.listDictionaryValuesApi).toHaveBeenCalledWith('mail_source'),
+    );
   });
 
   it('sends keyword and status to the API and resets both', async () => {
