@@ -73,6 +73,17 @@ func NewPluginRepository(db *DB) *PluginRepository {
 // bootstrapStatements must stay idempotent: they run on every startup, against
 // a brand-new database and against one created months ago.
 var bootstrapStatements = []string{
+	// Migration 084: rename the scheduled-job attempt log. Placed first because
+	// every statement below already addresses the new name, so an existing
+	// database must be renamed before they run.
+	`DO $$
+BEGIN
+  IF to_regclass('sys_job_log') IS NOT NULL
+     AND to_regclass('sys_scheduled_job_log') IS NULL THEN
+    ALTER TABLE sys_job_log RENAME TO sys_scheduled_job_log;
+  END IF;
+END $$`,
+
 	// Migrations 043/044: drop the source hash and name the record by `code`.
 	// Placed first because the cleanup/seed statements below already address
 	// the final column; an older database would otherwise fail on `code`.
@@ -101,6 +112,8 @@ BEGIN
     WHERE table_schema = current_schema()
       AND table_name = 'sys_translation'
       AND column_name = 'code'
+      AND (data_type <> 'character varying'
+           OR character_maximum_length IS DISTINCT FROM 255)
   ) THEN
     ALTER TABLE sys_translation ALTER COLUMN code TYPE VARCHAR(255);
   END IF;
@@ -438,7 +451,7 @@ BEGIN
       AND table_name = 'sys_scheduled_job'
       AND column_name = 'tenant_id'
   ) THEN
-    ALTER TABLE sys_job_log DROP CONSTRAINT IF EXISTS fk_job_log_job_tenant;
+    ALTER TABLE sys_scheduled_job_log DROP CONSTRAINT IF EXISTS fk_job_log_job_tenant;
     ALTER TABLE sys_scheduled_job DROP CONSTRAINT IF EXISTS uk_scheduled_job_code;
     ALTER TABLE sys_scheduled_job DROP CONSTRAINT IF EXISTS uk_scheduled_job_tenant_id;
     DROP INDEX IF EXISTS uk_scheduled_job_code;
@@ -453,7 +466,7 @@ BEGIN
         ) AS keep_id
       FROM sys_scheduled_job
     )
-    UPDATE sys_job_log jl
+    UPDATE sys_scheduled_job_log jl
        SET job_id = k.keep_id,
            tenant_id = j.tenant_id
       FROM keep k
@@ -474,23 +487,23 @@ BEGIN
        AND j.id <> k.keep_id;
 
     DROP TRIGGER IF EXISTS trg_fill_tenant_id ON sys_scheduled_job;
-    DROP TRIGGER IF EXISTS trg_fill_tenant_id ON sys_job_log;
+    DROP TRIGGER IF EXISTS trg_fill_tenant_id ON sys_scheduled_job_log;
     DROP POLICY IF EXISTS tenant_isolation ON sys_scheduled_job;
-    DROP POLICY IF EXISTS tenant_isolation ON sys_job_log;
+    DROP POLICY IF EXISTS tenant_isolation ON sys_scheduled_job_log;
     ALTER TABLE sys_scheduled_job NO FORCE ROW LEVEL SECURITY;
     ALTER TABLE sys_scheduled_job DISABLE ROW LEVEL SECURITY;
-    ALTER TABLE sys_job_log NO FORCE ROW LEVEL SECURITY;
-    ALTER TABLE sys_job_log DISABLE ROW LEVEL SECURITY;
+    ALTER TABLE sys_scheduled_job_log NO FORCE ROW LEVEL SECURITY;
+    ALTER TABLE sys_scheduled_job_log DISABLE ROW LEVEL SECURITY;
 
     ALTER TABLE sys_scheduled_job DROP COLUMN tenant_id;
-    ALTER TABLE sys_job_log DROP COLUMN tenant_id;
+    ALTER TABLE sys_scheduled_job_log DROP COLUMN tenant_id;
 
     CREATE UNIQUE INDEX uk_scheduled_job_code
       ON sys_scheduled_job (code) WHERE deleted_at IS NULL;
     CREATE INDEX IF NOT EXISTS idx_job_log_job
-      ON sys_job_log (job_id, started_at);
-    ALTER TABLE sys_job_log DROP CONSTRAINT IF EXISTS fk_job_log_job;
-    ALTER TABLE sys_job_log ADD CONSTRAINT fk_job_log_job
+      ON sys_scheduled_job_log (job_id, started_at);
+    ALTER TABLE sys_scheduled_job_log DROP CONSTRAINT IF EXISTS fk_job_log_job;
+    ALTER TABLE sys_scheduled_job_log ADD CONSTRAINT fk_job_log_job
       FOREIGN KEY (job_id) REFERENCES sys_scheduled_job (id) ON DELETE CASCADE;
   END IF;
 END $$`,
@@ -721,16 +734,16 @@ WHERE NOT EXISTS (
   SELECT 1 FROM sys_scheduled_job
   WHERE handler = 'tenant.purge_due' AND deleted_at IS NULL
 )`,
-	// Daily: job attempt logs older than 30 days. sys_job_log has one row per
+	// Daily: job attempt logs older than 30 days. sys_scheduled_job_log has one row per
 	// attempt and no other retention path, so without this job it grows forever.
 	`INSERT INTO sys_scheduled_job
   (name, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at)
 SELECT
-  '清理任务执行日志', 'maintenance.cleanup_job_logs',
+  '清理任务执行日志', 'cleanup.job_logs',
   '40 3 * * *', '{"retentionDays": 30}'::jsonb, 120, 1, 1, NOW() + INTERVAL '1 day'
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_scheduled_job
-  WHERE handler = 'maintenance.cleanup_job_logs' AND deleted_at IS NULL
+  WHERE handler = 'cleanup.job_logs' AND deleted_at IS NULL
 )`,
 	// The translation page reads every preset text through these two views.
 	// They live in migrations/001_system_init.sql, which the Postgres image only
@@ -741,9 +754,9 @@ WHERE NOT EXISTS (
 	//
 	// Keep these definitions identical to schema/tables.sql: sqlc type-checks the
 	// queries against that file, so a drift here only shows up at runtime.
-	// Translation management only offers menu permissions and built-in
-	// dictionary items (not dict types, roles, jobs, …). Runtime lookups of
-	// other namespaces still read sys_translation by code.
+	// Translation management offers menu permissions, built-in dictionary
+	// items and operation labels (not dict types, roles, jobs, …). Runtime
+	// lookups of other namespaces still read sys_translation by code.
 	//
 	// Older databases created this view with entity_key as its first column;
 	// CREATE OR REPLACE VIEW cannot rename a column, so drop it first when the
@@ -772,7 +785,10 @@ END $$`,
   UNION ALL
   SELECT 'dict.' || dt.code || '.' || di.value, di.label, di.updated_at
     FROM sys_dict_item di JOIN sys_dict_type dt ON dt.id = di.dict_type_id
-    WHERE di.deleted_at IS NULL AND dt.deleted_at IS NULL AND dt.is_system = TRUE`,
+    WHERE di.deleted_at IS NULL AND dt.deleted_at IS NULL AND dt.is_system = TRUE
+  UNION ALL
+  SELECT code, value::varchar(128), updated_at FROM sys_translation
+    WHERE lang = 'zh' AND code LIKE 'operation.%'`,
 	// 047 added security_invoker only so the platform identity could read the
 	// RLS-protected dictionary tables. Both joined tables are global now, and
 	// CREATE OR REPLACE VIEW keeps the old reloption, so reset it explicitly.
@@ -1169,7 +1185,7 @@ $$`,
 	// Running rows are the only ones the stale-run reaper touches, and there
 	// are only a handful of them at any moment, so this partial index stays
 	// nearly empty while keeping the full-tick sweep off the main log index.
-	`CREATE INDEX IF NOT EXISTS idx_job_log_unfinished ON sys_job_log (started_at) WHERE finished_at IS NULL`,
+	`CREATE INDEX IF NOT EXISTS idx_job_log_unfinished ON sys_scheduled_job_log (started_at) WHERE finished_at IS NULL`,
 	`INSERT INTO sys_tenant_subscription (tenant_id, plan_id, status)
 SELECT t.id, p.id, 'active'
 FROM sys_tenant t
@@ -1678,7 +1694,8 @@ FROM (VALUES
   ('menu.system_member', 'Members'),
   ('menu.system_invite', 'Invite Records'),
   ('menu.system_mail_log', 'Mail Logs'),
-  ('menu.system_tenant_config', 'Tenant Settings')
+  ('menu.system_tenant_config', 'Tenant Settings'),
+  ('menu.system_job_log', 'Execution Logs')
 ) AS v(code, value)
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_translation t
@@ -1708,7 +1725,7 @@ WHERE NOT EXISTS (SELECT 1 FROM sys_department d WHERE d.id = rd.department_id A
 WHERE NOT EXISTS (SELECT 1 FROM sys_file f WHERE f.id = fr.file_id AND f.tenant_id = fr.tenant_id)`,
 	`DELETE FROM sys_notice_read nr
 WHERE NOT EXISTS (SELECT 1 FROM sys_notice n WHERE n.id = nr.notice_id AND n.tenant_id = nr.tenant_id)`,
-	`DELETE FROM sys_job_log jl
+	`DELETE FROM sys_scheduled_job_log jl
 WHERE NOT EXISTS (SELECT 1 FROM sys_scheduled_job j WHERE j.id = jl.job_id)`,
 	`DO $$
 BEGIN
@@ -1742,8 +1759,8 @@ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
 	`DO $$
 BEGIN
-  ALTER TABLE sys_job_log DROP CONSTRAINT IF EXISTS fk_job_log_job_tenant;
-  ALTER TABLE sys_job_log ADD CONSTRAINT fk_job_log_job
+  ALTER TABLE sys_scheduled_job_log DROP CONSTRAINT IF EXISTS fk_job_log_job_tenant;
+  ALTER TABLE sys_scheduled_job_log ADD CONSTRAINT fk_job_log_job
     FOREIGN KEY (job_id) REFERENCES sys_scheduled_job (id) ON DELETE CASCADE;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
 	// Contact addresses are login/invite identities: a duplicate would make
@@ -1788,7 +1805,7 @@ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
 	`DO $$
 BEGIN
-  ALTER TABLE sys_job_log ADD CONSTRAINT ck_sys_job_log_success
+  ALTER TABLE sys_scheduled_job_log ADD CONSTRAINT ck_sys_scheduled_job_log_success
     CHECK (success IS NULL OR success IN (0,1));
 EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
 	`DO $$
@@ -1820,7 +1837,7 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
 	`CREATE INDEX IF NOT EXISTS idx_notice_tenant_status ON sys_notice (tenant_id, status, publish_at)`,
 	`CREATE INDEX IF NOT EXISTS idx_file_tenant_created ON sys_file (tenant_id, created_at DESC)`,
 	`DROP INDEX IF EXISTS idx_job_log_tenant_job`,
-	`CREATE INDEX IF NOT EXISTS idx_job_log_job ON sys_job_log (job_id, started_at)`,
+	`CREATE INDEX IF NOT EXISTS idx_job_log_job ON sys_scheduled_job_log (job_id, started_at)`,
 	`CREATE INDEX IF NOT EXISTS idx_file_reference_tenant_business ON sys_file_reference (tenant_id, business_type, business_id)`,
 	`DROP INDEX IF EXISTS idx_notification_user_created`,
 	`DROP INDEX IF EXISTS idx_file_reference_business`,

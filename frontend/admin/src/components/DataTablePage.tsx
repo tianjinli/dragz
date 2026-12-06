@@ -81,6 +81,7 @@ export function DataTablePage({
   loadData,
   paged = true,
   title,
+  listTitle,
   extra,
   searchFilters = [],
   hideKeyword = false,
@@ -98,6 +99,11 @@ export function DataTablePage({
   ) => Promise<ResourceRecord[] | { items: ResourceRecord[]; total?: number }>;
   paged?: boolean;
   title: string;
+  /**
+   * Replaces the default "{{title}} list" card header, for lists whose heading
+   * is not just the page title (e.g. 「job · handler」 execution logs).
+   */
+  listTitle?: string;
   searchFilters?: DataTableSearchFilter[];
   /** Hide the generic keyword box when the page uses named search fields. */
   hideKeyword?: boolean;
@@ -312,7 +318,7 @@ export function DataTablePage({
     <Page title={title}>
       <Card className="table-card fit-list">
         <ListPagePanel
-          title={t("common.listTitle", { title })}
+          title={listTitle ?? t("common.listTitle", { title })}
           toolbar={{
             search: (
               <Space wrap>

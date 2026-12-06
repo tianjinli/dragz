@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useState, type Key } from "react";
-import { App as AntApp, Button, Drawer, Space, Tag, Tooltip, type TableColumnsType } from "antd";
-import { CircleAlert, KeyRound, LogOut } from "lucide-react";
+import { App as AntApp, Button, Descriptions, Drawer, Space, Tag, Tooltip, theme, type TableColumnsType } from "antd";
+import { CircleAlert, Eye, KeyRound, LogOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   listLoginLogsApi,
+  listOperationLogOptionsApi,
   listOperationLogsApi,
   listSessionsApi,
   revokeSessionsBatchApi,
   revokeUserSessionsApi,
+  type OperationLogOption,
   type ResourceRecord,
 } from "@/api/system";
 import {
@@ -319,49 +321,50 @@ function UserTokenDrawer({
 const operationLogColumns = (): TableColumnsType<ResourceRecord> =>
   ([
     {
-      title: i18n.t("system.security.account"), dataIndex: "username",
-      width: 120,
-    },
-    {
-      title: i18n.t("system.security.ipAddress"), dataIndex: "ip",
-      width: 120,
-      ellipsis: false,
-    },
-    {
-      title: i18n.t("system.security.ipLocation"), dataIndex: "location",
-      width: 120,
-      ellipsis: false,
-    },
-    {
-      title: i18n.t("system.security.operationContent"),
-      key: "operationContent",
-      render: (_: unknown, row: ResourceRecord) =>
-        String(row.operationContent ?? ""),
-      width: 180,
-    },
-    {
-      title: i18n.t("system.security.method"), dataIndex: "method",
-      width: 90,
-      ellipsis: false,
-    },
-    {
-      title: i18n.t("system.security.path"), dataIndex: "path",
-    },
-    {
-      title: i18n.t("system.security.statusCode"),
-      dataIndex: "statusCode",
-      width: 120,
-    },
-    {
-      title: i18n.t("system.security.durationMs"),
-      dataIndex: "durationMs",
-      width: 120,
-      ellipsis: false,
-    },
-    {
       title: i18n.t("system.security.operationTime"),
       dataIndex: "createdAt",
       width: 180,
+      render: (value: unknown) =>
+        value ? formatDateTime(value as string | number | Date) : "—",
+    },
+    {
+      title: i18n.t("system.security.account"),
+      dataIndex: "username",
+      width: 120,
+    },
+    {
+      title: i18n.t("system.security.module"),
+      dataIndex: "moduleLabel",
+      width: 160,
+    },
+    {
+      title: i18n.t("system.security.operationAction"),
+      dataIndex: "actionLabel",
+      width: 120,
+    },
+    {
+      title: i18n.t("system.security.targetObject"),
+      key: "target",
+      width: 200,
+      render: (_: unknown, row: ResourceRecord) => {
+        const name = String(row.targetName ?? "");
+        if (name) return name;
+        const type = String(row.targetType ?? "");
+        const id = String(row.targetId ?? "");
+        if (!type) return "—";
+        return id && id !== "0" ? `${type}#${id}` : type;
+      },
+    },
+    {
+      title: i18n.t("system.security.result"),
+      key: "result",
+      width: 120,
+      render: (_: unknown, row: ResourceRecord) =>
+        row.success ? (
+          <Tag color="success">{i18n.t("common.success")}</Tag>
+        ) : (
+          <Tag color="error">{i18n.t("common.failed")}</Tag>
+        ),
     },
   ] as TableColumnsType<ResourceRecord>).map((column) => ({
     ...column,
@@ -464,8 +467,138 @@ export function LoginLogPage() {
     />
   );
 }
+function jsonBlockStyle(token: ReturnType<typeof theme.useToken>["token"]) {
+  return {
+    margin: 0,
+    padding: token.paddingSM,
+    borderRadius: token.borderRadius,
+    background: token.colorFillQuaternary,
+    color: token.colorText,
+    fontSize: token.fontSizeSM,
+    lineHeight: token.lineHeightSM,
+    maxHeight: 240,
+    overflow: "auto",
+    whiteSpace: "pre-wrap" as const,
+    wordBreak: "break-word" as const,
+  };
+}
+
+function OperationLogDetailDrawer({
+  row,
+  open,
+  onClose,
+}: {
+  row: ResourceRecord | null;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const { token } = theme.useToken();
+  const pretty = (value: unknown) => {
+    if (value == null) return "—";
+    if (typeof value === "object" && Object.keys(value as object).length === 0) {
+      return "—";
+    }
+    return JSON.stringify(value, null, 2);
+  };
+  return (
+    <Drawer
+      open={open}
+      onClose={onClose}
+      width={720}
+      title={t("system.security.operationDetail")}
+    >
+      {row ? (
+        <Space direction="vertical" size={16} style={{ width: "100%" }}>
+          <Descriptions column={1} bordered size="small">
+            <Descriptions.Item label={t("system.security.operationTime")}>
+              {row.createdAt
+                ? formatDateTime(row.createdAt as string | number | Date)
+                : "—"}
+            </Descriptions.Item>
+            <Descriptions.Item label={t("system.security.account")}>
+              {String(row.username ?? "")}
+            </Descriptions.Item>
+            <Descriptions.Item label={t("system.security.module")}>
+              {String(row.moduleLabel ?? row.module ?? "")}
+            </Descriptions.Item>
+            <Descriptions.Item label={t("system.security.operationAction")}>
+              {String(row.actionLabel ?? row.action ?? "")}
+            </Descriptions.Item>
+            <Descriptions.Item label={t("system.security.targetObject")}>
+              {String(row.targetName ?? "") ||
+                [row.targetType, row.targetId].filter(Boolean).join("#") ||
+                "—"}
+            </Descriptions.Item>
+            <Descriptions.Item label={t("system.security.result")}>
+              {row.success ? t("common.success") : t("common.failed")}
+              {row.statusCode ? ` (${String(row.statusCode)})` : ""}
+            </Descriptions.Item>
+            <Descriptions.Item label={t("system.security.method")}>
+              {String(row.method ?? "")}
+            </Descriptions.Item>
+            <Descriptions.Item label={t("system.security.path")}>
+              {String(row.path ?? "")}
+            </Descriptions.Item>
+            <Descriptions.Item label={t("system.security.ipAddress")}>
+              {String(row.ip ?? "")}
+              {row.location ? ` · ${String(row.location)}` : ""}
+            </Descriptions.Item>
+            <Descriptions.Item label={t("system.security.durationMs")}>
+              {String(row.durationMs ?? "")}
+            </Descriptions.Item>
+            <Descriptions.Item label={t("system.security.permissionCode")}>
+              {String(row.permission ?? "") || "—"}
+            </Descriptions.Item>
+            <Descriptions.Item label={t("system.security.requestId")}>
+              {String(row.requestId ?? "") || "—"}
+            </Descriptions.Item>
+            {row.errorCode || row.errorMessage ? (
+              <Descriptions.Item label={t("system.security.errorInfo")}>
+                {[row.errorCode, row.errorMessage].filter(Boolean).join(" · ")}
+              </Descriptions.Item>
+            ) : null}
+          </Descriptions>
+          <div>
+            <div style={{ marginBottom: token.marginXS, fontWeight: 500 }}>
+              {t("system.security.beforeValue")}
+            </div>
+            <pre style={jsonBlockStyle(token)}>{pretty(row.before)}</pre>
+          </div>
+          <div>
+            <div style={{ marginBottom: token.marginXS, fontWeight: 500 }}>
+              {t("system.security.afterValue")}
+            </div>
+            <pre style={jsonBlockStyle(token)}>{pretty(row.after)}</pre>
+          </div>
+        </Space>
+      ) : null}
+    </Drawer>
+  );
+}
+
 export function OperationLogPage() {
   const { t } = useTranslation();
+  const [options, setOptions] = useState<{
+    modules: OperationLogOption[];
+    actions: OperationLogOption[];
+  }>({ modules: [], actions: [] });
+  const [detail, setDetail] = useState<ResourceRecord | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    listOperationLogOptionsApi()
+      .then((result) => {
+        if (alive) setOptions(result);
+      })
+      .catch(() => {
+        // The filter dropdowns degrade to empty; the list still loads.
+      });
+    return () => {
+      alive = false;
+    };
+  }, [i18n.language]);
+
   const load = useCallback(
     (q: DataTableQuery) => {
       const filters = q.filters ?? {};
@@ -474,7 +607,10 @@ export function OperationLogPage() {
         pageSize: q.pageSize,
         username: String(filters.username ?? ""),
         ip: String(filters.ip ?? ""),
-        operation: String(filters.operation ?? ""),
+        module: String(filters.module ?? ""),
+        action: String(filters.action ?? ""),
+        success:
+          typeof filters.success === "boolean" ? filters.success : undefined,
         createdFrom: String(filters.createdFrom ?? ""),
         createdTo: String(filters.createdTo ?? ""),
       });
@@ -482,35 +618,69 @@ export function OperationLogPage() {
     [],
   );
   return (
-    <DataTablePage
-      title={t("system.security.operationLog")}
-      hideKeyword
-      loadData={load}
-      searchFilters={[
-        {
-          key: "username",
-          label: t("system.security.account"),
-          width: 140,
-        },
-        {
-          key: "ip",
-          label: t("system.security.ipAddress"),
-          width: 150,
-        },
-        {
-          key: "operation",
-          label: t("system.security.operationContent"),
-          width: 160,
-        },
-        {
-          key: "createdAt",
-          label: t("system.security.operationTimeRange"),
-          type: "dateRange",
-          rangeKeys: ["createdFrom", "createdTo"],
-          width: 280,
-        },
-      ]}
-      columns={operationLogColumns()}
-    />
+    <>
+      <DataTablePage
+        title={t("system.security.operationLog")}
+        hideKeyword
+        loadData={load}
+        searchFilters={[
+          {
+            key: "module",
+            label: t("system.security.module"),
+            type: "select",
+            options: options.modules.map((option) => ({
+              label: option.label,
+              value: option.value,
+            })),
+            width: 160,
+          },
+          {
+            key: "action",
+            label: t("system.security.operationAction"),
+            type: "select",
+            options: options.actions.map((option) => ({
+              label: option.label,
+              value: option.value,
+            })),
+            width: 140,
+          },
+          {
+            key: "username",
+            label: t("system.security.account"),
+            width: 140,
+          },
+          {
+            key: "success",
+            label: t("system.security.result"),
+            type: "select",
+            options: [
+              { label: t("common.success"), value: true },
+              { label: t("common.failed"), value: false },
+            ],
+            width: 120,
+          },
+          {
+            key: "createdAt",
+            label: t("system.security.operationTimeRange"),
+            type: "dateRange",
+            rangeKeys: ["createdFrom", "createdTo"],
+            width: 280,
+          },
+        ]}
+        columns={operationLogColumns()}
+        actions={[
+          {
+            icon: <Eye size={16} />,
+            label: t("system.security.operationDetail"),
+            onClick: (row) => setDetail(row),
+          },
+        ]}
+      />
+      <OperationLogDetailDrawer
+        row={detail}
+        open={detail !== null}
+        onClose={() => setDetail(null)}
+      />
+    </>
   );
 }

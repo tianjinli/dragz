@@ -60,6 +60,19 @@ func TestNamePrefersRouteOverride(t *testing.T) {
 	}
 }
 
+// An overridden Chinese label cannot derive an English one; without
+// MenuNameEn the sync stores nothing rather than filing Chinese as English.
+func TestNameEnFallsBackToChineseOverride(t *testing.T) {
+	route := menuperm.Route{MenuName: "连通性检查"}
+	if got := menuperm.NameEn(route, "example:ping"); got != "连通性检查" {
+		t.Fatalf("got %q", got)
+	}
+	route.MenuNameEn = "Connectivity Check"
+	if got := menuperm.NameEn(route, "example:ping"); got != "Connectivity Check" {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestNameEn(t *testing.T) {
 	cases := map[string]string{
 		"system:user:create":          "Create User",

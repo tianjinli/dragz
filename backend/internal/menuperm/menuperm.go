@@ -24,8 +24,13 @@ type Route struct {
 	MenuCode string
 	// MenuName overrides the generated label. Empty = derive it.
 	MenuName string
-	Method   string
-	Path     string
+	// MenuNameEn overrides the generated English label. Empty falls back to
+	// MenuName (a Chinese-only override) and then to the derived English name.
+	// A route that overrides its Chinese label has no way to derive the
+	// English one, so without this field its button would ship untranslated.
+	MenuNameEn string
+	Method     string
+	Path       string
 	// Builtin decides how an unresolvable parent is handled: a core route
 	// without a page is a bug, a plugin route may simply be awaiting its
 	// migration.
@@ -150,14 +155,25 @@ func ParentCandidates(code string) []string {
 // MenuName always wins; when the segments are not understood the raw code is
 // returned so the UI never shows an empty row.
 func Name(route Route, code string) string {
-	return nameFrom(route, code, actionTemplates, nounLabels)
+	if route.MenuName != "" {
+		return route.MenuName
+	}
+	return nameFrom(code, actionTemplates, nounLabels)
 }
 
-// NameEn is the English twin of Name. For routes with a MenuName override the
-// override is returned as-is — overriding plugins seed their own translation
-// row if they ship one.
+// NameEn is the English twin of Name. MenuNameEn wins; a route that overrides
+// only MenuName keeps that text, because deriving an English name from an
+// unknown segment set is not possible — the sync then skips seeding a
+// translation for it (see store.SyncPermissionMenus) instead of storing the
+// Chinese label as English.
 func NameEn(route Route, code string) string {
-	return nameFrom(route, code, actionTemplatesEn, nounLabelsEn)
+	if route.MenuNameEn != "" {
+		return route.MenuNameEn
+	}
+	if route.MenuName != "" {
+		return route.MenuName
+	}
+	return nameFrom(code, actionTemplatesEn, nounLabelsEn)
 }
 
 // actionTemplates maps the trailing code segment to a label template.
@@ -251,11 +267,8 @@ var nounLabelsEn = map[string]string{
 
 // nameFrom builds a label with the given template/noun tables. Shared by
 // Name (Chinese, stored in sys_menu.name) and NameEn (English, stored in
-// sys_translation); see Name for the derivation rules.
-func nameFrom(route Route, code string, actionTemplates, nounLabels map[string]string) string {
-	if route.MenuName != "" {
-		return route.MenuName
-	}
+// sys_translation); the route's overrides are applied by those two callers.
+func nameFrom(code string, actionTemplates, nounLabels map[string]string) string {
 	segments := strings.Split(code, ":")
 	if len(segments) < 2 {
 		return code

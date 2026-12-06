@@ -14,10 +14,10 @@ import (
 )
 
 func TestHandlerAllowlist(t *testing.T) {
-	if !HandlerAllowed("maintenance.cleanup_audit_logs") {
+	if !HandlerAllowed("cleanup.audit_logs") {
 		t.Fatal("expected built-in handler to be allowed")
 	}
-	if !HandlerAllowed("maintenance.cleanup_job_logs") {
+	if !HandlerAllowed("cleanup.job_logs") {
 		t.Fatal("expected job log retention handler to be allowed")
 	}
 	if !HandlerAllowed("outbox.publish") {
@@ -71,7 +71,7 @@ func TestRunHandlerRejectsLargeRetention(t *testing.T) {
 	wrapped := &store.DB{DB: db}
 
 	_, err = RunHandler(context.Background(), HandlerEnv{DB: wrapped}, store.ScheduledJob{
-		Handler: "maintenance.cleanup_refresh_tokens",
+		Handler: "cleanup.refresh_tokens",
 		Payload: json.RawMessage(`{"retentionDays":5000}`),
 	})
 	if err == nil {
@@ -90,11 +90,11 @@ func TestRunHandlerCleanupJobLogsRunsWithBypass(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectExec(`SELECT set_config\('app\.tenant_id'`).WithArgs("0").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).WithArgs("true").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec(`DELETE FROM sys_job_log`).WillReturnResult(sqlmock.NewResult(0, 5))
+	mock.ExpectExec(`DELETE FROM sys_scheduled_job_log`).WillReturnResult(sqlmock.NewResult(0, 5))
 	mock.ExpectCommit()
 
 	output, err := RunHandler(context.Background(), HandlerEnv{DB: wrapped}, store.ScheduledJob{
-		Handler: "maintenance.cleanup_job_logs",
+		Handler: "cleanup.job_logs",
 		Payload: json.RawMessage(`{"retentionDays":30}`),
 	})
 	if err != nil {

@@ -165,6 +165,13 @@ WHERE id = (
   WHERE sc.storage_type = sqlc.arg(code) AND sc.deleted_at IS NULL
 );
 
+-- name: SetOperationSourceText :execrows
+-- operation.* keys have no owning table, so their Chinese source lives in
+-- sys_translation itself. Editing Chinese on the translation page updates the
+-- zh row and never touches the English one.
+UPDATE sys_translation SET value = sqlc.arg(value), updated_at = NOW(), updated_by = sqlc.arg(actor)
+WHERE code = sqlc.arg(code) AND lang = 'zh';
+
 -- name: SetDictTypeSourceText :execrows
 -- The dicttype.<code> key addresses the dictionary type of the caller's
 -- tenant (row-level security scopes the read); renaming writes the label back

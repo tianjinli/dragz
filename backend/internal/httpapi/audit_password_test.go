@@ -23,7 +23,7 @@ func TestAuditRouteRecordsPasswordActionAnnotation(t *testing.T) {
 	mock.MatchExpectationsInOrder(false)
 	mock.ExpectExec("INSERT INTO sys_operation_log").
 		WithArgs(
-			uint64(42), "admin", "change-password", "change_password", sqlmock.AnyArg(), http.MethodPost,
+			uint64(42), "admin", "auth.password", "change_password", sqlmock.AnyArg(), http.MethodPost,
 			"/api/auth/change-password", "password", "42", "", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 			int16(1), int32(http.StatusOK), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "", "",
 		).
@@ -36,6 +36,7 @@ func TestAuditRouteRecordsPasswordActionAnnotation(t *testing.T) {
 	)
 	handler := auditRoute(ctx, plugin.Route{
 		Method: http.MethodPost, Path: "/api/auth/change-password",
+		AuditModule: "auth.password", AuditAction: "change_password",
 	}, func(w http.ResponseWriter, r *http.Request) {
 		annotateAudit(r, "change_password", "password", "42")
 		ok(w, r, map[string]bool{"success": true})

@@ -60,4 +60,4 @@ system:member:invite|邀请成员|Invite Member|system_member|GET|/api/tenant/in
 system:mail-log:query|查询邮件日志|Query Mail Log|system_mail_log|GET|/api/system/mail-logs
 system:tenantConfig:query|查询租户设置|Query Tenant Setting|system_tenant_config|GET|/api/system/tenant-configs
 system:tenantConfig:update|修改租户设置|Update Tenant Setting|system_tenant_config|PUT|/api/system/tenant-configs/:key
-example:ping|连通性检查|连通性检查|example_page|GET|/api/example/ping
+example:ping|连通性检查|Connectivity Check|example_page|GET|/api/example/ping

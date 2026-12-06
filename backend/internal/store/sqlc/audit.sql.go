@@ -141,17 +141,19 @@ WHERE ($1::text IS NULL OR (
     OR target_name LIKE $1
     OR request_id LIKE $1))
   AND ($2::text IS NULL OR module = $2)
-  AND ($3::smallint IS NULL OR success = $3)
-  AND ($4::text IS NULL OR username LIKE $4)
-  AND ($5::text IS NULL OR ip LIKE $5)
-  AND ($6::text[] IS NULL OR permission = ANY($6::text[]))
-  AND ($7::timestamptz IS NULL OR created_at >= $7)
-  AND ($8::timestamptz IS NULL OR created_at <= $8)
+  AND ($3::text IS NULL OR action = $3)
+  AND ($4::smallint IS NULL OR success = $4)
+  AND ($5::text IS NULL OR username LIKE $5)
+  AND ($6::text IS NULL OR ip LIKE $6)
+  AND ($7::text[] IS NULL OR permission = ANY($7::text[]))
+  AND ($8::timestamptz IS NULL OR created_at >= $8)
+  AND ($9::timestamptz IS NULL OR created_at <= $9)
 `
 
 type CountOperationLogsFilteredParams struct {
 	KeywordPattern  sql.NullString `json:"keyword_pattern"`
 	Module          sql.NullString `json:"module"`
+	Action          sql.NullString `json:"action"`
 	Success         sql.NullInt16  `json:"success"`
 	UsernamePattern sql.NullString `json:"username_pattern"`
 	IpPattern       sql.NullString `json:"ip_pattern"`
@@ -164,6 +166,7 @@ func (q *Queries) CountOperationLogsFiltered(ctx context.Context, arg CountOpera
 	row := q.db.QueryRowContext(ctx, countOperationLogsFiltered,
 		arg.KeywordPattern,
 		arg.Module,
+		arg.Action,
 		arg.Success,
 		arg.UsernamePattern,
 		arg.IpPattern,
@@ -651,7 +654,7 @@ func (q *Queries) ListOnlineUsersFiltered(ctx context.Context, arg ListOnlineUse
 
 const listOperationLogsFiltered = `-- name: ListOperationLogsFiltered :many
 SELECT id, user_id, username, module, action, permission,
-  method, path, target_type, target_id, request_id, ip, success, status_code, duration_ms,
+  method, path, target_type, target_id, target_name, request_id, ip, success, status_code, duration_ms,
   COALESCE(before_json, '{}'::jsonb) AS before_json,
   COALESCE(after_json, '{}'::jsonb) AS after_json,
   error_code, error_message, created_at
@@ -662,12 +665,13 @@ WHERE ($3::text IS NULL OR (
     OR target_name LIKE $3
     OR request_id LIKE $3))
   AND ($4::text IS NULL OR module = $4)
-  AND ($5::smallint IS NULL OR success = $5)
-  AND ($6::text IS NULL OR username LIKE $6)
-  AND ($7::text IS NULL OR ip LIKE $7)
-  AND ($8::text[] IS NULL OR permission = ANY($8::text[]))
-  AND ($9::timestamptz IS NULL OR created_at >= $9)
-  AND ($10::timestamptz IS NULL OR created_at <= $10)
+  AND ($5::text IS NULL OR action = $5)
+  AND ($6::smallint IS NULL OR success = $6)
+  AND ($7::text IS NULL OR username LIKE $7)
+  AND ($8::text IS NULL OR ip LIKE $8)
+  AND ($9::text[] IS NULL OR permission = ANY($9::text[]))
+  AND ($10::timestamptz IS NULL OR created_at >= $10)
+  AND ($11::timestamptz IS NULL OR created_at <= $11)
 ORDER BY id DESC
 LIMIT $1 OFFSET $2
 `
@@ -677,6 +681,7 @@ type ListOperationLogsFilteredParams struct {
 	Offset          int32          `json:"offset"`
 	KeywordPattern  sql.NullString `json:"keyword_pattern"`
 	Module          sql.NullString `json:"module"`
+	Action          sql.NullString `json:"action"`
 	Success         sql.NullInt16  `json:"success"`
 	UsernamePattern sql.NullString `json:"username_pattern"`
 	IpPattern       sql.NullString `json:"ip_pattern"`
@@ -696,6 +701,7 @@ type ListOperationLogsFilteredRow struct {
 	Path         string                `json:"path"`
 	TargetType   string                `json:"target_type"`
 	TargetID     string                `json:"target_id"`
+	TargetName   string                `json:"target_name"`
 	RequestID    string                `json:"request_id"`
 	Ip           string                `json:"ip"`
 	Success      int16                 `json:"success"`
@@ -714,6 +720,7 @@ func (q *Queries) ListOperationLogsFiltered(ctx context.Context, arg ListOperati
 		arg.Offset,
 		arg.KeywordPattern,
 		arg.Module,
+		arg.Action,
 		arg.Success,
 		arg.UsernamePattern,
 		arg.IpPattern,
@@ -739,6 +746,7 @@ func (q *Queries) ListOperationLogsFiltered(ctx context.Context, arg ListOperati
 			&i.Path,
 			&i.TargetType,
 			&i.TargetID,
+			&i.TargetName,
 			&i.RequestID,
 			&i.Ip,
 			&i.Success,

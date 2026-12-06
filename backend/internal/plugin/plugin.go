@@ -106,6 +106,13 @@ type Route struct {
 	// AuditPermission overrides the permission code recorded in audit rows.
 	// Empty falls back to Permission, then AnyOf[0].
 	AuditPermission string
+	// AuditModule overrides the stable operation-log module code. Empty derives
+	// it from Permission (first two segments), which is right for every route
+	// that declares one.
+	AuditModule string
+	// AuditAction overrides the stable operation-log action code. Empty derives
+	// it from the permission's last segment, then the HTTP method.
+	AuditAction string
 	// MenuCode is the sys_menu.code of the page the permission button hangs
 	// under. Empty means "derive it from the permission code", which is right
 	// for every core route; set it only when the page code cannot be derived
@@ -114,6 +121,11 @@ type Route struct {
 	// MenuName overrides the generated Chinese label of the permission button.
 	// Empty means "derive it from the permission code" (see internal/menuperm).
 	MenuName string
+	// MenuNameEn overrides the generated English label, which is seeded into
+	// sys_translation as perm.<code> at sync time. Set it whenever MenuName is
+	// set: the English label cannot be derived from an overridden Chinese one,
+	// so the button would otherwise ship with no translation.
+	MenuNameEn string
 	// RateLimit is the requests-per-minute budget for this route. 0 means the
 	// default for its class (see defaultRateLimit). Set a smaller value on
 	// endpoints that cost real work (login, signup, invite lookup) and a larger

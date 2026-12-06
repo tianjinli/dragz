@@ -12,6 +12,7 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 
 	"dragz-admin/backend/internal/app"
+	"dragz-admin/backend/internal/auditlog"
 	"dragz-admin/backend/internal/pkg/ctxkey"
 	"dragz-admin/backend/internal/plugin"
 	"dragz-admin/backend/internal/store"
@@ -58,9 +59,12 @@ func auditRoute(ctx *app.Context, route plugin.Route, next http.HandlerFunc) htt
 		w.Header().Set("X-Request-ID", requestID)
 		userID, _ := currentUserID(r.Context())
 		username, _ := r.Context().Value(ctxkey.Username).(string)
-		module, targetType := auditResource(route.Path)
+		permission := auditPermissionSource(route)
+		module := auditlog.ModuleFromRoute(permission, route.AuditModule, route.Path)
+		action := auditlog.ActionFromRoute(permission, route.AuditAction, route.Method)
+		targetType := auditTargetType(route.Path)
 		input := &store.OperationLogInput{
-			UserID: userID, Username: username, Module: module, Action: auditAction(route.Method),
+			UserID: userID, Username: username, Module: string(module), Action: string(action),
 			Permission: auditAttribution(route), Method: route.Method, Path: r.URL.Path,
 			TargetType: targetType, TargetID: pathvarValue(r, "id"), RequestID: requestID,
 			IP: clientIP(r), UserAgent: r.UserAgent(),
@@ -158,25 +162,28 @@ func auditAttribution(route plugin.Route) string {
 	return ""
 }
 
-func auditResource(routePath string) (string, string) {
-	parts := strings.Split(strings.Trim(routePath, "/"), "/")
-	if len(parts) >= 3 {
-		return parts[2], parts[2]
+// auditPermissionSource is the permission code used to derive module/action.
+// The recorded permission may be overridden by AuditPermission (for example
+// platform routes record "platform"), but the derivation must use the real
+// button code so module/action stay specific.
+func auditPermissionSource(route plugin.Route) string {
+	if route.Permission != "" {
+		return route.Permission
 	}
-	return "system", ""
+	if len(route.AnyOf) > 0 {
+		return route.AnyOf[0]
+	}
+	return ""
 }
 
-func auditAction(method string) string {
-	switch method {
-	case http.MethodPost:
-		return "create_or_execute"
-	case http.MethodPut, http.MethodPatch:
-		return "update"
-	case http.MethodDelete:
-		return "delete"
-	default:
-		return strings.ToLower(method)
+// auditTargetType keeps the historical coarse target type (the first path
+// segment after /api/<domain>/). Handlers refine it with annotateAuditChange.
+func auditTargetType(routePath string) string {
+	parts := strings.Split(strings.Trim(routePath, "/"), "/")
+	if len(parts) >= 3 {
+		return parts[2]
 	}
+	return ""
 }
 
 func auditError(body []byte) (string, string) {

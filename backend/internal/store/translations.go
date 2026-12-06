@@ -81,7 +81,7 @@ func translationPattern(keyword string) string {
 // by. An empty filter means "all of these"; anything outside this set is
 // refused so a typo cannot silently return an empty page.
 var knownTranslationNamespaces = map[string]struct{}{
-	"menu": {}, "perm": {}, "dict": {},
+	"menu": {}, "perm": {}, "dict": {}, "operation": {},
 }
 
 // NormalizeTranslationNamespace trims a list filter. Empty is valid (no
@@ -154,6 +154,10 @@ func (r *AuthRepository) writeSourceText(ctx context.Context, namespace, code, v
 		return r.queries.SetJobSourceText(ctx, sqlcstore.SetJobSourceTextParams{Value: value, ID: jobID, Actor: actorID(ctx)})
 	case "storage":
 		return r.queries.SetStorageSourceText(ctx, sqlcstore.SetStorageSourceTextParams{Value: value, Code: code, Actor: actorID(ctx)})
+	case "operation":
+		// operation.* has no owning table: Chinese is stored in sys_translation
+		// itself, so the source edit updates the zh row directly.
+		return r.queries.SetOperationSourceText(ctx, sqlcstore.SetOperationSourceTextParams{Value: value, Code: "operation." + code, Actor: actorID(ctx)})
 	case "dicttype":
 		// Legacy key space (dicttype.<code>). Kept so older installations can
 		// still resolve their rows; new seeds use dict.<code> below.

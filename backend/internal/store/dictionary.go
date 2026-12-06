@@ -177,7 +177,10 @@ func (r *AuthRepository) UpdateDictionaryType(ctx context.Context, dictTypeID ui
 		return ErrNotFound
 	}
 	if current.Code != input.Code {
-		if err := r.RekeyEntityTranslations(ctx, "dicttype."+current.Code, "dicttype."+input.Code); err != nil {
+		// The type's name lives at dict.<code> (migration 047 retired the old
+		// dicttype.<code> namespace). RekeyTranslations matches the exact key,
+		// so item keys handled by the prefix rekey below are untouched here.
+		if err := r.RekeyEntityTranslations(ctx, "dict."+current.Code, "dict."+input.Code); err != nil {
 			return err
 		}
 		if _, err := r.queries.RekeyDictTranslationsByPrefix(ctx, sqlcstore.RekeyDictTranslationsByPrefixParams{

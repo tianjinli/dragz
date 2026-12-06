@@ -547,7 +547,7 @@ CREATE TABLE sys_scheduled_job (
   PRIMARY KEY (id)
 );
 
-CREATE TABLE sys_job_log (
+CREATE TABLE sys_scheduled_job_log (
   id BIGSERIAL,
   job_id BIGINT NOT NULL,
   trigger_type VARCHAR(32) NOT NULL,
@@ -664,9 +664,9 @@ CREATE INDEX idx_operation_log_tenant_created ON sys_operation_log (tenant_id, c
 
 CREATE INDEX idx_config_log_key ON sys_config_log (config_type, config_key, created_at);
 
-CREATE INDEX idx_job_log_job ON sys_job_log (job_id, started_at);
+CREATE INDEX idx_job_log_job ON sys_scheduled_job_log (job_id, started_at);
 
-CREATE INDEX idx_job_log_success ON sys_job_log (success, started_at);
+CREATE INDEX idx_job_log_success ON sys_scheduled_job_log (success, started_at);
 
 
 -- Notification history is read per tenant+user in reverse time order.
@@ -799,7 +799,13 @@ CREATE VIEW v_preset_entity AS
   UNION ALL
   SELECT 'dict.' || dt.code || '.' || di.value, di.label, di.updated_at
     FROM sys_dict_item di JOIN sys_dict_type dt ON dt.id = di.dict_type_id
-    WHERE di.deleted_at IS NULL AND dt.deleted_at IS NULL AND dt.is_system = TRUE;
+    WHERE di.deleted_at IS NULL AND dt.deleted_at IS NULL AND dt.is_system = TRUE
+  UNION ALL
+  -- operation.* has no owning table: the Chinese label is the zh row stored in
+  -- sys_translation itself, so the translation page can maintain module/action
+  -- labels without a new table or a menu_id column.
+  SELECT code, value::varchar(128), updated_at FROM sys_translation
+    WHERE lang = 'zh' AND code LIKE 'operation.%';
 
 -- The same catalog addressed by row id instead of entity key, for the write
 -- side: a save made in another language has to keep the source columns intact
@@ -1089,7 +1095,7 @@ ALTER TABLE sys_file_reference ADD CONSTRAINT fk_file_reference_file_tenant
 ALTER TABLE sys_notice_read ADD CONSTRAINT fk_notice_read_notice_tenant
   FOREIGN KEY (tenant_id, notice_id) REFERENCES sys_notice (tenant_id, id) ON DELETE CASCADE;
 
-ALTER TABLE sys_job_log ADD CONSTRAINT fk_job_log_job
+ALTER TABLE sys_scheduled_job_log ADD CONSTRAINT fk_job_log_job
   FOREIGN KEY (job_id) REFERENCES sys_scheduled_job (id) ON DELETE CASCADE;
 
 -- 0/1 flag CHECK constraints (ck_<table>_<column>) are declared in

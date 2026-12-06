@@ -19,7 +19,7 @@ func TestListJobLogsAppliesStatusAndTimeFilters(t *testing.T) {
 	from := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
 	to := from.Add(30 * 24 * time.Hour)
 
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM sys_job_log`).
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM sys_scheduled_job_log`).
 		WithArgs(uint64(9), "false", from, to).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(1)))
 	mock.ExpectQuery(`SELECT id, job_id, trigger_type, started_at`).

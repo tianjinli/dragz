@@ -946,6 +946,7 @@ export function JobLogPage() {
     <JobLogList
       id={jobId}
       name={String(job?.name ?? "")}
+      handler={String(job?.handler ?? "")}
       payload={job?.payload ?? null}
       refreshKey={refreshKey}
     />
@@ -985,9 +986,10 @@ function LogOutput({ value }: { value: unknown }) {
 
 const logNowrapCell = () => ({ style: { whiteSpace: "nowrap" as const } });
 
-function JobLogList({ id, name, payload, refreshKey }: {
+function JobLogList({ id, name, handler, payload, refreshKey }: {
   id: number;
   name: string;
+  handler: string;
   payload?: unknown;
   refreshKey: number;
 }) {
@@ -997,6 +999,10 @@ function JobLogList({ id, name, payload, refreshKey }: {
     const timer = window.setInterval(() => setTick((value) => value + 1), 3000);
     return () => window.clearInterval(timer);
   }, []);
+  // The heading names the job twice over: the label is what an operator
+  // recognises, the handler is what they match against the runner's output.
+  // Both may still be loading, in which case the plain page title stands in.
+  const jobSubject = name && handler ? `${name} (${handler})` : name;
   const load = useCallback(
     (q: DataTableQuery) => {
       const params: Record<string, unknown> = { page: q.page, pageSize: q.pageSize };
@@ -1015,6 +1021,7 @@ function JobLogList({ id, name, payload, refreshKey }: {
   return (
     <DataTablePage
       title={name || t("system.tools.logs")}
+      listTitle={jobSubject ? t("system.tools.logListTitle", { job: jobSubject }) : undefined}
       hideKeyword
       loadData={load}
       searchFilters={[

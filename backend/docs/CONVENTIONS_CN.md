@@ -71,6 +71,14 @@
 `internal/menuperm` 生成的按钮文案（动作模板 + 名词表）属于第 2 层：同步时把英文
 模板写进 `sys_translation`（`ON CONFLICT DO NOTHING`，不覆盖管理员已改的译文）。
 
+操作日志的 `module` / `action` 是**代码定义的稳定英文编码**（`system.user`、
+`batch_delete`），没有拥有方表的文本列。它们复用 `sys_translation`，Key 固定为
+`operation.module.<module>` 与 `operation.action.<action>`，**中文与英文两行都写进
+`sys_translation`**（种子取自 `internal/auditlog` 的目录，同样 `ON CONFLICT DO
+NOTHING`）。翻译管理页通过 `v_preset_entity` 的一个 UNION 分支展示这些行，编辑中文
+时由 `writeSourceText` 更新 `lang='zh'` 行。日志展示以 module/action 文案为准；
+`permission` 只用于权限校验与审计归因，`target_name` 保留业务原文、不参与翻译。
+
 ### 语言范围：中文 + 英文
 
 产品当前只交付中文和英文两套界面，所以可翻译语言也只有英语一门：
@@ -186,7 +194,7 @@
 - **执行**：`cmd/jobs-runner` 跑 asynq Server + Scheduler（Redis）。所有 handler 进 `platform` 队列；触达租户表的维护任务用 RLS bypass，一次清理全部租户
 - **API 进程**：`admin-api` 只经 asynq Client 入队手动执行，并递增 Redis 键
   `jobs:scheduler:epoch`；没有 15 秒一次的 DB 轮询
-- **日志**：`sys_job_log` 亦为平台级（无 `tenant_id`），由 jobs-runner 在每次尝试后写入。
+- **日志**：`sys_scheduled_job_log` 亦为平台级（无 `tenant_id`），由 jobs-runner 在每次尝试后写入。
   定时触发在上一轮仍活跃时不会再次入队，这种跳过只记日志和指标，不写执行日志。
   手动执行不加这把锁
 - **同步**：持有调度锁的副本每 2 秒看一次 epoch，有变化就对账；

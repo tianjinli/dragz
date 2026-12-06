@@ -14,7 +14,7 @@ import (
 )
 
 const countJobLogs = `-- name: CountJobLogs :one
-SELECT COUNT(*) FROM sys_job_log
+SELECT COUNT(*) FROM sys_scheduled_job_log
 WHERE job_id = $1
   AND (
     $2::text = ''
@@ -83,7 +83,7 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (int64, er
 }
 
 const finishJobLog = `-- name: FinishJobLog :exec
-UPDATE sys_job_log SET finished_at = NOW(), success = $1,
+UPDATE sys_scheduled_job_log SET finished_at = NOW(), success = $1,
   output = $2, error_message = $3
 WHERE id = $4 AND job_id = $5
 `
@@ -152,7 +152,7 @@ func (q *Queries) GetJobByID(ctx context.Context, id int64) (GetJobByIDRow, erro
 
 const hasRunningJobLog = `-- name: HasRunningJobLog :one
 SELECT EXISTS(
-  SELECT 1 FROM sys_job_log WHERE job_id = $1 AND finished_at IS NULL
+  SELECT 1 FROM sys_scheduled_job_log WHERE job_id = $1 AND finished_at IS NULL
 ) AS running
 `
 
@@ -167,7 +167,7 @@ const latestJobLogSince = `-- name: LatestJobLogSince :one
 SELECT id, job_id, trigger_type, started_at,
   finished_at, success, attempt, COALESCE(output, '') AS output,
   COALESCE(error_message, '') AS error_message, created_at
-FROM sys_job_log
+FROM sys_scheduled_job_log
 WHERE job_id = $1 AND trigger_type = $2 AND started_at >= $3
 ORDER BY id DESC
 LIMIT 1
@@ -275,7 +275,7 @@ const listJobLogs = `-- name: ListJobLogs :many
 SELECT id, job_id, trigger_type, started_at,
   finished_at, success, attempt, COALESCE(output, '') AS output,
   COALESCE(error_message, '') AS error_message, created_at
-FROM sys_job_log
+FROM sys_scheduled_job_log
 WHERE job_id = $1
   AND (
     $2::text = ''
@@ -413,7 +413,7 @@ func (q *Queries) ListJobs(ctx context.Context) ([]ListJobsRow, error) {
 }
 
 const reapStaleJobLogs = `-- name: ReapStaleJobLogs :execrows
-UPDATE sys_job_log jl
+UPDATE sys_scheduled_job_log jl
 SET finished_at = NOW(), success = 0,
   error_message = 'skipped: reaped stale run (worker lost before completion)'
 FROM sys_scheduled_job j
@@ -434,7 +434,7 @@ func (q *Queries) ReapStaleJobLogs(ctx context.Context, graceSeconds int32) (int
 }
 
 const recordSkippedJobLog = `-- name: RecordSkippedJobLog :exec
-INSERT INTO sys_job_log (job_id, trigger_type, started_at, finished_at, success, attempt, error_message)
+INSERT INTO sys_scheduled_job_log (job_id, trigger_type, started_at, finished_at, success, attempt, error_message)
 VALUES ($1, $2, NOW(), NOW(), 0, $3, $4)
 `
 
@@ -476,7 +476,7 @@ func (q *Queries) SoftDeleteJob(ctx context.Context, arg SoftDeleteJobParams) (i
 }
 
 const startJobLog = `-- name: StartJobLog :one
-INSERT INTO sys_job_log (job_id, trigger_type, started_at, attempt)
+INSERT INTO sys_scheduled_job_log (job_id, trigger_type, started_at, attempt)
 VALUES ($1, $2, NOW(), $3)
 RETURNING id
 `

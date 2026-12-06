@@ -17,7 +17,7 @@ type Session struct {
 	ID          uint64 `json:"id"`
 	UserID      uint64 `json:"userId"`
 	Username    string `json:"username"`
-	Nickname string `json:"Nickname"`
+	Nickname    string `json:"Nickname"`
 	DeviceID    string `json:"deviceId"`
 	DeviceName  string `json:"deviceName"`
 	LoginMethod string `json:"loginMethod"`
@@ -44,7 +44,7 @@ type LoginLog struct {
 	ID            uint64    `json:"id"`
 	UserID        *uint64   `json:"userId"`
 	Username      string    `json:"username"`
-	Nickname   string    `json:"Nickname"`
+	Nickname      string    `json:"Nickname"`
 	LoginMethod   string    `json:"loginMethod"`
 	Success       bool      `json:"success"`
 	FailureReason string    `json:"failureReason"`
@@ -80,10 +80,18 @@ type OperationLog struct {
 	// perm.<code> (button source name as Chinese fallback). Method and Path
 	// stay on the row so callers can still show the raw endpoint.
 	OperationContent string `json:"operationContent"`
-	TargetType       string `json:"targetType"`
-	TargetID         string `json:"targetId"`
-	RequestID        string `json:"requestId"`
-	IP               string `json:"ip"`
+	// ModuleLabel and ActionLabel are the localized labels resolved from
+	// operation.module.* / operation.action.*. They are the primary display
+	// labels; Permission is recorded for authorization attribution only.
+	ModuleLabel string `json:"moduleLabel"`
+	ActionLabel string `json:"actionLabel"`
+	TargetType  string `json:"targetType"`
+	TargetID    string `json:"targetId"`
+	// TargetName is the raw business name snapshot (user/role/notice name).
+	// It is shown as-is and is never translated.
+	TargetName string `json:"targetName"`
+	RequestID  string `json:"requestId"`
+	IP         string `json:"ip"`
 	// Location is the ipgeo message id for IP (empty for public IPs awaiting
 	// GeoIP), localized by the handler like the 在线用户 rows.
 	Location     string          `json:"location,omitempty"`
@@ -125,10 +133,10 @@ type OperationLogInput struct {
 type OnlineUserFilter struct {
 	// TenantID scopes the list to one tenant's refresh tokens. nil = platform
 	// view (super admins see every tenant), matching GetDashboardSummary.
-	TenantID    *uint64
-	Username    string
+	TenantID *uint64
+	Username string
 	Nickname string
-	IP          string
+	IP       string
 	// LocationKinds comes from ipgeo.MatchKinds; nil = no location filter,
 	// empty non-nil = filter text matched nothing (force zero rows).
 	LocationKinds []ipgeo.Kind
@@ -150,12 +158,12 @@ func onlineUserFilterParams(filter OnlineUserFilter, limit, offset int32) (
 	sqlcstore.ListOnlineUsersFilteredParams,
 ) {
 	count := sqlcstore.CountOnlineUsersFilteredParams{
-		TenantID:           nullInt64FromUint64(filter.TenantID),
-		UsernamePattern:    optionalPattern(filter.Username),
+		TenantID:        nullInt64FromUint64(filter.TenantID),
+		UsernamePattern: optionalPattern(filter.Username),
 		NicknamePattern: optionalPattern(filter.Nickname),
-		IpPattern:          optionalPattern(filter.IP),
-		LoginFrom:          nullTimeFromPtr(filter.LoginFrom),
-		LoginTo:            nullTimeFromPtr(filter.LoginTo),
+		IpPattern:       optionalPattern(filter.IP),
+		LoginFrom:       nullTimeFromPtr(filter.LoginFrom),
+		LoginTo:         nullTimeFromPtr(filter.LoginTo),
 	}
 	if filter.LocationKinds != nil {
 		if len(filter.LocationKinds) == 0 {
@@ -183,7 +191,7 @@ func onlineUserFilterParams(filter OnlineUserFilter, limit, offset int32) (
 		Offset:              offset,
 		TenantID:            count.TenantID,
 		UsernamePattern:     count.UsernamePattern,
-		NicknamePattern:  count.NicknamePattern,
+		NicknamePattern:     count.NicknamePattern,
 		IpPattern:           count.IpPattern,
 		LocationNone:        count.LocationNone,
 		LocationAny:         count.LocationAny,
@@ -419,6 +427,7 @@ func (r *AuthRepository) RouteLabels(ctx context.Context) ([]RouteLabel, error) 
 type OperationLogFilter struct {
 	Keyword  string
 	Module   string
+	Action   string
 	Username string
 	IP       string
 	Success  *bool
@@ -438,6 +447,7 @@ func (r *AuthRepository) ListOperationLogs(ctx context.Context, filter Operation
 	params := sqlcstore.CountOperationLogsFilteredParams{
 		KeywordPattern:  optionalPattern(filter.Keyword),
 		Module:          optionalString(filter.Module),
+		Action:          optionalString(filter.Action),
 		Success:         optionalBoolAsSmallInt(filter.Success),
 		UsernamePattern: optionalPattern(filter.Username),
 		IpPattern:       optionalPattern(filter.IP),
@@ -451,7 +461,7 @@ func (r *AuthRepository) ListOperationLogs(ctx context.Context, filter Operation
 	}
 	rows, err := r.queries.ListOperationLogsFiltered(ctx, sqlcstore.ListOperationLogsFilteredParams{
 		Limit: int32(pageSize), Offset: int32((page - 1) * pageSize),
-		KeywordPattern: params.KeywordPattern, Module: params.Module, Success: params.Success,
+		KeywordPattern: params.KeywordPattern, Module: params.Module, Action: params.Action, Success: params.Success,
 		UsernamePattern: params.UsernamePattern, IpPattern: params.IpPattern,
 		Permissions: params.Permissions, CreatedFrom: params.CreatedFrom, CreatedTo: params.CreatedTo,
 	})
@@ -463,8 +473,9 @@ func (r *AuthRepository) ListOperationLogs(ctx context.Context, filter Operation
 		items = append(items, OperationLog{
 			ID: uint64(row.ID), UserID: nullInt64Ptr(row.UserID), Username: row.Username,
 			Module: row.Module, Action: row.Action, Permission: row.Permission, Method: row.Method,
-			Path: row.Path, TargetType: row.TargetType, TargetID: row.TargetID, RequestID: row.RequestID,
-			IP: row.Ip, Location: ipgeo.Lookup(row.Ip), Success: smallIntBool(row.Success), StatusCode: int(row.StatusCode),
+			Path: row.Path, TargetType: row.TargetType, TargetID: row.TargetID, TargetName: row.TargetName,
+			RequestID: row.RequestID,
+			IP:        row.Ip, Location: ipgeo.Lookup(row.Ip), Success: smallIntBool(row.Success), StatusCode: int(row.StatusCode),
 			DurationMS: int64(row.DurationMs), BeforeJSON: rawFromNull(row.BeforeJson), AfterJSON: rawFromNull(row.AfterJson),
 			ErrorCode: row.ErrorCode, ErrorMessage: row.ErrorMessage, CreatedAt: row.CreatedAt,
 		})

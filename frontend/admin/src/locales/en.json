@@ -598,7 +598,6 @@
       "sessionRevoked": "Session revoked",
       "operationTime": "Operation Time",
       "operationTimeRange": "Operation time range",
-      "operationContent": "Operation",
       "durationMs": "Duration (ms)",
       "tokenList": "Token list",
       "tokenListTitle": "Tokens for {{account}}",
@@ -613,7 +612,16 @@
       "statusCode": "Status Code",
       "loginLog": "Login Logs",
       "result": "Result",
-      "operationLog": "Operation Logs"
+      "operationLog": "Operation Logs",
+      "module": "Module",
+      "operationAction": "Action",
+      "targetObject": "Target",
+      "operationDetail": "Operation Details",
+      "permissionCode": "Permission Code",
+      "requestId": "Request ID",
+      "beforeValue": "Before",
+      "afterValue": "After",
+      "errorInfo": "Error"
     },
     "settings": {
       "common": {
@@ -835,6 +843,7 @@
       "jobSaveFailed": "Failed to save job",
       "jobDeleted": "Job deleted",
       "logs": "Execution logs",
+    "logListTitle": "Logs · \"{{job}}\"",
       "handlerParams": "Handler parameters",
       "jobEnabled": "Job enabled",
       "jobDisabled": "Job disabled",

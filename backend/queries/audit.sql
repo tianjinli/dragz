@@ -224,6 +224,7 @@ WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
     OR target_name LIKE sqlc.narg('keyword_pattern')
     OR request_id LIKE sqlc.narg('keyword_pattern')))
   AND (sqlc.narg('module')::text IS NULL OR module = sqlc.narg('module'))
+  AND (sqlc.narg('action')::text IS NULL OR action = sqlc.narg('action'))
   AND (sqlc.narg('success')::smallint IS NULL OR success = sqlc.narg('success'))
   AND (sqlc.narg('username_pattern')::text IS NULL OR username LIKE sqlc.narg('username_pattern'))
   AND (sqlc.narg('ip_pattern')::text IS NULL OR ip LIKE sqlc.narg('ip_pattern'))
@@ -233,7 +234,7 @@ WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
 
 -- name: ListOperationLogsFiltered :many
 SELECT id, user_id, username, module, action, permission,
-  method, path, target_type, target_id, request_id, ip, success, status_code, duration_ms,
+  method, path, target_type, target_id, target_name, request_id, ip, success, status_code, duration_ms,
   COALESCE(before_json, '{}'::jsonb) AS before_json,
   COALESCE(after_json, '{}'::jsonb) AS after_json,
   error_code, error_message, created_at
@@ -244,6 +245,7 @@ WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
     OR target_name LIKE sqlc.narg('keyword_pattern')
     OR request_id LIKE sqlc.narg('keyword_pattern')))
   AND (sqlc.narg('module')::text IS NULL OR module = sqlc.narg('module'))
+  AND (sqlc.narg('action')::text IS NULL OR action = sqlc.narg('action'))
   AND (sqlc.narg('success')::smallint IS NULL OR success = sqlc.narg('success'))
   AND (sqlc.narg('username_pattern')::text IS NULL OR username LIKE sqlc.narg('username_pattern'))
   AND (sqlc.narg('ip_pattern')::text IS NULL OR ip LIKE sqlc.narg('ip_pattern'))

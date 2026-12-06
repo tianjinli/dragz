@@ -71,7 +71,11 @@ func (Plugin) Routes() []plugin.Route {
 			// so the page is declared explicitly.
 			MenuCode: "example_page",
 			MenuName: "连通性检查",
-			Handler:  pingHandler,
+			// A Chinese override cannot derive its English twin, so the English
+			// label is declared next to it; the sync seeds it into
+			// sys_translation as perm.example:ping.
+			MenuNameEn: "Connectivity Check",
+			Handler:    pingHandler,
 		},
 	}
 }

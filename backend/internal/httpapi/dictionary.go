@@ -41,13 +41,7 @@ func listDictionaryTypesHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.dict_list_failed")
 			return
 		}
-		items = localizePreset(r, ctx.Auth, items,
-			func(item store.DictionaryType) []string { return []string{"dicttype." + item.Code} },
-			func(item *store.DictionaryType, values map[string]string) {
-				if s, ok := values["dicttype."+item.Code]; ok {
-					item.Name = s
-				}
-			})
+		items = localizeDictTypes(r, ctx.Auth, items)
 		ok(w, r, items)
 	}
 }
@@ -101,10 +95,24 @@ func deleteDictionaryTypeHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
-// localizeDictItems rewrites item labels (or a type's name) in the request
-// language. Keys follow v_preset_entity: dicttype.<code> for the type name,
-// dict.<code>.<value> for an item's label. Missing translations fall back to
-// the stored Chinese label by simply not being applied.
+// localizeDictTypes rewrites type names in the request language. Migration 047
+// moved type names from the legacy dicttype.<code> namespace into dict.<code>,
+// so a type and its items share one prefix in v_preset_entity and in the
+// translation management page. Missing translations fall back to the stored
+// Chinese name by simply not being applied.
+func localizeDictTypes(r *http.Request, loader translationLoader, items []store.DictionaryType) []store.DictionaryType {
+	return localizePreset(r, loader, items,
+		func(item store.DictionaryType) []string { return []string{"dict." + item.Code} },
+		func(item *store.DictionaryType, values map[string]string) {
+			if s, ok := values["dict."+item.Code]; ok {
+				item.Name = s
+			}
+		})
+}
+
+// localizeDictItems rewrites item labels in the request language. Keys follow
+// v_preset_entity: dict.<code>.<value>. Missing translations fall back to the
+// stored Chinese label by simply not being applied.
 func localizeDictItems(r *http.Request, loader translationLoader, typeCode string, items []store.DictionaryItem) []store.DictionaryItem {
 	return localizePreset(r, loader, items,
 		func(item store.DictionaryItem) []string { return []string{"dict." + typeCode + "." + item.Value} },

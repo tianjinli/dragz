@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"dragz-admin/backend/internal/app"
+	"dragz-admin/backend/internal/auditlog"
 	"dragz-admin/backend/internal/pkg/ctxkey"
 	pkgi18n "dragz-admin/backend/internal/pkg/i18n"
 	"dragz-admin/backend/internal/pkg/ipgeo"
@@ -68,7 +69,7 @@ func listSessionsHandler(ctx *app.Context) http.HandlerFunc {
 			items, total, err = ctx.Auth.ListSessions(r.Context(), store.OnlineUserFilter{
 				TenantID:      tenantScope,
 				Username:      query.Get("username"),
-				Nickname:   query.Get("Nickname"),
+				Nickname:      query.Get("Nickname"),
 				IP:            query.Get("ip"),
 				LocationKinds: kinds,
 				LoginFrom:     loginFrom,
@@ -273,12 +274,17 @@ type permLabel struct {
 	Name string
 }
 
-// localizeOperationLogRows resolves a readable operation label for each audit
-// row from the recorded permission code only: perm.<permission> supplies the
-// request-language text and the button's stored Chinese name is the
-// source-language fallback. Rows without permission (or with an unknown code
-// and no translation) leave OperationContent empty — method/path stay on the
-// row but are not used as a display fallback.
+// localizeOperationLogRows resolves two kinds of display text for each audit
+// row:
+//
+//   - OperationContent from the recorded permission (perm.<permission>), kept
+//     for the detail drawer only;
+//   - ModuleLabel / ActionLabel from operation.module.* / operation.action.*,
+//     which are the primary list labels.
+//
+// Historical rows are normalized at read time (coarse module, create_or_execute)
+// without rewriting the audit table. Missing translations fall back to the
+// other language and finally to the built-in catalogue label or raw code.
 func localizeOperationLogRows(r *http.Request, loader operationLabelLoader, items []store.OperationLog) []store.OperationLog {
 	if len(items) == 0 {
 		return items
@@ -318,15 +324,115 @@ func localizeOperationLogRows(r *http.Request, loader operationLabelLoader, item
 	for _, label := range labels {
 		labelByCode[label.Code] = label.Name
 	}
+
+	lang := pkgi18n.Lang(r)
+	type normalizedCode struct{ module, action string }
+	codes := make([]normalizedCode, len(items))
+	keys := make([]string, 0, len(items)*2)
+	keySeen := map[string]struct{}{}
+	for i := range items {
+		module, action := auditlog.NormalizeStored(items[i].Module, items[i].Action, items[i].Permission)
+		codes[i] = normalizedCode{string(module), string(action)}
+		for _, key := range []string{auditlog.ModuleKey(codes[i].module), auditlog.ActionKey(codes[i].action)} {
+			if _, ok := keySeen[key]; ok || key == "" {
+				continue
+			}
+			keySeen[key] = struct{}{}
+			keys = append(keys, key)
+		}
+	}
+	values := lookupOperationLabels(r, loader, keys)
+
 	for i := range items {
 		code := strings.TrimSpace(items[i].Permission)
-		if code == "" {
-			items[i].OperationContent = ""
-			continue
-		}
 		items[i].OperationContent = labelByCode[code]
+
+		module, action := codes[i].module, codes[i].action
+		moduleLabel := values[auditlog.ModuleKey(module)]
+		if moduleLabel == "" {
+			moduleLabel = auditlog.ModuleLabel(module, lang)
+		}
+		actionLabel := values[auditlog.ActionKey(action)]
+		if actionLabel == "" {
+			actionLabel = auditlog.ActionLabel(action, lang)
+		}
+		items[i].ModuleLabel = moduleLabel
+		items[i].ActionLabel = actionLabel
 	}
 	return items
+}
+
+// lookupOperationLabels resolves operation.* translation keys for the request
+// language, falling back to the source language for keys the current language
+// has not translated yet. Chinese is queried explicitly because operation.* has
+// no owning table and therefore stores its zh rows in sys_translation.
+func lookupOperationLabels(r *http.Request, loader translationLoader, keys []string) map[string]string {
+	values := map[string]string{}
+	if len(keys) == 0 {
+		return values
+	}
+	lang := pkgi18n.Lang(r)
+	if got, err := loader.TranslationsByKey(r.Context(), lang, keys); err == nil {
+		values = got
+	}
+	if lang == pkgi18n.SourceLanguage {
+		return values
+	}
+	missing := make([]string, 0)
+	for _, key := range keys {
+		if _, ok := values[key]; !ok {
+			missing = append(missing, key)
+		}
+	}
+	if len(missing) == 0 {
+		return values
+	}
+	if fallback, err := loader.TranslationsByKey(r.Context(), pkgi18n.SourceLanguage, missing); err == nil {
+		for key, value := range fallback {
+			if _, ok := values[key]; !ok {
+				values[key] = value
+			}
+		}
+	}
+	return values
+}
+
+// operationOption is one dropdown entry for the operation-log filters.
+type operationOption struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+
+// operationLogOptionsHandler serves the module/action filter catalog in the
+// request language. Codes are stable; only the labels are translated.
+func operationLogOptionsHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ok(w, r, map[string]any{
+			"modules": localizeOperationEntries(r, ctx.Auth, auditlog.Modules(),
+				auditlog.ModuleKey, auditlog.ModuleLabel),
+			"actions": localizeOperationEntries(r, ctx.Auth, auditlog.Actions(),
+				auditlog.ActionKey, auditlog.ActionLabel),
+		})
+	}
+}
+
+func localizeOperationEntries(r *http.Request, loader translationLoader, entries []auditlog.Entry,
+	keyOf func(string) string, labelOf func(string, string) string) []operationOption {
+	lang := pkgi18n.Lang(r)
+	keys := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		keys = append(keys, keyOf(entry.Code))
+	}
+	values := lookupOperationLabels(r, loader, keys)
+	options := make([]operationOption, 0, len(entries))
+	for _, entry := range entries {
+		label := values[keyOf(entry.Code)]
+		if label == "" {
+			label = labelOf(entry.Code, lang)
+		}
+		options = append(options, operationOption{Value: entry.Code, Label: label})
+	}
+	return options
 }
 
 // permissionCodesMatchingOperation maps the 操作日志 操作内容 search text onto
@@ -420,6 +526,7 @@ func listOperationLogsHandler(ctx *app.Context) http.HandlerFunc {
 		items, total, err := ctx.Auth.ListOperationLogs(r.Context(), store.OperationLogFilter{
 			Keyword:     query.Get("keyword"),
 			Module:      query.Get("module"),
+			Action:      query.Get("action"),
 			Username:    query.Get("username"),
 			IP:          query.Get("ip"),
 			Success:     success,

@@ -50,23 +50,23 @@ UPDATE sys_scheduled_job SET last_run_at = NOW() WHERE id = $1;
 SELECT id, job_id, trigger_type, started_at,
   finished_at, success, attempt, COALESCE(output, '') AS output,
   COALESCE(error_message, '') AS error_message, created_at
-FROM sys_job_log
+FROM sys_scheduled_job_log
 WHERE job_id = $1 AND trigger_type = $2 AND started_at >= $3
 ORDER BY id DESC
 LIMIT 1;
 
 -- name: StartJobLog :one
-INSERT INTO sys_job_log (job_id, trigger_type, started_at, attempt)
+INSERT INTO sys_scheduled_job_log (job_id, trigger_type, started_at, attempt)
 VALUES ($1, $2, NOW(), $3)
 RETURNING id;
 
 -- name: FinishJobLog :exec
-UPDATE sys_job_log SET finished_at = NOW(), success = $1,
+UPDATE sys_scheduled_job_log SET finished_at = NOW(), success = $1,
   output = $2, error_message = $3
 WHERE id = $4 AND job_id = $5;
 
 -- name: CountJobLogs :one
-SELECT COUNT(*) FROM sys_job_log
+SELECT COUNT(*) FROM sys_scheduled_job_log
 WHERE job_id = sqlc.arg(job_id)
   AND (
     sqlc.arg(success_filter)::text = ''
@@ -81,7 +81,7 @@ WHERE job_id = sqlc.arg(job_id)
 SELECT id, job_id, trigger_type, started_at,
   finished_at, success, attempt, COALESCE(output, '') AS output,
   COALESCE(error_message, '') AS error_message, created_at
-FROM sys_job_log
+FROM sys_scheduled_job_log
 WHERE job_id = sqlc.arg(job_id)
   AND (
     sqlc.arg(success_filter)::text = ''
@@ -96,14 +96,14 @@ LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
 
 -- name: HasRunningJobLog :one
 SELECT EXISTS(
-  SELECT 1 FROM sys_job_log WHERE job_id = $1 AND finished_at IS NULL
+  SELECT 1 FROM sys_scheduled_job_log WHERE job_id = $1 AND finished_at IS NULL
 ) AS running;
 
 -- name: ReapStaleJobLogs :execrows
 -- A worker that died mid-run left its attempt row open forever. Once the
 -- job's own timeout plus a grace period has passed, nothing can still be
 -- writing that row, so mark it failed the way the executor would have.
-UPDATE sys_job_log jl
+UPDATE sys_scheduled_job_log jl
 SET finished_at = NOW(), success = 0,
   error_message = 'skipped: reaped stale run (worker lost before completion)'
 FROM sys_scheduled_job j
@@ -114,5 +114,5 @@ WHERE jl.job_id = j.id
 -- name: RecordSkippedJobLog :exec
 -- A run the runner refused before it started (deferral exhausted) still has
 -- to show up in the job log, or the admin UI reports a silently clean record.
-INSERT INTO sys_job_log (job_id, trigger_type, started_at, finished_at, success, attempt, error_message)
+INSERT INTO sys_scheduled_job_log (job_id, trigger_type, started_at, finished_at, success, attempt, error_message)
 VALUES ($1, $2, NOW(), NOW(), 0, $3, $4);

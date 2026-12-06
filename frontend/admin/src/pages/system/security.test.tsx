@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAccessStore } from '@/stores/access';
 
 const apiMocks = vi.hoisted(() => ({
+  listOperationLogOptionsApi: vi.fn(),
   listOperationLogsApi: vi.fn(),
   listSessionsApi: vi.fn(),
   reload: vi.fn(),
@@ -17,6 +18,7 @@ const formatDateTimeMock = vi.hoisted(() =>
 
 vi.mock('@/api/system', () => ({
   listLoginLogsApi: vi.fn(),
+  listOperationLogOptionsApi: apiMocks.listOperationLogOptionsApi,
   listOperationLogsApi: apiMocks.listOperationLogsApi,
   listSessionsApi: apiMocks.listSessionsApi,
   revokeSessionsBatchApi: apiMocks.revokeSessionsBatchApi,
@@ -385,7 +387,11 @@ describe('OperationLogPage', () => {
     vi.clearAllMocks();
   });
 
-  it('shows the operation columns with method and path retained', async () => {
+  it('shows the localized module/action/target/result columns', async () => {
+    apiMocks.listOperationLogOptionsApi.mockResolvedValue({
+      modules: [{ value: 'system.user', label: '用户管理' }],
+      actions: [{ value: 'create', label: '新增' }],
+    });
     apiMocks.listOperationLogsApi.mockResolvedValue({ items: [], total: 0 });
 
     render(
@@ -397,18 +403,18 @@ describe('OperationLogPage', () => {
     await waitFor(() => {
       const titles = screen.getByTestId('column-titles').textContent ?? '';
       for (const title of [
-        '账号',
-        'IP 地址',
-        'IP 归属地',
-        '操作内容',
-        '方法',
-        '路径',
-        '状态码',
-        '耗时(ms)',
         '操作时间',
+        '账号',
+        '所属模块',
+        '操作类型',
+        '操作对象',
+        '结果',
       ]) {
         expect(titles).toContain(title);
       }
+      expect(screen.getByText('filter-module-select')).toBeTruthy();
+      expect(screen.getByText('filter-action-select')).toBeTruthy();
+      expect(screen.getByText('filter-success-select')).toBeTruthy();
     });
   });
 });

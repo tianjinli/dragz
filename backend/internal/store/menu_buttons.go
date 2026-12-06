@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"dragz-admin/backend/internal/auditlog"
 	"dragz-admin/backend/internal/menuperm"
 	sqlcstore "dragz-admin/backend/internal/store/sqlc"
 )
@@ -116,6 +117,21 @@ func syncPermissionMenus(ctx context.Context, tx *Tx, buttons []menuperm.Button)
 		}
 	}
 
+	// Seed the operation-log module/action labels. They have no owning table,
+	// so both the Chinese source and the English translation live in
+	// sys_translation; the translation page edits the zh row through
+	// writeSourceText. Always-absent keeps administrator edits intact.
+	for _, entry := range auditlog.Modules() {
+		if err := seedTranslation(ctx, q, auditlog.ModuleKey(entry.Code), entry.ZH, entry.EN); err != nil {
+			return err
+		}
+	}
+	for _, entry := range auditlog.Actions() {
+		if err := seedTranslation(ctx, q, auditlog.ActionKey(entry.Code), entry.ZH, entry.EN); err != nil {
+			return err
+		}
+	}
+
 	if err := q.GrantAllButtonsToSystemRole(ctx); err != nil {
 		return fmt.Errorf("grant permissions to the super administrator role: %w", err)
 	}
@@ -125,6 +141,22 @@ func syncPermissionMenus(ctx context.Context, tx *Tx, buttons []menuperm.Button)
 	// tenants provisioned under the old "all menus" rule are corrected.
 	if err := syncTenantAdminRoleMenus(ctx, tx); err != nil {
 		return err
+	}
+	return nil
+}
+
+// seedTranslation writes the compiled-in zh/en label for one code-defined
+// namespace (operation.module.* / operation.action.*). Both languages go into
+// sys_translation because there is no owning table to hold the Chinese source.
+func seedTranslation(ctx context.Context, q *sqlcstore.Queries, code, zh, en string) error {
+	for _, row := range []struct{ lang, value string }{{"zh", zh}, {"en", en}} {
+		if err := q.UpsertTranslationIfAbsent(ctx, sqlcstore.UpsertTranslationIfAbsentParams{
+			Code:  code,
+			Lang:  row.lang,
+			Value: row.value,
+		}); err != nil {
+			return fmt.Errorf("seed translation %q: %w", code, err)
+		}
 	}
 	return nil
 }

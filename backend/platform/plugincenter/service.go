@@ -620,13 +620,14 @@ func permissionRoutes(bounds []kernel.Bound, builtin map[string]bool) []menuperm
 		}
 		codes = append(codes, bound.Route.AnyOf...)
 		routes = append(routes, menuperm.Route{
-			PluginID: bound.PluginID,
-			Codes:    codes,
-			MenuCode: bound.Route.MenuCode,
-			MenuName: bound.Route.MenuName,
-			Method:   bound.Route.Method,
-			Path:     bound.Route.Path,
-			Builtin:  builtin[bound.PluginID],
+			PluginID:   bound.PluginID,
+			Codes:      codes,
+			MenuCode:   bound.Route.MenuCode,
+			MenuName:   bound.Route.MenuName,
+			MenuNameEn: bound.Route.MenuNameEn,
+			Method:     bound.Route.Method,
+			Path:       bound.Route.Path,
+			Builtin:    builtin[bound.PluginID],
 		})
 	}
 	return routes

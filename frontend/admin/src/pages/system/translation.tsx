@@ -10,7 +10,6 @@ import {
   Popconfirm,
   Space,
   Tabs,
-  Tag,
   Tooltip,
   Typography,
   Upload,
@@ -257,21 +256,13 @@ export function TranslationPage() {
       dataIndex: "code",
       align: "left",
       width: 320,
-      render: (value) => {
-        const code = String(value ?? "");
-        const dot = code.indexOf(".");
-        // A key without a namespace prefix is still shown; slicing at -1 would
-        // just chop the last character and invent a tag.
-        const prefix = dot > 0 ? code.slice(0, dot) : code;
-        return (
-          <>
-            {prefix ? <Tag>{prefix}</Tag> : null}
-            <Typography.Text type="secondary" style={{ fontSize: "0.75rem" }}>
-              {code}
-            </Typography.Text>
-          </>
-        );
-      },
+      render: (value) => (
+        // Show the whole key once: a namespace tag in front of the full code
+        // made `dict.mail_source` look like `dictdict.mail_source`.
+        <Typography.Text type="secondary" style={{ fontSize: "0.75rem" }}>
+          {String(value ?? "")}
+        </Typography.Text>
+      ),
     },
     {
       title: t("system.settings.translation.languages.zhCN"),

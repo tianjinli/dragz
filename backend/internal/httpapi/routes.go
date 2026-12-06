@@ -16,16 +16,16 @@ import (
 func Routes() []plugin.Route {
 	return []plugin.Route{
 		// ---- public ----
-		{Method: http.MethodPost, Path: "/api/auth/login", Public: true, RateLimit: loginRateLimit, Handler: loginHandler},
+		{Method: http.MethodPost, Path: "/api/auth/login", Public: true, RateLimit: loginRateLimit, AuditModule: "auth.session", AuditAction: "login", Handler: loginHandler},
 		{Method: http.MethodGet, Path: "/api/auth/captcha", Public: true, RateLimit: loginRateLimit, Handler: captchaIssueHandler},
 		{Method: http.MethodGet, Path: "/api/auth/login-challenge", Public: true, Handler: loginChallengeHandler},
-		{Method: http.MethodPost, Path: "/api/auth/refresh", Public: true, RateLimit: 60, Handler: refreshHandler},
+		{Method: http.MethodPost, Path: "/api/auth/refresh", Public: true, RateLimit: 60, AuditModule: "auth.session", AuditAction: "refresh", Handler: refreshHandler},
 		// Cookie-based: must stay public so an expired access token still ends the session.
-		{Method: http.MethodPost, Path: "/api/auth/logout", Public: true, Handler: logoutHandler},
+		{Method: http.MethodPost, Path: "/api/auth/logout", Public: true, AuditModule: "auth.session", AuditAction: "logout", Handler: logoutHandler},
 		{Method: http.MethodGet, Path: "/api/auth/providers", Public: true, Handler: publicAuthProvidersHandler},
 		{Method: http.MethodGet, Path: "/api/auth/oauth/:id/start", Public: true, Handler: startOAuthHandler},
 		{Method: http.MethodGet, Path: "/api/auth/oauth/:id/callback", Public: true, Handler: oauthCallbackHandler},
-		{Method: http.MethodPost, Path: "/api/auth/oauth/exchange", Public: true, RateLimit: loginRateLimit, Handler: exchangeOAuthHandler},
+		{Method: http.MethodPost, Path: "/api/auth/oauth/exchange", Public: true, RateLimit: loginRateLimit, AuditModule: "auth.session", AuditAction: "login", Handler: exchangeOAuthHandler},
 		{Method: http.MethodGet, Path: "/api/health", Public: true, Handler: healthHandlerAdapter},
 		{Method: http.MethodGet, Path: "/api/ready", Public: true, Handler: readyHandler},
 		// Prometheus scrape, same exposure model as /api/health: read by a
@@ -36,14 +36,14 @@ func Routes() []plugin.Route {
 
 		// ---- auth / profile (login only; no permission codes) ----
 		{Method: http.MethodGet, Path: "/api/auth/profile", Handler: profileHandler},
-		{Method: http.MethodPut, Path: "/api/auth/profile", Handler: updateProfileHandler},
+		{Method: http.MethodPut, Path: "/api/auth/profile", AuditModule: "auth.profile", AuditAction: "update", Handler: updateProfileHandler},
 		// Avatar upload stays login-only so 个人中心 never needs system:file:upload.
-		{Method: http.MethodPost, Path: "/api/auth/avatar", Handler: uploadAvatarHandler},
-		{Method: http.MethodPost, Path: "/api/auth/contact/send-code", Handler: sendContactCodeHandler},
-		{Method: http.MethodPut, Path: "/api/auth/email", Handler: updateEmailHandler},
-		{Method: http.MethodPut, Path: "/api/auth/mobile", Handler: updateMobileHandler},
-		{Method: http.MethodPost, Path: "/api/auth/change-password", Handler: changePasswordHandler},
-		{Method: http.MethodPost, Path: "/api/auth/verify-password", Handler: verifyPasswordHandler},
+		{Method: http.MethodPost, Path: "/api/auth/avatar", AuditModule: "auth.profile", AuditAction: "upload", Handler: uploadAvatarHandler},
+		{Method: http.MethodPost, Path: "/api/auth/contact/send-code", AuditModule: "auth.contact", AuditAction: "execute", Handler: sendContactCodeHandler},
+		{Method: http.MethodPut, Path: "/api/auth/email", AuditModule: "auth.contact", AuditAction: "change_email", Handler: updateEmailHandler},
+		{Method: http.MethodPut, Path: "/api/auth/mobile", AuditModule: "auth.contact", AuditAction: "change_mobile", Handler: updateMobileHandler},
+		{Method: http.MethodPost, Path: "/api/auth/change-password", AuditModule: "auth.password", AuditAction: "change_password", Handler: changePasswordHandler},
+		{Method: http.MethodPost, Path: "/api/auth/verify-password", AuditModule: "auth.password", AuditAction: "execute", Handler: verifyPasswordHandler},
 		{Method: http.MethodGet, Path: "/api/auth/codes", Handler: permissionCodesHandler},
 		{Method: http.MethodGet, Path: "/api/auth/menus", Handler: menusHandler},
 		{Method: http.MethodGet, Path: "/api/dashboard", Handler: dashboardHandler},
@@ -108,11 +108,11 @@ func Routes() []plugin.Route {
 		// permission button for system:translation:manage takes its method and
 		// path from the first route that claims the code, and "POST
 		// /api/system/translations" is what that button stands for.
-		{Method: http.MethodPost, Path: "/api/system/translations/translate", Permission: "system:translation:manage", Handler: translateTextHandler},
+		{Method: http.MethodPost, Path: "/api/system/translations/translate", Permission: "system:translation:manage", AuditAction: "execute", Handler: translateTextHandler},
 		// Batch import and orphan cleanup, likewise after the manage button's
 		// first declaration so the button keeps pointing at the create route.
-		{Method: http.MethodPost, Path: "/api/system/translations/import", Permission: "system:translation:manage", Handler: importTranslationsHandler},
-		{Method: http.MethodPost, Path: "/api/system/translations/purge-orphans", Permission: "system:translation:manage", Handler: purgeOrphansHandler},
+		{Method: http.MethodPost, Path: "/api/system/translations/import", Permission: "system:translation:manage", AuditAction: "import", Handler: importTranslationsHandler},
+		{Method: http.MethodPost, Path: "/api/system/translations/purge-orphans", Permission: "system:translation:manage", AuditAction: "batch_delete", Handler: purgeOrphansHandler},
 
 		// ---- configs / providers / storage ----
 		{Method: http.MethodGet, Path: "/api/system/configs", Permission: "system:config:query", Handler: listConfigsHandler},
@@ -126,7 +126,7 @@ func Routes() []plugin.Route {
 		{Method: http.MethodPost, Path: "/api/system/storage-configs", Permission: "system:config:storage", Handler: createStorageConfigHandler},
 		{Method: http.MethodPut, Path: "/api/system/storage-configs/:id", Permission: "system:config:storage", Handler: updateStorageConfigHandler},
 		{Method: http.MethodDelete, Path: "/api/system/storage-configs/:id", Permission: "system:config:storage", Handler: deleteStorageConfigHandler},
-		{Method: http.MethodPost, Path: "/api/system/storage-configs/:id/test", Permission: "system:config:storage", Handler: testStorageConfigHandler},
+		{Method: http.MethodPost, Path: "/api/system/storage-configs/:id/test", Permission: "system:config:storage", AuditAction: "execute", Handler: testStorageConfigHandler},
 
 		// ---- dictionaries ----
 		{Method: http.MethodGet, Path: "/api/system/dictionaries", Permission: "system:dict:query", Handler: listDictionaryTypesHandler},
@@ -147,19 +147,19 @@ func Routes() []plugin.Route {
 		{Method: http.MethodGet, Path: "/api/system/notices/:id", Permission: "system:notice:query", Handler: getNoticeHandler},
 		{Method: http.MethodPost, Path: "/api/system/notices", Permission: "system:notice:manage", Handler: createNoticeHandler},
 		{Method: http.MethodPut, Path: "/api/system/notices/:id", Permission: "system:notice:manage", Handler: updateNoticeHandler},
-		{Method: http.MethodPost, Path: "/api/system/notices/:id/publish", Permission: "system:notice:manage", Handler: publishNoticeHandler},
-		{Method: http.MethodPost, Path: "/api/system/notices/:id/revoke", Permission: "system:notice:manage", Handler: revokeNoticeHandler},
+		{Method: http.MethodPost, Path: "/api/system/notices/:id/publish", Permission: "system:notice:manage", AuditAction: "publish", Handler: publishNoticeHandler},
+		{Method: http.MethodPost, Path: "/api/system/notices/:id/revoke", Permission: "system:notice:manage", AuditAction: "revoke", Handler: revokeNoticeHandler},
 		{Method: http.MethodDelete, Path: "/api/system/notices/:id", Permission: "system:notice:manage", Handler: deleteNoticeHandler},
 		{Method: http.MethodGet, Path: "/api/system/my-notices", Handler: listMyNoticesHandler},
 		{Method: http.MethodGet, Path: "/api/system/my-notices/:id", Handler: getMyNoticeHandler},
-		{Method: http.MethodPost, Path: "/api/system/my-notices/:id/read", Handler: markNoticeReadHandler},
+		{Method: http.MethodPost, Path: "/api/system/my-notices/:id/read", AuditModule: "system.notice", AuditAction: "update", Handler: markNoticeReadHandler},
 
 		// ---- files ----
 		{Method: http.MethodGet, Path: "/api/system/files", Permission: "system:file:query", Handler: listFilesHandler},
 		{Method: http.MethodGet, Path: "/api/system/files/:id", Permission: "system:file:query", Handler: getFileHandler},
 		{Method: http.MethodPost, Path: "/api/system/files/upload", Permission: "system:file:upload", Handler: uploadFileHandler},
 		{Method: http.MethodPost, Path: "/api/system/files/upload-url", Permission: "system:file:upload", Handler: uploadURLFileHandler},
-		{Method: http.MethodPut, Path: "/api/system/files/:id/name", Permission: "system:file:upload", Handler: renameFileHandler},
+		{Method: http.MethodPut, Path: "/api/system/files/:id/name", Permission: "system:file:upload", AuditAction: "update", Handler: renameFileHandler},
 		{Method: http.MethodGet, Path: "/api/system/files/:id/download", Permission: "system:file:query", Handler: downloadFileHandler},
 		{Method: http.MethodDelete, Path: "/api/system/files/:id", Permission: "system:file:delete", Handler: deleteFileHandler},
 		{Method: http.MethodPost, Path: "/api/system/files/:id/references", Permission: "system:file:upload", Handler: addFileReferenceHandler},
@@ -168,13 +168,14 @@ func Routes() []plugin.Route {
 		// ---- sessions ----
 		// GET lists one row per account; ?userId= scopes to that account's tokens.
 		{Method: http.MethodGet, Path: "/api/system/sessions", Permission: "system:session:manage", MenuCode: "system_online", Handler: listSessionsHandler},
-		{Method: http.MethodPost, Path: "/api/system/sessions/revoke-batch", Permission: "system:session:manage", MenuCode: "system_online", Handler: revokeSessionsBatchHandler},
-		{Method: http.MethodPost, Path: "/api/system/sessions/by-user/:id/revoke", Permission: "system:session:manage", MenuCode: "system_online", Handler: revokeUserSessionsHandler},
-		{Method: http.MethodPost, Path: "/api/system/sessions/:id/revoke", Permission: "system:session:manage", MenuCode: "system_online", Handler: revokeSessionHandler},
+		{Method: http.MethodPost, Path: "/api/system/sessions/revoke-batch", Permission: "system:session:manage", MenuCode: "system_online", AuditAction: "batch_delete", Handler: revokeSessionsBatchHandler},
+		{Method: http.MethodPost, Path: "/api/system/sessions/by-user/:id/revoke", Permission: "system:session:manage", MenuCode: "system_online", AuditAction: "force_logout", Handler: revokeUserSessionsHandler},
+		{Method: http.MethodPost, Path: "/api/system/sessions/:id/revoke", Permission: "system:session:manage", MenuCode: "system_online", AuditAction: "force_logout", Handler: revokeSessionHandler},
 
 		// ---- logs ----
 		{Method: http.MethodGet, Path: "/api/system/logs/login", Permission: "system:login-log:query", Handler: listLoginLogsHandler},
 		{Method: http.MethodGet, Path: "/api/system/logs/operation", Permission: "system:operation-log:query", Handler: listOperationLogsHandler},
+		{Method: http.MethodGet, Path: "/api/system/logs/operation/options", Permission: "system:operation-log:query", Handler: operationLogOptionsHandler},
 
 		// ---- jobs ----
 		{Method: http.MethodGet, Path: "/api/system/jobs", Permission: "system:job:manage", Handler: listJobsHandler},
@@ -202,13 +203,13 @@ func Routes() []plugin.Route {
 		// on purpose: browsers cannot set Authorization on the upgrade, so
 		// wsHandler validates ?token= itself and skips the Bearer middleware.
 		{Method: http.MethodGet, Path: "/api/system/my-notifications", Handler: listMyNotificationsHandler},
-		{Method: http.MethodPost, Path: "/api/system/my-notifications/read-all", Handler: markAllNotificationsReadHandler},
-		{Method: http.MethodPost, Path: "/api/system/my-notifications/:id/read", Handler: markNotificationReadHandler},
-		{Method: http.MethodPost, Path: "/api/system/notifications/test", Permission: "system:notice:manage", Handler: testNotificationHandler},
+		{Method: http.MethodPost, Path: "/api/system/my-notifications/read-all", AuditModule: "system.notice", AuditAction: "update", Handler: markAllNotificationsReadHandler},
+		{Method: http.MethodPost, Path: "/api/system/my-notifications/:id/read", AuditModule: "system.notice", AuditAction: "update", Handler: markNotificationReadHandler},
+		{Method: http.MethodPost, Path: "/api/system/notifications/test", Permission: "system:notice:manage", AuditModule: "system.notice", AuditAction: "execute", Handler: testNotificationHandler},
 		{Method: http.MethodGet, Path: "/api/ws", Public: true, Handler: wsHandler},
 
 		// Login-only: reissue the access token for a tenant the caller belongs to.
-		{Method: http.MethodPost, Path: "/api/auth/switch-tenant", Handler: switchTenantHandler},
+		{Method: http.MethodPost, Path: "/api/auth/switch-tenant", AuditModule: "auth.session", AuditAction: "switch_tenant", Handler: switchTenantHandler},
 
 		// Platform operator console. requirePlatform still gates the whole
 		// group; Permission declares the button node the startup sync creates
@@ -218,10 +219,10 @@ func Routes() []plugin.Route {
 		{Method: http.MethodPut, Path: "/api/platform/tenants/:id/status", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: updatePlatformTenantStatusHandler},
 		{Method: http.MethodGet, Path: "/api/platform/plans", Platform: true, Permission: "platform:plan:query", MenuCode: "platform_plans", Handler: listPlatformPlansHandler},
 		{Method: http.MethodPut, Path: "/api/platform/tenants/:id/subscription", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: updatePlatformSubscriptionHandler},
-		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/impersonate", Platform: true, Permission: "platform:tenant:manage", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: impersonatePlatformTenantHandler},
-		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/export", Platform: true, Permission: "platform:tenant:manage", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: exportPlatformTenantHandler},
-		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/schedule-purge", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: schedulePlatformPurgeHandler},
-		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/cancel-purge", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: cancelPlatformPurgeHandler},
+		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/impersonate", Platform: true, Permission: "platform:tenant:manage", MenuCode: "platform_tenants", AuditPermission: "platform", AuditAction: "impersonate", Handler: impersonatePlatformTenantHandler},
+		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/export", Platform: true, Permission: "platform:tenant:manage", MenuCode: "platform_tenants", AuditPermission: "platform", AuditAction: "export", Handler: exportPlatformTenantHandler},
+		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/schedule-purge", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", AuditAction: "schedule_purge", Handler: schedulePlatformPurgeHandler},
+		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/cancel-purge", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", AuditAction: "cancel_purge", Handler: cancelPlatformPurgeHandler},
 		{Method: http.MethodPost, Path: "/api/platform/plans", Platform: true, Permission: "platform:plan:create", MenuCode: "platform_plans", AuditPermission: "platform", Handler: createPlatformPlanHandler},
 		{Method: http.MethodPut, Path: "/api/platform/plans/:id", Platform: true, Permission: "platform:plan:update", MenuCode: "platform_plans", AuditPermission: "platform", Handler: updatePlatformPlanHandler},
 		{Method: http.MethodPut, Path: "/api/platform/plans/:id/status", Platform: true, Permission: "platform:plan:update", MenuCode: "platform_plans", AuditPermission: "platform", Handler: updatePlatformPlanStatusHandler},
@@ -239,14 +240,14 @@ func Routes() []plugin.Route {
 		// the deployment needs open signup. The limiter keeps any future
 		// signup flood from creating tenants in bulk.
 		{Method: http.MethodGet, Path: "/api/auth/signup-status", Public: true, Handler: signupStatusHandler},
-		{Method: http.MethodPost, Path: "/api/auth/register", Public: true, RateLimit: 5, Handler: registerHandler},
+		{Method: http.MethodPost, Path: "/api/auth/register", Public: true, RateLimit: 5, AuditModule: "auth.register", AuditAction: "create", Handler: registerHandler},
 
 		// Invitation links are resolved before the visitor signs in, so the page
 		// can name the tenant they are joining. Accepting needs a session: the
 		// account is what the membership is attached to.
 		{Method: http.MethodGet, Path: "/api/auth/invites/:token", Public: true, RateLimit: sensitiveRateLimit, Handler: invitePreviewHandler},
-		{Method: http.MethodPost, Path: "/api/auth/invites/:token/register", Public: true, RateLimit: sensitiveRateLimit, Handler: registerInviteHandler},
-		{Method: http.MethodPost, Path: "/api/auth/invites/:token/accept", RateLimit: sensitiveRateLimit, Handler: acceptInviteHandler},
+		{Method: http.MethodPost, Path: "/api/auth/invites/:token/register", Public: true, RateLimit: sensitiveRateLimit, AuditModule: "auth.register", AuditAction: "create", Handler: registerInviteHandler},
+		{Method: http.MethodPost, Path: "/api/auth/invites/:token/accept", RateLimit: sensitiveRateLimit, AuditModule: "system.member", AuditAction: "create", Handler: acceptInviteHandler},
 
 		// ---- tenant membership ----
 		// Membership has its own page under 平台管理 (system_member): a member
@@ -259,8 +260,8 @@ func Routes() []plugin.Route {
 		{Method: http.MethodDelete, Path: "/api/tenant/members/:id", Permission: "system:member:delete", MenuCode: "system_member", Handler: removeMemberHandler},
 		{Method: http.MethodGet, Path: "/api/tenant/invites", Permission: "system:member:query", MenuCode: "system_member", Handler: listInvitesHandler},
 		{Method: http.MethodGet, Path: "/api/tenant/invite-candidates", Permission: "system:member:invite", MenuCode: "system_member", Handler: listInviteCandidatesHandler},
-		{Method: http.MethodPost, Path: "/api/tenant/invites", Permission: "system:member:invite", MenuCode: "system_member", Handler: createInviteHandler},
-		{Method: http.MethodDelete, Path: "/api/tenant/invites/:id", Permission: "system:member:invite", MenuCode: "system_member", Handler: deleteInviteHandler},
+		{Method: http.MethodPost, Path: "/api/tenant/invites", Permission: "system:member:invite", MenuCode: "system_member", AuditAction: "invite", Handler: createInviteHandler},
+		{Method: http.MethodDelete, Path: "/api/tenant/invites/:id", Permission: "system:member:invite", MenuCode: "system_member", AuditAction: "delete", Handler: deleteInviteHandler},
 
 		// Console edit of the tenant's own fields. Code and slug have their own
 		// endpoints; this one is name and remark.
@@ -276,7 +277,7 @@ func Routes() []plugin.Route {
 		// ---- mail ----
 		// Test send from the mail settings form; reuses the config update
 		// button. The log page has its own page/button under 运维审计.
-		{Method: http.MethodPost, Path: "/api/system/mail/test", Permission: "system:config:update", Handler: testMailHandler},
+		{Method: http.MethodPost, Path: "/api/system/mail/test", Permission: "system:config:update", AuditModule: "system.config", AuditAction: "execute", Handler: testMailHandler},
 		{Method: http.MethodGet, Path: "/api/system/mail-logs", Permission: "system:mail-log:query", MenuCode: "system_mail_log", Handler: listMailLogsHandler},
 
 		// ---- tenant config overrides ----

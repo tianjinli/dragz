@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 
-	"dragz-admin/backend/internal/pkg/ctxkey"
 	jobasynq "dragz-admin/backend/internal/jobs/asynq"
 	"dragz-admin/backend/internal/noticenotify"
+	"dragz-admin/backend/internal/pkg/ctxkey"
 	"dragz-admin/backend/internal/security"
 	"dragz-admin/backend/internal/store"
 	"dragz-admin/backend/platform/eventbus"
@@ -26,12 +26,12 @@ type HandlerEnv struct {
 }
 
 var AllowedHandlers = []string{
-	"maintenance.cleanup_refresh_tokens",
-	"maintenance.cleanup_audit_logs",
-	"maintenance.cleanup_failed_uploads",
-	"maintenance.cleanup_storage_test_files",
-	"maintenance.cleanup_orphan_files",
-	"maintenance.cleanup_job_logs",
+	"cleanup.refresh_tokens",
+	"cleanup.audit_logs",
+	"cleanup.failed_uploads",
+	"cleanup.storage_test_files",
+	"cleanup.orphan_files",
+	"cleanup.job_logs",
 	"notice.publish_due",
 	"notice.notify_due",
 	"outbox.publish",
@@ -91,7 +91,7 @@ func RunHandler(ctx context.Context, env HandlerEnv, job store.ScheduledJob) (st
 	var result sql.Result
 	var err error
 	switch job.Handler {
-	case "maintenance.cleanup_refresh_tokens":
+	case "cleanup.refresh_tokens":
 		err = runPlatformScope(ctx, env.DB, func(tx *store.Tx) error {
 			var txErr error
 			result, txErr = tx.ExecContext(ctx, `DELETE FROM sys_refresh_token
@@ -103,7 +103,7 @@ func RunHandler(ctx context.Context, env HandlerEnv, job store.ScheduledJob) (st
       )`)
 			return txErr
 		})
-	case "maintenance.cleanup_audit_logs":
+	case "cleanup.audit_logs":
 		total := int64(0)
 		if err := runPlatformScope(ctx, env.DB, func(tx *store.Tx) error {
 			for _, query := range []string{
@@ -124,7 +124,7 @@ func RunHandler(ctx context.Context, env HandlerEnv, job store.ScheduledJob) (st
 			return "", err
 		}
 		return fmt.Sprintf("deleted %d audit records", total), nil
-	case "maintenance.cleanup_failed_uploads":
+	case "cleanup.failed_uploads":
 		err = runPlatformScope(ctx, env.DB, func(tx *store.Tx) error {
 			var txErr error
 			result, txErr = tx.ExecContext(ctx, `UPDATE sys_file SET deleted_at = NOW(), status = 'purged'
@@ -136,7 +136,7 @@ func RunHandler(ctx context.Context, env HandlerEnv, job store.ScheduledJob) (st
       )`)
 			return txErr
 		})
-	case "maintenance.cleanup_storage_test_files":
+	case "cleanup.storage_test_files":
 		retentionHours := payload.RetentionHours
 		if retentionHours <= 0 {
 			retentionHours = 24
@@ -145,19 +145,19 @@ func RunHandler(ctx context.Context, env HandlerEnv, job store.ScheduledJob) (st
 			return "", errors.New("retentionHours cannot exceed 168")
 		}
 		return cleanupStorageTestFiles(ctx, env.DB, env.Repo, env.Secrets, retentionHours)
-	case "maintenance.cleanup_orphan_files":
+	case "cleanup.orphan_files":
 		if payload.MaxFiles > 5000 {
 			return "", errors.New("maxFiles cannot exceed 5000")
 		}
 		return cleanupOrphanFiles(ctx, env.DB, env.Repo, env.Tenants, env.Secrets, payload.GraceDays, payload.MaxFiles, payload.RecycleDays)
-	case "maintenance.cleanup_job_logs":
-		// sys_job_log keeps one row per attempt and has no other retention
+	case "cleanup.job_logs":
+		// sys_scheduled_job_log keeps one row per attempt and has no other retention
 		// path, so without this handler the table only ever grows.
 		err = runPlatformScope(ctx, env.DB, func(tx *store.Tx) error {
 			var txErr error
-			result, txErr = tx.ExecContext(ctx, `DELETE FROM sys_job_log
+			result, txErr = tx.ExecContext(ctx, `DELETE FROM sys_scheduled_job_log
       WHERE id IN (
-        SELECT id FROM sys_job_log
+        SELECT id FROM sys_scheduled_job_log
         WHERE started_at < `+cutoff+`
         LIMIT 10000
       )`)

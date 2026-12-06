@@ -353,11 +353,21 @@ export const listOperationLogsApi = (
   params?: ListQuery & {
     username?: string;
     ip?: string;
-    operation?: string;
+    module?: string;
+    action?: string;
+    success?: boolean;
     createdFrom?: string;
     createdTo?: string;
   },
 ) => apiGet<PagedResult<ResourceRecord>>("/system/logs/operation", { params });
+export interface OperationLogOption {
+  value: string;
+  label: string;
+}
+export const listOperationLogOptionsApi = () =>
+  apiGet<{ modules: OperationLogOption[]; actions: OperationLogOption[] }>(
+    "/system/logs/operation/options",
+  );
 export interface DashboardSummary {
   users: number;
   enabledUsers: number;

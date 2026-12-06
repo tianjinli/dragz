@@ -813,7 +813,7 @@ func testStorageConfigHandler(ctx *app.Context) http.HandlerFunc {
 		size := int64(len(storageTestFaviconSVG))
 		// Unique key per run so every connectivity test shows up as its own
 		// row in file management and expires independently. The
-		// _storage-test/ prefix is reaped by maintenance.cleanup_storage_test_files.
+		// _storage-test/ prefix is reaped by cleanup.storage_test_files.
 		objectKey := tenantObjectPrefix(r.Context(), filestore.StorageTestPrefix) +
 			time.Now().Format("2006/01/02") + "/test-" + uuid.NewString() + ".svg"
 		uploaderID, _ := currentUserID(r.Context())

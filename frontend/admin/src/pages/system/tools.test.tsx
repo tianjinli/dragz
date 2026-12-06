@@ -71,6 +71,7 @@ vi.mock('@/api/system', () => ({
 vi.mock('@/components/DataTablePage', () => ({
   DataTablePage: ({
     title,
+    listTitle,
     loadData,
     columns = [],
     actions = [],
@@ -80,6 +81,7 @@ vi.mock('@/components/DataTablePage', () => ({
     showAllActions = false,
   }: {
     title: string;
+    listTitle?: string;
     loadData: (query: { keyword: string; page: number; pageSize: number; filters: Record<string, unknown> }) => Promise<unknown>;
     columns?: Array<{
       title?: string;
@@ -122,7 +124,7 @@ vi.mock('@/components/DataTablePage', () => ({
         data-hide-keyword={hideKeyword ? 'true' : 'false'}
         data-show-all-actions={showAllActions ? 'true' : 'false'}
       >
-        <h2>{title}</h2>
+        <h2>{listTitle ?? title}</h2>
         <div data-testid="job-search-filters">
           {searchFilters.map((filter) => <span key={filter.key}>{filter.label}</span>)}
         </div>
@@ -163,7 +165,7 @@ import { JobLogPage, JobPage } from './tools';
 const baseJobRow = {
   id: 9,
   name: '清理历史审计日志',
-  handler: 'maintenance.cleanup_audit_logs',
+  handler: 'cleanup.audit_logs',
   cronExpression: '30 3 * * 0',
   payload: { days: 30 },
   timeoutSeconds: 120,
@@ -547,7 +549,9 @@ describe('JobPage', () => {
       '触发方式', '处理器参数', '状态', '尝试', '开始时间', '结束时间', '耗时(ms)', '输出',
     ]);
     expect(screen.getByText('{"days":30}')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: baseJobRow.name })).toBeInTheDocument();
+    expect(screen.getByRole('heading', {
+      name: `「${baseJobRow.name} (${baseJobRow.handler})」日志列表`,
+    })).toBeInTheDocument();
     expect(tabsMocks.retitles).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: '返回任务列表' })).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

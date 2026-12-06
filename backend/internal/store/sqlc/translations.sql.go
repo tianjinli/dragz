@@ -894,6 +894,28 @@ func (q *Queries) SetMenuSourceText(ctx context.Context, arg SetMenuSourceTextPa
 	return result.RowsAffected()
 }
 
+const setOperationSourceText = `-- name: SetOperationSourceText :execrows
+UPDATE sys_translation SET value = $1, updated_at = NOW(), updated_by = $2
+WHERE code = $3 AND lang = 'zh'
+`
+
+type SetOperationSourceTextParams struct {
+	Value string `json:"value"`
+	Actor uint64 `json:"actor"`
+	Code  string `json:"code"`
+}
+
+// operation.* keys have no owning table, so their Chinese source lives in
+// sys_translation itself. Editing Chinese on the translation page updates the
+// zh row and never touches the English one.
+func (q *Queries) SetOperationSourceText(ctx context.Context, arg SetOperationSourceTextParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setOperationSourceText, arg.Value, arg.Actor, arg.Code)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setPositionSourceRemark = `-- name: SetPositionSourceRemark :execrows
 UPDATE sys_position SET remark = $1, updated_at = NOW(), updated_by = $2
 WHERE code = $3 AND deleted_at IS NULL

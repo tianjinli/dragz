@@ -81,6 +81,7 @@ func (Plugin) Meta() plugin.Meta {
 | `AuditPermission` | 覆盖审计行里记录的权限码 |
 | `MenuCode` | 权限按钮挂载的页面码；留空则由权限码推导 |
 | `MenuName` | 覆盖自动生成的中文按钮名 |
+| `MenuNameEn` | 覆盖自动生成的英文按钮名，同步时写入 `sys_translation` 的 `perm.<code>`；写了 `MenuName` 就应一并写它 |
 
 ## 4. 注册
 
@@ -222,6 +223,7 @@ Menus: []plugin.Menu{
     Permission: "example:ping",
     MenuCode:   "example_page",   // 推导不出来时必须显式写
     MenuName:   "连通性检查",
+    MenuNameEn: "Connectivity Check", // 中文覆盖推不出英文，必须一并声明
     Handler:    pingHandler,
 }
 ```

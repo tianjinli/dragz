@@ -598,7 +598,6 @@
       "sessionRevoked": "会话已撤销",
       "operationTime": "操作时间",
       "operationTimeRange": "操作时间段",
-      "operationContent": "操作内容",
       "durationMs": "耗时(ms)",
       "tokenList": "令牌列表",
       "tokenListTitle": "{{account}} 的令牌",
@@ -613,7 +612,16 @@
       "statusCode": "状态码",
       "loginLog": "登录日志",
       "result": "结果",
-      "operationLog": "操作日志"
+      "operationLog": "操作日志",
+      "module": "所属模块",
+      "operationAction": "操作类型",
+      "targetObject": "操作对象",
+      "operationDetail": "操作详情",
+      "permissionCode": "权限码",
+      "requestId": "请求 ID",
+      "beforeValue": "变更前",
+      "afterValue": "变更后",
+      "errorInfo": "错误信息"
     },
     "settings": {
       "common": {
@@ -835,6 +843,7 @@
       "jobSaveFailed": "任务保存失败",
       "jobDeleted": "任务已删除",
       "logs": "执行日志",
+    "logListTitle": "「{{job}}」日志列表",
       "handlerParams": "处理器参数",
       "jobEnabled": "已启用",
       "jobDisabled": "已停用",
