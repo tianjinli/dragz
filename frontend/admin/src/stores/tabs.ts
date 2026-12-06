@@ -12,14 +12,14 @@ interface TabsStore {
   localeEpoch: number;
   /** Bumped when tabs are cleared/rebuilt so the layout effect runs even if the pathname is unchanged. */
   resetEpoch: number;
-  /** One-shot flag: the layout must not re-add the current route after a tenant switch. */
+  /** One-shot flag: skip re-adding the current route (used mid tenant-switch). */
   suppressRebuild: boolean;
   tabs: TabDefinition[];
   visitHistory: string[];
   add: (tab: TabDefinition, maxCount?: number) => void;
   /** Clear all tabs and force the layout to rebuild the tab for the current route. */
   reset: () => void;
-  /** Clear all tabs and leave the bar empty; suppress the layout's rebuild for the current route. */
+  /** Mid tenant-switch: clear tabs and suppress rebuild until reset() after home navigation. */
   clearForTenantSwitch: () => void;
   close: (key: string) => string;
   closeAll: () => string;

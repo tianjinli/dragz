@@ -86,9 +86,9 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     const token = await switchTenantApi(tenantId);
     useAccessStore.getState().setAccessToken(token.accessToken);
     useAccessStore.getState().setTenantId(tenantId);
-    // Drop stale tabs immediately. Callers decide what happens next: tenant
-    // switch leaves the bar empty via clearForTenantSwitch; invite accept calls
-    // reset() after navigating home to rebuild its workbench tab.
+    // Drop stale tabs immediately. Callers decide what happens next: HeaderWidgets
+    // clears with clearForTenantSwitch mid-switch, then reset() after navigating
+    // home so the layout rebuilds the workbench tab (same as invite accept).
     useTabsStore.setState({ activeKey: '', tabs: [], visitHistory: [], refreshKeys: {}, maximized: false });
     await get().loadAccess();
   },

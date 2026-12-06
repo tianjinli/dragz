@@ -369,9 +369,9 @@ export function AdminLayout() {
   const tabs = useTabsStore((state) => state.tabs);
   const maximized = useTabsStore((state) => state.maximized);
   const addTab = useTabsStore((state) => state.add);
-  // Invite accept clears tabs and bumps this so the current route is re-added
-  // even when pathname does not change. Tenant switch also bumps it, but sets
-  // suppressRebuild so the layout leaves the tab bar empty.
+  // Invite accept / post-tenant-switch reset() bumps this so the current route
+  // is re-added even when pathname does not change. Mid-switch clearForTenantSwitch
+  // also bumps it, but sets suppressRebuild so stale pages stay unmounted.
   const resetEpoch = useTabsStore((state) => state.resetEpoch);
   const dark = effectiveDark(prefs);
   const semiDarkSidebar = !dark && prefs.theme.semiDarkSidebar;
@@ -534,7 +534,8 @@ export function AdminLayout() {
     );
     const title = currentMenu?.meta?.title || fallbackRouteTitle(pathname, t);
     if (store.suppressRebuild) {
-      // Tenant switch: consume the one-shot flag and leave the tab bar empty.
+      // Mid tenant-switch: consume the one-shot flag and leave the bar empty
+      // until reset() runs after navigation to the new home.
       useTabsStore.setState({ suppressRebuild: false });
     } else {
       addTab(

@@ -218,8 +218,10 @@ describe('HeaderWidgets notifications', () => {
       await waitFor(() => expect(switchTenant).toHaveBeenCalledWith(2));
       await waitFor(() => {
         const tabsState = useTabsStore.getState();
+        // After switch completes, reset() clears leftovers and allows AdminLayout
+        // to rebuild the home/workbench tab (effect not mounted in this unit test).
         expect(tabsState.tabs).toEqual([]);
-        expect(tabsState.suppressRebuild).toBe(true);
+        expect(tabsState.suppressRebuild).toBe(false);
       });
     } finally {
       useAuthStore.setState({ switchTenant: originalSwitchTenant });

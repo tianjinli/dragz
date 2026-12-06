@@ -127,7 +127,7 @@ describe('tabs store', () => {
     expect(after.suppressRebuild).toBe(false);
   });
 
-  it('clears tabs for a tenant switch without rebuilding the current route', () => {
+  it('clears tabs mid tenant-switch without rebuilding the current route', () => {
     const s = useTabsStore.getState();
     s.add(tab('/a'));
     s.add(tab('/b'));

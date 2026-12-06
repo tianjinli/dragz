@@ -557,10 +557,9 @@ export function HeaderWidgets({
     void switchTenant(tenantId)
       .then(() => {
         navigate(useAccessStore.getState().userInfo?.homePath || '/analytics', { replace: true });
-        // Tenant switch starts with a clean tab bar. Bump resetEpoch so the
-        // layout effect runs even if the pathname is unchanged, and suppress
-        // its automatic rebuild of the home tab.
-        useTabsStore.getState().clearForTenantSwitch();
+        // Same as invite accept: clear any mid-switch leftovers, then let the
+        // layout rebuild the home/workbench tab (even if pathname is unchanged).
+        useTabsStore.getState().reset();
       })
       .catch(() => {
         void message.error(t('shell.switchTenantFailed'));
