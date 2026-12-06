@@ -362,6 +362,12 @@ func validateNotice(w http.ResponseWriter, r *http.Request, req saveNoticeReques
 		fail(w, r, http.StatusBadRequest, 40001, "errors.notice_priority_invalid")
 		return false
 	}
+	// publishAt is a scheduled publish time, never a backdated one: a notice
+	// saved with a past time would be visible to recipients immediately.
+	if req.PublishAt != nil && !req.PublishAt.After(time.Now()) {
+		fail(w, r, http.StatusBadRequest, 40001, "errors.notice_publish_at_invalid")
+		return false
+	}
 	noticeType := normalizeNoticeType(req.NoticeType)
 	if noticeType == "announcement" {
 		return true

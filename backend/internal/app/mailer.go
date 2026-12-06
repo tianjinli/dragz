@@ -45,19 +45,6 @@ const (
 	mailKeyPassword   = "mail.smtp.password"
 )
 
-// MailInviteBaseURL reads the public origin invite links are built against.
-// Empty means the operator has not configured one; callers skip the send.
-const mailInviteBaseURLKey = "mail.invite.baseUrl"
-
-// MailInviteBaseURL resolves the invite-link origin from sys_config.
-func (c *Context) MailInviteBaseURL(ctx context.Context) string {
-	value, err := c.Auth.ConfigValue(ctx, mailInviteBaseURLKey)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimRight(strings.TrimSpace(value), "/")
-}
-
 // Send implements the platform mailer sender contract. ErrUnconfigured means
 // "mail disabled or required keys missing" — a skip, not a delivery failure.
 func (m *ConfigMailer) Send(ctx context.Context, msg mailer.Message) error {

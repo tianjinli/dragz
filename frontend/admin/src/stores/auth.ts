@@ -86,8 +86,9 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     const token = await switchTenantApi(tenantId);
     useAccessStore.getState().setAccessToken(token.accessToken);
     useAccessStore.getState().setTenantId(tenantId);
-    // Drop stale tabs immediately, but let callers bump resetEpoch *after*
-    // navigating home so only the new tenant's workbench tab is rebuilt.
+    // Drop stale tabs immediately. Callers decide what happens next: tenant
+    // switch leaves the bar empty via clearForTenantSwitch; invite accept calls
+    // reset() after navigating home to rebuild its workbench tab.
     useTabsStore.setState({ activeKey: '', tabs: [], visitHistory: [], refreshKeys: {}, maximized: false });
     await get().loadAccess();
   },

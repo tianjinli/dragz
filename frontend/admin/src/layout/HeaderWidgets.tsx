@@ -1,8 +1,11 @@
-import { Avatar, Badge, Button, Dropdown, Empty, List, Modal, Select, Space, Tabs, Tooltip, message } from 'antd';
+import { Avatar, Badge, Button, Dropdown, Empty, List, Modal, Space, Tabs, Tooltip, message } from 'antd';
 import type { MenuProps } from 'antd';
 import {
   Bell,
+  Building2,
+  Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Languages,
   LockKeyhole,
@@ -218,6 +221,8 @@ export function HeaderWidgets({
   const logout = useAuthStore((state) => state.logout);
   const switchTenant = useAuthStore((state) => state.switchTenant);
   const [switchingTenant, setSwitchingTenant] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [tenantExpanded, setTenantExpanded] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
   // Horizontal nudge so the panel's right edge lines up with the avatar's.
   const [inboxOffsetX, setInboxOffsetX] = useState(0);
@@ -545,12 +550,17 @@ export function HeaderWidgets({
   const onSwitchTenant = (tenantId: number) => {
     if (!tenantId || tenantId === user?.tenantId) return;
     setSwitchingTenant(true);
+    // Close every open tab before the token changes. Otherwise the previous
+    // tenant's pages stay mounted while requests run under the new tenant and
+    // surface "no permission" errors mid-switch.
+    useTabsStore.getState().clearForTenantSwitch();
     void switchTenant(tenantId)
       .then(() => {
         navigate(useAccessStore.getState().userInfo?.homePath || '/analytics', { replace: true });
-        // The pathname can stay the same when the user switches while already
-        // on the workbench. Force a rebuild so its tab is present again.
-        useTabsStore.getState().reset();
+        // Tenant switch starts with a clean tab bar. Bump resetEpoch so the
+        // layout effect runs even if the pathname is unchanged, and suppress
+        // its automatic rebuild of the home tab.
+        useTabsStore.getState().clearForTenantSwitch();
       })
       .catch(() => {
         void message.error(t('shell.switchTenantFailed'));
@@ -558,9 +568,69 @@ export function HeaderWidgets({
       .finally(() => setSwitchingTenant(false));
   };
 
-  const dropdownItems: NonNullable<MenuProps['items']> = [
-    { key: 'profile', icon: <UserRound size={15} />, label: t('profile'), onClick: () => navigate('/profile') },
-  ];
+  const dropdownItems: NonNullable<MenuProps['items']> = [];
+  if (tenants.length > 1) {
+    dropdownItems.push({
+      key: 'switchTenant',
+      className: 'tenant-switcher',
+      disabled: switchingTenant,
+      label: (
+        <div className="tenant-switcher-inline">
+          <button
+            aria-expanded={tenantExpanded}
+            className="tenant-switcher-toggle"
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              setTenantExpanded((open) => !open);
+            }}
+            type="button"
+          >
+            <Building2 size={15} />
+            <span>{t('shell.switchTenant')}</span>
+            <ChevronDown className={`tenant-switcher-chevron${tenantExpanded ? ' is-open' : ''}`} size={14} />
+          </button>
+          {tenantExpanded ? (
+            <div className="tenant-inline-list">
+              {tenants.map((item) => {
+                const active = item.id === user?.tenantId;
+                const displayName = item.name || item.code;
+                return (
+                  <button
+                    className={`tenant-inline-item${active ? ' is-current' : ''}`}
+                    disabled={switchingTenant}
+                    key={item.id}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (active) return;
+                      setAccountOpen(false);
+                      setTenantExpanded(false);
+                      onSwitchTenant(item.id);
+                    }}
+                    type="button"
+                  >
+                    <span className="tenant-inline-item-meta">
+                      <span className="tenant-inline-item-name" title={displayName}>{displayName}</span>
+                      {item.code && item.code !== displayName ? (
+                        <span className="tenant-inline-item-code" title={item.code}>{item.code}</span>
+                      ) : null}
+                    </span>
+                    {active ? <Check className="tenant-inline-item-check" size={14} /> : null}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+      ),
+    });
+  }
+  dropdownItems.push({
+    key: 'profile',
+    icon: <UserRound size={15} />,
+    label: t('profile'),
+    onClick: () => navigate('/profile'),
+  });
 
   orderKeys.forEach((key) => {
     if (!widgetEnabled(prefs, key)) return;
@@ -633,25 +703,26 @@ export function HeaderWidgets({
 
   return (
     <Space align="center" className="header-widgets-inner" size={2}>
-      {tenants.length > 1 ? (
-        <Select
-          aria-label={t('shell.switchTenant')}
-          className="tenant-switcher"
-          disabled={switchingTenant}
-          loading={switchingTenant}
-          options={tenants.map((item) => ({ label: item.name || item.code, value: item.id }))}
-          popupMatchSelectWidth={false}
-          size="small"
-          style={{ width: 160 }}
-          value={user?.tenantId}
-          variant="borderless"
-          onChange={onSwitchTenant}
-        />
-      ) : null}
       {headerItems}
       <Dropdown
         getPopupContainer={() => document.body}
-        menu={{ items: dropdownItems }}
+        menu={{
+          items: dropdownItems,
+          onClick: ({ key }) => {
+            // The inline toggle/tenant buttons stop propagation; keep the
+            // dropdown open when the switchTenant row itself is activated.
+            if (key === 'switchTenant') {
+              setAccountOpen(true);
+              return;
+            }
+            setAccountOpen(false);
+          },
+        }}
+        onOpenChange={(next) => {
+          setAccountOpen(next);
+          if (!next) setTenantExpanded(false);
+        }}
+        open={accountOpen}
         placement="bottomRight"
         popupRender={(menu) => (
           <div className="user-dropdown">
@@ -703,5 +774,6 @@ export function shouldShowPreferencesFloat(prefs: Preferences) {
   if (pos === 'none') return false;
   if (pos === 'fixed') return true;
   const headerHidden = !prefs.header.enable || prefs.header.hidden;
-  return headerHidden;
+  const sidebarHidden = !prefs.sidebar.enable || prefs.sidebar.hidden;
+  return headerHidden || sidebarHidden;
 }

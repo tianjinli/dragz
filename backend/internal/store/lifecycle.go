@@ -1145,6 +1145,11 @@ func (r *TenantRepository) RemoveMember(ctx context.Context, tenantID, userID ui
 // kills any pending invitation still addressed to the account so the removal
 // cannot be undone with an old link. The global sys_user row is left alone.
 //
+// The last-admin invariant has one exception: a platform administrator may be
+// unbound even when they are the tenant's only administrator, provided another
+// active platform administrator remains, because platform administrators can
+// manage this tenant without a membership.
+//
 // The transaction-scoped advisory lock serialises membership mutations for one
 // tenant. Without it two administrators could each see the other as "another
 // admin" and both remove or demote themselves, leaving the tenant without one.
@@ -1163,7 +1168,20 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&admin); err != n
 	}
 	if admin {
 		if err := ensureOtherAdmin(ctx, tx, tenantID, userID); err != nil {
-			return err
+			if !errors.Is(err, ErrLastTenantAdmin) {
+				return err
+			}
+			// Platform administrators can enter every tenant without a membership,
+			// so a platform administrator's own membership is not what keeps the
+			// tenant administrable. Allow the unbind when another active platform
+			// administrator remains to manage this tenant.
+			allowed, err := otherPlatformAdminRemains(ctx, tx, userID)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				return ErrLastTenantAdmin
+			}
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `
@@ -1263,6 +1281,25 @@ WHERE m.tenant_id = $1 AND m.user_id <> $2 AND m.status = 1 AND m.is_tenant_admi
 		return ErrLastTenantAdmin
 	}
 	return nil
+}
+
+// otherPlatformAdminRemains reports that userID is a platform administrator and
+// another active platform administrator still exists. Platform administrators
+// can manage any tenant through the platform bypass, so one remaining is enough
+// to keep this tenant administrable after userID's membership is dropped.
+func otherPlatformAdminRemains(ctx context.Context, tx *Tx, userID uint64) (bool, error) {
+	var allowed bool
+	if err := tx.QueryRowContext(ctx, `
+SELECT EXISTS (
+  SELECT 1 FROM sys_user
+  WHERE id = $1 AND is_super_admin = TRUE AND deleted_at IS NULL
+) AND EXISTS (
+  SELECT 1 FROM sys_user
+  WHERE id <> $1 AND is_super_admin = TRUE AND status = 1 AND deleted_at IS NULL
+)`, userID).Scan(&allowed); err != nil {
+		return false, err
+	}
+	return allowed, nil
 }
 
 // guardLastTenantAdmin applies the last-administrator rule to global account

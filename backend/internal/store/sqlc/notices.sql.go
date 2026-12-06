@@ -549,8 +549,9 @@ func (q *Queries) NoticeAllowedForUser(ctx context.Context, arg NoticeAllowedFor
 }
 
 const publishNotice = `-- name: PublishNotice :execrows
+-- Keep a scheduled (future) publish_at; only backfill when none was planned.
 UPDATE sys_notice SET status = 'published',
-  publish_at = NOW(), published_by = $1, revoked_at = NULL,
+  publish_at = COALESCE(publish_at, NOW()), published_by = $1, revoked_at = NULL,
   notified_at = NULL, updated_by = $1
 WHERE id = $2 AND deleted_at IS NULL AND status = 'draft'
 `

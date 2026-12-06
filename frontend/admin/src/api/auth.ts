@@ -42,6 +42,12 @@ export const updateProfileApi = (data: {
   gender?: number;
   nickname: string;
 }) => apiPut<void>('/auth/profile', data);
+/** Login-only avatar upload for 个人中心 — does not need system:file:upload. */
+export async function uploadAvatarApi(file: Blob | File) {
+  const data = new FormData();
+  data.append('file', file);
+  return apiPost<{ id: number; success: boolean; url?: string }>('/auth/avatar', data);
+}
 export const sendContactCodeApi = (data: { channel: 'email' | 'mobile'; target: string }) =>
   apiPost<{ expiresIn: number; success: boolean }>('/auth/contact/send-code', data);
 export const updateEmailApi = (data: { code: string; email: string }) =>

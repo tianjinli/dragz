@@ -78,7 +78,7 @@ func TestPublishNoticeWithOutboxEmitsEvent(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectExec(`SELECT set_config\('app\.tenant_id'`).WithArgs("7").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).WithArgs("false").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec(`UPDATE sys_notice SET status = 'published', publish_at = NOW\(\), published_by`).
+	mock.ExpectExec(`UPDATE sys_notice SET status = 'published',.*publish_at = COALESCE\(publish_at, NOW\(\)\), published_by`).
 		WithArgs(sql.NullInt64{Int64: 4, Valid: true}, int64(9)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(`INSERT INTO sys_outbox`).

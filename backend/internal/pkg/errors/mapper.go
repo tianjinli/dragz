@@ -93,7 +93,7 @@ func MapDictionary(err error) HTTPError {
 
 // MapSettings maps a configuration, provider or storage error.
 func MapSettings(err error) HTTPError {
-	if errors.Is(err, store.ErrReadonly) {
+	if errors.Is(err, store.ErrReadonly) || errors.Is(err, store.ErrNotOverridable) {
 		return HTTPError{Status: http.StatusConflict, Code: CodeProtected, Message: "errors.settings.readonly"}
 	}
 	if errors.Is(err, store.ErrNotFound) || errors.Is(err, sql.ErrNoRows) {

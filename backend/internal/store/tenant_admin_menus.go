@@ -32,6 +32,7 @@ func tenantAdminPageCodes() []string {
 		"system_mail_log",
 		"system_login_log",
 		"system_operation_log",
+		"system_tenant_config",
 	}
 }
 

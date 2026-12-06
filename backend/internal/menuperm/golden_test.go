@@ -31,10 +31,11 @@ var seedMenuIDs = map[string]uint64{
 	"system_plugin": 87,
 	// Pages created by bootstrapStatements rather than by 001_system_init.sql.
 	// Their real ids come from the serial, so any unique value works here.
-	"system_member":    88,
-	"platform_tenants": 89,
-	"platform_plans":   90,
-	"example_page":     1000,
+	"system_member":        88,
+	"platform_tenants":     89,
+	"platform_plans":       90,
+	"system_tenant_config": 91,
+	"example_page":         1000,
 }
 
 // TestGoldenButtons pins code|name|parent for every declared permission code.

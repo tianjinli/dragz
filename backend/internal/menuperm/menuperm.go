@@ -201,6 +201,7 @@ var nounLabels = map[string]string{
 	"translation":          "翻译",
 	"member":               "成员",
 	"tenant":               "租户",
+	"tenantConfig":         "租户设置",
 	"plan":                 "套餐",
 }
 
@@ -244,6 +245,7 @@ var nounLabelsEn = map[string]string{
 	"translation":          "Translation",
 	"member":               "Member",
 	"tenant":               "Tenant",
+	"tenantConfig":         "Tenant Setting",
 	"plan":                 "Plan",
 }
 

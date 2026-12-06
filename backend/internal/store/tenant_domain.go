@@ -356,6 +356,54 @@ WHERE id = $1 AND tenant_id = $2`, domainID, tenantID, actorID(ctx))
 	return nil
 }
 
+// InviteHost returns the public host (optional :port) used to build invitation
+// links for a tenant. Preference order:
+//  1. primary custom domain
+//  2. any other custom domain (verified first)
+//  3. {slug}.{baseDomain} when both are set
+// An empty result means the caller should fall back to the request origin.
+func (r *TenantRepository) InviteHost(ctx context.Context, tenantID uint64) (string, error) {
+	if tenantID == 0 || r == nil || r.db == nil || r.db.DB == nil {
+		return "", nil
+	}
+	var host string
+	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
+		row := tx.QueryRowContext(ctx, `
+SELECT host
+FROM sys_tenant_domain
+WHERE tenant_id = $1
+ORDER BY is_primary DESC,
+         (verified_at IS NOT NULL) DESC,
+         id
+LIMIT 1`, tenantID)
+		scanErr := row.Scan(&host)
+		if scanErr == nil {
+			return nil
+		}
+		if scanErr != sql.ErrNoRows {
+			return scanErr
+		}
+		var slug string
+		if err := tx.QueryRowContext(ctx, `
+SELECT slug FROM sys_tenant WHERE id = $1 AND deleted_at IS NULL`, tenantID).Scan(&slug); err != nil {
+			if err == sql.ErrNoRows {
+				return nil
+			}
+			return err
+		}
+		slug = strings.TrimSpace(slug)
+		base := NormalizeHost(r.baseDomain)
+		if slug != "" && base != "" && SlugRejection(slug) == "" {
+			host = slug + "." + base
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(host), nil
+}
+
 // RemoveDomain deletes one host binding. A missing row is ErrNotFound.
 func (r *TenantRepository) RemoveDomain(ctx context.Context, tenantID, domainID uint64) error {
 	var affected int64

@@ -38,21 +38,22 @@ type SysAuthProvider struct {
 }
 
 type SysConfig struct {
-	ID           int64          `json:"id"`
-	ConfigGroup  string         `json:"config_group"`
-	ConfigKey    string         `json:"config_key"`
-	Name         string         `json:"name"`
-	ValueType    string         `json:"value_type"`
-	ConfigValue  string         `json:"config_value"`
-	DefaultValue sql.NullString `json:"default_value"`
-	IsSecret     bool           `json:"is_secret"`
-	IsReadonly   bool           `json:"is_readonly"`
-	EffectMode   string         `json:"effect_mode"`
-	Remark       string         `json:"remark"`
-	CreatedAt    time.Time      `json:"created_at"`
-	CreatedBy    uint64         `json:"created_by"`
-	UpdatedAt    time.Time      `json:"updated_at"`
-	UpdatedBy    uint64         `json:"updated_by"`
+	ID                int64          `json:"id"`
+	ConfigGroup       string         `json:"config_group"`
+	ConfigKey         string         `json:"config_key"`
+	Name              string         `json:"name"`
+	ValueType         string         `json:"value_type"`
+	ConfigValue       string         `json:"config_value"`
+	DefaultValue      sql.NullString `json:"default_value"`
+	IsSecret          bool           `json:"is_secret"`
+	IsReadonly        bool           `json:"is_readonly"`
+	TenantOverridable bool           `json:"tenant_overridable"`
+	EffectMode        string         `json:"effect_mode"`
+	Remark            string         `json:"remark"`
+	CreatedAt         time.Time      `json:"created_at"`
+	CreatedBy         uint64         `json:"created_by"`
+	UpdatedAt         time.Time      `json:"updated_at"`
+	UpdatedBy         uint64         `json:"updated_by"`
 }
 
 type SysConfigLog struct {

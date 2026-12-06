@@ -11,8 +11,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { updateProfileApi } from '@/api/auth';
-import { uploadStorageFileApi } from '@/api/system';
+import { uploadAvatarApi } from '@/api/auth';
 import { AvatarCropModal } from '@/components/AvatarCropModal';
 import { avatarInitial } from '@/components/UserAvatar';
 import { Page } from '@/components/Page';
@@ -65,10 +64,7 @@ export function ProfilePage() {
   const saveAvatar = async (blob: Blob) => {
     setUploading(true);
     try {
-      const uploaded = await uploadStorageFileApi(new File([blob], 'avatar.jpg', { type: 'image/jpeg' }), {
-        accessType: 'public',
-      });
-      await updateProfileApi({ avatarFileId: Number(uploaded.id), nickname: user?.nickname ?? '' });
+      await uploadAvatarApi(new File([blob], 'avatar.jpg', { type: 'image/jpeg' }));
       await loadAccess();
       setCropFile(null);
       void message.success(t('pages.profile.profileUpdated'));

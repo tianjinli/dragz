@@ -34,9 +34,11 @@ func Routes() []plugin.Route {
 		{Method: http.MethodGet, Path: "/api/metrics", Public: true, Handler: metricsHandler},
 		{Method: http.MethodGet, Path: "/api/system/files/:id/content", Public: true, Handler: publicFileContentHandler},
 
-		// ---- auth / profile (login only) ----
+		// ---- auth / profile (login only; no permission codes) ----
 		{Method: http.MethodGet, Path: "/api/auth/profile", Handler: profileHandler},
 		{Method: http.MethodPut, Path: "/api/auth/profile", Handler: updateProfileHandler},
+		// Avatar upload stays login-only so 个人中心 never needs system:file:upload.
+		{Method: http.MethodPost, Path: "/api/auth/avatar", Handler: uploadAvatarHandler},
 		{Method: http.MethodPost, Path: "/api/auth/contact/send-code", Handler: sendContactCodeHandler},
 		{Method: http.MethodPut, Path: "/api/auth/email", Handler: updateEmailHandler},
 		{Method: http.MethodPut, Path: "/api/auth/mobile", Handler: updateMobileHandler},
@@ -269,13 +271,21 @@ func Routes() []plugin.Route {
 		// system:config:query; this endpoint exists so the UI config store can
 		// load without that permission. Secret values are masked by the store.
 		// Appended at the end so routes.golden stays append-only.
-		{Method: http.MethodGet, Path: "/api/system/configs/public", Handler: listConfigsHandler},
+		{Method: http.MethodGet, Path: "/api/system/configs/public", Handler: listPublicConfigsHandler},
 
 		// ---- mail ----
 		// Test send from the mail settings form; reuses the config update
 		// button. The log page has its own page/button under 运维审计.
 		{Method: http.MethodPost, Path: "/api/system/mail/test", Permission: "system:config:update", Handler: testMailHandler},
 		{Method: http.MethodGet, Path: "/api/system/mail-logs", Permission: "system:mail-log:query", MenuCode: "system_mail_log", Handler: listMailLogsHandler},
+
+		// ---- tenant config overrides ----
+		// Tenant settings page (migrations/081): the keys allowlisted by
+		// sys_config.tenant_overridable, with override/reset. Appended at the
+		// end so routes.golden stays append-only.
+		{Method: http.MethodGet, Path: "/api/system/tenant-configs", Permission: "system:tenantConfig:query", MenuCode: "system_tenant_config", Handler: listTenantConfigsHandler},
+		{Method: http.MethodPut, Path: "/api/system/tenant-configs/:key", Permission: "system:tenantConfig:update", MenuCode: "system_tenant_config", Handler: updateTenantConfigHandler},
+		{Method: http.MethodDelete, Path: "/api/system/tenant-configs/:key", Permission: "system:tenantConfig:update", MenuCode: "system_tenant_config", Handler: resetTenantConfigHandler},
 	}
 }
 

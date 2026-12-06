@@ -4,9 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
 import { NoticeRealtimeAlerts } from '@/components/NoticeRealtimeAlerts';
 import { useAccessStore } from '@/stores/access';
+import { useAuthStore } from '@/stores/auth';
 import { useMessagesStore, type InboxItem } from '@/stores/messages';
 import { defaultPreferences, usePreferencesStore } from '@/stores/preferences';
-import { HeaderWidgets, TippedDropdown } from './HeaderWidgets';
+import { useTabsStore } from '@/stores/tabs';
+import { HeaderWidgets, TippedDropdown, shouldShowPreferencesFloat } from './HeaderWidgets';
 
 vi.mock('@/api/system', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/system')>();
@@ -143,7 +145,7 @@ describe('HeaderWidgets notifications', () => {
     useAccessStore.setState({ userInfo: null });
   });
 
-  it('renders the tenant switcher first in the widget row at a fixed width', () => {
+  it('places the tenant switcher above profile in the user menu', async () => {
     const current = useAccessStore.getState().userInfo!;
     useAccessStore.setState({
       userInfo: {
@@ -156,13 +158,72 @@ describe('HeaderWidgets notifications', () => {
     });
     renderWidgets();
 
-    const switcher = document.querySelector('.tenant-switcher') as HTMLElement;
-    expect(switcher).not.toBeNull();
-    expect(switcher.style.width).toBe('160px');
-    const firstItem = document.querySelector('.header-widgets-inner .ant-space-item');
-    expect(firstItem?.contains(switcher)).toBe(true);
-    const firstWidget = document.querySelector('.widget-globalSearch')!;
-    expect(switcher.compareDocumentPosition(firstWidget) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector('.header-widgets-inner .ant-select.tenant-switcher')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '管理员' }));
+    const switcher = await screen.findByText('切换租户');
+    const profile = screen.getByText('个人中心');
+    expect(switcher.closest('.tenant-switcher')).not.toBeNull();
+    expect(switcher.compareDocumentPosition(profile) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }, 120000);
+
+  it('expands the tenant list inside the user menu without replacing the menu', async () => {
+    const current = useAccessStore.getState().userInfo!;
+    useAccessStore.setState({
+      userInfo: {
+        ...current,
+        tenantId: 1,
+        tenants: [
+          { id: 1, code: 'default', name: '默认租户' },
+          { id: 2, code: 'other', name: '其他租户' },
+        ],
+      },
+    });
+    const originalSwitchTenant = useAuthStore.getState().switchTenant;
+    const switchTenant = vi.fn(async (_tenantId: number): Promise<void> => {
+      // Tabs must be closed before the token changes so pages from the previous
+      // tenant cannot fire requests under the new one.
+      expect(useTabsStore.getState().tabs).toEqual([]);
+    });
+    useAuthStore.setState({ switchTenant });
+    useTabsStore.setState({
+      activeKey: '/users',
+      tabs: [{ key: '/users', path: '/users', title: '用户管理' }],
+      visitHistory: ['/users'],
+      resetEpoch: 0,
+      suppressRebuild: false,
+    });
+    try {
+      renderWidgets();
+      fireEvent.click(screen.getByRole('button', { name: '管理员' }));
+      fireEvent.click(await screen.findByText('切换租户'));
+
+      // The same menu stays mounted; the list is an inline expansion, not a
+      // replacement card/panel.
+      const dropdown = document.querySelector('.user-dropdown') as HTMLElement;
+      expect(dropdown).not.toBeNull();
+      expect(dropdown.querySelector('.ant-dropdown-menu')).not.toBeNull();
+      expect(dropdown.querySelector('.tenant-panel')).toBeNull();
+
+      const list = dropdown.querySelector('.tenant-inline-list') as HTMLElement;
+      expect(list).not.toBeNull();
+      expect(list.closest('.tenant-switcher')).not.toBeNull();
+      const currentItem = within(list).getByText('默认租户').closest('.tenant-inline-item') as HTMLElement;
+      expect(currentItem).toHaveClass('is-current');
+      expect(currentItem.querySelector('.tenant-inline-item-check')).not.toBeNull();
+      // Full names/codes are exposed on hover when the fixed-width row truncates them.
+      expect(within(list).getByText('默认租户')).toHaveAttribute('title', '默认租户');
+      expect(within(list).getByText('default')).toHaveAttribute('title', 'default');
+
+      fireEvent.click(within(list).getByText('其他租户'));
+      await waitFor(() => expect(switchTenant).toHaveBeenCalledWith(2));
+      await waitFor(() => {
+        const tabsState = useTabsStore.getState();
+        expect(tabsState.tabs).toEqual([]);
+        expect(tabsState.suppressRebuild).toBe(true);
+      });
+    } finally {
+      useAuthStore.setState({ switchTenant: originalSwitchTenant });
+    }
   }, 120000);
 
   it('opens notification and announcement details with the messages drawer', async () => {
@@ -507,4 +568,33 @@ describe('TippedDropdown', () => {
     await waitFor(() => expect(onSelect).toHaveBeenCalled());
     expect(onSelect.mock.calls[0][0].key).toBe('en-US');
   }, 120000);
+});
+
+describe('shouldShowPreferencesFloat', () => {
+  it('falls back to the float button when either header or sidebar disappears in auto mode', () => {
+    const base = structuredClone(defaultPreferences);
+    expect(shouldShowPreferencesFloat(base)).toBe(false);
+
+    const headerHidden = { ...base, header: { ...base.header, hidden: true } };
+    const headerDisabled = { ...base, header: { ...base.header, enable: false } };
+    const sidebarHidden = { ...base, sidebar: { ...base.sidebar, hidden: true } };
+    const sidebarDisabled = { ...base, sidebar: { ...base.sidebar, enable: false } };
+    expect(shouldShowPreferencesFloat(headerHidden)).toBe(true);
+    expect(shouldShowPreferencesFloat(headerDisabled)).toBe(true);
+    expect(shouldShowPreferencesFloat(sidebarHidden)).toBe(true);
+    expect(shouldShowPreferencesFloat(sidebarDisabled)).toBe(true);
+  });
+
+  it('keeps fixed, none and disabled preferences semantics', () => {
+    const base = structuredClone(defaultPreferences);
+    const withPosition = (position: typeof base.app.preferencesButtonPosition) => ({
+      ...base,
+      app: { ...base.app, preferencesButtonPosition: position },
+    });
+    expect(shouldShowPreferencesFloat(withPosition('fixed'))).toBe(true);
+    expect(shouldShowPreferencesFloat(withPosition('header'))).toBe(false);
+    expect(shouldShowPreferencesFloat(withPosition('user-dropdown'))).toBe(false);
+    expect(shouldShowPreferencesFloat(withPosition('none'))).toBe(false);
+    expect(shouldShowPreferencesFloat({ ...base, app: { ...base.app, enablePreferences: false } })).toBe(false);
+  });
 });

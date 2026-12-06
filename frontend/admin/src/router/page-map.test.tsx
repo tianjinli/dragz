@@ -9,6 +9,7 @@ const backendComponents = [
   '/system/member/index',
   '/system/invite/index',
   '/system/mail-log/index',
+  '/system/tenant-config/index',
   '/system/department/index',
   '/system/position/index',
   '/system/role/index',

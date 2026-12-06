@@ -564,7 +564,6 @@ export const MenuPage = resource(() => ({
         key: "path",
         label: i18n.t("system.org.path"),
         matchKeys: ["path", "routePath"],
-        placeholder: i18n.t("system.org.path"),
         type: "text",
         width: 200,
       },

@@ -9,7 +9,6 @@ import {
   Input,
   InputNumber,
   Modal,
-  Popover,
   Segmented,
   Select,
   Spin,
@@ -17,11 +16,9 @@ import {
   Tabs,
   Tag,
   Tooltip,
-  Typography,
   message,
 } from "antd";
-import dayjs from "dayjs";
-import { CalendarClock, Check, Eye, Pencil, PlugZap, Plus, Save, Send, Trash2 } from "lucide-react";
+import { Check, Eye, Pencil, PlugZap, Plus, Save, Send, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import i18n from "@/i18n";
 import {
@@ -54,14 +51,14 @@ import {
 import { TablePanel } from "@/components/TablePanel";
 import { formatDateTime } from "@/utils/format-time";
 
-/** Config groups shown under each 配置管理 tab. */
+/** Config groups shown under each 配置管理 tab.
+ * Basic site identity lives on 租户设置; security policy stays platform-only. */
 const CONFIG_TAB_GROUPS = {
-  website: ["basic", "security"],
+  website: ["security"],
   mail: ["mail"],
 } as const;
 
 const CONFIG_GROUP_LABELS: Record<string, string> = {
-  basic: "system.settings.config.groups.basic",
   security: "system.settings.config.groups.security",
   mail: "system.settings.config.groups.mail",
 };
@@ -98,12 +95,6 @@ const CONFIG_SEGMENTED_OPTIONS: Record<string, { labelKey: string; value: string
 
 /** Placeholder examples for fields that need more than "please input". */
 const CONFIG_PLACEHOLDERS: Record<string, string> = {
-  "system.dateTimeFormat": "system.settings.config.placeholders.dateTimeFormat",
-  "system.copyright": "system.settings.config.placeholders.copyright",
-  "system.companyName": "system.settings.config.placeholders.companyName",
-  "system.companySiteLink": "system.settings.config.placeholders.companySiteLink",
-  "system.icp": "system.settings.config.placeholders.icp",
-  "system.icpLink": "system.settings.config.placeholders.icpLink",
   "mail.smtp.host": "system.settings.config.mailPlaceholders.host",
   "mail.smtp.port": "system.settings.config.mailPlaceholders.port",
   "mail.smtp.username": "system.settings.config.mailPlaceholders.username",
@@ -111,14 +102,8 @@ const CONFIG_PLACEHOLDERS: Record<string, string> = {
   "mail.smtp.testTo": "system.settings.config.mailPlaceholders.testTo",
 };
 
-/** Preferred field order: date-time + copyright, company pair, ICP pair. */
+/** Preferred field order for platform-owned security and mail keys. */
 const CONFIG_KEY_ORDER = [
-  "system.dateTimeFormat",
-  "system.copyright",
-  "system.companyName",
-  "system.companySiteLink",
-  "system.icp",
-  "system.icpLink",
   "security.captcha.type",
   "security.password.minLength",
   "security.login.maxAttempts",
@@ -133,18 +118,6 @@ const CONFIG_KEY_ORDER = [
   "mail.smtp.testTo",
 ] as const;
 
-/** Preset patterns offered beside the date-time format field. */
-const DATE_TIME_FORMAT_PRESETS = [
-  "YYYY-MM-DD HH:mm:ss",
-  "YYYY/MM/DD HH:mm:ss",
-  "YYYY-MM-DD HH:mm",
-  "YYYY/MM/DD HH:mm",
-  "DD/MM/YYYY HH:mm:ss",
-  "MM/DD/YYYY HH:mm:ss",
-  "YYYY-MM-DD HH:mm:ss Z",
-  "YYYY/MM/DD HH:mm:ss Z",
-] as const;
-
 /** Config keys retired from the settings form; kept out of the UI even if a
  * legacy row still exists in an older database. */
 const HIDDEN_CONFIG_KEYS = new Set([
@@ -152,27 +125,11 @@ const HIDDEN_CONFIG_KEYS = new Set([
   "system.name",
   // Mail is enabled by a complete host + SMTP account; the old on/off switch,
   // invite-link origin and hand-entered sender fields are no longer exposed.
+  // Basic site identity is edited on 租户设置.
   "mail.smtp.enabled",
   "mail.invite.baseUrl",
   "mail.smtp.from",
   "mail.smtp.fromName",
-]);
-
-/** Self-explanatory fields whose backend description should not show a help icon. */
-const CONFIG_NO_HELP_KEYS = new Set([
-  "security.captcha.type",
-  "security.login.maxAttempts",
-  "security.login.lockMinutes",
-  "security.password.minLength",
-  "system.companyName",
-  "system.companySiteLink",
-  "system.copyright",
-  "system.icp",
-  "system.icpLink",
-]);
-
-/** Basic site fields are optional, so they do not carry the required asterisk. */
-const CONFIG_NO_REQUIRED_KEYS = new Set([
   "system.dateTimeFormat",
   "system.copyright",
   "system.companyName",
@@ -181,12 +138,16 @@ const CONFIG_NO_REQUIRED_KEYS = new Set([
   "system.icpLink",
 ]);
 
-/** ICP filing fields only apply to Chinese deployments / UI locale. */
-const CHINESE_ONLY_CONFIG_KEYS = new Set(["system.icp", "system.icpLink"]);
+/** Self-explanatory fields whose backend description should not show a help icon. */
+const CONFIG_NO_HELP_KEYS = new Set([
+  "security.captcha.type",
+  "security.login.maxAttempts",
+  "security.login.lockMinutes",
+  "security.password.minLength",
+]);
 
-function isChineseUiLocale(language: string) {
-  return language === "zh-CN" || language.startsWith("zh");
-}
+/** Optional fields that do not carry the required asterisk. */
+const CONFIG_NO_REQUIRED_KEYS = new Set<string>();
 
 function sortConfigRows(rows: ResourceRecord[]) {
   const rank = new Map(CONFIG_KEY_ORDER.map((key, index) => [key, index]));
@@ -997,7 +958,6 @@ function ConfigField({
   onChangeKey?: (key: string, next: string) => void;
 }) {
   const { t } = useTranslation();
-  const [formatPresetsOpen, setFormatPresetsOpen] = useState(false);
   const [testingMail, setTestingMail] = useState(false);
   const key = String(row.key);
   const label = String(row.name || key);
@@ -1092,13 +1052,21 @@ function ConfigField({
       />
     );
   } else if (type === "number") {
+    const numberBounds =
+      key === "mail.smtp.port"
+        ? { min: 1, max: 65535 }
+        : key === "security.inviteTtlHours"
+          ? { min: 1, max: 720 }
+          : key === "system.scheduledPurgeDays"
+            ? { min: 1, max: 3650 }
+            : { min: 0, max: undefined };
     control = (
       <InputNumber
         suffix={unit ? t(unit) : undefined}
         aria-label={label}
         id={inputId}
-        max={key === "mail.smtp.port" ? 65535 : undefined}
-        min={key === "mail.smtp.port" ? 1 : 0}
+        max={numberBounds.max}
+        min={numberBounds.min}
         placeholder={placeholder ? t(placeholder, placeholderValues) : undefined}
         precision={0}
         style={{ width: "100%" }}
@@ -1145,53 +1113,6 @@ function ConfigField({
         onChange={(event) => onChange(event.target.value)}
       />
     );
-  } else if (key === "system.dateTimeFormat") {
-    const sample = dayjs();
-    control = (
-      <Input
-        aria-label={label}
-        id={inputId}
-        placeholder={placeholder ? t(placeholder, placeholderValues) : undefined}
-        suffix={
-          <Popover
-            content={
-              <div className="config-format-presets">
-                {DATE_TIME_FORMAT_PRESETS.map((preset) => (
-                  <Button
-                    key={preset}
-                    block
-                    type="text"
-                    className="config-format-preset"
-                    onClick={() => {
-                      onChange(preset);
-                      setFormatPresetsOpen(false);
-                    }}
-                  >
-                    <Typography.Text code>{preset}</Typography.Text>
-                    <span className="config-format-preset-sample">{sample.format(preset)}</span>
-                  </Button>
-                ))}
-              </div>
-            }
-            open={formatPresetsOpen}
-            onOpenChange={setFormatPresetsOpen}
-            placement="bottomRight"
-            title={t("system.settings.config.dateTimeFormatPresets")}
-            trigger="click"
-          >
-            <button
-              aria-label={t("system.settings.config.dateTimeFormatPresets")}
-              className="config-affix-icon-button"
-              type="button"
-            >
-              <CalendarClock size={16} />
-            </button>
-          </Popover>
-        }
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    );
   } else {
     control = (
       <Input
@@ -1233,7 +1154,6 @@ function ConfigFormPanel({
   headerTabs?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
-  const showIcpFields = isChineseUiLocale(i18n.language);
   const [items, setItems] = useState<ResourceRecord[]>([]);
   const [values, setValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -1302,7 +1222,6 @@ function ConfigFormPanel({
               const key = String(item.key ?? item.configKey);
               if (String(item.group) !== group) return false;
               if (HIDDEN_CONFIG_KEYS.has(key)) return false;
-              if (!showIcpFields && CHINESE_ONLY_CONFIG_KEYS.has(key)) return false;
               return true;
             });
             if (rows.length === 0) return null;

@@ -76,6 +76,31 @@ export const listPublicConfigsApi = (group?: string) =>
 export const updateConfigApi = (key: string, value: string) =>
   apiPut<void>(`/system/configs/${encodeURIComponent(key)}`, { value });
 
+/** One tenant-overridable config with the platform value, this tenant's override and the effective value. */
+export interface TenantConfigRecord {
+  id: number;
+  group: string;
+  key: string;
+  name: string;
+  valueType: string;
+  platformValue: string;
+  defaultValue: string;
+  isSecret: boolean;
+  isReadonly: boolean;
+  effectMode: string;
+  remark: string;
+  overrideValue: string;
+  overridden: boolean;
+  effectiveValue: string;
+  updatedAt: string;
+}
+export const listTenantConfigsApi = () =>
+  apiGet<TenantConfigRecord[]>("/system/tenant-configs");
+export const updateTenantConfigApi = (key: string, value: string) =>
+  apiPut<void>(`/system/tenant-configs/${encodeURIComponent(key)}`, { value });
+export const resetTenantConfigApi = (key: string) =>
+  apiDelete<void>(`/system/tenant-configs/${encodeURIComponent(key)}`);
+
 export interface MailLog {
   id: number;
   tenantId: number;

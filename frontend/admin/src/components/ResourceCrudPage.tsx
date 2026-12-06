@@ -204,7 +204,8 @@ export interface FieldConfig {
   showSearch?: boolean;
   /**
    * Datetime fields only: earliest selectable time is now + N minutes
-   * (disabledDate / disabledTime + form validation).
+   * (disabledDate / disabledTime + form validation). 0 means strictly after
+   * now — at minute precision, the next minute is the earliest choice.
    */
   minFromNowMinutes?: number;
   /**
@@ -2180,9 +2181,11 @@ export function ResourceCrudPage({
                           ) {
                             return Promise.reject(
                               new Error(
-                                t("validation.minFromNowMinutes", {
-                                  minutes: field.minFromNowMinutes,
-                                }),
+                                field.minFromNowMinutes === 0
+                                  ? t("validation.afterNow")
+                                  : t("validation.minFromNowMinutes", {
+                                      minutes: field.minFromNowMinutes,
+                                    }),
                               ),
                             );
                           }

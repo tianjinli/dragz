@@ -197,3 +197,67 @@ func TestResolveByHostMiss(t *testing.T) {
 		t.Fatalf("sql expectations: %v", err)
 	}
 }
+
+func TestInviteHostPrefersPrimaryDomain(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT set_config\('app\.tenant_id'`).
+		WithArgs("0").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).
+		WithArgs("true").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`SELECT host\s+FROM sys_tenant_domain`).
+		WithArgs(uint64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"host"}).AddRow("tenant.example.com:5280"))
+	mock.ExpectCommit()
+
+	repo := NewTenantRepository(&DB{DB: db})
+	host, err := repo.InviteHost(context.Background(), 7)
+	if err != nil {
+		t.Fatalf("InviteHost: %v", err)
+	}
+	if host != "tenant.example.com:5280" {
+		t.Fatalf("InviteHost = %q, want tenant.example.com:5280", host)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
+	}
+}
+
+func TestInviteHostFallsBackToSlug(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT set_config\('app\.tenant_id'`).
+		WithArgs("0").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).
+		WithArgs("true").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`SELECT host\s+FROM sys_tenant_domain`).
+		WithArgs(uint64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"host"}))
+	mock.ExpectQuery(`SELECT slug FROM sys_tenant`).
+		WithArgs(uint64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"slug"}).AddRow("acme"))
+	mock.ExpectCommit()
+
+	repo := NewTenantRepository(&DB{DB: db})
+	repo.SetBaseDomain("localhost")
+	host, err := repo.InviteHost(context.Background(), 7)
+	if err != nil {
+		t.Fatalf("InviteHost: %v", err)
+	}
+	if host != "acme.localhost" {
+		t.Fatalf("InviteHost = %q, want acme.localhost", host)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
+	}
+}

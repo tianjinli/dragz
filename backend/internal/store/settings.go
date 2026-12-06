@@ -14,18 +14,39 @@ import (
 
 // ConfigItem is one sys_config row. A secret value is masked before it leaves the repository.
 type ConfigItem struct {
-	ID           uint64    `json:"id"`
-	Group        string    `json:"group"`
-	Key          string    `json:"key"`
-	Name         string    `json:"name"`
-	ValueType    string    `json:"valueType"`
-	Value        string    `json:"value"`
-	DefaultValue string    `json:"defaultValue"`
-	IsSecret     bool      `json:"isSecret"`
-	IsReadonly   bool      `json:"isReadonly"`
-	EffectMode   string    `json:"effectMode"`
-	Remark       string    `json:"remark"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	ID                uint64    `json:"id"`
+	Group             string    `json:"group"`
+	Key               string    `json:"key"`
+	Name              string    `json:"name"`
+	ValueType         string    `json:"valueType"`
+	Value             string    `json:"value"`
+	DefaultValue      string    `json:"defaultValue"`
+	IsSecret          bool      `json:"isSecret"`
+	IsReadonly        bool      `json:"isReadonly"`
+	TenantOverridable bool      `json:"tenantOverridable"`
+	EffectMode        string    `json:"effectMode"`
+	Remark            string    `json:"remark"`
+	UpdatedAt         time.Time `json:"updatedAt"`
+}
+
+// TenantConfigItem is one overridable sys_config row joined with the current
+// tenant's override. Secret values are masked before they leave the repository.
+type TenantConfigItem struct {
+	ID             uint64    `json:"id"`
+	Group          string    `json:"group"`
+	Key            string    `json:"key"`
+	Name           string    `json:"name"`
+	ValueType      string    `json:"valueType"`
+	PlatformValue  string    `json:"platformValue"`
+	DefaultValue   string    `json:"defaultValue"`
+	IsSecret       bool      `json:"isSecret"`
+	IsReadonly     bool      `json:"isReadonly"`
+	EffectMode     string    `json:"effectMode"`
+	Remark         string    `json:"remark"`
+	OverrideValue  string    `json:"overrideValue"`
+	Overridden     bool      `json:"overridden"`
+	EffectiveValue string    `json:"effectiveValue"`
+	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
 // AuthProvider is one sys_auth_provider row. ClientSecret holds ciphertext, and the list query masks it.
@@ -121,11 +142,12 @@ type LoginSecuritySettings struct {
 	PasswordMinLength int
 }
 
-func mapConfigRow(id int64, group, key, name, valueType, value, defaultValue string, isSecret, isReadonly bool, effectMode, remark string, updatedAt time.Time) ConfigItem {
+func mapConfigRow(id int64, group, key, name, valueType, value, defaultValue string, isSecret, isReadonly, tenantOverridable bool, effectMode, remark string, updatedAt time.Time) ConfigItem {
 	return ConfigItem{
 		ID: uint64(id), Group: group, Key: key, Name: name, ValueType: valueType,
 		Value: value, DefaultValue: defaultValue, IsSecret: isSecret,
-		IsReadonly: isReadonly, EffectMode: effectMode, Remark: remark, UpdatedAt: updatedAt,
+		IsReadonly: isReadonly, TenantOverridable: tenantOverridable,
+		EffectMode: effectMode, Remark: remark, UpdatedAt: updatedAt,
 	}
 }
 
@@ -172,10 +194,11 @@ func (r *AuthRepository) LoginSecuritySettings(ctx context.Context) (LoginSecuri
 	return settings, nil
 }
 
-// NoticeRevokeWindowMinutes reads the post-publish revoke window in minutes;
-// 0 (including a missing key) means revoking is never time-limited.
+// NoticeRevokeWindowMinutes reads the post-publish revoke window in minutes for
+// the request tenant (tenant override merged); 0 (including a missing key)
+// means revoking is never time-limited.
 func (r *AuthRepository) NoticeRevokeWindowMinutes(ctx context.Context) (int, error) {
-	return r.configIntValue(ctx, "notice.revokeWindowMinutes")
+	return r.effectiveConfigIntValue(ctx, "notice.revokeWindowMinutes")
 }
 
 func (r *AuthRepository) configIntValue(ctx context.Context, key string) (int, error) {
@@ -217,7 +240,7 @@ func (r *AuthRepository) ListConfigs(ctx context.Context, group string) ([]Confi
 			return nil, err
 		}
 		for _, row := range rows {
-			item := mapConfigRow(row.ID, row.ConfigGroup, row.ConfigKey, row.Name, row.ValueType, row.ConfigValue, row.DefaultValue, row.IsSecret, row.IsReadonly, row.EffectMode, row.Remark, row.UpdatedAt)
+			item := mapConfigRow(row.ID, row.ConfigGroup, row.ConfigKey, row.Name, row.ValueType, row.ConfigValue, row.DefaultValue, row.IsSecret, row.IsReadonly, row.TenantOverridable, row.EffectMode, row.Remark, row.UpdatedAt)
 			if item.IsSecret && item.Value != "" {
 				item.Value = "********"
 			}
@@ -229,7 +252,7 @@ func (r *AuthRepository) ListConfigs(ctx context.Context, group string) ([]Confi
 			return nil, err
 		}
 		for _, row := range rows {
-			item := mapConfigRow(row.ID, row.ConfigGroup, row.ConfigKey, row.Name, row.ValueType, row.ConfigValue, row.DefaultValue, row.IsSecret, row.IsReadonly, row.EffectMode, row.Remark, row.UpdatedAt)
+			item := mapConfigRow(row.ID, row.ConfigGroup, row.ConfigKey, row.Name, row.ValueType, row.ConfigValue, row.DefaultValue, row.IsSecret, row.IsReadonly, row.TenantOverridable, row.EffectMode, row.Remark, row.UpdatedAt)
 			if item.IsSecret && item.Value != "" {
 				item.Value = "********"
 			}
@@ -248,10 +271,10 @@ func (r *AuthRepository) ConfigMetadata(ctx context.Context, key string) (Config
 	if err != nil {
 		return ConfigItem{}, err
 	}
-	return mapConfigRow(row.ID, row.ConfigGroup, row.ConfigKey, row.Name, row.ValueType, row.ConfigValue, row.DefaultValue, row.IsSecret, row.IsReadonly, row.EffectMode, row.Remark, row.UpdatedAt), nil
+	return mapConfigRow(row.ID, row.ConfigGroup, row.ConfigKey, row.Name, row.ValueType, row.ConfigValue, row.DefaultValue, row.IsSecret, row.IsReadonly, row.TenantOverridable, row.EffectMode, row.Remark, row.UpdatedAt), nil
 }
 
-// UpdateConfig writes a value and records the before/after pair in the config log in one transaction. Secret values are masked in the log.
+// UpdateConfig writes a platform value and records the before/after pair in the config log in one transaction. Secret values are masked in the log.
 func (r *AuthRepository) UpdateConfig(ctx context.Context, key, value string, operatorID uint64) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -263,7 +286,7 @@ func (r *AuthRepository) UpdateConfig(ctx context.Context, key, value string, op
 	if err != nil {
 		return err
 	}
-	before := mapConfigRow(beforeRow.ID, beforeRow.ConfigGroup, beforeRow.ConfigKey, beforeRow.Name, beforeRow.ValueType, beforeRow.ConfigValue, beforeRow.DefaultValue, beforeRow.IsSecret, beforeRow.IsReadonly, beforeRow.EffectMode, beforeRow.Remark, beforeRow.UpdatedAt)
+	before := mapConfigRow(beforeRow.ID, beforeRow.ConfigGroup, beforeRow.ConfigKey, beforeRow.Name, beforeRow.ValueType, beforeRow.ConfigValue, beforeRow.DefaultValue, beforeRow.IsSecret, beforeRow.IsReadonly, beforeRow.TenantOverridable, beforeRow.EffectMode, beforeRow.Remark, beforeRow.UpdatedAt)
 	if before.IsReadonly {
 		return ErrReadonly
 	}
@@ -275,7 +298,193 @@ func (r *AuthRepository) UpdateConfig(ctx context.Context, key, value string, op
 	beforeJSON, _ := json.Marshal(map[string]any{"value": auditConfigValue(before.Value, before.IsSecret)})
 	afterJSON, _ := json.Marshal(map[string]any{"value": auditConfigValue(value, before.IsSecret)})
 	if err := q.InsertConfigLog(ctx, sqlcstore.InsertConfigLogParams{
-		ConfigKey: key, OperatorID: operatorID,
+		TenantID: 0, ConfigType: "config", ConfigKey: key, OperatorID: operatorID,
+		BeforeJson: jsonNullRaw(beforeJSON), AfterJson: jsonNullRaw(afterJSON),
+	}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// EffectiveConfigValue reads the value a request's tenant actually sees:
+// COALESCE(sys_tenant_config override, sys_config platform value) for keys
+// allowlisted by tenant_overridable, the platform value otherwise. Outside a
+// request transaction (jobs-runner, bootstrap) there is no tenant on ctx, so it
+// resolves to the platform value — sys_tenant_config rows are invisible under
+// FORCE RLS without the app.tenant_id GUC. Callers that must read a specific
+// tenant's override on a bypass connection use EffectiveConfigValueForTenant.
+func (r *AuthRepository) EffectiveConfigValue(ctx context.Context, key string) (string, error) {
+	return r.EffectiveConfigValueForTenant(ctx, key, requestTenantID(ctx))
+}
+
+// EffectiveConfigValueForTenant resolves one key for an explicit tenant id.
+// A 0 tenant id means "no tenant context" and returns the platform value.
+func (r *AuthRepository) EffectiveConfigValueForTenant(ctx context.Context, key string, tenantID uint64) (string, error) {
+	value, err := r.queries.GetEffectiveConfigValue(ctx, sqlcstore.GetEffectiveConfigValueParams{
+		ConfigKey: key, TenantID: tenantID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(value), nil
+}
+
+// effectiveConfigIntValue is configIntValue against the merged read path.
+func (r *AuthRepository) effectiveConfigIntValue(ctx context.Context, key string) (int, error) {
+	value, err := r.EffectiveConfigValue(ctx, key)
+	if errors.Is(err, ErrNotFound) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	parsed, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil {
+		return 0, err
+	}
+	return parsed, nil
+}
+
+// ListEffectiveConfigs returns every config with the request tenant's gated
+// overrides merged into Value. It backs /api/system/configs/public so the
+// frontend store sees tenant-effective values without knowing about overrides.
+func (r *AuthRepository) ListEffectiveConfigs(ctx context.Context) ([]ConfigItem, error) {
+	rows, err := r.queries.ListEffectiveConfigs(ctx, requestTenantID(ctx))
+	if err != nil {
+		return nil, err
+	}
+	items := make([]ConfigItem, 0, len(rows))
+	for _, row := range rows {
+		item := mapConfigRow(row.ID, row.ConfigGroup, row.ConfigKey, row.Name, row.ValueType, row.ConfigValue, row.DefaultValue, row.IsSecret, row.IsReadonly, row.TenantOverridable, row.EffectMode, row.Remark, row.UpdatedAt)
+		if item.IsSecret && item.Value != "" {
+			item.Value = "********"
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+// ListTenantOverrides returns the config keys the current tenant may override,
+// each with the platform value, the tenant's override (if any) and the
+// effective value. Secret keys are masked in every value field.
+func (r *AuthRepository) ListTenantOverrides(ctx context.Context) ([]TenantConfigItem, error) {
+	rows, err := r.queries.ListTenantOverridableConfigs(ctx, requestTenantID(ctx))
+	if err != nil {
+		return nil, err
+	}
+	items := make([]TenantConfigItem, 0, len(rows))
+	for _, row := range rows {
+		item := TenantConfigItem{
+			ID: uint64(row.ID), Group: row.ConfigGroup, Key: row.ConfigKey, Name: row.Name,
+			ValueType: row.ValueType, PlatformValue: row.PlatformValue, DefaultValue: row.DefaultValue,
+			IsSecret: row.IsSecret, IsReadonly: row.IsReadonly, EffectMode: row.EffectMode,
+			Remark: row.Remark, OverrideValue: row.OverrideValue.String, Overridden: row.Overridden,
+			EffectiveValue: row.EffectiveValue, UpdatedAt: row.UpdatedAt,
+		}
+		if item.IsSecret {
+			item.PlatformValue = auditConfigValue(item.PlatformValue, true)
+			item.OverrideValue = auditConfigValue(item.OverrideValue, true)
+			item.EffectiveValue = auditConfigValue(item.EffectiveValue, true)
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+// UpsertTenantOverride stores one tenant override value. The catalogue row is
+// locked first so the gate (tenant_overridable) and the secret/readonly guards
+// are checked against the same row the write belongs to. The before entry in
+// the log is the previous override, or the platform value when there was none.
+func (r *AuthRepository) UpsertTenantOverride(ctx context.Context, key, value string, operatorID uint64) error {
+	tenantID := requestTenantID(ctx)
+	if tenantID == 0 {
+		return ErrNotOverridable
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := r.qtx(tx)
+	catalog, err := q.GetConfigByKeyForUpdate(ctx, key)
+	if err != nil {
+		return err
+	}
+	if !catalog.TenantOverridable {
+		return ErrNotOverridable
+	}
+	if catalog.IsSecret || catalog.IsReadonly {
+		return ErrReadonly
+	}
+	beforeOverride, err := q.GetTenantConfigValue(ctx, sqlcstore.GetTenantConfigValueParams{
+		TenantID: tenantID, ConfigKey: key,
+	})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	beforeValue := catalog.ConfigValue
+	if err == nil {
+		beforeValue = beforeOverride
+	}
+	if err := q.UpsertTenantConfig(ctx, sqlcstore.UpsertTenantConfigParams{
+		TenantID: tenantID, ConfigGroup: catalog.ConfigGroup, ConfigKey: key,
+		ConfigValue: value, UpdatedBy: operatorID,
+	}); err != nil {
+		return err
+	}
+	beforeJSON, _ := json.Marshal(map[string]any{"value": auditConfigValue(beforeValue, catalog.IsSecret)})
+	afterJSON, _ := json.Marshal(map[string]any{"value": auditConfigValue(value, catalog.IsSecret)})
+	if err := q.InsertConfigLog(ctx, sqlcstore.InsertConfigLogParams{
+		TenantID: tenantID, ConfigType: "tenant_config", ConfigKey: key, OperatorID: operatorID,
+		BeforeJson: jsonNullRaw(beforeJSON), AfterJson: jsonNullRaw(afterJSON),
+	}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ResetTenantOverride deletes the current tenant's override so the key falls
+// back to the platform value. ErrNotFound means no override existed.
+func (r *AuthRepository) ResetTenantOverride(ctx context.Context, key string, operatorID uint64) error {
+	tenantID := requestTenantID(ctx)
+	if tenantID == 0 {
+		return ErrNotOverridable
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := r.qtx(tx)
+	catalog, err := q.GetConfigByKeyForUpdate(ctx, key)
+	if err != nil {
+		return err
+	}
+	previous, err := q.GetTenantConfigValue(ctx, sqlcstore.GetTenantConfigValueParams{
+		TenantID: tenantID, ConfigKey: key,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	affected, err := q.DeleteTenantConfig(ctx, sqlcstore.DeleteTenantConfigParams{
+		TenantID: tenantID, ConfigKey: key,
+	})
+	if err != nil {
+		return err
+	}
+	if affected != 1 {
+		return ErrNotFound
+	}
+	beforeJSON, _ := json.Marshal(map[string]any{"value": auditConfigValue(previous, catalog.IsSecret)})
+	afterJSON, _ := json.Marshal(map[string]any{"value": auditConfigValue(catalog.ConfigValue, catalog.IsSecret)})
+	if err := q.InsertConfigLog(ctx, sqlcstore.InsertConfigLogParams{
+		TenantID: tenantID, ConfigType: "tenant_config", ConfigKey: key, OperatorID: operatorID,
 		BeforeJson: jsonNullRaw(beforeJSON), AfterJson: jsonNullRaw(afterJSON),
 	}); err != nil {
 		return err

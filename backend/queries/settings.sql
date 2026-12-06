@@ -1,32 +1,84 @@
 -- name: GetConfigValue :one
 SELECT config_value FROM sys_config WHERE config_key = $1;
 
+-- Effective value for one tenant: COALESCE(tenant override, platform value).
+-- The tenant id is an explicit parameter because platform routes run with RLS
+-- bypass and must never leak another tenant's override. The gate lives in the
+-- join condition, so a non-overridable key always resolves to the platform row
+-- even if a stale override row exists.
+-- name: GetEffectiveConfigValue :one
+SELECT COALESCE(tc.config_value, c.config_value) AS config_value
+FROM sys_config c
+LEFT JOIN sys_tenant_config tc
+  ON tc.config_key = c.config_key AND tc.tenant_id = $2 AND c.tenant_overridable
+WHERE c.config_key = $1;
+
+-- name: GetTenantConfigValue :one
+SELECT config_value FROM sys_tenant_config WHERE tenant_id = $1 AND config_key = $2;
+
+-- name: UpsertTenantConfig :exec
+INSERT INTO sys_tenant_config (tenant_id, config_group, config_key, config_value, updated_by)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (tenant_id, config_key) DO UPDATE
+SET config_value = EXCLUDED.config_value, updated_at = NOW(), updated_by = EXCLUDED.updated_by;
+
+-- name: DeleteTenantConfig :execrows
+DELETE FROM sys_tenant_config WHERE tenant_id = $1 AND config_key = $2;
+
+-- name: ListTenantOverridableConfigs :many
+SELECT c.id, c.config_group, c.config_key, c.name, c.value_type,
+  c.config_value AS platform_value,
+  COALESCE(c.default_value, '') AS default_value,
+  c.is_secret, c.is_readonly, c.effect_mode, c.remark,
+  tc.config_value AS override_value,
+  (tc.config_value IS NOT NULL)::BOOL AS overridden,
+  COALESCE(tc.config_value, c.config_value) AS effective_value,
+  COALESCE(tc.updated_at, c.updated_at) AS updated_at
+FROM sys_config c
+LEFT JOIN sys_tenant_config tc
+  ON tc.config_key = c.config_key AND tc.tenant_id = $1
+WHERE c.tenant_overridable = TRUE
+ORDER BY c.config_group, c.id;
+
 -- name: GetFeatureConfigValue :one
 SELECT config_value FROM sys_config
 WHERE config_key = $1 AND config_group = 'feature';
 
 -- name: ListAllConfigs :many
 SELECT id, config_group, config_key, name, value_type, config_value,
-  COALESCE(default_value, '') AS default_value, is_secret, is_readonly, effect_mode, remark, updated_at
+  COALESCE(default_value, '') AS default_value, is_secret, is_readonly, tenant_overridable, effect_mode, remark, updated_at
 FROM sys_config
 ORDER BY config_group, id;
 
 -- name: ListConfigsByGroup :many
 SELECT id, config_group, config_key, name, value_type, config_value,
-  COALESCE(default_value, '') AS default_value, is_secret, is_readonly, effect_mode, remark, updated_at
+  COALESCE(default_value, '') AS default_value, is_secret, is_readonly, tenant_overridable, effect_mode, remark, updated_at
 FROM sys_config
 WHERE config_group = $1
 ORDER BY config_group, id;
 
+-- Public view for one tenant: every config with the gated tenant override
+-- merged into config_value. Same column shape as ListAllConfigs.
+-- name: ListEffectiveConfigs :many
+SELECT c.id, c.config_group, c.config_key, c.name, c.value_type,
+  COALESCE(tc.config_value, c.config_value) AS config_value,
+  COALESCE(c.default_value, '') AS default_value,
+  c.is_secret, c.is_readonly, c.tenant_overridable, c.effect_mode, c.remark,
+  COALESCE(tc.updated_at, c.updated_at) AS updated_at
+FROM sys_config c
+LEFT JOIN sys_tenant_config tc
+  ON tc.config_key = c.config_key AND tc.tenant_id = $1 AND c.tenant_overridable
+ORDER BY c.config_group, c.id;
+
 -- name: GetConfigByKey :one
 SELECT id, config_group, config_key, name, value_type,
-  config_value, COALESCE(default_value, '') AS default_value, is_secret, is_readonly, effect_mode,
+  config_value, COALESCE(default_value, '') AS default_value, is_secret, is_readonly, tenant_overridable, effect_mode,
   remark, updated_at
 FROM sys_config WHERE config_key = $1;
 
 -- name: GetConfigByKeyForUpdate :one
 SELECT id, config_group, config_key, name, value_type,
-  config_value, COALESCE(default_value, '') AS default_value, is_secret, is_readonly, effect_mode,
+  config_value, COALESCE(default_value, '') AS default_value, is_secret, is_readonly, tenant_overridable, effect_mode,
   remark, updated_at
 FROM sys_config WHERE config_key = $1
 FOR UPDATE;
@@ -35,8 +87,8 @@ FOR UPDATE;
 UPDATE sys_config SET config_value = $1, updated_by = $3 WHERE config_key = $2;
 
 -- name: InsertConfigLog :exec
-INSERT INTO sys_config_log (config_type, config_key, operator_id, before_json, after_json, created_by)
-VALUES ('config', $1, $2, $3, $4, $2);
+INSERT INTO sys_config_log (tenant_id, config_type, config_key, operator_id, before_json, after_json, created_by)
+VALUES ($1, $2, $3, $4, $5, $6, $4);
 
 -- name: ListAuthProviders :many
 SELECT id, provider_type, name, icon, client_id,

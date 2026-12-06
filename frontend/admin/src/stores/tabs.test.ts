@@ -6,7 +6,7 @@ const tab = (key: string) => ({ key, path: key, title: key });
 
 describe('tabs store', () => {
   beforeEach(() => {
-    useTabsStore.setState({ activeKey: '', maximized: false, refreshKeys: {}, tabs: [], visitHistory: [] });
+    useTabsStore.setState({ activeKey: '', maximized: false, refreshKeys: {}, suppressRebuild: false, tabs: [], visitHistory: [] });
     usePreferencesStore.getState().update({
       tabbar: { ...usePreferencesStore.getState().preferences.tabbar, visitHistory: false },
       app: { ...usePreferencesStore.getState().preferences.app, defaultHomePath: '/analytics' },
@@ -124,6 +124,29 @@ describe('tabs store', () => {
     expect(after.visitHistory).toEqual([]);
     expect(after.refreshKeys).toEqual({});
     expect(after.maximized).toBe(false);
+    expect(after.suppressRebuild).toBe(false);
+  });
+
+  it('clears tabs for a tenant switch without rebuilding the current route', () => {
+    const s = useTabsStore.getState();
+    s.add(tab('/a'));
+    s.add(tab('/b'));
+    s.refresh('/b');
+    s.setMaximized(true);
+    const before = useTabsStore.getState().resetEpoch;
+    s.clearForTenantSwitch();
+    const after = useTabsStore.getState();
+    expect(after.resetEpoch).toBe(before + 1);
+    expect(after.suppressRebuild).toBe(true);
+    expect(after.tabs).toEqual([]);
+    expect(after.activeKey).toBe('');
+    expect(after.visitHistory).toEqual([]);
+    expect(after.refreshKeys).toEqual({});
+    expect(after.maximized).toBe(false);
+
+    // Invite accept still uses reset(), which must clear the one-shot flag.
+    s.reset();
+    expect(useTabsStore.getState().suppressRebuild).toBe(false);
   });
 
   it('bumps the locale epoch without touching tabs', () => {

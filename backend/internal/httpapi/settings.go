@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"dragz-admin/backend/internal/app"
+	"dragz-admin/backend/internal/pkg/ctxkey"
 	apierrors "dragz-admin/backend/internal/pkg/errors"
 	"dragz-admin/backend/internal/store"
 )
@@ -69,6 +70,20 @@ func listConfigsHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
+// listPublicConfigsHandler serves /api/system/configs/public with the current
+// tenant's gated overrides merged into the values, so the UI config store sees
+// tenant-effective values without knowing about sys_tenant_config.
+func listPublicConfigsHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		items, err := ctx.Auth.ListEffectiveConfigs(r.Context())
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.config_list_failed")
+			return
+		}
+		ok(w, r, localizeList(r, items, "name", "remark"))
+	}
+}
+
 func updateConfigHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimSpace(pathvarValue(r, "key"))
@@ -93,38 +108,9 @@ func updateConfigHandler(ctx *app.Context) http.HandlerFunc {
 			ok(w, r, map[string]bool{"success": true})
 			return
 		}
-		if !validateConfigValue(metadata.ValueType, req.Value) {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.config_type_mismatch")
+		if errKey := configValueErrorKey(metadata, key, req.Value); errKey != "" {
+			fail(w, r, http.StatusBadRequest, 40001, errKey)
 			return
-		}
-		if key == "security.password.minLength" {
-			length, parseErr := strconv.Atoi(strings.TrimSpace(req.Value))
-			if parseErr != nil || length < 8 || length > 64 {
-				fail(w, r, http.StatusBadRequest, 40001, "errors.password_min_length_invalid")
-				return
-			}
-		}
-		// security.captcha.type is a numeric enum: 0 = off, 1/2/3 = slide/click/rotate.
-		if key == "security.captcha.type" {
-			kind, parseErr := strconv.Atoi(strings.TrimSpace(req.Value))
-			if parseErr != nil || kind < 0 || kind > 3 {
-				fail(w, r, http.StatusBadRequest, 40001, "errors.captcha_type_invalid")
-				return
-			}
-		}
-		minValue, maxValue, bounded := 0, 0, false
-		switch key {
-		case "system.scheduledPurgeDays":
-			minValue, maxValue, bounded = 1, 3650, true
-		case "security.inviteTtlHours":
-			minValue, maxValue, bounded = 1, 720, true
-		}
-		if bounded {
-			number, parseErr := strconv.Atoi(strings.TrimSpace(req.Value))
-			if parseErr != nil || number < minValue || number > maxValue {
-				fail(w, r, http.StatusBadRequest, 40001, "errors.validation")
-				return
-			}
 		}
 		value := req.Value
 		if metadata.IsSecret {
@@ -141,6 +127,118 @@ func updateConfigHandler(ctx *app.Context) http.HandlerFunc {
 				return
 			}
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.config_save_failed")
+			return
+		}
+		ok(w, r, map[string]bool{"success": true})
+	}
+}
+
+// configValueErrorKey validates one submitted value against the catalogue
+// metadata and the per-key bounds. "" means the value is acceptable. Shared by
+// the platform update route and the tenant override routes.
+func configValueErrorKey(metadata store.ConfigItem, key, value string) string {
+	if !validateConfigValue(metadata.ValueType, value) {
+		return "errors.config_type_mismatch"
+	}
+	if key == "security.password.minLength" {
+		length, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil || length < 8 || length > 64 {
+			return "errors.password_min_length_invalid"
+		}
+	}
+	// security.captcha.type is a numeric enum: 0 = off, 1/2/3 = slide/click/rotate.
+	if key == "security.captcha.type" {
+		kind, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil || kind < 0 || kind > 3 {
+			return "errors.captcha_type_invalid"
+		}
+	}
+	minValue, maxValue, bounded := 0, 0, false
+	switch key {
+	case "system.scheduledPurgeDays":
+		minValue, maxValue, bounded = 1, 3650, true
+	case "security.inviteTtlHours":
+		minValue, maxValue, bounded = 1, 720, true
+	case "notice.revokeWindowMinutes":
+		// 0 = unlimited; upper bound is one year of minutes.
+		minValue, maxValue, bounded = 0, 525600, true
+	}
+	if bounded {
+		number, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil || number < minValue || number > maxValue {
+			return "errors.validation"
+		}
+	}
+	return ""
+}
+
+// listTenantConfigsHandler returns the config keys the current tenant may
+// override, each with platform value, the tenant's override and the effective
+// value. Without a tenant context (platform identity) the list still renders
+// with overridden=false so the page can show the platform defaults.
+func listTenantConfigsHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		items, err := ctx.Auth.ListTenantOverrides(r.Context())
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.config_list_failed")
+			return
+		}
+		ok(w, r, localizeList(r, items, "name", "remark"))
+	}
+}
+
+func updateTenantConfigHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		key := strings.TrimSpace(pathvarValue(r, "key"))
+		if key == "" {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.config_key_required")
+			return
+		}
+		// The fill trigger refuses tenant 0; answer with a readable 400 instead.
+		if tenantID, _ := ctxkey.TenantIDFrom(r.Context()); tenantID == 0 {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.validation")
+			return
+		}
+		var req updateConfigRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		metadata, err := ctx.Auth.ConfigMetadata(r.Context(), key)
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, r, http.StatusNotFound, 40401, "errors.config_not_found")
+			return
+		}
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.config_read_failed")
+			return
+		}
+		if errKey := configValueErrorKey(metadata, key, req.Value); errKey != "" {
+			fail(w, r, http.StatusBadRequest, 40001, errKey)
+			return
+		}
+		operatorID, _ := currentUserID(r.Context())
+		if err := ctx.Auth.UpsertTenantOverride(r.Context(), key, req.Value, operatorID); err != nil {
+			writeSettingsError(w, r, err)
+			return
+		}
+		ok(w, r, map[string]bool{"success": true})
+	}
+}
+
+func resetTenantConfigHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		key := strings.TrimSpace(pathvarValue(r, "key"))
+		if key == "" {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.config_key_required")
+			return
+		}
+		if tenantID, _ := ctxkey.TenantIDFrom(r.Context()); tenantID == 0 {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.validation")
+			return
+		}
+		operatorID, _ := currentUserID(r.Context())
+		if err := ctx.Auth.ResetTenantOverride(r.Context(), key, operatorID); err != nil {
+			writeSettingsError(w, r, err)
 			return
 		}
 		ok(w, r, map[string]bool{"success": true})
@@ -360,13 +458,24 @@ func deleteStorageConfigHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
-// configIntWithDefault reads a numeric sys_config value inside [min, max].
-// Missing, malformed or out-of-range values keep the caller's built-in default.
-func configIntWithDefault(ctx context.Context, repo *store.AuthRepository, key string, fallback, min, max int) int {
+// configIntEffectiveWithDefault reads a numeric config value inside [min, max]
+// against the merged tenant-effective read path; missing, malformed or
+// out-of-range values keep the caller's built-in default. A non-zero tenantID
+// resolves for that explicit tenant (platform routes run with RLS bypass);
+// 0 uses the request tenant.
+func configIntEffectiveWithDefault(ctx context.Context, repo *store.AuthRepository, key string, tenantID uint64, fallback, min, max int) int {
 	if repo == nil {
 		return fallback
 	}
-	value, err := repo.ConfigValue(ctx, key)
+	var (
+		value string
+		err   error
+	)
+	if tenantID == 0 {
+		value, err = repo.EffectiveConfigValue(ctx, key)
+	} else {
+		value, err = repo.EffectiveConfigValueForTenant(ctx, key, tenantID)
+	}
 	if err != nil {
 		return fallback
 	}

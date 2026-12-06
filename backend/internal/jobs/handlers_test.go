@@ -29,6 +29,9 @@ func TestHandlerAllowlist(t *testing.T) {
 	if !HandlerAllowed("tenant.purge_due") {
 		t.Fatal("expected tenant purge handler to be allowed")
 	}
+	if !HandlerAllowed("notice.publish_due") {
+		t.Fatal("expected scheduled notice publish handler to be allowed")
+	}
 	if HandlerAllowed("shell.exec") {
 		t.Fatal("arbitrary handler must not be allowed")
 	}
@@ -98,6 +101,35 @@ func TestRunHandlerCleanupJobLogsRunsWithBypass(t *testing.T) {
 		t.Fatalf("cleanup job logs: %v", err)
 	}
 	if output != "affected 5 records" {
+		t.Fatalf("output = %q", output)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
+	}
+}
+
+func TestRunHandlerPublishDueNoticesRunsWithBypass(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+	wrapped := &store.DB{DB: db}
+
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT set_config\('app\.tenant_id'`).WithArgs("0").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).WithArgs("true").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`UPDATE sys_notice`).WillReturnResult(sqlmock.NewResult(0, 2))
+	mock.ExpectCommit()
+
+	output, err := RunHandler(context.Background(), HandlerEnv{DB: wrapped}, store.ScheduledJob{
+		Handler: "notice.publish_due",
+		Payload: json.RawMessage(`{}`),
+	})
+	if err != nil {
+		t.Fatalf("publish due notices: %v", err)
+	}
+	if output != "affected 2 records" {
 		t.Fatalf("output = %q", output)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {

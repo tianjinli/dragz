@@ -21,6 +21,15 @@ describe('minDateTimeFromNow', () => {
       '2026-11-28 10:06:00',
     );
   });
+
+  it('with no buffer, only times after the current minute are selectable', () => {
+    const now = dayjs('2026-11-28T10:00:30');
+    expect(minDateTimeFromNow(0, now).format('YYYY-MM-DD HH:mm:ss')).toBe(
+      '2026-11-28 10:01:00',
+    );
+    expect(isBeforeMinFromNow(dayjs('2026-11-28T10:00:00'), 0, now)).toBe(true);
+    expect(isBeforeMinFromNow(dayjs('2026-11-28T10:01:00'), 0, now)).toBe(false);
+  });
 });
 
 describe('disabledDateBefore / disabledTimeBefore', () => {

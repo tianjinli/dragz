@@ -10,13 +10,17 @@ interface TabsStore {
   refreshKeys: Record<string, number>;
   /** Bumped on every language change; keep-alive pages remount when it moves. */
   localeEpoch: number;
-  /** Bumped when tabs are rebuilt (tenant switch / invite accept) so the layout re-adds the current route. */
+  /** Bumped when tabs are cleared/rebuilt so the layout effect runs even if the pathname is unchanged. */
   resetEpoch: number;
+  /** One-shot flag: the layout must not re-add the current route after a tenant switch. */
+  suppressRebuild: boolean;
   tabs: TabDefinition[];
   visitHistory: string[];
   add: (tab: TabDefinition, maxCount?: number) => void;
   /** Clear all tabs and force the layout to rebuild the tab for the current route. */
   reset: () => void;
+  /** Clear all tabs and leave the bar empty; suppress the layout's rebuild for the current route. */
+  clearForTenantSwitch: () => void;
   close: (key: string) => string;
   closeAll: () => string;
   closeLeft: (key: string) => string;
@@ -75,6 +79,7 @@ export const useTabsStore = create<TabsStore>()(
       refreshKeys: {},
       localeEpoch: 0,
       resetEpoch: 0,
+      suppressRebuild: false,
       tabs: [],
       visitHistory: [],
       reset: () =>
@@ -85,6 +90,17 @@ export const useTabsStore = create<TabsStore>()(
           refreshKeys: {},
           maximized: false,
           resetEpoch: state.resetEpoch + 1,
+          suppressRebuild: false,
+        })),
+      clearForTenantSwitch: () =>
+        set((state) => ({
+          activeKey: '',
+          tabs: [],
+          visitHistory: [],
+          refreshKeys: {},
+          maximized: false,
+          resetEpoch: state.resetEpoch + 1,
+          suppressRebuild: true,
         })),
       add: (tab, maxCount = 0) =>
         set((state) => {

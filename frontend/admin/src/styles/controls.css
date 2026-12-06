@@ -604,7 +604,7 @@
   padding: 0;
 }
 .user-dropdown {
-  width: max-content;
+  width: 210px;
   max-width: calc(100vw - 24px);
   overflow: hidden;
   border: 1px solid var(--border);
@@ -670,6 +670,115 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Tenant switcher: expands in place; rows match other user-menu items. */
+.user-dropdown .ant-dropdown-menu-item.tenant-switcher {
+  padding-block: 0;
+  padding-inline: 0;
+}
+.user-dropdown .ant-dropdown-menu-item.tenant-switcher:hover,
+.user-dropdown .ant-dropdown-menu-item.tenant-switcher-active,
+.user-dropdown .ant-dropdown-menu-item.tenant-switcher.ant-dropdown-menu-item-selected {
+  background: transparent !important;
+}
+.user-dropdown .tenant-switcher .ant-dropdown-menu-title-content {
+  display: block;
+  width: 100%;
+}
+.tenant-switcher-inline { width: 100%; }
+.tenant-switcher-toggle {
+  display: flex;
+  align-items: center;
+  /* Match antd's menu icon→text gap (controlHeightSM − fontSize = 24px − base
+     font size) so the icon and label line up with 个人中心 and siblings. */
+  gap: calc(24px - var(--font-size-base, 16px));
+  width: 100%;
+  min-height: 28px;
+  /* 12px matches the rendered padding-inline of the sibling menu items
+     (antd dropdown's controlPaddingHorizontal; the 8px app rule is
+     out-specified by antd's runtime styles). */
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  /* Inherit the antd menu item's font (family, size, weight, line-height),
+     otherwise the <button> UA font makes this row look different from
+     neighbouring items such as 个人中心. */
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tenant-switcher-toggle:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.tenant-switcher-toggle > svg {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+.tenant-switcher-toggle > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tenant-switcher-chevron {
+  flex: none;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+.tenant-switcher-chevron.is-open { transform: rotate(180deg); }
+.tenant-inline-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 196px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 0;
+  background: color-mix(in srgb, var(--text) 5%, var(--surface));
+}
+.tenant-inline-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  /* Indent under the toggle's label: 12px padding + 15px icon + the same
+     antd-derived icon→text gap. */
+  padding: 0 12px 0 calc(51px - var(--font-size-base, 16px));
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8rem;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+}
+.tenant-inline-item:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.tenant-inline-item.is-current { color: var(--primary); }
+.tenant-inline-item:disabled { cursor: default; opacity: 0.6; }
+.tenant-inline-item-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--primary);
+}
+.tenant-inline-item-meta {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.tenant-inline-item-name,
+.tenant-inline-item-code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tenant-inline-item-name { font-size: 0.8rem; font-weight: 400; }
+.tenant-inline-item-code { flex: none; max-width: 40%; font-size: 0.65rem; color: var(--muted); }
 .search-modal .ant-list { max-height: 400px; overflow: auto; margin-top: 12px; }
 .search-result { cursor: pointer; padding-inline: 10px !important; border-radius: 8px; }
 .search-result:hover { background: var(--surface-soft); }

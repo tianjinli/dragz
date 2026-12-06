@@ -32,6 +32,7 @@ var AllowedHandlers = []string{
 	"maintenance.cleanup_storage_test_files",
 	"maintenance.cleanup_orphan_files",
 	"maintenance.cleanup_job_logs",
+	"notice.publish_due",
 	"notice.notify_due",
 	"outbox.publish",
 	"billing.reconcile_subscriptions",
@@ -159,6 +160,24 @@ func RunHandler(ctx context.Context, env HandlerEnv, job store.ScheduledJob) (st
         SELECT id FROM sys_job_log
         WHERE started_at < `+cutoff+`
         LIMIT 10000
+      )`)
+			return txErr
+		})
+	case "notice.publish_due":
+		// A draft may carry a future publish_at. Promote due drafts so the
+		// existing due-notify dispatcher can deliver them in the same cycle.
+		// published_by falls back to the author: the publish is system-triggered,
+		// but recipients still expect someone in the 发布人 column.
+		err = runPlatformScope(ctx, env.DB, func(tx *store.Tx) error {
+			var txErr error
+			result, txErr = tx.ExecContext(ctx, `UPDATE sys_notice
+      SET status = 'published', published_by = created_by,
+          notified_at = NULL, updated_by = created_by
+      WHERE id IN (
+        SELECT id FROM sys_notice
+        WHERE deleted_at IS NULL AND status = 'draft'
+          AND publish_at IS NOT NULL AND publish_at <= NOW()
+        LIMIT 1000
       )`)
 			return txErr
 		})

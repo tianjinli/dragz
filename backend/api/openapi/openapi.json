@@ -6,6 +6,24 @@
   },
   "openapi": "3.0.3",
   "paths": {
+    "/api/analytics/page-view": {
+      "post": {
+        "operationId": "post_api_analytics_page-view",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/auth/captcha": {
       "get": {
         "operationId": "get_api_auth_captcha",
@@ -40,6 +58,42 @@
     "/api/auth/codes": {
       "get": {
         "operationId": "get_api_auth_codes",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/auth/contact/send-code": {
+      "post": {
+        "operationId": "post_api_auth_contact_send-code",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/auth/email": {
+      "put": {
+        "operationId": "put_api_auth_email",
         "responses": {
           "200": {
             "description": "OK"
@@ -141,6 +195,24 @@
     "/api/auth/menus": {
       "get": {
         "operationId": "get_api_auth_menus",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/auth/mobile": {
+      "put": {
+        "operationId": "put_api_auth_mobile",
         "responses": {
           "200": {
             "description": "OK"
@@ -2241,6 +2313,58 @@
     "/api/system/storage-configs/:id/test": {
       "post": {
         "operationId": "post_api_system_storage-configs__id_test",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/tenant-configs": {
+      "get": {
+        "operationId": "get_api_system_tenant-configs",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/tenant-configs/:key": {
+      "delete": {
+        "operationId": "delete_api_system_tenant-configs__key",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      },
+      "put": {
+        "operationId": "put_api_system_tenant-configs__key",
         "responses": {
           "200": {
             "description": "OK"

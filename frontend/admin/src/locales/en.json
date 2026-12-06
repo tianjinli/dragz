@@ -213,7 +213,8 @@
     "mobile": "Enter a valid 11-digit mainland China mobile number",
     "passwordMismatch": "Passwords do not match",
     "asciiOnly": "Only English letters, digits, and common ASCII symbols are allowed",
-    "minFromNowMinutes": "Must be at least {{minutes}} minutes after the current time"
+    "minFromNowMinutes": "Must be at least {{minutes}} minutes after the current time",
+    "afterNow": "Must be later than the current time"
   },
   "auth": {
     "username": "Username",
@@ -656,7 +657,9 @@
           "storage": "Storage"
         },
         "groups": {
-          "basic": "Basics",
+          "basic": "Other settings",
+          "footer": "Copyright settings",
+          "notice": "Notices",
           "security": "Security Policy",
           "mail": "Mail Service"
         },
@@ -1075,6 +1078,9 @@
         "failed": "Failed",
         "skipped": "Not sent"
       }
+    },
+    "tenantConfig": {
+      "title": "Tenant Settings"
     }
   },
   "platform": {

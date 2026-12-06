@@ -256,6 +256,144 @@ func uploadFileHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
+// avatarMaxBytes caps self-service avatar uploads. The cropper always emits a
+// small JPEG; anything larger is almost certainly not a profile picture.
+const avatarMaxBytes = 2 << 20
+
+// uploadAvatarHandler is the login-only self-service path for 个人中心. It
+// must not require system:file:upload: every signed-in user can change their
+// own avatar. The file is forced public + image/*, then wired onto the
+// caller's profile in the same request.
+func uploadAvatarHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, valid := currentUserID(r.Context())
+		if !valid {
+			fail(w, r, http.StatusUnauthorized, 40100, "errors.invalid_session")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, avatarMaxBytes+1024)
+		if err := r.ParseMultipartForm(avatarMaxBytes + 1024); err != nil {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.file_upload_form_invalid")
+			return
+		}
+		config, err := loadStorageConfig(ctx, r, 0)
+		if err != nil {
+			fail(w, r, http.StatusBadRequest, 40002, "errors.storage_unavailable")
+			return
+		}
+		file, header, err := r.FormFile("file")
+		if err != nil {
+			fail(w, r, http.StatusBadRequest, 40003, "errors.file_required")
+			return
+		}
+		defer file.Close()
+		limit := config.MaxFileSize
+		if limit == 0 || limit > avatarMaxBytes {
+			limit = avatarMaxBytes
+		}
+		if header.Size <= 0 || uint64(header.Size) > limit {
+			fail(w, r, http.StatusBadRequest, 40004, "errors.file_too_large")
+			return
+		}
+		extension := strings.ToLower(strings.TrimPrefix(filepath.Ext(header.Filename), "."))
+		if extension == "" {
+			extension = "jpg"
+		}
+		if !extensionAllowed(extension, "jpg,jpeg,png,webp,gif") {
+			fail(w, r, http.StatusBadRequest, 40005, "errors.file_ext_not_allowed")
+			return
+		}
+		if config.AllowedExtensions != "" && !extensionAllowed(extension, config.AllowedExtensions) {
+			fail(w, r, http.StatusBadRequest, 40005, "errors.file_ext_not_allowed")
+			return
+		}
+		contentType := strings.TrimSpace(header.Header.Get("Content-Type"))
+		if contentType == "" {
+			contentType = mime.TypeByExtension("." + extension)
+		}
+		if !strings.HasPrefix(contentType, "image/") {
+			fail(w, r, http.StatusBadRequest, 40005, "errors.file_ext_not_allowed")
+			return
+		}
+		tenantID, _ := ctxkey.TenantIDFrom(r.Context())
+		reserved := false
+		if tenantID != 0 && ctx.Tenants != nil {
+			if err := ctx.Tenants.ConsumeQuotaIfConfigured(r.Context(), tenantID, "storage_bytes", uint64(header.Size)); err != nil {
+				if errors.Is(err, store.ErrQuotaExceeded) {
+					fail(w, r, http.StatusConflict, 40900, "errors.quota_exceeded")
+					return
+				}
+				fail(w, r, http.StatusInternalServerError, 50000, "errors.internal")
+				return
+			}
+			reserved = true
+		}
+		releaseStorage := func() {
+			if reserved && tenantID != 0 && ctx.Tenants != nil {
+				_ = ctx.Tenants.ReleaseQuota(r.Context(), tenantID, "storage_bytes", uint64(header.Size))
+				reserved = false
+			}
+		}
+		objectKey := tenantObjectPrefix(r.Context(), "") +
+			time.Now().Format("2006/01/02") + "/" + uuid.NewString() + "." + extension
+		fileID, err := ctx.Auth.CreatePendingFile(r.Context(), store.File{
+			StorageID: config.ID, OriginalName: filepath.Base(header.Filename), ObjectKey: objectKey,
+			Extension: extension, MimeType: contentType, Size: uint64(header.Size),
+			AccessType: "public", UploaderID: userID,
+		})
+		if err != nil {
+			releaseStorage()
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.file_meta_create_failed")
+			return
+		}
+		provider, err := storageProvider(ctx, config)
+		if err != nil {
+			releaseStorage()
+			ctx.Auth.FailFile(r.Context(), fileID, err.Error())
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.storage_driver_failed")
+			return
+		}
+		hash := sha256.New()
+		if err := provider.Put(r.Context(), objectKey, io.TeeReader(file, hash), header.Size, contentType); err != nil {
+			releaseStorage()
+			ctx.Auth.FailFile(r.Context(), fileID, err.Error())
+			fail(w, r, http.StatusBadGateway, 50201, "errors.file_write_failed")
+			return
+		}
+		checksum := hex.EncodeToString(hash.Sum(nil))
+		if err := ctx.Auth.CompleteFile(r.Context(), fileID, checksum); err != nil {
+			releaseStorage()
+			_ = provider.Delete(r.Context(), objectKey)
+			ctx.Auth.FailFile(r.Context(), fileID, err.Error())
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.file_confirm_failed")
+			return
+		}
+		current, err := ctx.Auth.FindUserByID(r.Context(), userID)
+		if err != nil {
+			releaseStorage()
+			fail(w, r, http.StatusNotFound, 40401, "errors.user_not_found")
+			return
+		}
+		nickname := strings.TrimSpace(current.Nickname)
+		if nickname == "" {
+			nickname = current.Username
+		}
+		if err := ctx.Auth.UpdateSelfProfile(r.Context(), userID, store.SelfProfileInput{
+			Nickname:     nickname,
+			AvatarFileID: sql.NullInt64{Int64: int64(fileID), Valid: true},
+		}); err != nil {
+			releaseStorage()
+			fail(w, r, http.StatusNotFound, 40401, "errors.user_not_found")
+			return
+		}
+		ok(w, r, map[string]any{
+			"success": true,
+			"id":      fileID,
+			"url":     systemStoragePublicURL(config, objectKey, r, fileID),
+		})
+	}
+}
+
 func downloadFileHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, valid := pathID(r)

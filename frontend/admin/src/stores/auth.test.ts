@@ -52,12 +52,13 @@ describe('auth store tenant switch', () => {
     expect(useAccessStore.getState().tenantId).toBe(2);
     expect(useAccessStore.getState().userInfo?.tenantId).toBe(2);
     expect(useTabsStore.getState().tabs).toEqual([]);
-    // Callers bump resetEpoch after navigating home; the store must not do it
-    // early, otherwise the layout would re-add the previous route's tab.
+    // The store clears tabs eagerly but leaves resetEpoch/suppressRebuild to
+    // callers, so the layout does not re-add the previous route's tab early.
     expect(useTabsStore.getState().resetEpoch).toBe(0);
+    expect(useTabsStore.getState().suppressRebuild).toBe(false);
   });
 
-  it('rebuilds the current tab after a reset (same-path tenant switch)', () => {
+  it('rebuilds the current tab after a reset (invite accept)', () => {
     const before = useTabsStore.getState().resetEpoch;
     useTabsStore.getState().reset();
     // AdminLayout's addTab effect observes resetEpoch and re-adds /analytics.

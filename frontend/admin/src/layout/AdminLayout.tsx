@@ -369,8 +369,9 @@ export function AdminLayout() {
   const tabs = useTabsStore((state) => state.tabs);
   const maximized = useTabsStore((state) => state.maximized);
   const addTab = useTabsStore((state) => state.add);
-  // Tenant switch / invite accept clear tabs then bump this so the current
-  // route is re-added even when pathname does not change (e.g. already home).
+  // Invite accept clears tabs and bumps this so the current route is re-added
+  // even when pathname does not change. Tenant switch also bumps it, but sets
+  // suppressRebuild so the layout leaves the tab bar empty.
   const resetEpoch = useTabsStore((state) => state.resetEpoch);
   const dark = effectiveDark(prefs);
   const semiDarkSidebar = !dark && prefs.theme.semiDarkSidebar;
@@ -526,24 +527,30 @@ export function AdminLayout() {
 
   useEffect(() => {
     const pathname = location.pathname;
-    const tabsBefore = useTabsStore.getState().tabs;
+    const store = useTabsStore.getState();
+    const tabsBefore = store.tabs;
     const tabAlreadyOpen = tabsBefore.some(
       (tab) => tab.key === pathname || tab.path.split('?')[0] === pathname,
     );
     const title = currentMenu?.meta?.title || fallbackRouteTitle(pathname, t);
-    addTab(
-      {
-        icon: currentMenu?.meta?.icon || (pathname === '/profile'
-          ? 'lucide:user-round'
-          : pathname === '/messages/mine'
-            ? 'lucide:bell'
-            : pathname === '/operations/job-logs' ? 'lucide:scroll-text' : undefined),
-        key: pathname,
-        path: fullPath,
-        title,
-      },
-      prefs.tabbar.maxCount,
-    );
+    if (store.suppressRebuild) {
+      // Tenant switch: consume the one-shot flag and leave the tab bar empty.
+      useTabsStore.setState({ suppressRebuild: false });
+    } else {
+      addTab(
+        {
+          icon: currentMenu?.meta?.icon || (pathname === '/profile'
+            ? 'lucide:user-round'
+            : pathname === '/messages/mine'
+              ? 'lucide:bell'
+              : pathname === '/operations/job-logs' ? 'lucide:scroll-text' : undefined),
+          key: pathname,
+          path: fullPath,
+          title,
+        },
+        prefs.tabbar.maxCount,
+      );
+    }
     document.title = prefs.app.dynamicTitle ? `${title} - ${prefs.app.name}` : prefs.app.name;
 
     // First enter of a route counts as PV; KeepAlive / open-tab switches do not.

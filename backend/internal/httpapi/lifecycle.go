@@ -411,8 +411,9 @@ func createInviteHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
 			return
 		}
-		// TTL always comes from platform config; client values are ignored.
-		req.TTLHours = configIntWithDefault(r.Context(), ctx.Auth, "security.inviteTtlHours", 72, 1, 24*30)
+		// TTL comes from the tenant-effective config (platform value unless the
+		// tenant overrides security.inviteTtlHours); client values are ignored.
+		req.TTLHours = configIntEffectiveWithDefault(r.Context(), ctx.Auth, "security.inviteTtlHours", 0, 72, 1, 24*30)
 		ttl := time.Duration(req.TTLHours) * time.Hour
 		invite, token, err := ctx.Tenants.CreateInvite(r.Context(), store.InviteInput{
 			TenantID: tenantID, Email: req.Email,
@@ -436,6 +437,14 @@ func createInviteHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
+// requestScheme is http unless TLS or X-Forwarded-Proto says otherwise.
+func requestScheme(r *http.Request) string {
+	if r != nil && (r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")) {
+		return "https"
+	}
+	return "http"
+}
+
 // requestOrigin returns the browser-facing origin for links in outbound mail.
 // The Origin header is the admin UI's own origin (the API may sit behind a
 // different host/port in development); Host + X-Forwarded-* is the fallback
@@ -448,10 +457,6 @@ func requestOrigin(r *http.Request) string {
 	if strings.HasPrefix(origin, "http://") || strings.HasPrefix(origin, "https://") {
 		return origin
 	}
-	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		scheme = "https"
-	}
 	host := strings.TrimSpace(r.Host)
 	if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); forwarded != "" {
 		host = strings.TrimSpace(strings.Split(forwarded, ",")[0])
@@ -459,7 +464,22 @@ func requestOrigin(r *http.Request) string {
 	if host == "" {
 		return ""
 	}
-	return scheme + "://" + host
+	return requestScheme(r) + "://" + host
+}
+
+// tenantInviteBaseURL builds the invite-link origin from the tenant's domain
+// (or {slug}.{baseDomain}). When none is configured it falls back to the
+// caller's browser origin so invitations still go out in local deployments.
+func tenantInviteBaseURL(ctx *app.Context, r *http.Request, tenantID uint64) string {
+	if ctx != nil && ctx.Tenants != nil && tenantID != 0 {
+		if host, err := ctx.Tenants.InviteHost(r.Context(), tenantID); err == nil {
+			host = strings.TrimSpace(host)
+			if host != "" {
+				return requestScheme(r) + "://" + host
+			}
+		}
+	}
+	return requestOrigin(r)
 }
 
 // deliverInvite fans out best-effort mail and in-app notification after the
@@ -469,13 +489,9 @@ func requestOrigin(r *http.Request) string {
 // instead of the in-flight "pending" status.
 func deliverInvite(ctx *app.Context, r *http.Request, invite store.Invite, token string, inviterID uint64, wait bool) string {
 	reqCtx := r.Context()
-	// mail.invite.baseUrl is optional. Without it, build the link from the
-	// caller's browser origin so invitations still go out on a deployment
-	// that never configured a dedicated public origin.
-	baseURL := ctx.MailInviteBaseURL(reqCtx)
-	if baseURL == "" {
-		baseURL = requestOrigin(r)
-	}
+	// Invite links use the tenant domain / slug host. Without one, fall back
+	// to the caller's browser origin so local deployments still send mail.
+	baseURL := tenantInviteBaseURL(ctx, r, invite.TenantID)
 	link := "/auth/invite/" + token
 	if baseURL != "" {
 		link = inviteLinkURL(baseURL, token)
@@ -499,7 +515,7 @@ func deliverInvite(ctx *app.Context, r *http.Request, invite store.Invite, token
 	if notifyUserID != 0 {
 		// Store message IDs + template data so list/detail localize per
 		// Accept-Language. Inbox detail renders RichTextContent; keep a
-		// same-origin path when mail.invite.baseUrl is unset.
+		// same-origin path when the tenant has no public domain yet.
 		data := map[string]any{
 			"Link":      html.EscapeString(link),
 			"ExpiresAt": invite.ExpiresAt.Format("2006-01-02 15:04"),

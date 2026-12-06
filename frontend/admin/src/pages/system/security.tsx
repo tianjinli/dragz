@@ -78,19 +78,16 @@ export function OnlineUserPage() {
           {
             key: "username",
             label: t("system.security.account"),
-            placeholder: t("system.security.account"),
             width: 140,
           },
           {
             key: "ip",
             label: t("system.security.ipAddress"),
-            placeholder: t("system.security.ipAddress"),
             width: 150,
           },
           {
             key: "loginAt",
             label: t("system.security.loginTimeRange"),
-            placeholder: t("system.security.loginAt"),
             type: "dateRange",
             rangeKeys: ["loginFrom", "loginTo"],
             width: 280,
@@ -395,19 +392,16 @@ export function LoginLogPage() {
         {
           key: "username",
           label: t("system.security.account"),
-          placeholder: t("system.security.account"),
           width: 140,
         },
         {
           key: "ip",
           label: t("system.security.ipAddress"),
-          placeholder: t("system.security.ipAddress"),
           width: 150,
         },
         {
           key: "success",
           label: t("system.security.result"),
-          placeholder: t("system.security.result"),
           type: "select",
           options: [
             { label: t("common.success"), value: true },
@@ -418,7 +412,6 @@ export function LoginLogPage() {
         {
           key: "loginAt",
           label: t("system.security.loginTimeRange"),
-          placeholder: t("system.security.loginAt"),
           type: "dateRange",
           rangeKeys: ["loginFrom", "loginTo"],
           width: 280,
@@ -497,25 +490,21 @@ export function OperationLogPage() {
         {
           key: "username",
           label: t("system.security.account"),
-          placeholder: t("system.security.account"),
           width: 140,
         },
         {
           key: "ip",
           label: t("system.security.ipAddress"),
-          placeholder: t("system.security.ipAddress"),
           width: 150,
         },
         {
           key: "operation",
           label: t("system.security.operationContent"),
-          placeholder: t("system.security.operationContent"),
           width: 160,
         },
         {
           key: "createdAt",
           label: t("system.security.operationTimeRange"),
-          placeholder: t("system.security.operationTime"),
           type: "dateRange",
           rangeKeys: ["createdFrom", "createdTo"],
           width: 280,

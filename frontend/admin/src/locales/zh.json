@@ -213,7 +213,8 @@
     "mobile": "请输入 11 位中国大陆手机号",
     "passwordMismatch": "两次密码不一致",
     "asciiOnly": "仅支持英文字母、数字及常见 ASCII 符号",
-    "minFromNowMinutes": "须选择当前时间 {{minutes}} 分钟之后的时间"
+    "minFromNowMinutes": "须选择当前时间 {{minutes}} 分钟之后的时间",
+    "afterNow": "须选择晚于当前时间的时间"
   },
   "auth": {
     "username": "用户名",
@@ -656,7 +657,9 @@
           "storage": "存储配置"
         },
         "groups": {
-          "basic": "基础设置",
+          "basic": "其他设置",
+          "footer": "版权设置",
+          "notice": "公告设置",
           "security": "安全策略",
           "mail": "邮件服务"
         },
@@ -1075,6 +1078,9 @@
         "failed": "发送失败",
         "skipped": "未发送"
       }
+    },
+    "tenantConfig": {
+      "title": "租户设置"
     }
   },
   "platform": {

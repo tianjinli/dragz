@@ -1,6 +1,10 @@
 package httpapi
 
-import "testing"
+import (
+	"testing"
+
+	"dragz-admin/backend/internal/store"
+)
 
 func TestValidOAuthURL(t *testing.T) {
 	tests := []struct {
@@ -20,6 +24,42 @@ func TestValidOAuthURL(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			if got := validOAuthURL(test.value); got != test.want {
 				t.Fatalf("validOAuthURL(%q) = %v, want %v", test.value, got, test.want)
+			}
+		})
+	}
+}
+
+func TestConfigValueErrorKey(t *testing.T) {
+	number := store.ConfigItem{ValueType: "number"}
+	str := store.ConfigItem{ValueType: "string"}
+	boolean := store.ConfigItem{ValueType: "boolean"}
+	tests := []struct {
+		name     string
+		metadata store.ConfigItem
+		key      string
+		value    string
+		want     string
+	}{
+		{name: "number ok", metadata: number, key: "notice.revokeWindowMinutes", value: "30", want: ""},
+		{name: "revoke unlimited", metadata: number, key: "notice.revokeWindowMinutes", value: "0", want: ""},
+		{name: "revoke negative", metadata: number, key: "notice.revokeWindowMinutes", value: "-1", want: "errors.validation"},
+		{name: "revoke too high", metadata: number, key: "notice.revokeWindowMinutes", value: "525601", want: "errors.validation"},
+		{name: "number wrong type", metadata: number, key: "notice.revokeWindowMinutes", value: "abc", want: "errors.config_type_mismatch"},
+		{name: "boolean ok", metadata: boolean, key: "x.enabled", value: "true", want: ""},
+		{name: "string accepts anything", metadata: str, key: "system.companyName", value: "Acme", want: ""},
+		{name: "password min length low", metadata: number, key: "security.password.minLength", value: "6", want: "errors.password_min_length_invalid"},
+		{name: "password min length ok", metadata: number, key: "security.password.minLength", value: "12", want: ""},
+		{name: "captcha type out of range", metadata: number, key: "security.captcha.type", value: "4", want: "errors.captcha_type_invalid"},
+		{name: "invite ttl high", metadata: number, key: "security.inviteTtlHours", value: "721", want: "errors.validation"},
+		{name: "invite ttl ok", metadata: number, key: "security.inviteTtlHours", value: "72", want: ""},
+		{name: "purge days low", metadata: number, key: "system.scheduledPurgeDays", value: "0", want: "errors.validation"},
+		{name: "purge days ok", metadata: number, key: "system.scheduledPurgeDays", value: "3650", want: ""},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := configValueErrorKey(test.metadata, test.key, test.value); got != test.want {
+				t.Fatalf("configValueErrorKey(%q, %q) = %q, want %q", test.key, test.value, got, test.want)
 			}
 		})
 	}

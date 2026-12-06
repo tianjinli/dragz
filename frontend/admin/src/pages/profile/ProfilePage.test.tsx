@@ -5,9 +5,9 @@ import { ProfilePage } from './ProfilePage';
 
 const mocks = vi.hoisted(() => ({
   updateProfileApi: vi.fn(),
+  uploadAvatarApi: vi.fn(),
   changePasswordApi: vi.fn(),
   listDictionaryValuesApi: vi.fn(),
-  uploadStorageFileApi: vi.fn(),
   loadAccess: vi.fn(),
   logout: vi.fn(),
   navigate: vi.fn(),
@@ -17,13 +17,13 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/api/auth', () => ({
   getUserInfoApi: vi.fn(),
   updateProfileApi: mocks.updateProfileApi,
+  uploadAvatarApi: mocks.uploadAvatarApi,
   changePasswordApi: mocks.changePasswordApi,
   verifyPasswordApi: vi.fn(),
 }));
 
 vi.mock('@/api/system', () => ({
   listDictionaryValuesApi: mocks.listDictionaryValuesApi,
-  uploadStorageFileApi: mocks.uploadStorageFileApi,
   parseStorageFileId: () => null,
   storageFileContentUrl: () => '',
   toAbsoluteHttpUrl: (url: string) => url,
@@ -98,7 +98,7 @@ describe('ProfilePage', () => {
         { id: 7, label: '保密', value: 'unknown' },
       ],
     });
-    mocks.uploadStorageFileApi.mockReset().mockResolvedValue({ id: 42 });
+    mocks.uploadAvatarApi.mockReset().mockResolvedValue({ id: 42, success: true });
     mocks.loadAccess.mockReset().mockResolvedValue(undefined);
     mocks.logout.mockReset().mockResolvedValue(undefined);
     mocks.navigate.mockReset();
@@ -167,12 +167,12 @@ describe('ProfilePage', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'crop' }));
 
-    await waitFor(() =>
-      expect(mocks.uploadStorageFileApi).toHaveBeenCalledWith(file, { accessType: 'public' }),
-    );
-    await waitFor(() =>
-      expect(mocks.updateProfileApi).toHaveBeenCalledWith({ nickname: '张三', avatarFileId: 42 }),
-    );
+    await waitFor(() => expect(mocks.uploadAvatarApi).toHaveBeenCalledTimes(1));
+    const uploaded = mocks.uploadAvatarApi.mock.calls[0][0] as File;
+    expect(uploaded).toBeInstanceOf(File);
+    expect(uploaded.name).toBe('avatar.jpg');
+    expect(uploaded.type).toBe('image/jpeg');
+    expect(mocks.updateProfileApi).not.toHaveBeenCalled();
     expect(mocks.loadAccess).toHaveBeenCalledTimes(1);
     expect(message.success).toHaveBeenCalled();
   });

@@ -472,43 +472,40 @@ describe('ConfigPage form layout', () => {
   });
 
   const configRows = [
-    { id: 1, group: 'basic', name: '公司名称', key: 'system.companyName', value: 'old-name', valueType: 'string', remark: '底栏显示' },
-    { id: 2, group: 'basic', name: '保留数量', key: 'system.keep', value: '5', valueType: 'number', remark: '保留数量说明' },
-    { id: 3, group: 'basic', name: '启用开关', key: 'system.enabled', value: 'false', valueType: 'boolean' },
-    { id: 4, group: 'basic', name: '访问密钥', key: 'system.secret', value: '********', valueType: 'string', isSecret: true },
+    { id: 1, group: 'security', name: '邀请有效期', key: 'security.inviteTtlHours', value: '72', valueType: 'number', remark: '邀请链接有效小时数' },
+    { id: 2, group: 'security', name: '计划清除期限', key: 'system.scheduledPurgeDays', value: '30', valueType: 'number' },
+    { id: 3, group: 'security', name: '最低密码长度', key: 'security.password.minLength', value: '8', valueType: 'number' },
   ];
 
   beforeEach(() => {
     apiMocks.listConfigsApi.mockImplementation(async (group?: string) =>
-      group === 'basic' ? configRows : [],
+      group === 'security' ? configRows : [],
     );
   });
 
-  it('renders grouped fields and saves only edited values on submit', async () => {
+  it('renders security policy fields and saves only edited values on submit', async () => {
     apiMocks.updateConfigApi.mockResolvedValue(undefined);
 
     render(<StrictMode><ConfigPage /></StrictMode>);
 
     await screen.findByText('网站配置');
-    expect((await screen.findAllByText('基础设置')).length).toBeGreaterThan(0);
+    // Basic site identity moved to 租户设置; 网站配置 only shows 安全策略.
+    expect(screen.queryByText('基础设置')).not.toBeInTheDocument();
+    expect(await screen.findByText('安全策略')).toBeInTheDocument();
     const hintButton = screen.getByRole('button', { name: '字段说明' });
     fireEvent.mouseEnter(hintButton);
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('保留数量说明');
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('邀请链接有效小时数');
 
-    const companyField = await screen.findByLabelText('公司名称');
-    expect(companyField).toHaveAttribute('placeholder', '请输入公司名称');
-    expect(companyField.closest('.config-form-field')?.querySelector('label')).not.toHaveTextContent('*');
-    expect(companyField.closest('.config-form-field')?.querySelector('button')).toBeNull();
-    fireEvent.change(companyField, { target: { value: 'new-name' } });
-    fireEvent.change(screen.getByLabelText('保留数量'), { target: { value: '8' } });
-    fireEvent.click(screen.getByRole('switch'));
+    const inviteField = await screen.findByLabelText('邀请有效期');
+    expect(inviteField.closest('.ant-input-number')).toHaveTextContent('小时');
+    fireEvent.change(inviteField, { target: { value: '48' } });
+    fireEvent.change(screen.getByLabelText('计划清除期限'), { target: { value: '14' } });
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
 
-    await waitFor(() => expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('system.companyName', 'new-name'));
-    expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('system.keep', '8');
-    expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('system.enabled', 'true');
-    // 未改动的密文字段不应提交
-    expect(apiMocks.updateConfigApi).not.toHaveBeenCalledWith('system.secret', expect.anything());
+    await waitFor(() => expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('security.inviteTtlHours', '48'));
+    expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('system.scheduledPurgeDays', '14');
+    // 未改动的字段不应提交
+    expect(apiMocks.updateConfigApi).not.toHaveBeenCalledWith('security.password.minLength', expect.anything());
   });
 
   it('renders the captcha style as a read-only dropdown and saves the chosen value', async () => {
@@ -616,81 +613,6 @@ describe('ConfigPage form layout', () => {
     expect(apiMocks.updateConfigApi).not.toHaveBeenCalledWith('mail.smtp.password', expect.anything());
   });
 
-  it('pairs date-time with copyright and company/ICP on shared rows in Chinese', async () => {
-    apiMocks.listConfigsApi.mockImplementation(async (group?: string) =>
-      group === 'basic'
-        ? [
-            { id: 1, group: 'basic', name: '日期时间格式', key: 'system.dateTimeFormat', value: 'YYYY-MM-DD HH:mm:ss', valueType: 'string' },
-            { id: 2, group: 'basic', name: 'ICP 网站链接', key: 'system.icpLink', value: '', valueType: 'string' },
-            { id: 3, group: 'basic', name: '公司主页', key: 'system.companySiteLink', value: '', valueType: 'string' },
-            { id: 4, group: 'basic', name: '公司名称', key: 'system.companyName', value: '', valueType: 'string', remark: '底栏显示' },
-            { id: 5, group: 'basic', name: '版权信息', key: 'system.copyright', value: '', valueType: 'string', remark: '版权说明' },
-            { id: 6, group: 'basic', name: 'ICP 备案号', key: 'system.icp', value: '', valueType: 'string' },
-          ]
-        : [],
-    );
-
-    const { container } = render(<StrictMode><ConfigPage /></StrictMode>);
-    await screen.findByLabelText('日期时间格式');
-
-    const fields = [...container.querySelectorAll('.config-form-field')];
-    expect(fields.map((node) => node.querySelector('label')?.textContent)).toEqual([
-      '日期时间格式', '版权信息', '公司名称', '公司主页', 'ICP 备案号', 'ICP 网站链接',
-    ]);
-    expect(screen.getByLabelText('日期时间格式')).toHaveAttribute('placeholder', '请输入日期时间格式');
-    expect(screen.getByLabelText('版权信息')).toHaveAttribute('placeholder', `Copyright © ${new Date().getFullYear()}`);
-    expect(screen.getByLabelText('公司名称')).toHaveAttribute('placeholder', '请输入公司名称');
-    expect(screen.getByLabelText('公司主页')).toHaveAttribute('placeholder', '请输入公司主页');
-    expect(screen.getByLabelText('ICP 备案号')).toHaveAttribute('placeholder', '请输入 ICP 备案号');
-    expect(screen.getByLabelText('ICP 网站链接')).toHaveAttribute('placeholder', 'https://beian.miit.gov.cn');
-    expect(fields.every((node) => !node.querySelector('label')?.textContent?.includes('*'))).toBe(true);
-    expect(screen.queryByRole('button', { name: '字段说明' })).not.toBeInTheDocument();
-    const formatButton = screen.getByRole('button', { name: '常用格式' });
-    expect(formatButton).not.toHaveAttribute('title');
-    expect(screen.getByLabelText('日期时间格式').closest('.ant-input-affix-wrapper')).toContainElement(formatButton);
-    expect(screen.queryByRole('button', { name: /重\s*置/ })).not.toBeInTheDocument();
-  });
-
-  it('hides ICP fields when the UI language is English', async () => {
-    await i18n.changeLanguage('en-US');
-    apiMocks.listConfigsApi.mockImplementation(async (group?: string) =>
-      group === 'basic'
-        ? [
-            { id: 1, group: 'basic', name: 'Date-time format', key: 'system.dateTimeFormat', value: 'YYYY-MM-DD HH:mm:ss', valueType: 'string' },
-            { id: 2, group: 'basic', name: 'ICP Website Link', key: 'system.icpLink', value: '', valueType: 'string' },
-            { id: 3, group: 'basic', name: 'Company Homepage', key: 'system.companySiteLink', value: '', valueType: 'string' },
-            { id: 4, group: 'basic', name: 'Company Name', key: 'system.companyName', value: '', valueType: 'string' },
-            { id: 5, group: 'basic', name: 'Copyright', key: 'system.copyright', value: '', valueType: 'string' },
-            { id: 6, group: 'basic', name: 'ICP Filing Number', key: 'system.icp', value: '', valueType: 'string' },
-          ]
-        : [],
-    );
-
-    const { container } = render(<StrictMode><ConfigPage /></StrictMode>);
-    await screen.findByLabelText('Date-time format');
-
-    const fields = [...container.querySelectorAll('.config-form-field')];
-    expect(fields.map((node) => node.querySelector('label')?.textContent)).toEqual([
-      'Date-time format', 'Copyright', 'Company Name', 'Company Homepage',
-    ]);
-    expect(screen.queryByLabelText('ICP Filing Number')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('ICP Website Link')).not.toBeInTheDocument();
-    await i18n.changeLanguage('zh-CN');
-  });
-
-  it('applies a reserved date-time format from the preset icon', async () => {
-    apiMocks.listConfigsApi.mockImplementation(async (group?: string) =>
-      group === 'basic'
-        ? [{ id: 1, group: 'basic', name: '日期时间格式', key: 'system.dateTimeFormat', value: 'YYYY-MM-DD HH:mm:ss', valueType: 'string' }]
-        : [],
-    );
-
-    render(<StrictMode><ConfigPage /></StrictMode>);
-    const input = await screen.findByLabelText('日期时间格式');
-    fireEvent.click(screen.getByRole('button', { name: '常用格式' }));
-    fireEvent.click(await screen.findByText('YYYY/MM/DD HH:mm'));
-    await waitFor(() => expect(input).toHaveValue('YYYY/MM/DD HH:mm'));
-  });
 });
 
 

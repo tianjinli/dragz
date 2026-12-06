@@ -17,6 +17,7 @@ func TestTenantAdminPageCodesAllowlist(t *testing.T) {
 		"system_file":   true, "system_online": true,
 		"system_mail_log":  true,
 		"system_login_log": true, "system_operation_log": true,
+		"system_tenant_config": true,
 	}
 	if len(codes) != len(want) {
 		t.Fatalf("allowlist length %d, want %d: %v", len(codes), len(want), codes)

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Button,
@@ -62,10 +62,22 @@ import {
   normalizeNoticeType,
 } from "@/utils/notice";
 
+/** Keep time-based row actions (notably the revoke window) fresh without a manual refresh. */
+const ACTION_TICK_MS = 15_000;
+function useActionClock(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), ACTION_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+  return now;
+}
+
 export function NoticePage() {
   const { t } = useTranslation();
+  const now = useActionClock();
   const revokeWindowMinutes = useSystemConfigStore((s) =>
-    Number(s.get("notice.revokeWindowMinutes", "0")),
+    Number(s.get("notice.revokeWindowMinutes", "5")),
   );
   const [detail, setDetail] = useState<ResourceRecord | null>(null);
   const [targetNames, setTargetNames] = useState<string[]>([]);
@@ -126,7 +138,7 @@ export function NoticePage() {
         const publishedAt = Date.parse(String(row.publishAt));
         return (
           !Number.isNaN(publishedAt) &&
-          Date.now() - publishedAt > revokeWindowMinutes * 60_000
+          now - publishedAt > revokeWindowMinutes * 60_000
         );
       },
       onClick: async (row) => {
@@ -177,10 +189,12 @@ export function NoticePage() {
       key: "publishAt",
       label: t("system.content.publishAt"),
       type: "datetime",
-      minFromNowMinutes: 5,
+      // Same rule as the backend: strictly later than now. With minute-precision
+      // picking this means the next minute at the earliest; 0 is not "unbounded".
+      minFromNowMinutes: 0,
       showToday: false,
       // Start empty: an empty publish time means "no publish time set"; only
-      // the picked value is validated against the 5-minute floor.
+      // the picked value is validated against "later than now".
       autoFillMinFromNow: false,
       // publishAt is nullable: clearing the picker must leave the field empty
       // instead of restoring the default, otherwise the clear icon is a no-op.
@@ -816,7 +830,6 @@ export function FilePage() {
           {
             key: "uploadedAt",
             label: t("system.content.uploadedAt"),
-            placeholder: t("system.content.uploadedAt"),
             type: "dateRange",
             rangeKeys: ["createdFrom", "createdTo"],
             width: 260,

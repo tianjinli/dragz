@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const apiMocks = vi.hoisted(() => ({
   deleteFileApi: vi.fn(),
@@ -10,6 +10,7 @@ const apiMocks = vi.hoisted(() => ({
   uploadFileApi: vi.fn(),
   uploadFileByUrlApi: vi.fn(),
   reload: vi.fn(),
+  crudProps: vi.fn(),
 }));
 
 vi.mock('@/api/system', () => ({
@@ -34,7 +35,12 @@ vi.mock('@/api/system', () => ({
   uploadFileByUrlApi: apiMocks.uploadFileByUrlApi,
 }));
 
-vi.mock('@/components/ResourceCrudPage', () => ({ ResourceCrudPage: () => null }));
+vi.mock('@/components/ResourceCrudPage', () => ({
+  ResourceCrudPage: (props: unknown) => {
+    apiMocks.crudProps(props);
+    return null;
+  },
+}));
 
 vi.mock('@/components/DataTablePage', () => ({
   DataTablePage: ({
@@ -67,8 +73,26 @@ vi.mock('@/components/DataTablePage', () => ({
   },
 }));
 
-import { FilePage } from './content';
+import { FilePage, NoticePage } from './content';
 import { NoticeDetailTable } from '@/components/NoticeDetailDrawer';
+import { useSystemConfigStore } from '@/stores/system-config';
+
+type NoticeRowAction = {
+  label: string;
+  disabled?: (row: Record<string, unknown>) => boolean;
+};
+function noticeActions(): NoticeRowAction[] {
+  const props = apiMocks.crudProps.mock.lastCall?.[0] as
+    | { rowActions?: NoticeRowAction[] }
+    | undefined;
+  return props?.rowActions ?? [];
+}
+function noticeFields(): Array<{ key: string; minFromNowMinutes?: number }> {
+  const props = apiMocks.crudProps.mock.lastCall?.[0] as
+    | { fields?: Array<{ key: string; minFromNowMinutes?: number }> }
+    | undefined;
+  return props?.fields ?? [];
+}
 
 describe('NoticeDetailTable', () => {
   afterEach(() => {
@@ -256,5 +280,46 @@ describe('FilePage', () => {
     );
 
     expect(screen.getByRole('button', { name: '批量删除' })).toBeDisabled();
+  });
+});
+
+describe('NoticePage revoke action', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-06T08:00:00Z'));
+    useSystemConfigStore.setState({
+      values: { 'notice.revokeWindowMinutes': '5' },
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    useSystemConfigStore.setState({ values: {} });
+  });
+
+  it('matches the backend rule: publish time only needs to be after now', () => {
+    render(<NoticePage />);
+    expect(noticeFields().find((field) => field.key === 'publishAt')?.minFromNowMinutes).toBe(0);
+  });
+
+  it('greys out revoke once the window expires without a manual refresh', () => {
+    render(<NoticePage />);
+    const revoke = noticeActions().find((action) => action.label === '撤回');
+    expect(revoke?.disabled).toBeTypeOf('function');
+
+    const row = {
+      id: 12,
+      status: 'published',
+      publishAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+    };
+    expect(revoke!.disabled!(row)).toBe(false);
+
+    // Two minutes later the 5-minute window is over; the page's own clock
+    // tick must flip the button without reloading the list.
+    act(() => {
+      vi.advanceTimersByTime(120_000);
+    });
+    const refreshed = noticeActions().find((action) => action.label === '撤回');
+    expect(refreshed!.disabled!(row)).toBe(true);
   });
 });

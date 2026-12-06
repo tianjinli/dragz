@@ -679,6 +679,17 @@ WHERE NOT EXISTS (
   SELECT 1 FROM sys_scheduled_job
   WHERE handler = 'notice.notify_due' AND deleted_at IS NULL
 )`,
+	// Auto-publish: drafts with a past-due publish_at become published, then
+	// the due-notify job/dispatcher delivers them.
+	`INSERT INTO sys_scheduled_job
+  (name, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at)
+SELECT
+  '自动发布到期公告', 'notice.publish_due',
+  '* * * * *', '{}'::jsonb, 60, 1, 1, NOW() + INTERVAL '1 minute'
+WHERE NOT EXISTS (
+  SELECT 1 FROM sys_scheduled_job
+  WHERE handler = 'notice.publish_due' AND deleted_at IS NULL
+)`,
 	// Outbox relay: publish pending sys_outbox rows once a minute.
 	`INSERT INTO sys_scheduled_job
   (name, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at)
@@ -1048,6 +1059,33 @@ END $$`,
 )`,
 	`CREATE INDEX IF NOT EXISTS idx_tenant_config_tenant ON sys_tenant_config (tenant_id)`,
 	`ALTER TABLE sys_config_log ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 0`,
+	// Tenant-overridable gate (migrations/081 + 082). Basic site identity and
+	// the notice revoke window are allowlisted; security policy stays platform-only.
+	`ALTER TABLE sys_config ADD COLUMN IF NOT EXISTS tenant_overridable BOOLEAN NOT NULL DEFAULT FALSE`,
+	`UPDATE sys_config SET tenant_overridable = FALSE
+WHERE config_key IN (
+  'security.inviteTtlHours',
+  'system.scheduledPurgeDays',
+  'mail.invite.baseUrl'
+)
+  AND tenant_overridable = TRUE`,
+	`UPDATE sys_config SET tenant_overridable = TRUE
+WHERE config_key IN (
+  'system.dateTimeFormat',
+  'system.companyName',
+  'system.companySiteLink',
+  'system.copyright',
+  'system.icp',
+  'system.icpLink',
+  'notice.revokeWindowMinutes'
+)
+  AND tenant_overridable = FALSE`,
+	`DELETE FROM sys_tenant_config
+WHERE config_key IN (
+  'security.inviteTtlHours',
+  'system.scheduledPurgeDays',
+  'mail.invite.baseUrl'
+)`,
 	`ALTER TABLE sys_tenant DROP CONSTRAINT IF EXISTS uk_tenant_code`,
 	`DROP INDEX IF EXISTS uk_tenant_code`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_tenant_code ON sys_tenant (code) WHERE deleted_at IS NULL`,
@@ -1323,16 +1361,28 @@ FROM (VALUES
   ('mail', 'mail.smtp.encryption', 'config.label.mail_smtp_encryption', 'string',  'tls',   'tls',   FALSE, 'config.desc.mail_smtp_encryption'),
   ('mail', 'mail.smtp.username',   'config.label.mail_smtp_username',   'string',  '',      '',      FALSE, 'config.desc.mail_smtp_username'),
   ('mail', 'mail.smtp.password',   'config.label.mail_smtp_password',   'string',  '',      '',      TRUE,  'config.desc.mail_smtp_password'),
-  ('mail', 'mail.smtp.testTo',     'config.label.mail_smtp_testTo',     'string',  '',      '',      FALSE, 'config.desc.mail_smtp_testTo'),
-  ('mail', 'mail.invite.baseUrl',  'config.label.mail_invite_baseUrl',  'string',  '',      '',      FALSE, 'config.desc.mail_invite_baseUrl')
+  ('mail', 'mail.smtp.testTo',     'config.label.mail_smtp_testTo',     'string',  '',      '',      FALSE, 'config.desc.mail_smtp_testTo')
 ) AS v(g, k, n, t, cv, dv, sec, rm)
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_config c WHERE c.config_key = v.k
 )`,
-	// Mail is enabled by a complete host + SMTP account, and the sender is
-	// derived from that account. The old on/off switch and hand-entered sender
-	// fields have no consumer left, so retire them on every boot.
-	`DELETE FROM sys_config WHERE config_key IN ('mail.smtp.enabled', 'mail.smtp.from', 'mail.smtp.fromName')`,
+	// Invite links use the tenant domain / slug host; the old baseUrl key and
+	// the retired SMTP on/off + sender fields have no consumer left.
+	`DELETE FROM sys_config WHERE config_key IN (
+  'mail.smtp.enabled', 'mail.smtp.from', 'mail.smtp.fromName', 'mail.invite.baseUrl'
+)`,
+	// Notice revoke window (migrations/012). Seeded here so bootstrap-only
+	// repair paths still get the row and the tenant_overridable flag above.
+	`INSERT INTO sys_config
+  (config_group, config_key, name, value_type, config_value, default_value, remark)
+SELECT
+  'notice', 'notice.revokeWindowMinutes', 'config.label.notice_revokeWindowMinutes', 'number',
+  '5', '5', 'config.desc.notice_revokeWindowMinutes'
+WHERE NOT EXISTS (
+  SELECT 1 FROM sys_config WHERE config_key = 'notice.revokeWindowMinutes'
+)`,
+	`UPDATE sys_config SET tenant_overridable = TRUE
+WHERE config_key = 'notice.revokeWindowMinutes' AND tenant_overridable = FALSE`,
 	// The FK needs a unique key on the parent pair. Creating it here also
 	// repairs a database that predates 016 on the upgrade path.
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_department_tenant_id ON sys_department (tenant_id, id)`,
@@ -1581,6 +1631,37 @@ WHERE code = 'system_mail_log'
 SELECT 1, 1, id FROM sys_menu
 WHERE code = 'system_mail_log' AND deleted_at IS NULL
 ON CONFLICT DO NOTHING`,
+	// 租户设置 sits under 系统管理 after 成员管理 (27) (migrations/081).
+	`INSERT INTO sys_menu
+  (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, plugin_id)
+SELECT p.id, 'page', '租户设置', 'system_tenant_config', 'SystemTenantConfig',
+       '/settings/tenant-config', '/system/tenant-config/index', '', 'lucide:sliders-vertical', 28, 1, ''
+FROM sys_menu p
+WHERE p.code = 'settings' AND p.deleted_at IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM sys_menu WHERE code = 'system_tenant_config' AND deleted_at IS NULL
+  )`,
+	`UPDATE sys_menu
+SET parent_id = (SELECT id FROM sys_menu WHERE code = 'settings' AND deleted_at IS NULL LIMIT 1),
+    route_path = '/settings/tenant-config',
+    component = '/system/tenant-config/index',
+    sort = 28,
+    updated_at = NOW()
+WHERE code = 'system_tenant_config'
+  AND deleted_at IS NULL
+  AND EXISTS (SELECT 1 FROM sys_menu WHERE code = 'settings' AND deleted_at IS NULL)
+  AND (
+    parent_id IS DISTINCT FROM (
+      SELECT id FROM sys_menu WHERE code = 'settings' AND deleted_at IS NULL LIMIT 1
+    )
+    OR route_path IS DISTINCT FROM '/settings/tenant-config'
+    OR component IS DISTINCT FROM '/system/tenant-config/index'
+    OR sort IS DISTINCT FROM 28
+  )`,
+	`INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
+SELECT 1, 1, id FROM sys_menu
+WHERE code = 'system_tenant_config' AND deleted_at IS NULL
+ON CONFLICT DO NOTHING`,
 	// The merged 系统管理 directory lands on its first page: 成员管理 (sort 21)
 	// now sits ahead of 部门管理 (22).
 	`UPDATE sys_menu
@@ -1596,7 +1677,8 @@ FROM (VALUES
   ('menu.platform_plans', 'Plans'),
   ('menu.system_member', 'Members'),
   ('menu.system_invite', 'Invite Records'),
-  ('menu.system_mail_log', 'Mail Logs')
+  ('menu.system_mail_log', 'Mail Logs'),
+  ('menu.system_tenant_config', 'Tenant Settings')
 ) AS v(code, value)
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_translation t
@@ -2020,15 +2102,33 @@ var retiredModuleStatements = []string{
 	`DELETE FROM sys_translation WHERE code = 'menu.platform_operators'`,
 	`DROP TABLE IF EXISTS sys_platform_operator`,
 	`ALTER TABLE sys_tenant_member DROP COLUMN IF EXISTS is_platform_operator`,
-	// 个人设置 (removed 2026-12-03). Profile, the password dialog and the inbox
-	// are opened from the header, never from the sidebar, so the hidden
-	// directory and its three pages are gone.
-	`DELETE FROM sys_role_menu WHERE menu_id IN (
+	// 个人设置 (removed 2026-12-03). Profile, password and inbox are opened from
+	// the header as fixed login-only routes — never from the sidebar — so the
+	// directory, pages and any leftover permission buttons under them go.
+	`WITH RECURSIVE personal AS (
 	  SELECT id FROM sys_menu
 	  WHERE code IN ('personal', 'profile', 'change_password', 'system_my_message')
-	)`,
-	`DELETE FROM sys_menu
-  WHERE code IN ('personal', 'profile', 'change_password', 'system_my_message')`,
+	  UNION ALL
+	  SELECT child.id FROM sys_menu child
+	  INNER JOIN personal parent ON child.parent_id = parent.id
+	)
+	DELETE FROM sys_role_menu WHERE menu_id IN (SELECT id FROM personal)`,
+	`WITH RECURSIVE personal AS (
+	  SELECT id FROM sys_menu
+	  WHERE code IN ('personal', 'profile', 'change_password', 'system_my_message')
+	  UNION ALL
+	  SELECT child.id FROM sys_menu child
+	  INNER JOIN personal parent ON child.parent_id = parent.id
+	)
+	DELETE FROM sys_plan_menu WHERE menu_id IN (SELECT id FROM personal)`,
+	`WITH RECURSIVE personal AS (
+	  SELECT id FROM sys_menu
+	  WHERE code IN ('personal', 'profile', 'change_password', 'system_my_message')
+	  UNION ALL
+	  SELECT child.id FROM sys_menu child
+	  INNER JOIN personal parent ON child.parent_id = parent.id
+	)
+	DELETE FROM sys_menu WHERE id IN (SELECT id FROM personal)`,
 	`DELETE FROM sys_translation
   WHERE code IN ('menu.personal', 'menu.profile', 'menu.change_password', 'menu.system_my_message')`,
 }
@@ -2413,7 +2513,8 @@ WHERE p.code = 'free'
   AND m.code = ANY(ARRAY[
     'dashboard', 'system_member', 'system_invite', 'system_department', 'system_position',
     'system_role', 'system_notice', 'system_file',
-    'system_online', 'system_mail_log', 'system_login_log', 'system_operation_log'
+    'system_online', 'system_mail_log', 'system_login_log', 'system_operation_log',
+    'system_tenant_config'
   ])
 ON CONFLICT (plan_id, menu_id) DO NOTHING`,
 	`INSERT INTO sys_plan_entitlement (plan_id, entitlement_key, entitlement_value)

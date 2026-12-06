@@ -145,6 +145,10 @@ var (
 	// tenant's plan. The grant is refused, not trimmed: trimming would hide a
 	// caller that believes it saved something.
 	ErrMenuOutOfPlanBound = errors.New("menu is outside the plan bound")
+	// ErrNotOverridable means a config key is not allowlisted for tenant
+	// overrides (sys_config.tenant_overridable), so no sys_tenant_config row
+	// may be written for it.
+	ErrNotOverridable = errors.New("config key is not tenant overridable")
 )
 
 // ConstraintName returns the unique-index name behind a duplicate-key error.

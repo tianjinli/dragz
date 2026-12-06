@@ -1,4 +1,6 @@
-# routes.golden - P0 路由基线（154 条 = 18 公开 + 136 受保护）
+# routes.golden - P0 路由基线（167 条 = 19 公开 + 148 受保护）
+# 2026-12-06: 补登此前遗漏的 3 条个人资料路由（contact/send-code、email、mobile）。
+# 2026-12-06: 租户配置覆盖（租户设置页，按钮挂在 system_tenant_config，+3 受保护）。
 # 2026-12-02: 平台租户可编辑名称与备注。新增 PUT /api/platform/tenants/:id
 #            （auth=platform，不产生权限按钮），受保护路由 +1。
 # 2026-12-02: 删除功能开关层，列格式由 METHOD|PATH|AUTH|FEATURE|AUDIT|SCOPE 改为
@@ -63,6 +65,10 @@ GET|/api/metrics|-|-|public
 GET|/api/system/files/:id/content|-|-|public
 GET|/api/auth/profile|-|-|protected
 PUT|/api/auth/profile|-|-|protected
+POST|/api/auth/avatar|-|-|protected
+POST|/api/auth/contact/send-code|-|-|protected
+PUT|/api/auth/email|-|-|protected
+PUT|/api/auth/mobile|-|-|protected
 POST|/api/auth/change-password|-|-|protected
 POST|/api/auth/verify-password|-|-|protected
 GET|/api/auth/codes|-|-|protected
@@ -210,4 +216,7 @@ GET|/api/system/configs/public|-|-|protected
 # 2026-12-05: 邮件配置测试发送 + 运维审计邮件日志（日志页按钮挂在 system_mail_log）
 POST|/api/system/mail/test|system:config:update|system:config:update|protected
 GET|/api/system/mail-logs|system:mail-log:query|-|protected
+GET|/api/system/tenant-configs|system:tenantConfig:query|-|protected
+PUT|/api/system/tenant-configs/:key|system:tenantConfig:update|system:tenantConfig:update|protected
+DELETE|/api/system/tenant-configs/:key|system:tenantConfig:update|system:tenantConfig:update|protected
 GET|/api/example/ping|example:ping|-|protected

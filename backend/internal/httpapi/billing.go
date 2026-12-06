@@ -49,9 +49,11 @@ func schedulePlatformPurgeHandler(ctx *app.Context) http.HandlerFunc {
 		if !decode(w, r, &req) {
 			return
 		}
-		// An explicit body value still wins; otherwise use the configured
-		// default (system.scheduledPurgeDays) with a 30-day fallback.
-		days := configIntWithDefault(r.Context(), ctx.Auth, "system.scheduledPurgeDays", 30, 1, 3650)
+		// An explicit body value still wins; otherwise use the target tenant's
+		// effective default (system.scheduledPurgeDays, tenant override merged)
+		// with a 30-day fallback. The route runs with RLS bypass, so the tenant
+		// id must be passed explicitly.
+		days := configIntEffectiveWithDefault(r.Context(), ctx.Auth, "system.scheduledPurgeDays", id, 30, 1, 3650)
 		if req.Days > 0 && req.Days <= 3650 {
 			days = req.Days
 		}

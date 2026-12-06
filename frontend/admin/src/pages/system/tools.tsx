@@ -606,7 +606,6 @@ export function JobPage() {
           {
             key: "name",
             label: t("system.tools.taskName"),
-            placeholder: t("system.tools.taskName"),
             type: "text",
             width: 220,
           },

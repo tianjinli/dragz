@@ -209,6 +209,9 @@ CREATE TABLE sys_config (
   is_secret BOOLEAN NOT NULL DEFAULT FALSE,
   is_readonly BOOLEAN NOT NULL DEFAULT FALSE,
 
+  -- TRUE lets tenant admins store an override in sys_tenant_config.
+  tenant_overridable BOOLEAN NOT NULL DEFAULT FALSE,
+
   effect_mode VARCHAR(32) NOT NULL DEFAULT 'immediate',
   remark VARCHAR(500) NOT NULL DEFAULT '',
 
