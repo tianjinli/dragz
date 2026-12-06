@@ -371,7 +371,6 @@ export function InvitePage() {
                     <Input.Password
                       autoComplete="new-password"
                       maxLength={64}
-                      placeholder={t('common.inputPlaceholder', { label: t('signup.confirmPassword') })}
                       size="large"
                     />
                   </ValidatedFormItem>

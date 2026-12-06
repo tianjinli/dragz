@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Button, Input, Popover, Space, Tooltip } from 'antd';
+import { Button, Input, Popover, Space, Tooltip, Typography } from 'antd';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Placeholder } from '@tiptap/extensions';
@@ -30,12 +30,14 @@ interface ToolbarAction {
 export function RichTextEditor({
   disabled = false,
   label,
+  onBlur,
   onChange,
   placeholder,
   value,
 }: {
   disabled?: boolean;
   label: string;
+  onBlur?: () => void;
   onChange?: (value: string) => void;
   placeholder?: string;
   value?: string;
@@ -48,8 +50,13 @@ export function RichTextEditor({
   // through refs to always see the latest props.
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const onBlurRef = useRef(onBlur);
+  onBlurRef.current = onBlur;
   const placeholderRef = useRef(placeholder);
   placeholderRef.current = placeholder;
+  const lastNotifiedRef = useRef(
+    hasRichTextContent(value) ? sanitizeRichText(value) : '',
+  );
 
   const extensions = useMemo(
     () => [
@@ -87,7 +94,10 @@ export function RichTextEditor({
     },
     onUpdate: ({ editor: current }) => {
       const html = current.getHTML();
-      onChangeRef.current?.(hasRichTextContent(html) ? html : '');
+      const next = hasRichTextContent(html) ? html : '';
+      if (next === lastNotifiedRef.current) return;
+      lastNotifiedRef.current = next;
+      onChangeRef.current?.(next);
     },
   });
 
@@ -95,13 +105,27 @@ export function RichTextEditor({
     editor?.setEditable(!disabled);
   }, [disabled, editor]);
 
+  useEffect(() => {
+    if (!editor) return;
+    const handleBlur = () => onBlurRef.current?.();
+    editor.on('blur', handleBlur);
+    return () => {
+      editor.off('blur', handleBlur);
+    };
+  }, [editor]);
+
   // Keep the editor in sync with the form value without fighting the user:
   // while the editor is focused the document is the source of truth.
   useEffect(() => {
     if (!editor || editor.isFocused) return;
-    const next = sanitizeRichText(value);
-    if (next === editor.getHTML()) return;
-    if (!next && !hasRichTextContent(editor.getHTML())) return;
+    const next = hasRichTextContent(value) ? sanitizeRichText(value) : '';
+    const currentHtml = editor.getHTML();
+    if (
+      next === currentHtml ||
+      (!hasRichTextContent(next) && !hasRichTextContent(currentHtml))
+    )
+      return;
+    lastNotifiedRef.current = next;
     editor.commands.setContent(next, { emitUpdate: false });
   }, [editor, value]);
 
@@ -258,9 +282,11 @@ export function RichTextEditor({
                 aria-label={t('richText.linkUrl')}
                 onChange={(event) => setLinkUrl(event.target.value)}
                 onPressEnter={applyLink}
-                placeholder={t('richText.linkUrlPlaceholder')}
                 value={linkUrl}
               />
+              <Typography.Text className="rich-text-link-popover-extra" type="secondary">
+                {t('richText.linkUrlPlaceholder')}
+              </Typography.Text>
               <Space size={4}>
                 <Button onClick={applyLink} size="small" type="primary">
                   {t('common.confirm')}

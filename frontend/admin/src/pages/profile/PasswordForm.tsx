@@ -3,7 +3,6 @@ import { Button, Form, Input, message } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { changePasswordApi } from '@/api/auth';
-import { formFieldTooltip } from '@/components/FormItemLabel';
 import { useAuthStore } from '@/stores/auth';
 import type { AdminUserInfo } from '@/types';
 import { passwordError } from '@/utils/user-validation';
@@ -78,15 +77,12 @@ export function PasswordForm({
           name="oldPassword"
           rules={[{ message: t('pages.profile.currentPasswordRequired'), required: true }]}
         >
-          <Input.Password
-            autoComplete="current-password"
-            placeholder={t('pages.profile.currentPasswordPlaceholder')}
-          />
+          <Input.Password autoComplete="current-password" />
         </Form.Item>
         <Form.Item
+          extra={t('system.users.initialPasswordHint')}
           label={t('pages.profile.newPassword')}
           name="newPassword"
-          tooltip={formFieldTooltip(t('system.users.initialPasswordHint'))}
           rules={[
             { message: t('pages.profile.newPasswordRequired'), required: true },
             {
@@ -97,10 +93,7 @@ export function PasswordForm({
             },
           ]}
         >
-          <Input.Password
-            autoComplete="new-password"
-            placeholder={t('pages.profile.newPasswordPlaceholder')}
-          />
+          <Input.Password autoComplete="new-password" />
         </Form.Item>
         {newPassword ? (
           <div className="settings-strength">
@@ -131,10 +124,7 @@ export function PasswordForm({
             }),
           ]}
         >
-          <Input.Password
-            autoComplete="new-password"
-            placeholder={t('pages.profile.confirmPasswordPlaceholder')}
-          />
+          <Input.Password autoComplete="new-password" />
         </Form.Item>
       </Form>
       {/* Same bottom action row as the contact-change dialogs; the confirm

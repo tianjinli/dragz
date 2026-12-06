@@ -859,51 +859,9 @@
 }
 /* Width follows preference / drag via --mobile-drawer-width (set on drawer root). */
 
-/* Keep form labels on a single line inside modals and drawers. */
-.ant-modal .ant-form-item-label > label,
-.ant-drawer .ant-form-item-label > label {
-  white-space: nowrap;
-}
+/* Descriptions still keep labels on one line; form labels sit above fields
+   (vertical layout) so wrapping is allowed. */
 .ant-modal .ant-descriptions-item-label,
 .ant-drawer .ant-descriptions-item-label {
   white-space: nowrap;
-}
-/* Horizontal forms in modals/drawers: one shared label column sized to the
-   widest label (subgrid through antd's .ant-form-item-row wrapper), controls
-   fill the remaining width. */
-.ant-modal .ant-form:not(.ant-form-vertical),
-.ant-drawer .ant-form:not(.ant-form-vertical) {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  column-gap: 8px;
-  row-gap: 24px;
-}
-.ant-modal .ant-form:not(.ant-form-vertical) > .ant-form-item,
-.ant-drawer .ant-form:not(.ant-form-vertical) > .ant-form-item {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  margin-bottom: 0;
-}
-.ant-modal .ant-form:not(.ant-form-vertical) > *:not(.ant-form-item),
-.ant-drawer .ant-form:not(.ant-form-vertical) > *:not(.ant-form-item) {
-  grid-column: 1 / -1;
-}
-.ant-modal .ant-form:not(.ant-form-vertical) .ant-form-item-row,
-.ant-drawer .ant-form:not(.ant-form-vertical) .ant-form-item-row {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  column-gap: 8px;
-  align-items: start;
-}
-.ant-modal .ant-form:not(.ant-form-vertical) .ant-form-item-row > .ant-col,
-.ant-drawer .ant-form:not(.ant-form-vertical) .ant-form-item-row > .ant-col {
-  width: auto;
-  max-width: none;
-  flex: none;
-}
-.ant-modal .ant-form:not(.ant-form-vertical) .ant-form-item-label,
-.ant-drawer .ant-form:not(.ant-form-vertical) .ant-form-item-label {
-  text-align: right;
 }

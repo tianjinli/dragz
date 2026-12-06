@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AdminUserInfo } from '@/types';
 import { PasswordSettings } from './PasswordSettings';
@@ -76,6 +76,7 @@ describe('profile account security settings', () => {
     fireEvent.click(screen.getByRole('button', { name: '修改邮箱' }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(screen.getByLabelText('新邮箱')).toBeInTheDocument();
+    expect(screen.queryByText('name@company.com')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '获取验证码' })).toBeInTheDocument();
   });
 
@@ -84,6 +85,8 @@ describe('profile account security settings', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '修改密码' }));
     await waitFor(() => expect(screen.getByText('当前密码')).toBeInTheDocument());
-    expect(screen.getByRole('button', { name: '字段说明' })).toBeInTheDocument();
+    const newPasswordItem = screen.getByLabelText('新密码', { selector: 'input' }).closest('.ant-form-item') as HTMLElement;
+    expect(within(newPasswordItem).queryByRole('button', { name: '字段说明' })).toBeNull();
+    expect(newPasswordItem.querySelector('.ant-form-item-extra')?.textContent).toContain('8-64');
   });
 });

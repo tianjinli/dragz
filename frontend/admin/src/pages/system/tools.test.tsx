@@ -295,9 +295,7 @@ describe('JobPage', () => {
     expect(document.getElementById('timeoutSeconds')).toHaveValue('60');
     expect(document.getElementById('maxRetries')).toHaveValue('1');
     expect(document.getElementById('payload')).toHaveValue('{}');
-    const statusSwitch = within(screen.getByRole('dialog')).getByRole('switch');
-    expect(statusSwitch).toHaveTextContent('启用');
-    expect(statusSwitch).toHaveAttribute('aria-checked', 'true');
+    expect(within(screen.getByRole('dialog')).queryByRole('switch')).not.toBeInTheDocument();
 
     await fillValidJob();
     fireEvent.change(document.getElementById('timeoutSeconds')!, { target: { value: '90' } });
@@ -416,7 +414,7 @@ describe('JobPage', () => {
     expect(apiMocks.getJobRunnerStatusApi).toHaveBeenCalled();
   });
 
-  it('lays out the drawer horizontally and offers a cron picker', async () => {
+  it('lays out the drawer vertically and surfaces cron help text', async () => {
     apiMocks.listJobsApi.mockResolvedValue({
       handlers: ['outbox.publish', baseJobRow.handler],
       items: [],
@@ -425,18 +423,17 @@ describe('JobPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: '新建任务' }));
     await screen.findByRole('dialog');
 
-    expect(document.querySelector('form')).toHaveClass('ant-form-horizontal');
+    expect(document.querySelector('form')).toHaveClass('ant-form-vertical');
     expect(screen.getByRole('button', { name: '选择 Cron 表达式' })).toBeInTheDocument();
     expect(screen.queryByLabelText('任务编码')).not.toBeInTheDocument();
-    expect(screen.getByPlaceholderText('请输入任务名称')).toBeInTheDocument();
-    expect(screen.getByText('请选择处理器')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('例如：0 3 * * *')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('例如：{"key": "value"}')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('请输入超时秒数')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('请输入重试次数')).toBeInTheDocument();
-    const statusSwitch = within(screen.getByRole('dialog')).getByRole('switch');
-    expect(statusSwitch).toHaveTextContent('启用');
-    expect(statusSwitch).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByLabelText('任务名称', { selector: 'input' })).toBeInTheDocument();
+    expect(screen.getByLabelText('处理器')).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('请输入任务名称')).toBeNull();
+    expect(screen.getByText('例如：0 3 * * *')).toBeInTheDocument();
+    expect(screen.getByText('例如：{"key": "value"}')).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('请输入超时秒数')).toBeNull();
+    expect(screen.queryByPlaceholderText('请输入重试次数')).toBeNull();
+    expect(within(screen.getByRole('dialog')).queryByRole('switch')).not.toBeInTheDocument();
   });
 
   it('builds a cron expression from the visual custom editor', async () => {
@@ -454,10 +451,18 @@ describe('JobPage', () => {
     expect(within(typeGroup).getByText('任意值')).toBeInTheDocument();
     expect(within(typeGroup).getByText('不指定')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: '小时' }));
+    fireEvent.click(screen.getByText('范围').closest('label') as HTMLElement);
+    expect(screen.queryByPlaceholderText('起始值')).toBeNull();
+    expect(screen.queryByPlaceholderText('结束值')).toBeNull();
+    fireEvent.click(screen.getByText('间隔').closest('label') as HTMLElement);
+    expect(screen.queryByPlaceholderText('步长')).toBeNull();
     fireEvent.click(screen.getByText('指定').closest('label') as HTMLElement);
-    expect(screen.getByText('请选择')).toBeInTheDocument();
+    const specificSelect = document.querySelector(
+      '.ant-modal .ant-select',
+    ) as HTMLElement;
+    expect(specificSelect).not.toBeNull();
 
-    fireEvent.mouseDown(screen.getByText('请选择').closest('.ant-select') as HTMLElement);
+    fireEvent.mouseDown(specificSelect);
     const option = await waitFor(() => {
       const match = Array.from(document.querySelectorAll<HTMLElement>('.ant-select-item-option'))
         .find((item) => item.textContent === '2');

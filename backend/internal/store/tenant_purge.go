@@ -186,7 +186,7 @@ func (r *TenantRepository) ScheduleTenantPurge(ctx context.Context, tenantID uin
 	if !TenantPurgeAllowed(tenantID) {
 		return ErrProtected
 	}
-	if days < 1 || days > 3650 {
+	if days < 1 || days > 730 {
 		return ErrInvalidPurgeWindow
 	}
 	var affected int64

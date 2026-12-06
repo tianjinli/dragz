@@ -18,6 +18,11 @@ import {
   type TenantConfigRecord,
 } from "@/api/system";
 import { FormFieldHintDisclosure } from "@/components/FormItemLabel";
+import {
+  configNumberBounds,
+  isConfigFieldRequired,
+  validateConfigFieldValue,
+} from "@/utils/config-form-validation";
 import { ListPagePanel } from "@/components/ListPagePanel";
 import { Page } from "@/components/Page";
 import { useSystemConfigStore } from "@/stores/system-config";
@@ -50,12 +55,12 @@ const CONFIG_UNITS: Record<string, string> = {
   "notice.revokeWindowMinutes": "system.settings.config.units.minutes",
 };
 
-const CONFIG_PLACEHOLDERS: Record<string, string> = {
-  "system.dateTimeFormat": "system.settings.config.placeholders.dateTimeFormat",
+/** Always-visible help shown under tenant config controls (not tip icons). */
+const CONFIG_FIELD_EXTRAS: Record<string, string> = {
+  "notice.revokeWindowMinutes":
+    "system.settings.config.fieldExtras.revokeWindowMinutes",
+  "system.dateTimeFormat": "system.settings.config.fieldExtras.dateTimeFormat",
   "system.copyright": "system.settings.config.placeholders.copyright",
-  "system.companyName": "system.settings.config.placeholders.companyName",
-  "system.companySiteLink": "system.settings.config.placeholders.companySiteLink",
-  "system.icp": "system.settings.config.placeholders.icp",
   "system.icpLink": "system.settings.config.placeholders.icpLink",
 };
 
@@ -87,6 +92,8 @@ const CONFIG_NO_HELP_KEYS = new Set([
   "system.copyright",
   "system.icp",
   "system.icpLink",
+  "notice.revokeWindowMinutes",
+  "system.dateTimeFormat",
 ]);
 
 const CONFIG_NO_REQUIRED_KEYS = new Set([
@@ -122,11 +129,13 @@ function TenantConfigField({
   value,
   onChange,
   disabled,
+  error,
 }: {
   row: TenantConfigRecord;
   value: string;
   onChange: (next: string) => void;
   disabled?: boolean;
+  error?: string;
 }) {
   const { t } = useTranslation();
   const [formatPresetsOpen, setFormatPresetsOpen] = useState(false);
@@ -135,20 +144,22 @@ function TenantConfigField({
   const hint = CONFIG_NO_HELP_KEYS.has(key) ? "" : row.remark || "";
   const inputId = `tenant-config-${key}`;
   const unit = CONFIG_UNITS[key];
-  const placeholder = CONFIG_PLACEHOLDERS[key];
-  const placeholderValues = { year: new Date().getFullYear() };
+  const configExtraKey = CONFIG_FIELD_EXTRAS[key];
+  const fieldExtra = configExtraKey ? t(configExtraKey) : undefined;
+  const controlStatus = error ? ("error" as const) : undefined;
 
   let control: ReactNode;
   if (row.valueType === "number") {
-    // Match 邀请有效期: InputNumber with a unit suffix (minutes for revoke window).
+    const bounds = configNumberBounds(key);
     control = (
       <InputNumber
         aria-label={label}
         disabled={disabled}
         id={inputId}
-        max={key === "notice.revokeWindowMinutes" ? 525600 : undefined}
-        min={key === "notice.revokeWindowMinutes" ? 0 : undefined}
+        max={bounds.max}
+        min={bounds.min}
         precision={0}
+        status={controlStatus}
         style={{ width: "100%" }}
         suffix={unit ? t(unit) : undefined}
         value={value === "" ? null : Number(value)}
@@ -162,7 +173,7 @@ function TenantConfigField({
         aria-label={label}
         disabled={disabled}
         id={inputId}
-        placeholder={placeholder ? t(placeholder, placeholderValues) : undefined}
+        status={controlStatus}
         suffix={
           <Popover
             content={
@@ -210,7 +221,7 @@ function TenantConfigField({
         aria-label={label}
         disabled={disabled}
         id={inputId}
-        placeholder={placeholder ? t(placeholder, placeholderValues) : undefined}
+        status={controlStatus}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
@@ -232,7 +243,17 @@ function TenantConfigField({
           {hint ? <FormFieldHintDisclosure hint={hint} /> : null}
         </span>
       </div>
-      <div className="config-form-control">{control}</div>
+      <div className="config-form-control">
+        {control}
+        {fieldExtra ? (
+          <div className="config-form-extra">{fieldExtra}</div>
+        ) : null}
+        {error ? (
+          <div className="config-form-error" role="alert">
+            {error}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -247,6 +268,7 @@ export function TenantConfigPage() {
   const showIcpFields = isChineseUiLocale(i18n.language);
   const [items, setItems] = useState<TenantConfigRecord[]>([]);
   const [values, setValues] = useState<Record<string, string>>({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const savedValuesRef = useRef<Record<string, string>>({});
   const canUpdate = hasAccessByCodes(["system:tenantConfig:update"]);
@@ -285,8 +307,42 @@ export function TenantConfigPage() {
     .map((row) => row.key)
     .filter((key) => (savedValuesRef.current[key] ?? "") !== (values[key] ?? ""));
 
+  const clearFieldError = (key: string) => {
+    setFieldErrors((current) => {
+      if (!current[key]) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const collectFieldErrors = () => {
+    const next: Record<string, string> = {};
+    for (const row of visibleItems) {
+      const required = isConfigFieldRequired(row.key, {
+        noRequiredKeys: CONFIG_NO_REQUIRED_KEYS,
+        valueType: row.valueType,
+      });
+      const message = validateConfigFieldValue(row.key, values[row.key] ?? "", {
+        label: row.name || row.key,
+        valueType: row.valueType,
+        isSecret: row.isSecret,
+        required,
+        t,
+      });
+      if (message) next[row.key] = message;
+    }
+    return next;
+  };
+
   const saveAll = async () => {
     if (!canUpdate || dirtyKeys.length === 0) return;
+    const validationErrors = collectFieldErrors();
+    if (Object.keys(validationErrors).length > 0) {
+      setFieldErrors(validationErrors);
+      return;
+    }
+    setFieldErrors({});
     setSaving(true);
     try {
       for (const key of dirtyKeys) {
@@ -335,11 +391,13 @@ export function TenantConfigPage() {
                       <TenantConfigField
                         key={row.key}
                         disabled={!canUpdate}
+                        error={fieldErrors[row.key]}
                         row={row}
                         value={values[row.key] ?? ""}
-                        onChange={(next) =>
-                          setValues((current) => ({ ...current, [row.key]: next }))
-                        }
+                        onChange={(next) => {
+                          clearFieldError(row.key);
+                          setValues((current) => ({ ...current, [row.key]: next }));
+                        }}
                       />
                     ))}
                   </div>

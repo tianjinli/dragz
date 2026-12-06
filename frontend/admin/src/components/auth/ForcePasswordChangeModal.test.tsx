@@ -1,5 +1,5 @@
 import { App as AntApp } from 'antd';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ForcePasswordChangeModal } from './ForcePasswordChangeModal';
 
@@ -56,6 +56,13 @@ describe('ForcePasswordChangeModal', () => {
     expect(screen.getByRole('button', { name: '确认修改' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '取消' })).not.toBeInTheDocument();
     expect(document.querySelector('.ant-modal-close')).toBeNull();
+  });
+
+  it('shows password rules as always-visible help under the new password field', () => {
+    renderModal();
+    const newPasswordItem = document.querySelector<HTMLInputElement>('#newPassword')!.closest('.ant-form-item') as HTMLElement;
+    expect(within(newPasswordItem).queryByRole('button', { name: '字段说明' })).toBeNull();
+    expect(newPasswordItem.querySelector('.ant-form-item-extra')?.textContent).toContain('8-64');
   });
 
   it('is hidden once the flag is cleared', () => {

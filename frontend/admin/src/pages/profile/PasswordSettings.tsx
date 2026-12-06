@@ -181,11 +181,7 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
               },
             ]}
           >
-            <Input
-              autoComplete="email"
-              maxLength={255}
-              placeholder={t('pages.profile.emailPlaceholder')}
-            />
+            <Input autoComplete="email" maxLength={255} />
           </Form.Item>
           <Form.Item label={t('pages.profile.verificationCode')} required>
             <div className="settings-code-row">

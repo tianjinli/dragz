@@ -33,20 +33,75 @@
 }
 .form-drawer-maximized .ant-drawer-content-wrapper { width: 100vw !important; }
 .form-drawer-maximized .ant-drawer-content { border-radius: 0; }
-/* Span-based label columns grow with the viewport and stay right-aligned,
-   so labels drift toward the middle once the drawer is maximized. Pin them
-   to a fixed left column instead. */
-.form-drawer-maximized .ant-form-item-horizontal > .ant-form-item-row > .ant-form-item-label {
-  flex: 0 0 160px !important;
-  width: 160px !important;
-  max-width: 160px !important;
-  text-align: start;
+
+/* Drawer / list boolean settings: title + state badge + summary + switch. */
+.switch-setting-row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 8px;
+  background: var(--surface);
 }
-.form-drawer-maximized .ant-form-item-horizontal > .ant-form-item-row > .ant-form-item-control {
-  flex: 1 1 0 !important;
-  width: auto !important;
-  max-width: none !important;
+.switch-setting-main {
+  flex: 1 1 auto;
   min-width: 0;
+}
+.switch-setting-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.switch-setting-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.switch-setting-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.switch-setting-badge.is-on {
+  background: color-mix(in srgb, var(--ant-color-success, #52c41a) 12%, transparent);
+  color: var(--ant-color-success, #389e0d);
+}
+.switch-setting-badge.is-off {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  color: color-mix(in srgb, currentColor 55%, transparent);
+}
+.switch-setting-badge-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.switch-setting-description {
+  margin: 6px 0 0;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.form-switch-setting-item.ant-form-item {
+  margin-bottom: 16px;
+}
+.form-switch-setting-item .ant-form-item-control-input {
+  min-height: 0;
 }
 
 /* Tenant expiry: the picker keeps its calendar icon; the subscription-term

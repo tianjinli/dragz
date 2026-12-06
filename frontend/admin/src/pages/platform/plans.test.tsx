@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAccessStore } from "@/stores/access";
 
@@ -110,6 +110,25 @@ describe("platform plans page", () => {
     expect(await screen.findByText("Free")).toBeInTheDocument();
     expect(screen.getByText("100")).toBeInTheDocument();
     expect(screen.getByText("10 GB")).toBeInTheDocument();
+  });
+
+  it("shows seats and storage quota hints as always-visible help under the fields", async () => {
+    render(<PlatformPlansPage />);
+    await screen.findByText("Free");
+    fireEvent.click(screen.getByRole("button", { name: /编辑|Edit/i }));
+    await waitFor(() => expect(document.getElementById("seats")).toBeInTheDocument());
+
+    const seatsItem = document.getElementById("seats")!.closest(".ant-form-item") as HTMLElement;
+    expect(within(seatsItem).queryByRole("button", { name: /字段说明|Field help/i })).toBeNull();
+    expect(seatsItem.querySelector(".ant-form-item-extra")?.textContent).toMatch(/不限|unlimited/i);
+
+    const storageItem = document.getElementById("storageGb")!.closest(".ant-form-item") as HTMLElement;
+    expect(within(storageItem).queryByRole("button", { name: /字段说明|Field help/i })).toBeNull();
+    expect(storageItem.querySelector(".ant-form-item-extra")?.textContent).toMatch(/不限|unlimited/i);
+
+    const menusItem = screen.getByText(/菜单与按钮|Menus & buttons/i, { selector: "label" }).closest(".ant-form-item") as HTMLElement;
+    expect(within(menusItem).queryByRole("button", { name: /字段说明|Field help/i })).toBeNull();
+    expect(menusItem.querySelector(".ant-form-item-extra")?.textContent).toMatch(/权限上限|upper limit/i);
   });
 
   it("searches plans by name or code", async () => {

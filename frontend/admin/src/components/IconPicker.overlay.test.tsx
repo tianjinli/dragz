@@ -20,6 +20,15 @@ vi.mock('@/router/menu-utils', () => {
 afterEach(cleanup);
 
 describe('IconPicker and field-hint overlays', () => {
+  it('renders an empty trigger without placeholder text or icon glyph', () => {
+    render(<IconPicker id="icon" onChange={vi.fn()} />);
+    const picker = document.getElementById('icon')?.closest('.icon-picker');
+    expect(picker?.querySelector('.icon-picker-placeholder')).toBeNull();
+    expect(picker?.querySelector('.icon-picker-grid-button')).toBeNull();
+    expect(picker?.querySelector('svg')).toBeNull();
+    expect(picker?.textContent?.trim()).toBe('');
+  });
+
   it('opens icon picker items on click', async () => {
     const onChange = vi.fn();
     render(<IconPicker id="icon" onChange={onChange} />);

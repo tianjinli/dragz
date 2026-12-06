@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const apiMocks = vi.hoisted(() => ({
   createResourceApi: vi.fn(),
   deleteResourceApi: vi.fn(),
+  getResourceApi: vi.fn(),
   listDepartmentsApi: vi.fn(),
   listResourceApi: vi.fn(),
   listRolesApi: vi.fn(),
@@ -19,6 +20,7 @@ vi.mock('@/api/system', () => ({
   createResourceApi: apiMocks.createResourceApi,
   deleteResourceApi: apiMocks.deleteResourceApi,
   getNoticeApi: vi.fn(),
+  getResourceApi: apiMocks.getResourceApi,
   listDepartmentsApi: apiMocks.listDepartmentsApi,
   listResourceApi: apiMocks.listResourceApi,
   listRolesApi: apiMocks.listRolesApi,
@@ -116,6 +118,78 @@ describe('NoticePage create form', () => {
         '/system/notices',
         expect.objectContaining({ publishAt: null }),
       ),
+    );
+  });
+
+  it('does not show a content validation error when create opens', async () => {
+    apiMocks.listResourceApi.mockResolvedValue([]);
+    apiMocks.listUsersApi.mockResolvedValue({ items: [], total: 0 });
+    apiMocks.listDepartmentsApi.mockResolvedValue([]);
+    apiMocks.listRolesApi.mockResolvedValue([]);
+
+    render(
+      <StrictMode>
+        <MemoryRouter>
+          <NoticePage />
+        </MemoryRouter>
+      </StrictMode>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+    await screen.findByRole('textbox', { name: '内容' });
+
+    await waitFor(() => {
+      expect(screen.queryByText('请输入内容')).toBeNull();
+    });
+  });
+
+  it('clears content after edit then create', async () => {
+    apiMocks.listResourceApi.mockResolvedValue([
+      {
+        id: 9,
+        title: '旧公告',
+        noticeType: 'announcement',
+        priority: 'normal',
+        status: 'draft',
+        content: '<p>旧正文</p>',
+        targetType: 'all',
+        targetIds: [],
+        isPinned: false,
+      },
+    ]);
+    apiMocks.listUsersApi.mockResolvedValue({ items: [], total: 0 });
+    apiMocks.listDepartmentsApi.mockResolvedValue([]);
+    apiMocks.listRolesApi.mockResolvedValue([]);
+    apiMocks.getResourceApi.mockResolvedValue({
+      id: 9,
+      title: '旧公告',
+      noticeType: 'announcement',
+      priority: 'normal',
+      status: 'draft',
+      content: '<p>旧正文</p>',
+      targetType: 'all',
+      targetIds: [],
+      isPinned: false,
+    });
+
+    render(
+      <StrictMode>
+        <MemoryRouter>
+          <NoticePage />
+        </MemoryRouter>
+      </StrictMode>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: '修改' }));
+    const editEditor = await screen.findByRole('textbox', { name: '内容' });
+    await waitFor(() => expect(editEditor.textContent).toContain('旧正文'));
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+
+    const createEditor = await screen.findByRole('textbox', { name: '内容' });
+    await waitFor(() =>
+      expect(createEditor.textContent ?? '').not.toContain('旧正文'),
     );
   });
 });

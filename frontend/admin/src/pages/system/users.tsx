@@ -13,7 +13,6 @@ import {
   Modal,
   Select,
   Space,
-  Switch,
   Tag,
   Tree as AntTree,
   TreeSelect,
@@ -41,7 +40,8 @@ import {
 } from "@/hooks/useDictionary";
 import { FormDrawer } from "@/components/FormDrawer";
 import { FilePreviewOverlay } from "@/components/FilePreviewOverlay";
-import { formFieldTooltip, ValidatedFormItem } from "@/components/FormItemLabel";
+import { ValidatedFormItem } from "@/components/FormItemLabel";
+import { SwitchSettingRow } from "@/components/SwitchSettingRow";
 import { UserAvatarCell } from "@/components/UserAvatar";
 import {
   ResourceCrudPage,
@@ -167,7 +167,7 @@ function userFields(
     {
       key: "username",
       label: i18n.t("system.users.loginAccount"),
-      hint: i18n.t("validation.username"),
+      extra: i18n.t("validation.username"),
       required: true,
       disabledOnEdit: true,
       // The account is immutable on edit, so validating its format there only
@@ -179,7 +179,7 @@ function userFields(
     {
       key: "password",
       label: i18n.t("system.users.initialPassword"),
-      hint: i18n.t("system.users.initialPasswordHint"),
+      extra: i18n.t("system.users.initialPasswordHint"),
       type: "password",
       required: true,
       hiddenOnEdit: true,
@@ -222,6 +222,8 @@ function userFields(
       key: "mustChangePassword",
       label: i18n.t("system.users.mustChangePassword"),
       type: "switch",
+      switchDescriptionOn: i18n.t("system.users.mustChangePasswordOnSummary"),
+      switchDescriptionOff: i18n.t("system.users.mustChangePasswordOffSummary"),
       // First-login password change is only meaningful on create / password
       // reset. Hiding it on edit avoids implying the flag can be toggled here.
       hiddenOnEdit: true,
@@ -445,23 +447,17 @@ export function UserPage() {
         onCancel={closeReset}
         onOk={() => void submitReset()}
       >
-        <Form form={resetForm} preserve={false}>
+        <Form form={resetForm} layout="vertical" preserve={false}>
           <Form.Item label={t("system.users.userAccount")}>
             <Input disabled value={String(resetTarget?.username ?? "")} />
           </Form.Item>
-          <Form.Item label={t("system.users.userNickname")}>
-            <Input disabled value={String(resetTarget?.nickname ?? "")} />
-          </Form.Item>
           <Form.Item
+            extra={t("system.users.initialPasswordHint")}
             label={t("system.users.newPassword")}
             required
-            tooltip={formFieldTooltip(t("system.users.initialPasswordHint"))}
           >
             <div style={{ display: "flex", gap: 8 }}>
               <ValidatedFormItem
-                defaultPlaceholder={t("common.inputPlaceholder", {
-                  label: t("system.users.newPassword"),
-                })}
                 name="password"
                 noStyle
                 rules={[
@@ -494,13 +490,14 @@ export function UserPage() {
             </div>
           </Form.Item>
           <Form.Item
-            label={t("system.users.mustChangePassword")}
+            className="form-switch-setting-item"
             name="mustChangePassword"
             valuePropName="checked"
           >
-            <Switch
-              checkedChildren={t("common.enabled")}
-              unCheckedChildren={t("common.disabled")}
+            <SwitchSettingRow
+              descriptionOff={t("system.users.mustChangePasswordOffSummary")}
+              descriptionOn={t("system.users.mustChangePasswordOnSummary")}
+              title={t("system.users.mustChangePassword")}
             />
           </Form.Item>
         </Form>
@@ -857,7 +854,7 @@ export function RolePage() {
           key={grant ? `grant-${grant.id}` : "grant-closed"}
           form={grantForm}
           initialValues={grantValues}
-          labelCol={{ span: 5 }}
+          layout="vertical"
           preserve={false}
         >
           <Form.Item
@@ -885,23 +882,16 @@ export function RolePage() {
                   value: 4,
                 },
               ]}
-              placeholder={t("common.selectPlaceholder", {
-                label: t("system.users.dataScopeRange"),
-              })}
             />
           </Form.Item>
           {grantDataScope === ROLE_DATA_SCOPE_CUSTOM && (
             <ValidatedFormItem
-              defaultPlaceholder={t("common.selectPlaceholder", {
-                label: t("system.users.grantDepartments"),
-              })}
               getValueFromEvent={normalizeTreeSelectIds}
               isEmptyValue={(value) =>
                 !Array.isArray(value) || value.length === 0
               }
               label={t("system.users.grantDepartments")}
               name="departmentIds"
-              placeholderKind="select"
               rules={[
                 {
                   validator: async (_rule, value) => {
@@ -924,9 +914,6 @@ export function RolePage() {
                   popup: { root: "department-tree-select-dropdown" },
                 }}
                 multiple
-                placeholder={t("common.selectPlaceholder", {
-                  label: t("system.users.grantDepartments"),
-                })}
                 showSearch={false}
                 treeData={departments}
                 treeDefaultExpandAll

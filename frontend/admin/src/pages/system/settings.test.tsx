@@ -86,11 +86,14 @@ describe('DictionaryPage edit drawer echo', () => {
     await screen.findByText('男');
     fireEvent.click(within(dictionaryItemRow('男')).getByRole('button', { name: '编辑' }));
 
+    const dialog = await screen.findByRole('dialog');
+    const drawerForm = dialog.querySelector('.ant-drawer-body form') as HTMLElement;
     await waitFor(() => {
-      expect(screen.getByLabelText('标签')).toHaveValue('男');
-      expect(screen.getByLabelText('数值')).toHaveValue('1');
-      expect(screen.getByLabelText('数值')).toBeDisabled();
-      expect(document.getElementById('status')).toHaveAttribute('aria-checked', 'true');
+      expect(within(drawerForm).getByLabelText('标签')).toHaveValue('男');
+      expect(within(drawerForm).getByLabelText('数值')).toHaveValue('1');
+      expect(within(drawerForm).getByLabelText('数值')).toBeDisabled();
+      // 状态只在列表切换，不应出现在抽屉表单里。
+      expect(within(drawerForm).queryByRole('switch', { name: '状态' })).not.toBeInTheDocument();
     });
 
     fireEvent.change(screen.getByLabelText('标签'), { target: { value: '男士' } });
@@ -371,11 +374,9 @@ describe('DictionaryPage preview', () => {
     expect(within(firstDialog).getByRole('radio', { name: '男' })).toBeChecked();
     fireEvent.click(within(firstDialog).getByRole('button', { name: 'Close' }));
 
-    fireEvent.click(within(dictionaryItemRow('女')).getByRole('button', { name: '编辑' }));
-    fireEvent.click(screen.getByRole('switch', { name: '是否默认' }));
-    fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
+    fireEvent.click(within(dictionaryItemRow('女')).getByRole('switch', { name: '是否默认' }));
     await waitFor(() => expect(apiMocks.updateDictionaryItemApi).toHaveBeenCalledWith(11, expect.objectContaining({ isDefault: true })));
-    await waitFor(() => expect(within(dictionaryItemRow('女')).getByLabelText('默认')).toBeInTheDocument());
+    await waitFor(() => expect(within(dictionaryItemRow('女')).getByRole('switch', { name: '是否默认' })).toHaveAttribute('aria-checked', 'true'));
 
     fireEvent.click(within(typeRow).getByRole('button', { name: '预览' }));
     const secondDialog = await screen.findByRole('dialog', { name: /性别.*预览/ });
@@ -422,7 +423,7 @@ describe('DictionaryPage items table', () => {
 
     const addItem = screen.getByRole('button', { name: '新增字典项' });
     expect(addItem).not.toHaveTextContent('新增字典项');
-    expect(screen.getAllByLabelText('默认')).toHaveLength(1);
+    expect(screen.getAllByRole('switch', { name: '是否默认' }).filter((node) => node.getAttribute('aria-checked') === 'true')).toHaveLength(1);
     expect(screen.getByText('备注')).toBeInTheDocument();
     const defaultRow = screen.getByText('男').parentElement?.parentElement;
     expect(defaultRow).not.toHaveTextContent('—');
@@ -472,9 +473,9 @@ describe('ConfigPage form layout', () => {
   });
 
   const configRows = [
-    { id: 1, group: 'security', name: '邀请有效期', key: 'security.inviteTtlHours', value: '72', valueType: 'number', remark: '邀请链接有效小时数' },
-    { id: 2, group: 'security', name: '计划清除期限', key: 'system.scheduledPurgeDays', value: '30', valueType: 'number' },
-    { id: 3, group: 'security', name: '最低密码长度', key: 'security.password.minLength', value: '8', valueType: 'number' },
+    { id: 1, group: 'security', name: '邀请成员链接有效期', key: 'security.inviteTtlHours', value: '72', valueType: 'number', remark: '邀请链接有效小时数' },
+    { id: 2, group: 'security', name: '租户计划清除期', key: 'system.scheduledPurgeDays', value: '30', valueType: 'number' },
+    { id: 3, group: 'security', name: '登录密码最小长度', key: 'security.password.minLength', value: '8', valueType: 'number' },
   ];
 
   beforeEach(() => {
@@ -492,14 +493,14 @@ describe('ConfigPage form layout', () => {
     // Basic site identity moved to 租户设置; 网站配置 only shows 安全策略.
     expect(screen.queryByText('基础设置')).not.toBeInTheDocument();
     expect(await screen.findByText('安全策略')).toBeInTheDocument();
-    const hintButton = screen.getByRole('button', { name: '字段说明' });
-    fireEvent.mouseEnter(hintButton);
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('邀请链接有效小时数');
+    expect(screen.queryByRole('button', { name: '字段说明' })).not.toBeInTheDocument();
 
-    const inviteField = await screen.findByLabelText('邀请有效期');
+    const inviteField = await screen.findByLabelText('邀请成员链接有效期');
     expect(inviteField.closest('.ant-input-number')).toHaveTextContent('小时');
+    expect(screen.getByText('范围为 1-720')).toBeInTheDocument();
+    expect(screen.getByText('范围为 1-730')).toBeInTheDocument();
     fireEvent.change(inviteField, { target: { value: '48' } });
-    fireEvent.change(screen.getByLabelText('计划清除期限'), { target: { value: '14' } });
+    fireEvent.change(screen.getByLabelText('租户计划清除期'), { target: { value: '14' } });
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
 
     await waitFor(() => expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('security.inviteTtlHours', '48'));
@@ -512,7 +513,7 @@ describe('ConfigPage form layout', () => {
     apiMocks.updateConfigApi.mockResolvedValue(undefined);
     apiMocks.listConfigsApi.mockImplementation(async (group?: string) =>
       group === 'security'
-        ? [{ id: 9, group: 'security', name: '验证码样式', key: 'security.captcha.type', value: '1', valueType: 'number' }]
+        ? [{ id: 9, group: 'security', name: '登录验证码样式', key: 'security.captcha.type', value: '1', valueType: 'number' }]
         : [],
     );
 
@@ -521,7 +522,7 @@ describe('ConfigPage form layout', () => {
     expect(screen.queryByText('安全配置')).not.toBeInTheDocument();
     expect(await screen.findByText('安全策略')).toBeInTheDocument();
 
-    const combo = await screen.findByRole('combobox', { name: '验证码样式' });
+    const combo = await screen.findByRole('combobox', { name: '登录验证码样式' });
     // 只读下拉：不显示搜索框，选项只能从固定列表里挑。
     expect(combo.closest('.ant-select')).not.toHaveClass('ant-select-show-search');
     expect(document.querySelectorAll('.ant-segmented')).toHaveLength(0);
@@ -531,6 +532,26 @@ describe('ConfigPage form layout', () => {
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
 
     await waitFor(() => expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('security.captcha.type', '0'));
+  });
+
+  it('blocks save and shows an error when a required mail field is cleared', async () => {
+    apiMocks.listConfigsApi.mockImplementation(async (group?: string) =>
+      group === 'mail'
+        ? [
+            { id: 2, group: 'mail', name: 'SMTP 服务器', key: 'mail.smtp.host', value: 'smtp.example.com', valueType: 'string' },
+          ]
+        : [],
+    );
+
+    render(<StrictMode><ConfigPage /></StrictMode>);
+    fireEvent.click(await screen.findByText('邮件配置'));
+
+    const host = await screen.findByLabelText('SMTP 服务器');
+    fireEvent.change(host, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('请输入SMTP 服务器'));
+    expect(apiMocks.updateConfigApi).not.toHaveBeenCalled();
   });
 
   it('renders the mail tab without toggles/tips and derives the port from encryption', async () => {
@@ -556,16 +577,29 @@ describe('ConfigPage form layout', () => {
 
     const host = await screen.findByLabelText('SMTP 服务器');
     expect(host).toHaveValue('smtp.example.com');
-    expect(host).toHaveAttribute('placeholder', '例如 smtp.exmail.qq.com');
+    expect(host).not.toHaveAttribute('placeholder');
+    expect(host.closest('.config-form-field')?.querySelector('.config-form-extra')).toHaveTextContent(
+      '例如 smtp.exmail.qq.com',
+    );
     const password = screen.getByLabelText('SMTP 密码');
     expect(password).toHaveValue('********');
+    expect(password.closest('.config-form-field')?.querySelector('.config-form-extra')).toHaveTextContent(
+      '非邮箱登录密码，留空表示不修改',
+    );
     expect(password.closest('.ant-input-affix-wrapper')?.querySelector('.ant-input-password-icon')).toBeNull();
-    expect(screen.getByLabelText('SMTP 账号')).toHaveAttribute('placeholder', '例如 noreply@example.com');
+    const username = screen.getByLabelText('SMTP 账号');
+    expect(username).not.toHaveAttribute('placeholder');
+    expect(username.closest('.config-form-field')?.querySelector('.config-form-extra')).toHaveTextContent(
+      '例如 noreply@example.com',
+    );
     expect(screen.queryByLabelText('发件人邮箱')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('发件人名称')).not.toBeInTheDocument();
     const testTo = screen.getByLabelText('测试邮箱');
     expect(testTo).toHaveValue('admin@example.com');
-    expect(testTo).toHaveAttribute('placeholder', '例如 admin@example.com');
+    expect(testTo).not.toHaveAttribute('placeholder');
+    expect(testTo.closest('.config-form-field')?.querySelector('.config-form-extra')).toHaveTextContent(
+      '例如 admin@example.com',
+    );
     expect(testTo.closest('.config-form-field')?.querySelector('label')).not.toHaveTextContent('*');
     const testButton = screen.getByRole('button', { name: '发送测试邮件' });
     expect(testTo.closest('.ant-input-affix-wrapper')).toContainElement(testButton);
@@ -581,6 +615,20 @@ describe('ConfigPage form layout', () => {
       password: '********',
     }));
 
+    // 加密方式排在第一行并独占整行。
+    const fields = [...container.querySelectorAll('.config-form-field')];
+    expect(fields[0]).toHaveTextContent('加密方式');
+    expect(fields[0]).toHaveClass('config-form-field--wide');
+
+    // 旧开关和邀请链接域名不再渲染；邮件字段不显示帮助图标。
+    expect(screen.queryByText('启用邮件服务')).not.toBeInTheDocument();
+    expect(screen.queryByText('邀请链接域名')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '字段说明' })).not.toBeInTheDocument();
+    expect(screen.queryByText('不加密')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('STARTTLS'));
+    expect(screen.getByLabelText('SMTP 端口')).toHaveValue('587');
+
     // 掩码密码点击即清空，避免新密码追加在星号后面。
     fireEvent.click(password);
     expect(password).toHaveValue('');
@@ -589,22 +637,9 @@ describe('ConfigPage form layout', () => {
     fireEvent.change(password, { target: { value: 'new-secret' } });
     expect(password.closest('.ant-input-affix-wrapper')?.querySelector('.ant-input-password-icon')).not.toBeNull();
     fireEvent.change(password, { target: { value: '' } });
+    // 保存前恢复掩码密文，满足必填校验且不应当作新密码提交。
+    fireEvent.change(password, { target: { value: '********' } });
 
-    // 加密方式排在第一行并独占整行。
-    const fields = [...container.querySelectorAll('.config-form-field')];
-    expect(fields[0]).toHaveTextContent('加密方式');
-    expect(fields[0]).toHaveClass('config-form-field--wide');
-
-    // 旧开关和邀请链接域名不再渲染；只有密码保留一个帮助图标。
-    expect(screen.queryByText('启用邮件服务')).not.toBeInTheDocument();
-    expect(screen.queryByText('邀请链接域名')).not.toBeInTheDocument();
-    const passwordHint = screen.getByRole('button', { name: '字段说明' });
-    fireEvent.mouseEnter(passwordHint);
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('SMTP 密码不是邮箱登录密码');
-    expect(screen.queryByText('不加密')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByText('STARTTLS'));
-    expect(screen.getByLabelText('SMTP 端口')).toHaveValue('587');
     fireEvent.click(screen.getByRole('button', { name: /^保\s*存$/ }));
 
     await waitFor(() => expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('mail.smtp.encryption', 'starttls'));

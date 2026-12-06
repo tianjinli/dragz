@@ -384,60 +384,22 @@
   margin-bottom: 18px;
 }
 
-/* The panel spans its container, but controls stay intentionally narrow so
-   labels and inputs read as a compact settings list. Only the action bar
-   (divider included) runs the full panel width. */
+/* Vertical stack: labels sit above controls. Keep inputs intentionally
+   narrow so the settings list stays compact; only the action bar runs the
+   full panel width. */
 .settings-page .settings-form .ant-form-item-control {
-  max-width: 260px;
+  max-width: 420px;
 }
 
-.settings-page .settings-form .ant-form-item:has(textarea) .ant-form-item-control {
-  max-width: 420px;
+.settings-page .settings-form .ant-form-item-label {
+  padding-bottom: 4px;
+  text-align: left;
 }
 
 .settings-page .settings-form .ant-form-item-label > label {
   color: var(--text);
   font-size: 13px;
-}
-
-/* Horizontal rows: the label and its control sit on the same line, the label
-   keeps a fixed column and the control takes the rest of the width. */
-.settings-page .settings-form .ant-form-item-label {
-  text-align: left;
-}
-
-.settings-page .settings-form .ant-form-item-label > label {
-  height: 32px;
-  white-space: nowrap;
-}
-
-/* One shared label column per form: max-content sizes it to the widest label
-   of the whole form, so every control starts at the same x whether the UI is
-   Chinese (short labels) or English (long ones that used to push their own
-   row's column past the fixed 96px). Where subgrid is unavailable the flex
-   rules above keep the old fixed-column layout. */
-@supports (grid-template-columns: subgrid) {
-  .settings-page .settings-form {
-    align-content: start;
-    display: grid;
-    grid-template-columns: max-content minmax(0, 260px);
-    row-gap: 18px;
-  }
-
-  .settings-page .settings-form .ant-form-item {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
-    margin-bottom: 0;
-  }
-
-  /* antd nests the two columns inside .ant-form-item-row; the subgrid has to
-     pass through that layer or the row keeps its own content-sized layout. */
-  .settings-page .settings-form .ant-form-item-row {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
-  }
+  height: auto;
 }
 
 .settings-page .settings-form .ant-select {

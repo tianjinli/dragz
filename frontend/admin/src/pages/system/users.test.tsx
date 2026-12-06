@@ -1,3 +1,4 @@
+import { FORM_FIELD_HINT_TOOLTIP_CLASS } from '@/components/FormItemLabel';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +14,7 @@ const apiMocks = vi.hoisted(() => ({
   listPositionsApi: vi.fn(),
   listResourceApi: vi.fn(),
   listRolesApi: vi.fn(),
+  resetUserPasswordApi: vi.fn(),
   saveRoleGrantsApi: vi.fn(),
   updateResourceApi: vi.fn(),
   updateResourceStatusApi: vi.fn(),
@@ -27,6 +29,7 @@ const {
   listPositionsApi,
   listResourceApi,
   listRolesApi,
+  resetUserPasswordApi,
   saveRoleGrantsApi,
   updateResourceApi,
   updateResourceStatusApi,
@@ -78,6 +81,7 @@ vi.mock('@/api/system', () => ({
   listPositionsApi: apiMocks.listPositionsApi,
   listResourceApi: apiMocks.listResourceApi,
   listRolesApi: apiMocks.listRolesApi,
+  resetUserPasswordApi: apiMocks.resetUserPasswordApi,
   saveRoleGrantsApi: apiMocks.saveRoleGrantsApi,
   storageFileContentUrl: (id: number) => `/api/system/files/${id}/content`,
   updateResourceApi: apiMocks.updateResourceApi,
@@ -138,12 +142,12 @@ vi.mock('@/components/TablePanel', () => ({
   ),
 }));
 vi.mock('@/components/FormDrawer', () => ({
-  FormDrawer: ({ children, onOk, open }: { children: React.ReactNode; onOk?: () => void | Promise<void>; open: boolean }) =>
+  FormDrawer: ({ children, onOk, open, title }: { children: React.ReactNode; onOk?: () => void | Promise<void>; open: boolean; title?: React.ReactNode }) =>
     open ? (
-      <>
+      <div aria-label={typeof title === 'string' ? title : undefined} role="dialog">
         <button type="button" onClick={() => void onOk?.()}>保存</button>
         {children}
-      </>
+      </div>
     ) : null,
 }));
 vi.mock('@/components/Page', () => ({ Page: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
@@ -301,18 +305,44 @@ describe('UserPage query form', () => {
     );
   });
 
-  it('shows resting placeholders on the create-user form fields', async () => {
+  it('shows account and password rules as always-visible help under the fields', async () => {
+    render(<UserPage />);
+    await waitForUserPageReady();
+    await openCreateUserDrawer();
+
+    const usernameItem = screen.getByLabelText('账号', { selector: 'input' }).closest('.ant-form-item') as HTMLElement;
+    expect(within(usernameItem).queryByRole('button', { name: '字段说明' })).toBeNull();
+    expect(usernameItem.querySelector('.ant-form-item-extra')?.textContent).toContain('字母开头');
+
+    const passwordItem = screen.getByLabelText('密码', { selector: 'input' }).closest('.ant-form-item') as HTMLElement;
+    expect(within(passwordItem).queryByRole('button', { name: '字段说明' })).toBeNull();
+    expect(passwordItem.querySelector('.ant-form-item-extra')?.textContent).toContain('8-64');
+    expect(document.querySelector(`.${FORM_FIELD_HINT_TOOLTIP_CLASS}`)).toBeNull();
+  });
+
+  it('renders the first-login password switch as a setting row on create', async () => {
+    render(<UserPage />);
+    await waitForUserPageReady();
+    await openCreateUserDrawer();
+
+    expect(screen.getByText('首次改密', { selector: '.switch-setting-title' })).toBeInTheDocument();
+    expect(screen.getByText('登录后须先修改密码才能使用系统')).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: '首次改密' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('does not invent resting placeholders on the create-user form fields', async () => {
     render(<UserPage />);
     await waitForUserPageReady();
 
     await openCreateUserDrawer();
 
-    expect(screen.getByPlaceholderText('请输入账号')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('请输入密码')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('请输入昵称')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('请输入手机号')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('请输入邮箱')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('请输入备注')).toBeInTheDocument();
+    expect(screen.getByLabelText('账号', { selector: 'input' })).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('请输入账号')).toBeNull();
+    expect(screen.queryByPlaceholderText('请输入密码')).toBeNull();
+    expect(screen.queryByPlaceholderText('请输入昵称')).toBeNull();
+    expect(screen.queryByPlaceholderText('请输入手机号')).toBeNull();
+    expect(screen.queryByPlaceholderText('请输入邮箱')).toBeNull();
+    expect(screen.queryByPlaceholderText('请输入备注')).toBeNull();
   });
 
   it('shows why an already-typed value was rejected when saving a user', async () => {
@@ -400,6 +430,19 @@ describe('UserPage query form', () => {
     const rowOf = (name: string) => screen.getByText(name).closest('div[data-testid="user-table"] > div');
     expect(within(rowOf('Super Admin')!).getByRole('button', { name: '重置密码' })).toBeDisabled();
     expect(within(rowOf('Alice')!).getByRole('button', { name: '重置密码' })).toBeEnabled();
+  });
+
+  it('shows only the account on the reset-password modal', async () => {
+    mockUsersList({ items: [{ id: 9, username: 'alice', nickname: 'Alice', status: 1 }], total: 1 });
+    resetUserPasswordApi.mockResolvedValue(undefined);
+
+    render(<UserPage />);
+    await waitForUserPageReady();
+    fireEvent.click(await screen.findByRole('button', { name: '重置密码' }));
+
+    await waitFor(() => expect(screen.getByText('用户账号')).toBeInTheDocument());
+    expect(screen.getByDisplayValue('alice')).toBeInTheDocument();
+    expect(screen.queryByText('用户昵称')).toBeNull();
   });
 
   it('hides the first-login password-change switch while editing a user', async () => {
@@ -509,7 +552,7 @@ describe('RolePage system role operations', () => {
     updateResourceStatusApi.mockResolvedValue(undefined);
   });
 
-  it('renders the status switch inside the role drawer', async () => {
+  it('keeps role status out of the drawer and on the list switch', async () => {
     listResourceApi.mockResolvedValue([{ id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, status: 0, isSystem: false }]);
 
     render(<StrictMode><RolePage /></StrictMode>);
@@ -518,9 +561,9 @@ describe('RolePage system role operations', () => {
     await waitFor(() => {
       expect(screen.getByLabelText('角色名称')).toHaveValue('运维');
       expect(screen.getByLabelText('角色编码')).toHaveValue('ops');
-      expect(document.getElementById('status')).toBeInTheDocument();
-      expect(document.getElementById('status')).toHaveAttribute('aria-checked', 'false');
+      expect(within(screen.getByRole('dialog')).queryByRole('switch')).not.toBeInTheDocument();
     });
+    expect(await screen.findByRole('switch')).toHaveAttribute('aria-checked', 'false');
   });
 
   it('renders data scope as a required dropdown', async () => {

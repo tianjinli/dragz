@@ -56,7 +56,7 @@ export function getDateTimeFormat() {
 
 export function getScheduledPurgeDays() {
   const raw = Number(useSystemConfigStore.getState().get('system.scheduledPurgeDays', String(DEFAULT_SCHEDULED_PURGE_DAYS)));
-  return Number.isFinite(raw) && raw >= 1 && raw <= 3650
+  return Number.isFinite(raw) && raw >= 1 && raw <= 730
     ? Math.trunc(raw)
     : DEFAULT_SCHEDULED_PURGE_DAYS;
 }

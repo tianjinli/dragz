@@ -18,7 +18,7 @@ import {
   Tooltip,
   message,
 } from "antd";
-import { Check, Eye, Pencil, PlugZap, Plus, Save, Send, Trash2 } from "lucide-react";
+import { Eye, Pencil, PlugZap, Plus, Save, Send, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import i18n from "@/i18n";
 import {
@@ -39,6 +39,11 @@ import {
 import { Page } from "@/components/Page";
 import { FormDrawer } from "@/components/FormDrawer";
 import { FormFieldHintDisclosure, formFieldTooltip, ValidatedFormItem } from "@/components/FormItemLabel";
+import {
+  configNumberBounds,
+  isConfigFieldRequired,
+  validateConfigFieldValue,
+} from "@/utils/config-form-validation";
 import { NumberStepper } from "@/components/NumberStepper";
 import { ResourceCrudPage } from "@/components/ResourceCrudPage";
 import { SCROLL_TO_FIRST_ERROR } from "@/constants/forms";
@@ -93,10 +98,11 @@ const CONFIG_SEGMENTED_OPTIONS: Record<string, { labelKey: string; value: string
   ],
 };
 
-/** Placeholder examples for fields that need more than "please input". */
-const CONFIG_PLACEHOLDERS: Record<string, string> = {
+/** Short always-visible examples shown under config controls (not placeholders). */
+const CONFIG_FIELD_EXTRAS: Record<string, string> = {
+  "security.inviteTtlHours": "system.settings.config.fieldExtras.inviteTtlHours",
+  "system.scheduledPurgeDays": "system.settings.config.fieldExtras.scheduledPurgeDays",
   "mail.smtp.host": "system.settings.config.mailPlaceholders.host",
-  "mail.smtp.port": "system.settings.config.mailPlaceholders.port",
   "mail.smtp.username": "system.settings.config.mailPlaceholders.username",
   "mail.smtp.password": "system.settings.config.mailPlaceholders.password",
   "mail.smtp.testTo": "system.settings.config.mailPlaceholders.testTo",
@@ -144,6 +150,8 @@ const CONFIG_NO_HELP_KEYS = new Set([
   "security.login.maxAttempts",
   "security.login.lockMinutes",
   "security.password.minLength",
+  "security.inviteTtlHours",
+  "system.scheduledPurgeDays",
 ]);
 
 /** Optional fields that do not carry the required asterisk. */
@@ -256,10 +264,18 @@ function DictionaryItemLabel({
   return <Tag color={option.value}>{label}</Tag>;
 }
 
-const dictionaryFormLayout = {
-  labelCol: { flex: "92px" },
-  wrapperCol: { flex: 1 },
-};
+function dictionaryItemDrawerValues(item: ResourceRecord | null) {
+  if (!item) {
+    return { color: "", sort: 0, remark: "" };
+  }
+  return {
+    label: item.label ?? "",
+    value: item.value ?? "",
+    color: dictionaryColor(item.color).value,
+    sort: Number(item.sort ?? 0),
+    remark: item.remark ?? "",
+  };
+}
 
 export function DictionaryPage() {
   const { t } = useTranslation();
@@ -356,7 +372,7 @@ export function DictionaryPage() {
     const payload = {
       ...values,
       displayType: values.displayType ?? "segmented",
-      status: values.status ? 1 : 0,
+      status: editingType ? Number(editingType.status ?? 1) : 1,
     };
     setTypeSaving(true);
     try {
@@ -380,8 +396,8 @@ export function DictionaryPage() {
       ...values,
       color: dictionaryColor(values.color).value,
       sort: Number(values.sort ?? 0),
-      status: values.status ? 1 : 0,
-      isDefault: !!values.isDefault,
+      status: editingItem ? Number(editingItem.status ?? 1) : 1,
+      isDefault: editingItem ? !!editingItem.isDefault : false,
     };
     if (!selected) return;
     setItemSaving(true);
@@ -402,6 +418,33 @@ export function DictionaryPage() {
     await deleteDictionaryTypeApi(row.id);
     void message.success(t("common.deleteSuccess"));
     await loadTypes();
+  };
+  const changeItemDefault = async (row: ResourceRecord, checked: boolean) => {
+    if (!checked) return;
+    setStatusUpdatingId(Number(row.id));
+    try {
+      await updateDictionaryItemApi(row.id, {
+        label: row.label ?? "",
+        value: row.value ?? "",
+        color: dictionaryColor(row.color).value,
+        cssClass: row.cssClass ?? "",
+        sort: Number(row.sort ?? 0),
+        status: Number(row.status ?? 1),
+        isDefault: true,
+        remark: row.remark ?? "",
+      });
+      setItems((current) =>
+        current.map((item) => ({
+          ...item,
+          isDefault: item.id === row.id,
+        })),
+      );
+      void message.success(t("common.saveSuccess"));
+    } catch {
+      /* request layer */
+    } finally {
+      setStatusUpdatingId(null);
+    }
   };
   const changeItemStatus = async (row: ResourceRecord, checked: boolean) => {
     const next = checked ? 1 : 0;
@@ -645,17 +688,20 @@ export function DictionaryPage() {
                   ),
                 },
                 {
-                  title: t("system.settings.common.default"),
+                  title: t("system.settings.dict.isDefault"),
                   dataIndex: "isDefault",
-                  width: 70,
+                  width: 110,
                   ellipsis: false,
-                  render: (value) =>
-                    value ? (
-                      <Check
-                        aria-label={t("system.settings.common.default")}
-                        size={16}
-                      />
-                    ) : null,
+                  render: (value, row) => (
+                    <Switch
+                      aria-label={t("system.settings.dict.isDefault")}
+                      checked={!!value}
+                      checkedChildren={t("common.enabled")}
+                      loading={statusUpdatingId === Number(row.id)}
+                      unCheckedChildren={t("common.disabled")}
+                      onChange={(checked) => void changeItemDefault(row, checked)}
+                    />
+                  ),
                 },
                 {
                   title: t("common.status"),
@@ -726,9 +772,8 @@ export function DictionaryPage() {
             ? {
                 ...editingType,
                 displayType: editingType.displayType ?? "segmented",
-                status: Number(editingType.status ?? 1) === 1,
               }
-            : { displayType: "segmented", status: true }
+            : { displayType: "segmented" }
         }
         onClose={() => setTypeOpen(false)}
         onOk={saveType}
@@ -749,8 +794,7 @@ export function DictionaryPage() {
               : "closed-type"
           }
           form={typeForm}
-          layout="horizontal"
-          {...dictionaryFormLayout}
+          layout="vertical"
           preserve={false}
           scrollToFirstError={SCROLL_TO_FIRST_ERROR}
           initialValues={
@@ -758,9 +802,8 @@ export function DictionaryPage() {
               ? {
                   ...editingType,
                   displayType: editingType.displayType ?? "segmented",
-                  status: Number(editingType.status ?? 1) === 1,
                 }
-              : { displayType: "segmented", status: true }
+              : { displayType: "segmented" }
           }
         >
           <ValidatedFormItem
@@ -787,37 +830,15 @@ export function DictionaryPage() {
               options={dictionaryDisplayTypeOptions()}
             />
           </ValidatedFormItem>
-          <Form.Item
-            name="status"
-            label={t("common.status")}
-            valuePropName="checked"
-          >
-            <Switch
-              checkedChildren={t("common.enabled")}
-              unCheckedChildren={t("common.disabled")}
-            />
-          </Form.Item>
           <Form.Item name="remark" label={t("common.remark")}>
-            <Input.TextArea
-              placeholder={t("common.inputPlaceholder", {
-                label: t("common.remark"),
-              })}
-            />
+            <Input.TextArea />
           </Form.Item>
         </Form>
       </FormDrawer>
       <FormDrawer
         confirmLoading={itemSaving}
         form={itemForm}
-        initialValues={
-          editingItem
-            ? {
-                ...editingItem,
-                color: dictionaryColor(editingItem.color).value,
-                status: Number(editingItem.status ?? 1) === 1,
-              }
-            : { color: "", status: true, sort: 0, isDefault: false }
-        }
+        initialValues={dictionaryItemDrawerValues(editingItem)}
         onClose={() => setItemOpen(false)}
         onOk={saveItem}
         open={itemOpen}
@@ -837,19 +858,10 @@ export function DictionaryPage() {
               : "closed-item"
           }
           form={itemForm}
-          layout="horizontal"
-          {...dictionaryFormLayout}
+          layout="vertical"
           preserve={false}
           scrollToFirstError={SCROLL_TO_FIRST_ERROR}
-          initialValues={
-            editingItem
-              ? {
-                  ...editingItem,
-                  color: dictionaryColor(editingItem.color).value,
-                  status: Number(editingItem.status ?? 1) === 1,
-                }
-              : { color: "", status: true, sort: 0, isDefault: false }
-          }
+          initialValues={dictionaryItemDrawerValues(editingItem)}
         >
           <ValidatedFormItem
             name="label"
@@ -892,33 +904,8 @@ export function DictionaryPage() {
           <Form.Item name="sort" label={t("common.sort")}>
             <NumberStepper label={t("common.sort")} min={0} />
           </Form.Item>
-          <Form.Item
-            name="isDefault"
-            label={t("system.settings.dict.isDefault")}
-            tooltip={formFieldTooltip(t("system.settings.dict.isDefaultHint"))}
-            valuePropName="checked"
-          >
-            <Switch
-              checkedChildren={t("common.enabled")}
-              unCheckedChildren={t("common.disabled")}
-            />
-          </Form.Item>
-          <Form.Item
-            name="status"
-            label={t("common.status")}
-            valuePropName="checked"
-          >
-            <Switch
-              checkedChildren={t("common.enabled")}
-              unCheckedChildren={t("common.disabled")}
-            />
-          </Form.Item>
           <Form.Item name="remark" label={t("common.remark")}>
-            <Input.TextArea
-              placeholder={t("common.inputPlaceholder", {
-                label: t("common.remark"),
-              })}
-            />
+            <Input.TextArea />
           </Form.Item>
         </Form>
       </FormDrawer>
@@ -950,33 +937,35 @@ function ConfigField({
   formValues,
   onChange,
   onChangeKey,
+  error,
 }: {
   row: ResourceRecord;
   value: string;
   formValues: Record<string, string>;
   onChange: (next: string) => void;
   onChangeKey?: (key: string, next: string) => void;
+  error?: string;
 }) {
   const { t } = useTranslation();
   const [testingMail, setTestingMail] = useState(false);
   const key = String(row.key);
   const label = String(row.name || key);
-  // Mail fields are self-explanatory; the password is the one exception —
-  // enterprise mail providers usually require a client-specific password.
   const hint =
-    key === "mail.smtp.password"
-      ? t("system.settings.config.mailPasswordHint")
-      : key.startsWith("mail.") || CONFIG_NO_HELP_KEYS.has(key)
-        ? ""
-        : String(row.remark || row.description || "");
+    key.startsWith("mail.") || CONFIG_NO_HELP_KEYS.has(key)
+      ? ""
+      : String(row.remark || row.description || "");
   const inputId = `config-${key}`;
   const type = configType(row);
   const unit = CONFIG_UNITS[key];
-  const placeholder = CONFIG_PLACEHOLDERS[key];
-  const placeholderValues = { year: new Date().getFullYear() };
+  const configExtraKey = CONFIG_FIELD_EXTRAS[key];
+  const configExtraValues = { year: new Date().getFullYear() };
+  const fieldExtra = configExtraKey
+    ? t(configExtraKey, configExtraValues)
+    : undefined;
   const maskedSecret = /^\*+$/.test(value);
   const selectOptions = CONFIG_SELECT_OPTIONS[key];
   const segmentedOptions = CONFIG_SEGMENTED_OPTIONS[key];
+  const controlStatus = error ? ("error" as const) : undefined;
 
   const sendTestMail = async () => {
     const to = value.trim();
@@ -1019,6 +1008,7 @@ function ConfigField({
         aria-label={label}
         className="full-width"
         id={inputId}
+        status={controlStatus}
         options={selectOptions.map((option) => ({
           value: option.value,
           label: t(option.labelKey),
@@ -1052,14 +1042,7 @@ function ConfigField({
       />
     );
   } else if (type === "number") {
-    const numberBounds =
-      key === "mail.smtp.port"
-        ? { min: 1, max: 65535 }
-        : key === "security.inviteTtlHours"
-          ? { min: 1, max: 720 }
-          : key === "system.scheduledPurgeDays"
-            ? { min: 1, max: 3650 }
-            : { min: 0, max: undefined };
+    const numberBounds = configNumberBounds(key);
     control = (
       <InputNumber
         suffix={unit ? t(unit) : undefined}
@@ -1067,7 +1050,7 @@ function ConfigField({
         id={inputId}
         max={numberBounds.max}
         min={numberBounds.min}
-        placeholder={placeholder ? t(placeholder, placeholderValues) : undefined}
+        status={controlStatus}
         precision={0}
         style={{ width: "100%" }}
         value={value === "" ? null : Number(value)}
@@ -1079,7 +1062,7 @@ function ConfigField({
       <Input
         aria-label={label}
         id={inputId}
-        placeholder={placeholder ? t(placeholder, placeholderValues) : undefined}
+        status={controlStatus}
         suffix={
           <Tooltip title={t("system.settings.config.mailTestSend")}>
             <button
@@ -1102,7 +1085,7 @@ function ConfigField({
       <Input.Password
         aria-label={label}
         id={inputId}
-        placeholder={placeholder ? t(placeholder, placeholderValues) : t("system.settings.common.keepUnchanged")}
+        status={controlStatus}
         value={value}
         visibilityToggle={value !== "" && !maskedSecret}
         onClick={() => {
@@ -1118,7 +1101,7 @@ function ConfigField({
       <Input
         aria-label={label}
         id={inputId}
-        placeholder={placeholder ? t(placeholder, placeholderValues) : undefined}
+        status={controlStatus}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
@@ -1141,7 +1124,17 @@ function ConfigField({
           {hint ? <FormFieldHintDisclosure hint={hint} /> : null}
         </span>
       </div>
-      <div className="config-form-control">{control}</div>
+      <div className="config-form-control">
+        {control}
+        {fieldExtra ? (
+          <div className="config-form-extra">{fieldExtra}</div>
+        ) : null}
+        {error ? (
+          <div className="config-form-error" role="alert">
+            {error}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -1156,6 +1149,7 @@ function ConfigFormPanel({
   const { t, i18n } = useTranslation();
   const [items, setItems] = useState<ResourceRecord[]>([]);
   const [values, setValues] = useState<Record<string, string>>({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const savedValuesRef = useRef<Record<string, string>>({});
   const groupSet = useRef(new Set(groups));
@@ -1178,8 +1172,45 @@ function ConfigFormPanel({
   const dirtyKeys = items
     .map((item) => String(item.key))
     .filter((key) => (savedValuesRef.current[key] ?? "") !== (values[key] ?? ""));
+  const clearFieldError = (key: string) => {
+    setFieldErrors((current) => {
+      if (!current[key]) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const collectFieldErrors = () => {
+    const next: Record<string, string> = {};
+    for (const row of items) {
+      const key = String(row.key ?? row.configKey);
+      if (HIDDEN_CONFIG_KEYS.has(key)) continue;
+      if (!groupSet.current.has(String(row.group))) continue;
+      const required = isConfigFieldRequired(key, {
+        noRequiredKeys: CONFIG_NO_REQUIRED_KEYS,
+        valueType: configType(row),
+      });
+      const message = validateConfigFieldValue(key, values[key] ?? "", {
+        label: String(row.name || key),
+        valueType: configType(row),
+        isSecret: isSecretConfig(row),
+        required,
+        t,
+      });
+      if (message) next[key] = message;
+    }
+    return next;
+  };
+
   const saveAll = async () => {
     if (dirtyKeys.length === 0) return;
+    const validationErrors = collectFieldErrors();
+    if (Object.keys(validationErrors).length > 0) {
+      setFieldErrors(validationErrors);
+      return;
+    }
+    setFieldErrors({});
     setSaving(true);
     try {
       for (const key of dirtyKeys) {
@@ -1236,12 +1267,15 @@ function ConfigFormPanel({
                     return (
                       <ConfigField
                         key={key}
-                        onChange={(next) =>
-                          setValues((current) => ({ ...current, [key]: next }))
-                        }
-                        onChangeKey={(otherKey, next) =>
-                          setValues((current) => ({ ...current, [otherKey]: next }))
-                        }
+                        error={fieldErrors[key]}
+                        onChange={(next) => {
+                          clearFieldError(key);
+                          setValues((current) => ({ ...current, [key]: next }));
+                        }}
+                        onChangeKey={(otherKey, next) => {
+                          clearFieldError(otherKey);
+                          setValues((current) => ({ ...current, [otherKey]: next }));
+                        }}
                         row={row}
                         value={values[key] ?? ""}
                         formValues={values}
@@ -1318,7 +1352,7 @@ export const AuthProviderPage = () => {
           key: "clientSecret",
           label: t("system.settings.authProvider.clientSecret"),
           type: "password",
-          placeholder: t("system.settings.common.keepUnchanged"),
+          extra: t("system.settings.common.keepUnchanged"),
         },
         {
           key: "authorizeUrl",
@@ -1445,26 +1479,9 @@ export function StorageConfigPage({
         {
           title: t("system.settings.common.default"),
           dataIndex: "isDefault",
-          width: 90,
-          render: (value) =>
-            value === true || value === 1 ? (
-              <Tag color="blue">{t("system.settings.common.default")}</Tag>
-            ) : (
-              "—"
-            ),
+          width: 100,
         },
-        {
-          title: t("common.status"),
-          dataIndex: "status",
-          width: 90,
-          render: (value) => (
-            <Tag color={Number(value) === 1 ? "success" : "default"}>
-              {Number(value) === 1
-                ? t("common.enabled")
-                : t("common.disabled")}
-            </Tag>
-          ),
-        },
+        { title: t("common.status"), dataIndex: "status", width: 100 },
       ]}
       fields={[
         { key: "name", label: t("common.name"), required: true },
@@ -1486,7 +1503,7 @@ export function StorageConfigPage({
             "local",
             t("system.settings.storage.path"),
           ),
-          placeholder: t("system.settings.storage.pathPlaceholder"),
+          extra: t("system.settings.storage.pathPlaceholder"),
         },
         {
           key: "endpoint",
@@ -1497,7 +1514,7 @@ export function StorageConfigPage({
             "s3",
             t("system.settings.storage.endpoint"),
           ),
-          placeholder: t("system.settings.storage.endpointPlaceholder"),
+          extra: t("system.settings.storage.endpointPlaceholder"),
         },
         {
           key: "bucket",
@@ -1514,7 +1531,7 @@ export function StorageConfigPage({
           label: t("system.settings.storage.region"),
           dependencies: ["storageType"],
           visibleWhen: (get) => get("storageType") === "s3",
-          placeholder: t("system.settings.storage.optional"),
+          extra: t("system.settings.storage.optional"),
         },
         {
           key: "accessKey",
@@ -1522,7 +1539,7 @@ export function StorageConfigPage({
           type: "password",
           dependencies: ["storageType"],
           visibleWhen: (get) => get("storageType") === "s3",
-          placeholder: t("system.settings.common.keepUnchanged"),
+          extra: t("system.settings.common.keepUnchanged"),
           rules: ({ editing, getFieldValue }) => [
             {
               validator: async (_rule, value) => {
@@ -1542,7 +1559,7 @@ export function StorageConfigPage({
           type: "password",
           dependencies: ["storageType"],
           visibleWhen: (get) => get("storageType") === "s3",
-          placeholder: t("system.settings.common.keepUnchanged"),
+          extra: t("system.settings.common.keepUnchanged"),
           rules: ({ editing, getFieldValue }) => [
             {
               validator: async (_rule, value) => {
@@ -1559,7 +1576,6 @@ export function StorageConfigPage({
         {
           key: "publicBaseUrl",
           label: t("system.settings.storage.publicBaseUrl"),
-          placeholder: "https://cdn.example.com",
         },
         {
           key: "useHttps",
@@ -1572,7 +1588,7 @@ export function StorageConfigPage({
           type: "switch",
           dependencies: ["storageType"],
           visibleWhen: (get) => get("storageType") === "s3",
-          hint: t("system.settings.storage.pathStyleHint"),
+          extra: t("system.settings.storage.pathStyleHint"),
         },
         {
           key: "privateAccess",
@@ -1588,20 +1604,20 @@ export function StorageConfigPage({
         {
           key: "allowedExtensions",
           label: t("system.settings.storage.allowedExtensions"),
-          placeholder: t(
-            "system.settings.storage.allowedExtensionsPlaceholder",
-          ),
+          extra: t("system.settings.storage.allowedExtensionsPlaceholder"),
         },
         {
           key: "isDefault",
           label: t("system.settings.storage.setDefault"),
+          listOnly: true,
           type: "switch",
         },
         {
           key: "status",
           label: t("common.status"),
-          type: "switch",
+          listOnly: true,
           numeric: true,
+          type: "switch",
         },
       ]}
       rowActions={[

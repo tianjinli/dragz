@@ -33,7 +33,7 @@ import {
   type TenantDomain,
 } from "@/api/platform";
 import { FormDrawer } from "@/components/FormDrawer";
-import { formFieldTooltip, ValidatedFormItem } from "@/components/FormItemLabel";
+import { ValidatedFormItem } from "@/components/FormItemLabel";
 import { InviteIssuedModal } from "@/components/InviteIssuedModal";
 import { ListPagePanel } from "@/components/ListPagePanel";
 import { NameTags } from "@/components/NameTags";
@@ -306,7 +306,7 @@ function TenantConsole() {
         slug: primary || undefined,
         planId: values.planId,
         expiresAt: expiryIso(values.expiresAt),
-        status: values.status,
+        status: 1,
         adminEmail,
       });
       const tenantId = created.tenant?.id;
@@ -349,7 +349,6 @@ function TenantConsole() {
       return;
     }
     const { primary, extras } = normalizeDomains(values.domains, false);
-    const enablingClearsPurge = values.status === 1 && isPurgePending(editing);
     setSaving(true);
     try {
       await updateTenant(editing.id, {
@@ -358,7 +357,6 @@ function TenantConsole() {
         slug: primary,
         planId: values.planId,
         expiresAt: expiryIso(values.expiresAt),
-        status: values.status,
       });
       const existingHosts = new Set(editingDomains.map((domain) => domain.host));
       for (const domain of editingDomains) {
@@ -369,11 +367,7 @@ function TenantConsole() {
       for (const host of extras) {
         if (!existingHosts.has(host)) await addTenantDomain(editing.id, host);
       }
-      void message.success(
-        enablingClearsPurge
-          ? t("platform.purgeCancelledByEnable")
-          : t("platform.tenantUpdated"),
-      );
+      void message.success(t("platform.tenantUpdated"));
       setEditing(undefined);
       await load();
     } catch {
@@ -700,7 +694,6 @@ function TenantConsole() {
             initialValues={editInitial}
             planOptions={planOptions}
             codeEditable={false}
-            enableCancelsPurge={editing ? isPurgePending(editing) : false}
           />
         ) : null}
       </FormDrawer>
@@ -738,7 +731,6 @@ function ExpiryControl({
         format="YYYY-MM-DD"
         id={id}
         onChange={onChange}
-        placeholder={t("common.selectPlaceholder", { label: t("platform.expiresAt") })}
         value={value}
       />
       <Dropdown
@@ -768,7 +760,6 @@ function TenantFields({
   initialValues,
   planOptions,
   codeEditable,
-  enableCancelsPurge = false,
   showAdminInvite = false,
 }: {
   form: ReturnType<typeof Form.useForm<TenantFormValues>>[0];
@@ -776,7 +767,6 @@ function TenantFields({
   initialValues: Partial<TenantFormValues>;
   planOptions: Array<{ label: string; value: number; disabled?: boolean }>;
   codeEditable: boolean;
-  enableCancelsPurge?: boolean;
   showAdminInvite?: boolean;
 }) {
   const { t } = useTranslation();
@@ -790,11 +780,8 @@ function TenantFields({
       key={formKey}
       form={form}
       initialValues={initialValues}
-      labelAlign="left"
-      labelCol={{ flex: "0 0 96px" }}
-      layout="horizontal"
+      layout="vertical"
       preserve={false}
-      wrapperCol={{ flex: "1 1 auto" }}
     >
       <ValidatedFormItem
         name="name"
@@ -839,19 +826,18 @@ function TenantFields({
         <ValidatedFormItem
           name="adminEmail"
           label={t("platform.adminEmail")}
-          tooltip={formFieldTooltip(t("platform.adminEmailHint"))}
           rules={[
             { required: true, whitespace: true, message: t("platform.adminEmailRequired") },
             { type: "email", message: t("validation.email") },
           ]}
         >
-          <Input maxLength={255} placeholder={t("platform.adminEmailPlaceholder")} />
+          <Input maxLength={255} />
         </ValidatedFormItem>
       ) : null}
       <ValidatedFormItem
         name="domains"
         label={t("platform.domain")}
-        tooltip={formFieldTooltip(t("platform.domainHint"))}
+        extra={t("platform.domainHint")}
         rules={[
           {
             validator: async (_, values: string[] | undefined) => {
@@ -872,36 +858,14 @@ function TenantFields({
         ]}
         showErrors
       >
-        <Select
-          mode="tags"
-          placeholder={t("platform.domainPlaceholder")}
-          tokenSeparators={[",", " ", "\n"]}
-        />
+        <Select mode="tags" tokenSeparators={[",", " ", "\n"]} />
       </ValidatedFormItem>
-      <Form.Item
-        name="status"
-        label={t("common.status")}
-        extra={enableCancelsPurge ? t("platform.enableCancelsPurgeHint") : undefined}
-        valuePropName="checked"
-        getValueFromEvent={(checked: boolean) => (checked ? 1 : 0)}
-        getValueProps={(value: number) => ({ checked: value === 1 })}
-      >
-        <Switch
-          checkedChildren={t("common.enabled")}
-          unCheckedChildren={t("common.disabled")}
-        />
-      </Form.Item>
       <Form.Item
         name="remark"
         label={t("platform.remark")}
         rules={[{ max: 500, message: t("platform.remarkTooLong") }]}
       >
-        <Input.TextArea
-          maxLength={500}
-          placeholder={t("platform.remarkPlaceholder")}
-          rows={3}
-          showCount
-        />
+        <Input.TextArea maxLength={500} rows={3} showCount />
       </Form.Item>
     </Form>
   );

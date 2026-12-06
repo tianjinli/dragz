@@ -101,7 +101,7 @@ function jobSaveData(values: JobFormValues) {
     payload: JSON.parse(values.payload) as Record<string, unknown>,
     timeoutSeconds: Number(values.timeoutSeconds),
     maxRetries: Number(values.maxRetries),
-    status: Number(values.status),
+    status: Number(values.status ?? 1),
   };
 }
 
@@ -253,7 +253,6 @@ function CronBuilderModal({ open, value, onClose, onConfirm }: {
             max={rule.max}
             min={rule.min}
             onChange={(next) => updatePart({ ...part, start: Number(next ?? rule.min) })}
-            placeholder={t("system.tools.cronStartPlaceholder")}
             precision={0}
             value={part.start}
           />
@@ -262,7 +261,6 @@ function CronBuilderModal({ open, value, onClose, onConfirm }: {
             max={rule.max}
             min={rule.min}
             onChange={(next) => updatePart({ ...part, end: Number(next ?? rule.max) })}
-            placeholder={t("system.tools.cronEndPlaceholder")}
             precision={0}
             value={part.end}
           />
@@ -276,7 +274,6 @@ function CronBuilderModal({ open, value, onClose, onConfirm }: {
             max={rule.max}
             min={1}
             onChange={(next) => updatePart({ ...part, step: Math.max(1, Number(next ?? 1)) })}
-            placeholder={t("system.tools.cronStepPlaceholder")}
             precision={0}
             value={part.step}
           />
@@ -290,7 +287,6 @@ function CronBuilderModal({ open, value, onClose, onConfirm }: {
         mode="multiple"
         onChange={(values) => updatePart({ ...part, values: values as number[] })}
         options={CRON_OPTIONS[rule.key]}
-        placeholder={t("system.tools.cronValuePlaceholder")}
         style={{ width: "100%" }}
         value={part.values}
       />
@@ -419,7 +415,6 @@ function CronInput({ id, value, onChange }: {
       <Input
         id={id}
         value={value}
-        placeholder={t("system.tools.cronPlaceholder")}
         suffix={
           <Popover
             content={
@@ -756,9 +751,7 @@ export function JobPage() {
           key={formOpen ? editingJob ? `edit-${editingJob.id}` : "create" : "closed"}
           form={form}
           initialValues={formValues}
-          labelCol={{ span: 6 }}
-          labelWrap={false}
-          layout="horizontal"
+          layout="vertical"
           onFinish={(values) => void save(values)}
           preserve={false}
           scrollToFirstError={SCROLL_TO_FIRST_ERROR}
@@ -775,7 +768,7 @@ export function JobPage() {
               { max: 128, message: t("system.tools.nameTooLong") },
             ]}
           >
-            <Input maxLength={128} placeholder={t("system.tools.namePlaceholder")} />
+            <Input maxLength={128} />
           </Form.Item>
           <Form.Item
             name="handler"
@@ -787,7 +780,6 @@ export function JobPage() {
           >
             <Select
               options={handlers.map((handler) => ({ label: handler, value: handler }))}
-              placeholder={t("system.tools.handlerPlaceholder")}
               showSearch
               optionFilterProp="label"
             />
@@ -795,6 +787,7 @@ export function JobPage() {
           <Form.Item
             name="cronExpression"
             label={t("system.tools.cron")}
+            extra={t("system.tools.cronPlaceholder")}
             rules={[
               {
                 required: true,
@@ -816,6 +809,7 @@ export function JobPage() {
           <Form.Item
             name="payload"
             label={t("system.tools.payload")}
+            extra={t("system.tools.payloadPlaceholder")}
             rules={[
               {
                 required: true,
@@ -837,10 +831,7 @@ export function JobPage() {
               },
             ]}
           >
-            <Input.TextArea
-              autoSize={{ minRows: 4, maxRows: 10 }}
-              placeholder={t("system.tools.payloadPlaceholder")}
-            />
+            <Input.TextArea autoSize={{ minRows: 4, maxRows: 10 }} />
           </Form.Item>
           <Form.Item
             name="timeoutSeconds"
@@ -865,7 +856,6 @@ export function JobPage() {
               suffix={t("system.tools.timeoutUnit")}
               min={1}
               max={3600}
-              placeholder={t("system.tools.timeoutPlaceholder")}
               precision={0}
               style={{ width: "100%" }}
             />
@@ -892,22 +882,8 @@ export function JobPage() {
             <InputNumber
               min={0}
               max={10}
-              placeholder={t("system.tools.retriesPlaceholder")}
               precision={0}
               style={{ width: "100%" }}
-            />
-          </Form.Item>
-          <Form.Item
-            name="status"
-            label={t("common.status")}
-            valuePropName="checked"
-            getValueFromEvent={(checked: boolean) => (checked ? 1 : 0)}
-            getValueProps={(value: number) => ({ checked: Number(value) === 1 })}
-            rules={[{ required: true }]}
-          >
-            <Switch
-              checkedChildren={t("common.enabled")}
-              unCheckedChildren={t("common.disabled")}
             />
           </Form.Item>
         </Form>

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -103,8 +103,8 @@ describe('StorageConfigPage', () => {
     const row = await screen.findByTestId('row-1');
     expect(row).toHaveTextContent('本地存储');
     expect(row).toHaveTextContent('100 MB');
-    expect(row).toHaveTextContent('默认');
     expect(row).toHaveTextContent('./data/uploads');
+    expect(within(row).getAllByRole('switch')).toHaveLength(2);
 
     fireEvent.click(screen.getByRole('button', { name: '测试连接' }));
     await waitFor(() => expect(apiMocks.testStorageConfigApi).toHaveBeenCalledWith(1));
@@ -121,11 +121,8 @@ describe('StorageConfigPage', () => {
     );
 
     fireEvent.click(await screen.findByRole('button', { name: '新增' }));
-    await screen.findByRole('dialog');
-    const statusLabel = screen.getByText('状态').closest('label');
-    expect(statusLabel).not.toBeNull();
-    expect(statusLabel).toHaveTextContent('状态');
-    expect(statusLabel).not.toHaveTextContent('启用');
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByText('状态', { selector: 'label' })).toBeNull();
     const nameInput = document.getElementById('name') as HTMLInputElement;
     const pathInput = document.getElementById('basePath') as HTMLInputElement;
     fireEvent.change(nameInput, { target: { value: '备份盘' } });
@@ -148,5 +145,35 @@ describe('StorageConfigPage', () => {
         }),
       ),
     );
+  });
+
+  it('shows path-style help as always-visible text under the S3 field', async () => {
+    apiMocks.listResourceApi.mockResolvedValue([]);
+
+    render(
+      <StrictMode>
+        <StorageConfigPage />
+      </StrictMode>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+    const dialog = await screen.findByRole('dialog');
+    const storageItem = within(dialog).getByText('存储类型').closest('.ant-form-item') as HTMLElement;
+    fireEvent.mouseDown(storageItem.querySelector('.ant-select') as HTMLElement);
+    const s3Option = await waitFor(() => {
+      const match = Array.from(
+        document.querySelectorAll<HTMLElement>('.ant-select-item-option-content'),
+      ).find((node) => node.textContent === 'S3 / MinIO');
+      expect(match).toBeDefined();
+      return match as HTMLElement;
+    });
+    fireEvent.click(s3Option);
+
+    const pathStyleItem = within(dialog)
+      .getByText('路径风格访问', { selector: 'label' })
+      .closest('.ant-form-item') as HTMLElement;
+    await waitFor(() => expect(pathStyleItem).toBeVisible());
+    expect(within(pathStyleItem).queryByRole('button', { name: '字段说明' })).toBeNull();
+    expect(pathStyleItem.querySelector('.ant-form-item-extra')?.textContent).toMatch(/MinIO/);
   });
 });

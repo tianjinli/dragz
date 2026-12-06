@@ -252,7 +252,12 @@ describe('MenuPage', () => {
 
     // Open/select interaction is covered by IconPicker.overlay.test.tsx — under
     // MenuPage+FormDrawer, jsdom remounts drop ephemeral open state and flake.
-    expect(document.getElementById('icon')?.closest('.icon-picker')?.textContent).toContain('请选择');
+    const iconPicker = document.getElementById('icon')?.closest('.icon-picker');
+    expect(iconPicker?.querySelector('.icon-picker-placeholder')).toBeNull();
+    expect(iconPicker?.querySelector('.icon-picker-grid-button')).toBeNull();
+    expect(iconPicker?.querySelector('.icon-picker-icon')).toBeNull();
+    expect(iconPicker?.querySelector('svg')).toBeNull();
+    expect(iconPicker?.textContent?.trim()).toBe('');
     expect(screen.getByRole('button', { name: '选择图标' })).toBeEnabled();
   });
 
@@ -349,8 +354,7 @@ describe('MenuPage permission buttons', () => {
     expect(screen.getByLabelText('接口路径')).toBeEnabled();
     expect(screen.getByLabelText('权限码')).toBeEnabled();
     expect(screen.getByLabelText('权限码')).toHaveValue('system:user:export');
-    // An administrator owns this row, so the drawer's status switch works too.
-    expect(within(screen.getByRole('dialog')).getByLabelText('状态')).toBeEnabled();
+    expect(within(screen.getByRole('dialog')).queryByLabelText('状态')).not.toBeInTheDocument();
   });
 
   it('labels a button row with its source in the type column', async () => {
@@ -401,8 +405,7 @@ describe('MenuPage status and component field', () => {
     const row = rowOf(await screen.findByText('组织权限'));
     fireEvent.click(within(row!).getByRole('button', { name: '修改' }));
 
-    // 路由路径 carries a hint, so its label text matches twice; 菜单名称 is a
-    // unique positive signal that the drawer is populated.
+    // 菜单名称 is a unique signal that the edit drawer is populated.
     await waitFor(() => expect(screen.getByLabelText('菜单名称')).toHaveValue('组织权限'));
     expect(screen.queryByLabelText('组件路径')).toBeNull();
   }, 120000);
@@ -450,7 +453,7 @@ describe('MenuPage status and component field', () => {
     expect(payload).not.toHaveProperty('component');
   }, 120000);
 
-  it('lets the drawer status switch toggle a route-synced button', async () => {
+  it('keeps status out of the menu drawer for a route-synced button', async () => {
     mockMenus();
     const { container } = render(<StrictMode><MenuPage /></StrictMode>);
     await expand(container, '组织权限');
@@ -460,15 +463,24 @@ describe('MenuPage status and component field', () => {
     fireEvent.click(within(row!).getByRole('button', { name: '修改' }));
 
     await waitFor(() => expect(screen.getByLabelText('接口路径')).toHaveValue('/api/system/users'));
-    expect(within(screen.getByRole('dialog')).getByLabelText('状态')).toBeEnabled();
+    expect(within(screen.getByRole('dialog')).queryByLabelText('状态')).not.toBeInTheDocument();
   }, 120000);
 
-  it('defaults a new menu to sidebar-visible', async () => {
+  it('defaults a new menu to sidebar-visible on create', async () => {
+    const { createResourceApi } = await import('@/api/system');
+    const createMock = createResourceApi as ReturnType<typeof vi.fn>;
+    createMock.mockClear();
     mockMenus();
     render(<StrictMode><MenuPage /></StrictMode>);
     fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+    const dialog = await screen.findByRole('dialog');
     await waitFor(() => expect(screen.getByText('新增菜单')).toBeInTheDocument());
-    expect(within(screen.getByRole('dialog')).getByLabelText('侧边栏可见')).toBeChecked();
+    await waitFor(() => expect(document.querySelector('.ant-segmented-item-selected')?.textContent).toBe('目录'));
+    expect(within(dialog).queryByLabelText('侧边栏可见')).not.toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText('菜单名称', { selector: 'input' }), { target: { value: '新目录' } });
+    fireEvent.change(within(dialog).getByLabelText('权限码', { selector: 'input' }), { target: { value: 'system:new-dir' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(createMock).toHaveBeenCalledWith('/system/menus', expect.objectContaining({ visible: true })));
   }, 120000);
 
   it('saves a page without any scope field', async () => {
@@ -572,7 +584,7 @@ describe('MenuPage search and path links', () => {
     expect(screen.queryByRole('link', { name: '/organization' })).toBeNull();
   });
 
-  it('explains the route path link rule behind a click-to-open hint', async () => {
+  it('shows the route path link rule as always-visible help under the field', async () => {
     mockMenus();
     render(<StrictMode><MenuPage /></StrictMode>);
     fireEvent.click(await screen.findByRole('button', { name: '新增' }));
@@ -580,13 +592,8 @@ describe('MenuPage search and path links', () => {
     await waitFor(() => expect(document.getElementById('routePath')).toBeInTheDocument());
 
     const routePathItem = document.getElementById('routePath')!.closest('.ant-form-item') as HTMLElement;
+    expect(within(routePathItem).queryByRole('button', { name: '字段说明' })).toBeNull();
     expect(document.querySelector(`.${FORM_FIELD_HINT_TOOLTIP_CLASS}`)).toBeNull();
-    fireEvent.click(within(routePathItem).getByRole('button', { name: '字段说明' }));
-
-    await waitFor(() => {
-      const tip = document.querySelector(`.${FORM_FIELD_HINT_TOOLTIP_CLASS}`);
-      expect(tip).not.toBeNull();
-      expect(tip?.textContent).toContain('https://');
-    });
+    expect(routePathItem.querySelector('.ant-form-item-extra')?.textContent).toContain('https://');
   });
 });

@@ -129,7 +129,7 @@ export function RegisterPage() {
               <Input maxLength={128} size="large" />
             </ValidatedFormItem>
             <ValidatedFormItem
-              defaultPlaceholder={t('signup.tenantCodePlaceholder')}
+              extra={t('signup.tenantCodePlaceholder')}
               label={t('signup.tenantCode')}
               name="tenantCode"
               tooltip={formFieldTooltip(t('signup.tenantCodeHint'))}
@@ -143,7 +143,7 @@ export function RegisterPage() {
                 },
               ]}
             >
-              <Input maxLength={64} placeholder={t('signup.tenantCodePlaceholder')} size="large" />
+              <Input maxLength={64} size="large" />
             </ValidatedFormItem>
             <ValidatedFormItem
               getValueFromEvent={asciiCredentialFromInput}

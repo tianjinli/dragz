@@ -3,10 +3,15 @@ import dayjs from 'dayjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveSearchDateRangeValue } from './searchDateRange';
 
-const apiMocks = vi.hoisted(() => ({ listResourceApi: vi.fn(), updateResourceApi: vi.fn(), updateResourceStatusApi: vi.fn() }));
+const apiMocks = vi.hoisted(() => ({
+  createResourceApi: vi.fn(),
+  listResourceApi: vi.fn(),
+  updateResourceApi: vi.fn(),
+  updateResourceStatusApi: vi.fn(),
+}));
 
 vi.mock('@/api/system', () => ({
-  createResourceApi: vi.fn(),
+  createResourceApi: apiMocks.createResourceApi,
   deleteResourceApi: vi.fn(),
   listResourceApi: apiMocks.listResourceApi,
   updateResourceApi: apiMocks.updateResourceApi,
@@ -23,7 +28,7 @@ vi.mock('./FormDrawer', () => ({
   FormDrawer: ({ afterClose, children, destroyOnHidden, onOk, open }: { afterClose?: () => void; children: React.ReactNode; destroyOnHidden?: boolean; onOk: () => void | Promise<void>; open: boolean }) => (
     <div aria-hidden={!open} data-destroy-on-hidden={String(destroyOnHidden)} role="dialog">
       {children}
-      <button type="button" onClick={() => void onOk()}>保存</button>
+      <button aria-label="保存" type="button" onClick={() => void onOk()} />
       {!open ? <button type="button" onClick={afterClose}>结束关闭动画</button> : null}
     </div>
   ),
@@ -42,7 +47,10 @@ vi.stubGlobal('ResizeObserver', ResizeObserverStub);
 import { ResourceCrudPage } from './ResourceCrudPage';
 
 describe('ResourceCrudPage edit drawer', () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
 
   it('wraps plain text cells with width-bound Tooltip for ellipsis tips', async () => {
     apiMocks.listResourceApi.mockResolvedValue([
@@ -152,20 +160,20 @@ describe('ResourceCrudPage edit drawer', () => {
     await waitFor(() => expect(screen.getByLabelText('名称')).toHaveValue(''));
   });
 
-  it('does not reset switches while closing after save', async () => {
-    apiMocks.listResourceApi.mockResolvedValue([{ id: 3, code: 'dev', name: '研发部', status: 0 }]);
-    apiMocks.updateResourceApi.mockResolvedValue(undefined);
+  it('omits list-only status switches from the drawer but sends defaults on create', async () => {
+    apiMocks.createResourceApi.mockReset();
+    apiMocks.listResourceApi.mockResolvedValue([]);
+    apiMocks.createResourceApi.mockResolvedValue({ id: 4 });
 
-    render(<ResourceCrudPage columns={[{ dataIndex: 'name', title: '名称' }]} createCode="create" deleteCode="delete" endpoint="/system/departments" fields={[{ key: 'name', label: '名称', required: true }, { key: 'status', label: '启用', numeric: true, type: 'switch' }]} title="部门" updateCode="update"/>);
+    render(<ResourceCrudPage columns={[{ dataIndex: 'name', title: '名称' }, { dataIndex: 'status', title: '状态', width: 80 }]} createCode="create" deleteCode="delete" endpoint="/system/departments" fields={[{ key: 'name', label: '名称', required: true }, { key: 'status', label: '启用', numeric: true, type: 'switch' }]} title="部门" updateCode="update"/>);
 
-    fireEvent.click(await screen.findByRole('button', { name: '修改' }));
-    fireEvent.click(screen.getByRole('switch'));
-    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
-
+    fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).queryByRole('switch', { hidden: true })).not.toBeInTheDocument();
+    fireEvent.change(within(drawer).getByLabelText('名称'), { target: { value: '新部门' } });
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
-    await waitFor(() => expect(apiMocks.updateResourceApi).toHaveBeenCalledWith('/system/departments', 3, expect.objectContaining({ status: 1 })));
-    expect(screen.getByRole('switch', { hidden: true })).toHaveAttribute('aria-checked', 'true');
+    await waitFor(() => expect(apiMocks.createResourceApi).toHaveBeenCalledWith('/system/departments', expect.objectContaining({ name: '新部门', status: 1 })));
   });
 });
 
@@ -234,7 +242,7 @@ describe('ResourceCrudPage dependent fields', () => {
 describe('ResourceCrudPage field placeholders', () => {
   afterEach(cleanup);
 
-  it('auto-derives 请输入 / 请选择 placeholders from field labels', async () => {
+  it('does not invent resting placeholders from field labels', async () => {
     apiMocks.listResourceApi.mockResolvedValue([]);
 
     render(
@@ -260,9 +268,10 @@ describe('ResourceCrudPage field placeholders', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '新增' }));
 
-    expect(await screen.findByPlaceholderText('请输入名称')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('请输入备注')).toBeInTheDocument();
-    expect(screen.getByText('请选择上级')).toBeInTheDocument();
+    await screen.findByLabelText('名称', { selector: 'input' });
+    expect(screen.queryByPlaceholderText('请输入名称')).toBeNull();
+    expect(screen.queryByPlaceholderText('请输入备注')).toBeNull();
+    expect(screen.queryByText('请选择上级')).toBeNull();
   });
 });
 
@@ -453,9 +462,7 @@ describe('ResourceCrudPage rich text fields', () => {
     fireEvent.input(editor);
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
-    await waitFor(() => {
-      expect(document.querySelector('.ant-form-item-explain-error')).toBeNull();
-    });
+    expect(await screen.findByText('请输入正文')).toBeInTheDocument();
     expect(apiMocks.updateResourceApi).not.toHaveBeenCalled();
   });
 });
@@ -540,7 +547,6 @@ describe('ResourceCrudPage dynamic field type', () => {
             label: '投放对象',
             type: 'tree-select',
             mode: 'multiple',
-            placeholder: '请选择投放对象',
             maxTagCount: 1,
             maxTagPlaceholder: (omitted) => `+${omitted.length}`,
             treeCheckStrictly: true,
@@ -563,7 +569,7 @@ describe('ResourceCrudPage dynamic field type', () => {
       expect(node).not.toBeNull();
       return node as HTMLElement;
     });
-    expect(screen.getByText('请选择投放对象')).toBeInTheDocument();
+    expect(screen.queryByText('请选择投放对象')).toBeNull();
     fireEvent.mouseDown(select);
     const checkboxes = () =>
       Array.from(

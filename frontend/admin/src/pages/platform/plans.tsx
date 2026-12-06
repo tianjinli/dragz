@@ -220,7 +220,10 @@ function PlanCatalog() {
     setSaving(true);
     try {
       await createPlan(
-        toPlanWrite({ ...values, menus: withRequiredMenus(values.menus) }, values.code.trim()),
+        toPlanWrite(
+          { ...EMPTY_PLAN_VALUES, ...values, menus: withRequiredMenus(values.menus) },
+          values.code.trim(),
+        ),
       );
       void message.success(t("platform.planCreated"));
       setCreateOpen(false);
@@ -261,7 +264,7 @@ function PlanCatalog() {
       await updatePlan(
         editing.id,
         toPlanWrite(
-          { ...values, menus: nextMenus },
+          { ...planFormValues(editing), ...values, menus: nextMenus },
           editing.code,
           advancedQuotas(editing.entitlements),
         ),
@@ -415,11 +418,8 @@ function PlanCatalog() {
         <Form
           key={createOpen ? "create-open" : "create-closed"}
           form={createForm}
-          labelAlign="left"
-          labelCol={{ flex: "0 0 96px" }}
-          layout="horizontal"
+          layout="vertical"
           preserve={false}
-          wrapperCol={{ flex: "1 1 auto" }}
           initialValues={EMPTY_PLAN_VALUES}
         >
           <PlanFields
@@ -447,11 +447,8 @@ function PlanCatalog() {
         <Form
           key={editing ? `edit-${editing.id}` : "edit-closed"}
           form={editForm}
-          labelAlign="left"
-          labelCol={{ flex: "0 0 96px" }}
-          layout="horizontal"
+          layout="vertical"
           preserve={false}
-          wrapperCol={{ flex: "1 1 auto" }}
           initialValues={
             editing
               ? planFormValues(editing)
@@ -556,7 +553,6 @@ function PlanFields({
       >
         <Input
           maxLength={128}
-          placeholder={t("common.inputPlaceholder", { label: t("platform.planName") })}
         />
       </Form.Item>
       {includeCode ? (
@@ -569,16 +565,13 @@ function PlanFields({
             { pattern: CODE_PATTERN, message: t("platform.codeInvalid") },
           ]}
         >
-          <Input
-            maxLength={64}
-            placeholder={t("common.inputPlaceholder", { label: t("platform.planCode") })}
-          />
+          <Input maxLength={64} />
         </Form.Item>
       ) : null}
       <Form.Item
         name="seats"
         label={t("platform.seats")}
-        tooltip={t("platform.seatsHint")}
+        extra={t("platform.seatsHint")}
         rules={[
           { required: true, message: t("platform.seatsHint") },
           { type: "number", min: 0, max: 1000000, message: t("platform.seatsHint") },
@@ -595,7 +588,7 @@ function PlanFields({
       <Form.Item
         name="storageGb"
         label={t("platform.storage")}
-        tooltip={t("platform.storageHint")}
+        extra={t("platform.storageHint")}
         rules={[
           { required: true, message: t("platform.storageHint") },
           { type: "number", min: 0, max: 1000000, message: t("platform.storageHint") },
@@ -620,21 +613,9 @@ function PlanFields({
         <NumberStepper label={t("platform.sort")} />
       </Form.Item>
       <Form.Item
-        name="status"
-        label={t("common.status")}
-        valuePropName="checked"
-        getValueFromEvent={(checked: boolean) => (checked ? 1 : 0)}
-        getValueProps={(value: number) => ({ checked: value === 1 })}
-      >
-        <Switch
-          checkedChildren={t("common.enabled")}
-          unCheckedChildren={t("common.disabled")}
-        />
-      </Form.Item>
-      <Form.Item
         name="menus"
         label={t("platform.planMenus")}
-        tooltip={t("platform.planMenusHint")}
+        extra={t("platform.planMenusHint")}
         style={{ marginBottom: 24 }}
         rules={[
           {
@@ -655,12 +636,7 @@ function PlanFields({
         label={t("platform.remark")}
         rules={[{ max: 500, message: t("platform.remarkTooLong") }]}
       >
-        <Input.TextArea
-          maxLength={500}
-          placeholder={t("common.inputPlaceholder", { label: t("platform.remark") })}
-          rows={3}
-          showCount
-        />
+        <Input.TextArea maxLength={500} rows={3} showCount />
       </Form.Item>
     </>
   );

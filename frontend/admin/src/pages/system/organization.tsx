@@ -30,6 +30,7 @@ const sort = (): FieldConfig => ({
 const visible = (): FieldConfig => ({
   key: "visible",
   label: i18n.t("common.visible"),
+  listOnly: true,
   type: "switch",
 });
 /** Created-at columns use the configured `system.dateTimeFormat`. */
@@ -206,7 +207,7 @@ export const DepartmentPage = resource(() => ({
       type: "select",
       allowClear: true,
       optionDependencies: ["parentId"],
-      placeholder: i18n.t("system.org.leaderSearchPlaceholder"),
+      extra: i18n.t("system.org.leaderSearchPlaceholder"),
       remoteSearch: true,
       optionLoader: async ({ editing, keyword, values }) => {
         const departmentIds = await resolveLeaderDepartmentIds(
@@ -427,7 +428,7 @@ export const MenuPage = resource(() => ({
   code: "system:menu",
   // Overriding defaultValues replaces the shared { sort: 0, status: 1 }, so
   // keep sort here: a new menu lands at the same 0 as every other resource.
-  defaultValues: { sort: 0, visible: true },
+  defaultValues: { sort: 0, status: 1, visible: true },
   columns: [
     {
       title: i18n.t("system.org.menuName"),
@@ -479,8 +480,6 @@ export const MenuPage = resource(() => ({
       title: i18n.t("common.visible"),
       dataIndex: "visible",
       width: 120,
-      render: (value) =>
-        value ? i18n.t("common.enabled") : i18n.t("common.hidden"),
     },
   ],
   fields: [
@@ -518,7 +517,7 @@ export const MenuPage = resource(() => ({
     {
       key: "routePath",
       label: i18n.t("system.org.routePath"),
-      hint: i18n.t("system.org.routePathHint"),
+      extra: i18n.t("system.org.routePathHint"),
       dependencies: ["type"],
       visibleWhen: routeOnly,
     },

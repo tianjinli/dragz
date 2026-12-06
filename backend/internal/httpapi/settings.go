@@ -160,7 +160,7 @@ func configValueErrorKey(metadata store.ConfigItem, key, value string) string {
 	minValue, maxValue, bounded := 0, 0, false
 	switch key {
 	case "system.scheduledPurgeDays":
-		minValue, maxValue, bounded = 1, 3650, true
+		minValue, maxValue, bounded = 1, 730, true
 	case "security.inviteTtlHours":
 		minValue, maxValue, bounded = 1, 720, true
 	case "notice.revokeWindowMinutes":

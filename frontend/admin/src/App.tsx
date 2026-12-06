@@ -42,7 +42,11 @@ function ThemeRoot() {
   return (
     <ConfigProvider
       componentSize={prefs.app.compact ? 'small' : 'middle'}
-      form={{ labelWrap: true, scrollToFirstError: SCROLL_TO_FIRST_ERROR }}
+      form={{
+        layout: 'vertical',
+        labelWrap: true,
+        scrollToFirstError: SCROLL_TO_FIRST_ERROR,
+      }}
       locale={antdLocale(locale)}
       theme={{
         algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,

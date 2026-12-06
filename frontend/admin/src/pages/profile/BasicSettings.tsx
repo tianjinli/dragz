@@ -127,12 +127,9 @@ export function BasicSettings({
           className="settings-form"
           form={form}
           initialValues={initialValues}
-          labelAlign="left"
-          labelCol={{ flex: '0 0 96px' }}
-          layout="horizontal"
+          layout="vertical"
           onFinish={(values) => void submit(values)}
           onValuesChange={() => onDirty(true)}
-          wrapperCol={{ flex: '1 1 auto' }}
         >
           <Form.Item
             label={t('pages.profile.nickname')}
@@ -142,7 +139,7 @@ export function BasicSettings({
             <Input autoComplete="nickname" maxLength={128} />
           </Form.Item>
           <Form.Item label={t('pages.profile.birthday')} name="birthday">
-            <DatePicker allowClear format="YYYY-MM-DD" style={{ width: '100%' }} />
+            <DatePicker allowClear format="YYYY-MM-DD" placeholder="" style={{ width: '100%' }} />
           </Form.Item>
           <Form.Item label={t('pages.profile.gender')} name="gender">
             {genderControl(displayType, genderOptions)}
@@ -151,7 +148,6 @@ export function BasicSettings({
             <Input.TextArea
               autoSize={{ maxRows: 5, minRows: 3 }}
               maxLength={500}
-              placeholder={t('pages.profile.bioPlaceholder')}
               showCount
             />
           </Form.Item>

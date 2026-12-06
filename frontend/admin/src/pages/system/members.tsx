@@ -28,13 +28,14 @@ import {
 import { listDepartmentsApi, listPositionsApi, listRolesApi, storageFileContentUrl, type ResourceRecord } from '@/api/system';
 import { FormDrawer } from '@/components/FormDrawer';
 import { FilePreviewOverlay } from '@/components/FilePreviewOverlay';
-import { formFieldTooltip, ValidatedFormItem } from '@/components/FormItemLabel';
+import { ValidatedFormItem } from '@/components/FormItemLabel';
 import { UserAvatarCell } from '@/components/UserAvatar';
 import { InviteIssuedModal } from '@/components/InviteIssuedModal';
 import { ListPagePanel } from '@/components/ListPagePanel';
 import { Page } from '@/components/Page';
 import { buildSelectTree, type SelectOption } from '@/components/ResourceCrudPage';
 import { TableActionGroup, actionColumnWidth } from '@/components/TableActionGroup';
+import { SwitchSettingRow } from '@/components/SwitchSettingRow';
 import { TablePanel } from '@/components/TablePanel';
 import { useAccessStore } from '@/stores/access';
 import { DEFAULT_INVITE_TTL_HOURS, useSystemConfigStore } from '@/stores/system-config';
@@ -266,7 +267,6 @@ export function MemberPage() {
         departmentId: values.departmentId,
         positionIds: values.positionIds ?? [],
         isTenantAdmin: values.isTenantAdmin,
-        status: values.enabled ? 1 : 0,
       });
       void message.success(t('system.members.updated'));
       setEditing(undefined);
@@ -553,11 +553,8 @@ export function MemberPage() {
             key={editing.userId}
             form={editForm}
             initialValues={editInitialValues(editing)}
-            labelAlign="left"
-            labelCol={{ flex: '0 0 112px' }}
-            layout="horizontal"
+            layout="vertical"
             preserve={false}
-            wrapperCol={{ flex: '1 1 auto' }}
           >
             {/* A member without an email (mobile-only account) has nothing to
                 show here, so the row is dropped instead of rendering an empty
@@ -568,21 +565,21 @@ export function MemberPage() {
               </Form.Item>
             ) : null}
             <Form.Item
-              label={t('system.members.tenantAdmin')}
+              className="form-switch-setting-item"
               name="isTenantAdmin"
-              tooltip={formFieldTooltip(t('system.members.tenantAdminHint'))}
               valuePropName="checked"
+              getValueFromEvent={(enabled: boolean) => {
+                editForm.setFieldsValue({
+                  roleIds: pinAdminRole(editForm.getFieldValue('roleIds'), enabled),
+                });
+                return enabled;
+              }}
             >
-              <Switch
-                checkedChildren={t('common.enabled')}
+              <SwitchSettingRow
+                descriptionOff={t('system.members.tenantAdminEnabledSummary')}
+                descriptionOn={t('system.members.tenantAdminEnabledSummary')}
                 disabled={editing.userId === currentUserId}
-                unCheckedChildren={t('common.disabled')}
-                onChange={(enabled) => {
-                  editForm.setFieldsValue({
-                    isTenantAdmin: enabled,
-                    roleIds: pinAdminRole(editForm.getFieldValue('roleIds'), enabled),
-                  });
-                }}
+                title={t('system.members.tenantAdmin')}
               />
             </Form.Item>
             <Form.Item noStyle shouldUpdate={(prev, next) => prev.isTenantAdmin !== next.isTenantAdmin}>
@@ -601,7 +598,6 @@ export function MemberPage() {
                         // Keep the built-in admin role pinned while the switch is on.
                         disabled: adminOn && typeof adminRoleId === 'number' && opt.value === adminRoleId,
                       }))}
-                      placeholder={t('common.selectPlaceholder', { label: t('system.members.roles') })}
                       maxTagCount="responsive"
                       onChange={(next: number[]) => {
                         editForm.setFieldsValue({ roleIds: pinAdminRole(next, adminOn) });
@@ -616,7 +612,6 @@ export function MemberPage() {
                 allowClear
                 className="full-width"
                 classNames={{ popup: { root: 'department-tree-select-dropdown' } }}
-                placeholder={t('common.selectPlaceholder', { label: t('system.members.department') })}
                 showSearch
                 treeData={deptTreeData}
                 treeDefaultExpandAll
@@ -629,17 +624,9 @@ export function MemberPage() {
                 allowClear
                 mode="multiple"
                 options={positionOptions}
-                placeholder={t('common.selectPlaceholder', { label: t('system.members.post') })}
                 maxTagCount="responsive"
               />
             </ValidatedFormItem>
-            <Form.Item label={t('common.status')} name="enabled" valuePropName="checked">
-              <Switch
-                checkedChildren={t('common.enabled')}
-                disabled={editing.userId === currentUserId}
-                unCheckedChildren={t('common.disabled')}
-              />
-            </Form.Item>
           </Form>
         ) : null}
       </FormDrawer>
@@ -657,27 +644,23 @@ export function MemberPage() {
           key={inviteOpen ? 'invite-open' : 'invite-closed'}
           form={inviteForm}
           initialValues={inviteInitialValues}
-          labelAlign="left"
-          labelCol={{ flex: '0 0 112px' }}
-          layout="horizontal"
+          layout="vertical"
           preserve={false}
-          wrapperCol={{ flex: '1 1 auto' }}
         >
           <ValidatedFormItem
+            extra={t('system.members.emailHint')}
             label={t('system.members.email')}
             name="email"
-            tooltip={formFieldTooltip(t('system.members.emailHint'))}
             rules={[
               { required: true, message: t('system.members.emailRequired') },
               { type: 'email', message: t('validation.email') },
             ]}
           >
-            <Input maxLength={255} placeholder={t('system.members.emailPlaceholder')} />
+            <Input maxLength={255} />
           </ValidatedFormItem>
           <ValidatedFormItem
             label={t('system.members.ttlHours')}
             name="ttlHours"
-            tooltip={formFieldTooltip(t('system.members.ttlHint'))}
           >
             <InputNumber
               suffix={t('system.members.ttlUnit')}
@@ -687,20 +670,20 @@ export function MemberPage() {
             />
           </ValidatedFormItem>
           <Form.Item
-            label={t('system.members.tenantAdmin')}
+            className="form-switch-setting-item"
             name="isTenantAdmin"
-            tooltip={formFieldTooltip(t('system.members.tenantAdminHint'))}
             valuePropName="checked"
+            getValueFromEvent={(enabled: boolean) => {
+              inviteForm.setFieldsValue({
+                roleIds: pinAdminRole(inviteForm.getFieldValue('roleIds'), enabled),
+              });
+              return enabled;
+            }}
           >
-            <Switch
-              checkedChildren={t('common.enabled')}
-              unCheckedChildren={t('common.disabled')}
-              onChange={(enabled) => {
-                inviteForm.setFieldsValue({
-                  isTenantAdmin: enabled,
-                  roleIds: pinAdminRole(inviteForm.getFieldValue('roleIds'), enabled),
-                });
-              }}
+            <SwitchSettingRow
+              descriptionOff={t('system.members.tenantAdminEnabledSummary')}
+              descriptionOn={t('system.members.tenantAdminEnabledSummary')}
+              title={t('system.members.tenantAdmin')}
             />
           </Form.Item>
           <Form.Item noStyle shouldUpdate={(prev, next) => prev.isTenantAdmin !== next.isTenantAdmin}>
@@ -719,7 +702,6 @@ export function MemberPage() {
                       disabled:
                         adminOn && typeof adminRoleId === 'number' && opt.value === adminRoleId,
                     }))}
-                    placeholder={t('common.selectPlaceholder', { label: t('system.members.roles') })}
                     maxTagCount="responsive"
                     onChange={(next: number[]) => {
                       inviteForm.setFieldsValue({ roleIds: pinAdminRole(next, adminOn) });
@@ -734,7 +716,6 @@ export function MemberPage() {
               allowClear
               className="full-width"
               classNames={{ popup: { root: 'department-tree-select-dropdown' } }}
-              placeholder={t('common.selectPlaceholder', { label: t('system.members.department') })}
               showSearch
               treeData={deptTreeData}
               treeDefaultExpandAll
@@ -747,7 +728,6 @@ export function MemberPage() {
               allowClear
               mode="multiple"
               options={positionOptions}
-              placeholder={t('common.selectPlaceholder', { label: t('system.members.post') })}
               maxTagCount="responsive"
             />
           </ValidatedFormItem>

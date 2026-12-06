@@ -85,7 +85,7 @@ import { MemberPage } from './members';
 describe('MemberPage edit drawer', () => {
   afterEach(cleanup);
 
-  it('preselects tenant admin and status switches from the member row', async () => {
+  it('preselects the tenant admin switch from the member row', async () => {
     render(
       <StrictMode>
         <MemberPage />
@@ -94,12 +94,16 @@ describe('MemberPage edit drawer', () => {
     const edits = await screen.findAllByRole('button', { name: '编辑' });
     fireEvent.click(edits[0]);
     let dialog = await screen.findByRole('dialog');
-    let switches = dialog.querySelectorAll('.ant-switch') as NodeListOf<HTMLElement>;
-    // 租户管理员开关 + 状态开关
-    expect(switches).toHaveLength(2);
+    expect(screen.getByText('租户管理员')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        '授予本租户的全部管理权限',
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: '字段说明' })).not.toBeInTheDocument();
+    let tenantSwitch = screen.getByRole('switch', { name: '租户管理员' });
     await waitFor(() => {
-      expect(switches[0]).toHaveClass('ant-switch-checked');
-      expect(switches[1]).not.toHaveClass('ant-switch-checked');
+      expect(tenantSwitch).toHaveAttribute('aria-checked', 'true');
     });
 
     // Close and reopen a different member: switches must follow the new row.
@@ -107,21 +111,25 @@ describe('MemberPage edit drawer', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(edits[1]);
     dialog = await screen.findByRole('dialog');
-    switches = dialog.querySelectorAll('.ant-switch') as NodeListOf<HTMLElement>;
+    tenantSwitch = screen.getByRole('switch', { name: '租户管理员' });
     await waitFor(() => {
-      expect(switches[0]).not.toHaveClass('ant-switch-checked');
-      expect(switches[1]).toHaveClass('ant-switch-checked');
+      expect(tenantSwitch).toHaveAttribute('aria-checked', 'false');
     });
+    expect(
+      screen.getByText('授予本租户的全部管理权限'),
+    ).toBeInTheDocument();
 
-    // Toggling both and saving must send the visible values, not the previous row's.
-    fireEvent.click(switches[0]);
-    fireEvent.click(switches[1]);
+    fireEvent.click(tenantSwitch);
     fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
     await waitFor(() =>
       expect(updateMember).toHaveBeenCalledWith(
         8,
-        expect.objectContaining({ isTenantAdmin: true, status: 0 }),
+        expect.objectContaining({ isTenantAdmin: true }),
       ),
+    );
+    expect(updateMember).toHaveBeenCalledWith(
+      8,
+      expect.not.objectContaining({ status: expect.anything() }),
     );
   });
 });

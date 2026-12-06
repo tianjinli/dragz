@@ -194,20 +194,16 @@ export function formFieldValueEmpty(
 export type FormFieldPlaceholderKind = "input" | "select";
 
 /**
- * Label-based resting placeholder: 请输入{label} / 请选择{label}
- * (or the locale equivalent). Returns undefined when label is not a plain string.
+ * Resting placeholders that only repeat the visible field label
+ * ("请输入名称" / "请选择角色") are intentionally not generated.
+ * Pass an explicit example or keep the control empty; validation errors
+ * appear under the control via Ant Design's Form.Item explain row.
  */
 export function formFieldPlaceholder(
-  label: ReactNode | undefined,
-  kind: FormFieldPlaceholderKind = "input",
+  _label?: ReactNode,
+  _kind: FormFieldPlaceholderKind = "input",
 ): string | undefined {
-  if (typeof label !== "string" || !label.trim()) return undefined;
-  return i18n.t(
-    kind === "select"
-      ? "common.selectPlaceholder"
-      : "common.inputPlaceholder",
-    { label },
-  );
+  return undefined;
 }
 
 type ControlMeta = {
@@ -255,58 +251,29 @@ function controlMeta(child: ReactNode): ControlMeta | null {
 export interface ValidatedFormItemProps extends FormItemProps {
   defaultPlaceholder?: string;
   isEmptyValue?: (value: unknown) => boolean;
-  /** Force placeholder kind when auto-deriving from label (defaults from control). */
+  /** Kept for call-site compatibility; resting placeholders are no longer derived. */
   placeholderKind?: FormFieldPlaceholderKind;
-  /**
-   * Keep Ant Design's inline error line under the control. Defaults to false:
-   * the resting placeholder carries the message instead. Pages that must not
-   * hide why a value was rejected (a non-empty but invalid value has no
-   * placeholder to carry it) opt in.
-   */
+  /** @deprecated Errors always render under the control. */
   showErrors?: boolean;
 }
 
 function resolveRestingPlaceholder(
   defaultPlaceholder: string | undefined,
   existing: string | undefined,
-  label: ReactNode | undefined,
-  kind: FormFieldPlaceholderKind,
 ): string | undefined {
-  return (
-    defaultPlaceholder ??
-    existing ??
-    formFieldPlaceholder(label, kind)
-  );
+  return defaultPlaceholder ?? existing;
 }
 
 function ValidatedControl({
   children,
   defaultPlaceholder,
-  isEmptyValue,
-  label,
   name,
-  placeholderKind,
-  swapErrorIntoPlaceholder,
   ...fieldProps
 }: {
   children: ReactNode;
   defaultPlaceholder?: string;
-  isEmptyValue: (value: unknown) => boolean;
-  label?: ReactNode;
   name?: NamePath;
-  placeholderKind?: FormFieldPlaceholderKind;
-  swapErrorIntoPlaceholder: boolean;
 } & Record<string, unknown>) {
-  const form = Form.useFormInstance();
-  // Keep hook order stable even when name is absent (rare; still inject resting placeholder).
-  Form.useWatch(name ?? [], form);
-  const { errors: statusErrors } = Form.Item.useStatus();
-  const errors = swapErrorIntoPlaceholder ? statusErrors : [];
-  const hasError = errors.length > 0;
-  const value =
-    name !== undefined ? form.getFieldValue(name) : undefined;
-  const empty = isEmptyValue(value);
-  const errorMessage = errors[0];
   const meta = controlMeta(children);
 
   if (!isValidElement(children) || !meta?.acceptsPlaceholder) {
@@ -316,16 +283,8 @@ function ValidatedControl({
 
   const existing = (children as ReactElement<{ placeholder?: string }>).props
     .placeholder;
-  const resting = resolveRestingPlaceholder(
-    defaultPlaceholder,
-    existing,
-    label,
-    placeholderKind ?? meta.kind,
-  );
-  const placeholder =
-    swapErrorIntoPlaceholder && hasError && empty && errorMessage
-      ? errorMessage
-      : resting;
+  const resting = resolveRestingPlaceholder(defaultPlaceholder, existing);
+  const placeholder = resting;
 
   // Form.Item injects its store-writing handler into this wrapper (its direct
   // child), and we forward it through `fieldProps`. A linked control (e.g. the
@@ -356,57 +315,29 @@ function ValidatedControl({
 }
 
 /**
- * Form field with validation rules: suppresses Ant Design's bottom error text
- * and surfaces empty/required messages via the control placeholder instead.
- * When no explicit placeholder is set, derives 请输入/请选择{label} from the label.
- * `showErrors` opts out of the swap and renders the normal error line.
+ * Form field with validation rules. Resting placeholders are only those set
+ * explicitly on the control (examples, keep-unchanged hints); label-echo copy
+ * is not invented. Validation messages render in the Form.Item explain row.
  */
 export function ValidatedFormItem({
   children,
   defaultPlaceholder,
-  isEmptyValue = formFieldValueEmpty,
+  isEmptyValue: _isEmptyValue = formFieldValueEmpty,
   label,
   name,
-  placeholderKind,
+  placeholderKind: _placeholderKind,
   rules,
-  showErrors = false,
+  showErrors: _showErrors,
   ...rest
 }: ValidatedFormItemProps) {
-  const hasRules = Array.isArray(rules)
-    ? rules.length > 0
-    : rules !== undefined;
-  const swapErrorIntoPlaceholder = hasRules && name !== undefined && !showErrors;
-
   const control = (
-    <ValidatedControl
-      defaultPlaceholder={defaultPlaceholder}
-      isEmptyValue={isEmptyValue}
-      label={label}
-      name={name}
-      placeholderKind={placeholderKind}
-      swapErrorIntoPlaceholder={swapErrorIntoPlaceholder}
-    >
+    <ValidatedControl defaultPlaceholder={defaultPlaceholder} name={name}>
       {children as ReactNode}
     </ValidatedControl>
   );
 
-  if (!swapErrorIntoPlaceholder) {
-    return (
-      <Form.Item label={label} name={name} rules={rules} {...rest}>
-        {control}
-      </Form.Item>
-    );
-  }
-
   return (
-    <Form.Item
-      {...rest}
-      className={["form-item-validated", rest.className].filter(Boolean).join(" ")}
-      help=""
-      label={label}
-      name={name}
-      rules={rules}
-    >
+    <Form.Item label={label} name={name} rules={rules} validateFirst {...rest}>
       {control}
     </Form.Item>
   );

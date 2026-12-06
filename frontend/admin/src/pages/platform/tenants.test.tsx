@@ -304,9 +304,10 @@ describe("platform tenants page", () => {
     fireEvent.click(screen.getByRole("button", { name: /编辑|Edit/i }));
 
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.querySelector("form.ant-form-horizontal")).not.toBeNull();
+    expect(dialog.querySelector("form.ant-form-vertical")).not.toBeNull();
     expect(within(dialog).queryByText(/编码|Code/i)).toBeNull();
-    expect(within(dialog).getByPlaceholderText("请输入备注")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/备注|Remark/i)).toBeInTheDocument();
+    expect(within(dialog).queryByPlaceholderText("请输入备注")).toBeNull();
     expect(within(dialog).getByText("acme")).toBeInTheDocument();
     expect(within(dialog).getByText("old.example.com")).toBeInTheDocument();
     expect((within(dialog).getByRole("textbox", { name: /过期时间|Expires at/i }) as HTMLInputElement).value)
@@ -319,7 +320,7 @@ describe("platform tenants page", () => {
     fireEvent.click(screen.getByRole("button", { name: /新增|Add/i }));
 
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.querySelector("form.ant-form-horizontal")).not.toBeNull();
+    expect(dialog.querySelector("form.ant-form-vertical")).not.toBeNull();
     expect(within(dialog).getByText(/编码|Code/i)).toBeInTheDocument();
     // The preset button lives outside the picker; the picker keeps its calendar icon.
     expect(dialog.querySelector(".tenant-expiry-control .ant-picker")).not.toBeNull();
@@ -339,7 +340,7 @@ describe("platform tenants page", () => {
 
     fireEvent.change(within(dialog).getByLabelText(/^名称$|Name/i), { target: { value: "Acme 2" } });
     fireEvent.change(within(dialog).getByLabelText(/^编码$|Code/i), { target: { value: "acme2" } });
-    fireEvent.change(within(dialog).getByPlaceholderText(/admin@example.com/i), {
+    fireEvent.change(within(dialog).getByLabelText(/管理员邮箱|Admin email/i, { selector: "input" }), {
       target: { value: "admin@acme.test" },
     });
     fireEvent.click(within(dialog).getByRole("button", { name: /保存|Save/i }));
@@ -356,11 +357,15 @@ describe("platform tenants page", () => {
     fireEvent.click(screen.getByRole("button", { name: /新增|Add/i }));
 
     const dialog = await screen.findByRole("dialog");
+    const adminEmailInput = within(dialog).getByLabelText(/管理员邮箱|Admin email/i, { selector: "input" });
+    const adminEmailItem = adminEmailInput.closest(".ant-form-item") as HTMLElement;
+    expect(within(adminEmailItem).queryByRole("button", { name: /字段说明|Field help/i })).toBeNull();
+    expect(adminEmailItem.querySelector(".ant-form-item-extra")).toBeNull();
     fireEvent.change(within(dialog).getByLabelText(/^名称$|Name/i), { target: { value: "Acme 2" } });
     fireEvent.change(within(dialog).getByLabelText(/^编码$|Code/i), { target: { value: "acme2" } });
     fireEvent.click(within(dialog).getByRole("button", { name: /保存|Save/i }));
 
-    expect(await within(dialog).findByPlaceholderText("请填写管理员邮箱")).toBeInTheDocument();
+    expect(await within(dialog).findByText("请填写管理员邮箱")).toBeInTheDocument();
     expect(apiMocks.createTenant).not.toHaveBeenCalled();
     expect(screen.queryByText("邀请已创建")).toBeNull();
   });
@@ -378,7 +383,7 @@ describe("platform tenants page", () => {
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(/^名称$|Name/i), { target: { value: "Acme 2" } });
     fireEvent.change(within(dialog).getByLabelText(/^编码$|Code/i), { target: { value: "acme2" } });
-    fireEvent.change(within(dialog).getByPlaceholderText(/admin@example.com/i), {
+    fireEvent.change(within(dialog).getByLabelText(/管理员邮箱|Admin email/i, { selector: "input" }), {
       target: { value: "admin@acme.test" },
     });
     fireEvent.click(within(dialog).getByRole("button", { name: /保存|Save/i }));
@@ -401,7 +406,7 @@ describe("platform tenants page", () => {
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(/^名称$|Name/i), { target: { value: "Acme 2" } });
     fireEvent.change(within(dialog).getByLabelText(/^编码$|Code/i), { target: { value: "acme2" } });
-    fireEvent.change(within(dialog).getByPlaceholderText(/admin@example.com/i), {
+    fireEvent.change(within(dialog).getByLabelText(/管理员邮箱|Admin email/i, { selector: "input" }), {
       target: { value: "admin@acme.test" },
     });
     fireEvent.click(within(dialog).getByRole("button", { name: /保存|Save/i }));
@@ -422,13 +427,10 @@ describe("platform tenants page", () => {
       .toBe(dayjs().add(7, "day").format("YYYY-MM-DD"));
 
     const domainInput = within(dialog).getByRole("combobox", { name: /域名|Domain/i }) as HTMLInputElement;
-    expect(within(dialog).getByText("请输入域名")).toBeInTheDocument();
-    const domainHint = within(dialog)
-      .getAllByRole("button", { name: "字段说明" })
-      .find((button) => button.closest(".ant-form-item")?.textContent?.includes("域名"));
-    expect(domainHint).toBeTruthy();
-    fireEvent.mouseEnter(domainHint!);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("可选端口");
+    expect(within(dialog).queryByText("请输入域名")).toBeNull();
+    const domainItem = domainInput.closest(".ant-form-item") as HTMLElement;
+    expect(within(domainItem).queryByRole("button", { name: /字段说明|Field help/i })).toBeNull();
+    expect(domainItem.querySelector(".ant-form-item-extra")?.textContent).toMatch(/可选端口|optional port/i);
     fireEvent.change(domainInput, { target: { value: "acme2," } });
     fireEvent.change(domainInput, { target: { value: "alias.example.com:5280," } });
     fireEvent.change(domainInput, { target: { value: "192.168.1.1:5280," } });
@@ -440,7 +442,7 @@ describe("platform tenants page", () => {
 
     fireEvent.change(within(dialog).getByLabelText(/^名称$|Name/i), { target: { value: "Acme 2" } });
     fireEvent.change(within(dialog).getByLabelText(/^编码$|Code/i), { target: { value: "acme2code" } });
-    fireEvent.change(within(dialog).getByPlaceholderText(/admin@example.com/i), {
+    fireEvent.change(within(dialog).getByLabelText(/管理员邮箱|Admin email/i, { selector: "input" }), {
       target: { value: "admin@acme.test" },
     });
     fireEvent.click(within(dialog).getByRole("button", { name: /保存|Save/i }));

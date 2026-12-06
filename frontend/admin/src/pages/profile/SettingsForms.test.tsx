@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { message } from 'antd';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AdminUserInfo } from '@/types';
@@ -213,15 +213,32 @@ describe('profile settings forms', () => {
     );
   });
 
-  it('has no reset control and keeps the label beside its field', async () => {
+  it('has no reset control and stacks the label above its field', async () => {
     const { container } = render(<BasicSettings onDirty={vi.fn()} user={user} />);
 
     expect(screen.queryByRole('button', { name: /重\s*置/ })).toBeNull();
     expect(screen.queryByText('未保存')).toBeNull();
-    // Horizontal form: label and control live in the same row element.
-    const row = container.querySelector('.ant-form-item-row');
-    expect(row?.querySelector('.ant-form-item-label')).not.toBeNull();
-    expect(row?.querySelector('.ant-form-item-control')).not.toBeNull();
+    expect(container.querySelector('form')).toHaveClass('ant-form-vertical');
+  });
+
+  it('does not show a resting placeholder on the birthday field', async () => {
+    const { container } = render(<BasicSettings onDirty={vi.fn()} user={user} />);
+    await waitFor(() => expect(mocks.listDictionaryValuesApi).toHaveBeenCalledWith('user_sex'));
+
+    const birthdayItem = screen.getByLabelText('生日').closest('.ant-form-item') as HTMLElement;
+    const birthdayInput =
+      birthdayItem.querySelector<HTMLInputElement>('input') ??
+      container.querySelector<HTMLInputElement>('#birthday');
+    expect(birthdayInput?.placeholder).toBe('');
+  });
+
+  it('does not show help text under the bio field', async () => {
+    render(<BasicSettings onDirty={vi.fn()} user={user} />);
+    await waitFor(() => expect(mocks.listDictionaryValuesApi).toHaveBeenCalledWith('user_sex'));
+
+    const bioItem = screen.getByLabelText('简介').closest('.ant-form-item') as HTMLElement;
+    expect(bioItem.querySelector('.ant-form-item-extra')).toBeNull();
+    expect(screen.queryByText('介绍一下自己')).not.toBeInTheDocument();
   });
 
   it('disables the update button once the values match the profile again', async () => {
@@ -239,6 +256,14 @@ describe('profile settings forms', () => {
     );
   });
 
+  it('shows password rules as always-visible help under the new password field', () => {
+    render(<PasswordForm onCancel={vi.fn()} user={user} />);
+
+    const newPasswordItem = screen.getByLabelText('新密码', { selector: 'input' }).closest('.ant-form-item') as HTMLElement;
+    expect(within(newPasswordItem).queryByRole('button', { name: '字段说明' })).toBeNull();
+    expect(newPasswordItem.querySelector('.ant-form-item-extra')?.textContent).toContain('8-64');
+  });
+
   it('disables the submit button until the password form has input', async () => {
     const { container } = render(<PasswordForm onCancel={vi.fn()} user={user} />);
 
@@ -252,15 +277,15 @@ describe('profile settings forms', () => {
     );
   });
 
-  it('shows a placeholder in every password field and disables the button when they are empty again', async () => {
+  it('keeps password fields blank and disables the button when they are empty again', async () => {
     const { container } = render(<PasswordForm onCancel={vi.fn()} user={user} />);
     const oldField = container.querySelector<HTMLInputElement>('#oldPassword')!;
     const newField = container.querySelector<HTMLInputElement>('#newPassword')!;
     const confirmField = container.querySelector<HTMLInputElement>('#confirm')!;
 
-    expect(oldField.placeholder).toBe('请输入当前登录密码');
-    expect(newField.placeholder).toBe('请输入新密码');
-    expect(confirmField.placeholder).toBe('请再次输入新密码');
+    expect(oldField.placeholder).toBe('');
+    expect(newField.placeholder).toBe('');
+    expect(confirmField.placeholder).toBe('');
 
     fireEvent.change(oldField, { target: { value: 'OldPass1!' } });
     await waitFor(() =>

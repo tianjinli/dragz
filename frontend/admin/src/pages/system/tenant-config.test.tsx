@@ -126,6 +126,16 @@ describe('TenantConfigPage', () => {
     );
     expect(screen.queryByText('公告撤销时限（分钟）')).not.toBeInTheDocument();
     expect(screen.queryByText('发布后允许撤销的时长（分钟）')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '字段说明' })).not.toBeInTheDocument();
+
+    const revokeField = screen.getByLabelText('公告撤销时限').closest('.config-form-field');
+    expect(revokeField?.querySelector('.config-form-extra')).toHaveTextContent(
+      '从发布时间起算；0 表示不限时',
+    );
+    const dateTimeField = screen.getByLabelText('日期时间格式').closest('.config-form-field');
+    expect(dateTimeField?.querySelector('.config-form-extra')).toHaveTextContent(
+      '留空则使用 YYYY-MM-DD HH:mm:ss',
+    );
   });
 
   it('saves dirty overrides and refreshes the public config store', async () => {
@@ -208,6 +218,13 @@ describe('TenantConfigPage', () => {
       (node) => node.querySelector('label')?.textContent,
     );
     expect(copyrightFields.at(-1)).toBe('版权信息');
+
+    expect(
+      screen.getByLabelText('ICP 网站链接').closest('.config-form-field')?.querySelector('.config-form-extra'),
+    ).toHaveTextContent('留空时默认使用 https://beian.miit.gov.cn');
+    expect(
+      screen.getByLabelText('版权信息').closest('.config-form-field')?.querySelector('.config-form-extra'),
+    ).toHaveTextContent('留空时默认使用 Copyright © 2026');
 
     const input = screen.getByLabelText('日期时间格式');
     fireEvent.click(screen.getByRole('button', { name: '常用格式' }));

@@ -62,7 +62,7 @@ describe('MemberPage invite form', () => {
     );
 
     fireEvent.click(await screen.findByRole('button', { name: '邀请成员' }));
-    await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('dialog');
 
     const ttlInput = document.getElementById('ttlHours') as HTMLInputElement;
     await waitFor(() => expect(ttlInput).toHaveValue('72'));
@@ -70,5 +70,24 @@ describe('MemberPage invite form', () => {
     expect(ttlField.querySelector('label')).toHaveTextContent('有效期');
     expect(within(ttlField).getByText('小时')).toBeInTheDocument();
     expect(ttlField).not.toHaveTextContent('有效期（小时）');
+    expect(dialog.querySelectorAll('.form-label-hint-icon')).toHaveLength(0);
+  });
+
+  it('shows always-visible email help under the email field', async () => {
+    render(
+      <StrictMode>
+        <MemberPage />
+      </StrictMode>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: '邀请成员' }));
+    const dialog = await screen.findByRole('dialog');
+
+    const emailInput = document.getElementById('email') as HTMLInputElement;
+    const emailField = emailInput.closest('.ant-form-item') as HTMLElement;
+    expect(within(emailField).getByText('已注册用户登录后即可接受邀请，未注册用户可在邀请页面创建账号。')).toBeInTheDocument();
+    expect(dialog.querySelectorAll('.form-label-hint-icon')).toHaveLength(0);
+    expect(emailInput.placeholder).toBe('');
+    expect(within(dialog).queryByPlaceholderText(/@/)).toBeNull();
   });
 });

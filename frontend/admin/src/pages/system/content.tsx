@@ -233,11 +233,7 @@ export function NoticePage() {
       mode: "multiple",
       numeric: true,
       required: true,
-      // 这里是选择器，统一用「请选择」占位；多选标签按控件宽度截断，
-      // 被折叠的项显示为 +N。
-      placeholder: t("common.selectPlaceholder", {
-        label: t("system.content.targetIds"),
-      }),
+      // 多选标签按控件宽度截断，被折叠的项显示为 +N。
       maxTagCount: "responsive",
       maxTagPlaceholder: (omitted) => `+${omitted.length}`,
       // 公告受众按部门 id 精确匹配（不展开子树）：勾选父部门只存父部门 id，

@@ -299,7 +299,6 @@ export function TranslationPage() {
       required: true,
       remoteSearch: true,
       disabledOnEdit: true,
-      placeholder: t("system.settings.translation.selectEntity"),
       optionLoader: ({ editing, keyword }) => {
         if (editing) return Promise.resolve([]);
         return listTranslationCandidatesApi({ keyword }).then((items) => {

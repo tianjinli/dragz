@@ -1,5 +1,5 @@
 import { Input } from 'antd';
-import { Grid3X3, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getLucideIconList, iconNode } from '@/router/menu-utils';
@@ -70,8 +70,13 @@ export function IconPicker({ disabled, id, onChange, value }: IconPickerProps) {
   return (
     <div className={`icon-picker${disabled ? ' is-disabled' : ''}`} ref={rootRef}>
       <div
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-label={value ? undefined : t('common.selectIcon')}
         className="icon-picker-box"
         id={id}
+        role="button"
+        tabIndex={disabled ? -1 : 0}
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();
@@ -87,20 +92,13 @@ export function IconPicker({ disabled, id, onChange, value }: IconPickerProps) {
           }
         }}
       >
-        <span className="icon-picker-name">{value ? iconName(value) : <span className="icon-picker-placeholder">{t('common.select')}</span>}</span>
+        <span className="icon-picker-name">{value ? iconName(value) : null}</span>
         {value ? <span className="icon-picker-clear" role="button" tabIndex={-1} onClick={(event) => { event.stopPropagation(); select(undefined); }}><X size={14} /></span> : null}
-        <button
-          aria-expanded={open}
-          aria-haspopup="dialog"
-          aria-label={t('common.selectIcon')}
-          className="icon-picker-icon"
-          disabled={disabled}
-          type="button"
-          tabIndex={-1}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
-          {value ? iconNode(value) : <span className="icon-picker-grid-button"><Grid3X3 size={16} /></span>}
-        </button>
+        {value ? (
+          <span aria-hidden className="icon-picker-icon">
+            {iconNode(value)}
+          </span>
+        ) : null}
       </div>
       {open ? (
         <div className="icon-picker-popover" role="dialog" aria-label={t('common.selectIcon')}>

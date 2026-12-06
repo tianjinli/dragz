@@ -738,8 +738,9 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
 }
 .config-form-field {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
   min-width: 0;
 }
 /* A field that owns the whole grid row (e.g. mail encryption). */
@@ -749,8 +750,7 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
 .config-form-label-wrap {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  flex: 0 0 164px;
+  justify-content: flex-start;
   min-width: 0;
 }
 .config-form-label-wrap .form-label-with-hint {
@@ -758,20 +758,30 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
 }
 .config-form-label {
   display: block;
-  overflow: hidden;
   color: var(--text);
   font-size: 0.875rem;
-  text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.4;
+  text-align: left;
 }
 .config-form-required {
   margin-right: 4px;
   color: #ff4d4f;
 }
 .config-form-control {
-  flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
+}
+.config-form-extra {
+  margin-top: 4px;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.config-form-error {
+  margin-top: 4px;
+  color: #ff4d4f;
+  font-size: 0.875rem;
+  line-height: 1.4;
 }
 .config-affix-icon-button {
   display: inline-flex;

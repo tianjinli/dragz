@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Alert, App as AntApp, Button, Form, Input, Modal } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { formFieldTooltip, ValidatedFormItem } from '@/components/FormItemLabel';
+import { ValidatedFormItem } from '@/components/FormItemLabel';
 import { changePasswordApi } from '@/api/auth';
 import { useAccessStore } from '@/stores/access';
 import { useAuthStore } from '@/stores/auth';
@@ -92,11 +92,9 @@ export function ForcePasswordChangeModal() {
           <Input.Password autoComplete="current-password" />
         </ValidatedFormItem>
         <ValidatedFormItem
+          extra={t('system.users.initialPasswordHint')}
           label={t('pages.profile.newPassword')}
           name="newPassword"
-          tooltip={formFieldTooltip(
-            t('pages.profile.passwordHint', { min: minLength }),
-          )}
           rules={[
             { required: true },
             { validator: formValidator((value) => passwordError(value || '', minLength, username)) },

@@ -67,12 +67,11 @@ import { normalizeListColumns } from "@/utils/table-columns";
 import { hasRichTextContent, sanitizeRichText } from "@/utils/rich-text";
 import { iconNode } from "@/router/menu-utils";
 import {
-  formFieldPlaceholder,
   formFieldTooltip,
   formFieldValueEmpty,
-  type FormFieldPlaceholderKind,
   ValidatedFormItem,
 } from "./FormItemLabel";
+import { SwitchSettingRow } from "./SwitchSettingRow";
 import { FormDrawer } from "./FormDrawer";
 import { IconPicker } from "./IconPicker";
 import { NumberStepper } from "./NumberStepper";
@@ -148,6 +147,42 @@ function asDayjs(value: unknown): Dayjs | undefined {
   return parsed.isValid() ? parsed : undefined;
 }
 
+/** Explicit empty values for create forms — antd skips `undefined` in setFieldsValue. */
+function emptyValueForField(field: FieldConfig): unknown {
+  switch (field.type) {
+    case "switch":
+      return field.numeric ? 0 : false;
+    case "rich-text":
+    case "textarea":
+    case "password":
+    case "input":
+      return "";
+    case "select":
+    case "tree-select":
+      return field.mode === "multiple" ? [] : undefined;
+    default:
+      return undefined;
+  }
+}
+
+function applyCreateEmptyDefaults(
+  values: Record<string, unknown>,
+  fields: FieldConfig[],
+): Record<string, unknown> {
+  const next = { ...values };
+  fields.forEach((field) => {
+    if (next[field.key] === undefined)
+      next[field.key] = emptyValueForField(field);
+  });
+  return next;
+}
+
+export function isListOperableSwitchField(field: FieldConfig): boolean {
+  if (field.type !== "switch") return false;
+  if (field.listOnly) return true;
+  return field.key === "status" && !!field.numeric;
+}
+
 export interface FieldConfig {
   allowClear?: boolean;
   dependencies?: string[];
@@ -163,8 +198,22 @@ export interface FieldConfig {
   /** Hide this field while editing (e.g. create-only password). */
   hiddenOnEdit?: boolean;
   /**
-   * 点击后弹出的字段说明，渲染成 label 右侧的帮助图标。用于那些填写规则
-   * 用一段话才说得清、塞进 placeholder 会挤掉示例值的字段。
+   * Boolean toggles that operators change from the list, not create/edit drawers.
+   * `status` + `numeric` switches are treated as list-only by default.
+   */
+  listOnly?: boolean;
+  /** Summary under the title when a boolean switch is on. */
+  switchDescriptionOn?: string;
+  /** Summary under the title when a boolean switch is off. */
+  switchDescriptionOff?: string;
+  /**
+   * 简短示例或填写提示，直接展示在控件下方（Form.Item extra）。
+   * 例如 Cron / 邮箱 / URL 示例、「留空保持不变」等单行说明。
+   */
+  extra?: string;
+  /**
+   * 点击后弹出的字段说明，渲染成 label 右侧的帮助图标。用于多行或较长的
+   * 业务规则说明；简短示例请用 `extra`。
    */
   hint?: string;
   key: string;
@@ -188,6 +237,10 @@ export interface FieldConfig {
     | ((available: readonly SelectOption[]) => unknown);
   optionLoader?: (context: FieldOptionLoaderContext) => Promise<SelectOption[]>;
   options?: SelectOption[];
+  /**
+   * @deprecated Use `extra` for example copy; only `placeholderLoader` keeps
+   * dynamic select placeholders (e.g. inherited menu scope).
+   */
   placeholder?: string;
   /**
    * Dynamic placeholder for selects (e.g. menu scope shows the parent's
@@ -263,32 +316,25 @@ export interface FieldConfig {
   visibleWhen?: (getFieldValue: (name: string) => unknown) => boolean;
 }
 
-/** Choose 请输入 vs 请选择 for CRUD fields that omit an explicit placeholder. */
-function fieldPlaceholderKind(
-  type: FieldType | undefined,
-): FormFieldPlaceholderKind | null {
-  if (
-    type === "switch" ||
-    type === "segmented" ||
-    type === "image" ||
-    type === "icon"
-  ) {
-    return null;
-  }
-  if (type === "select" || type === "tree-select" || type === "datetime") {
-    return "select";
-  }
-  return "input";
+function resolveFieldHelpText(field: FieldConfig): string | undefined {
+  return field.extra ?? field.placeholder;
 }
 
-function resolveFieldPlaceholder(
+function isSwitchSettingField(
   field: FieldConfig,
-  type: FieldType | undefined,
+  type: FieldConfig["type"] | undefined,
+): boolean {
+  return (
+    type === "switch" &&
+    (field.switchDescriptionOn != null || field.switchDescriptionOff != null)
+  );
+}
+
+function resolveControlPlaceholder(
+  field: FieldConfig,
+  loadedPlaceholder: string | undefined,
 ): string | undefined {
-  if (field.placeholder) return field.placeholder;
-  const kind = fieldPlaceholderKind(type);
-  if (!kind) return undefined;
-  return formFieldPlaceholder(field.label, kind);
+  return loadedPlaceholder;
 }
 
 export interface ColumnConfig {
@@ -784,6 +830,8 @@ export function ResourceCrudPage({
     searchPlaceholder ?? t("crud.searchPlaceholder");
   const defaults = useMemo(() => defaultValues, []);
   const [form] = Form.useForm<Record<string, unknown>>();
+  /** Invalidates in-flight edit detail loads after create opens or another edit starts. */
+  const editLoadGenRef = useRef(0);
   const [items, setItems] = useState<ResourceRecord[]>([]);
   const [sourceItems, setSourceItems] = useState<ResourceRecord[]>([]);
   const [total, setTotal] = useState(0);
@@ -805,7 +853,7 @@ export function ResourceCrudPage({
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<ResourceRecord | null>(null);
   const [open, setOpen] = useState(false);
-  const [statusUpdatingId, setStatusUpdatingId] = useState<string | number | null>(null);
+  const [switchUpdatingKey, setSwitchUpdatingKey] = useState<string | null>(null);
   const [createOverrides, setCreateOverrides] = useState<
     Record<string, unknown>
   >({});
@@ -1171,7 +1219,10 @@ export function ResourceCrudPage({
         ...fields.map((field) => field.key),
         ...Object.keys(defaults),
       ]);
-      return Object.fromEntries([...keys].map((key) => [key, merged[key]]));
+      return applyCreateEmptyDefaults(
+        Object.fromEntries([...keys].map((key) => [key, merged[key]])),
+        fields,
+      );
     },
     [createOverrides, defaults, fields, fillMinFromNowDefaults],
   );
@@ -1196,7 +1247,11 @@ export function ResourceCrudPage({
     [rowKey],
   );
   const openCreateWith = (overrides: Record<string, unknown>) => {
-    const values = fillMinFromNowDefaults({ ...defaults, ...overrides });
+    editLoadGenRef.current += 1;
+    const values = applyCreateEmptyDefaults(
+      fillMinFromNowDefaults({ ...defaults, ...overrides }),
+      fields,
+    );
     setCreateOverrides(overrides);
     setBaselineOverrides({});
     setEditing(null);
@@ -1211,6 +1266,8 @@ export function ResourceCrudPage({
     );
   };
   const openEdit = async (record: ResourceRecord) => {
+    const loadGen = (editLoadGenRef.current += 1);
+    const recordId = identityOf(record);
     setEditing(record);
     setOptionSearch({});
     form.resetFields();
@@ -1224,12 +1281,14 @@ export function ResourceCrudPage({
       }
       if (loadDetailOnEdit) {
         detail = await getResourceApi<ResourceRecord>(
-          `${endpoint}/${identityOf(record)}`,
+          `${endpoint}/${recordId}`,
         );
       }
+      if (loadGen !== editLoadGenRef.current) return;
       setEditing(detail);
       form.setFieldsValue(formValuesOf(detail));
     } catch {
+      if (loadGen !== editLoadGenRef.current) return;
       void message.error(t("crud.detailLoadFailed"));
     }
   };
@@ -1240,6 +1299,17 @@ export function ResourceCrudPage({
     } catch {
       return;
     }
+    listOperableSwitchFields.forEach((field) => {
+      if (values[field.key] !== undefined) return;
+      if (editing) values[field.key] = editing[field.key];
+      else {
+        const fallback = createValues[field.key];
+        values[field.key] =
+          fallback ??
+          defaults[field.key] ??
+          (field.numeric ? 1 : true);
+      }
+    });
     fields.forEach((field) => {
       if (field.type === "switch" && field.numeric)
         values[field.key] = values[field.key] ? 1 : 0;
@@ -1310,33 +1380,57 @@ export function ResourceCrudPage({
     },
     [endpoint, identityOf, load, onDelete, t],
   );
-  const statusSwitchEnabled = fields.some(
-    (field) =>
-      field.key === "status" && field.type === "switch" && field.numeric,
+  const listOperableSwitchFields = useMemo(
+    () => fields.filter(isListOperableSwitchField),
+    [fields],
   );
-  const applyStatus = useCallback(
-    async (record: ResourceRecord, checked: boolean) => {
+  const listOperableSwitchByKey = useMemo(
+    () => new Map(listOperableSwitchFields.map((field) => [field.key, field])),
+    [listOperableSwitchFields],
+  );
+  const listSwitchKey = useCallback(
+    (field: FieldConfig, id: string | number) => `${field.key}:${id}`,
+    [],
+  );
+  const applyListSwitch = useCallback(
+    async (record: ResourceRecord, field: FieldConfig, checked: boolean) => {
       const id = identityOf(record);
-      setStatusUpdatingId(id);
+      const updatingKey = listSwitchKey(field, id);
+      const nextValue = field.numeric ? (checked ? 1 : 0) : checked;
+      setSwitchUpdatingKey(updatingKey);
       try {
-        await updateResourceStatusApi(endpoint, id, checked ? 1 : 0);
-        void message.success(
-          t(checked ? "crud.enabledStatus" : "crud.disabledStatus"),
-        );
+        if (field.key === "status" && field.numeric) {
+          await updateResourceStatusApi(endpoint, id, nextValue as number);
+          void message.success(
+            t(checked ? "crud.enabledStatus" : "crud.disabledStatus"),
+          );
+          setItems((previous) =>
+            mapStatusInPlace(
+              previous,
+              id,
+              nextValue as number,
+              cascadeStatus,
+              rowKey,
+            ),
+          );
+          return;
+        }
+        await updateResourceApi(endpoint, id, { [field.key]: nextValue });
+        void message.success(t("common.saveSuccess"));
         setItems((previous) =>
-          mapStatusInPlace(previous, id, checked ? 1 : 0, cascadeStatus, rowKey),
+          mapRecordInPlace(previous, id, { [field.key]: nextValue }, rowKey),
         );
       } catch {
         void message.error(t("crud.statusUpdateFailed"));
       } finally {
-        setStatusUpdatingId(null);
+        setSwitchUpdatingKey(null);
       }
     },
-    [cascadeStatus, endpoint, identityOf, rowKey, t],
+    [cascadeStatus, endpoint, identityOf, listSwitchKey, rowKey, t],
   );
-  const changeStatus = useCallback(
-    async (record: ResourceRecord, checked: boolean) => {
-      if (statusSwitchConfirm) {
+  const changeListSwitch = useCallback(
+    async (record: ResourceRecord, field: FieldConfig, checked: boolean) => {
+      if (field.key === "status" && field.numeric && statusSwitchConfirm) {
         const content = await statusSwitchConfirm(record, checked);
         if (content) {
           Modal.confirm({
@@ -1344,14 +1438,14 @@ export function ResourceCrudPage({
             content,
             okText: t("common.confirm"),
             cancelText: t("common.cancel"),
-            onOk: () => applyStatus(record, checked),
+            onOk: () => applyListSwitch(record, field, checked),
           });
           return;
         }
       }
-      await applyStatus(record, checked);
+      await applyListSwitch(record, field, checked);
     },
-    [applyStatus, statusSwitchConfirm, t],
+    [applyListSwitch, statusSwitchConfirm, t],
   );
   const tableColumns = useMemo<TableColumnsType<ResourceRecord>>(
     () =>
@@ -1386,36 +1480,56 @@ export function ResourceCrudPage({
               ),
             };
           }
-          if (column.dataIndex === "status") {
+          const _listSwitchColumn = (() => {
+            const dataIndex = String(column.dataIndex ?? "");
+            const listSwitchField = listOperableSwitchByKey.get(dataIndex);
+            if (!listSwitchField || column.render) return null;
+            const isStatusField =
+              listSwitchField.key === "status" && listSwitchField.numeric;
             return {
               ...column,
-              // The labelled switch is wider than the bare one, so keep the
-              // column from squeezing it into a wrap on narrow layouts.
               width:
                 typeof column.width === "number"
                   ? Math.max(column.width, 100)
                   : column.width,
-              // Switch/Tag must stay fully visible; a fixed width would otherwise
-              // get ellipsis from normalizeListColumns and show "..." instead.
               ellipsis: false,
               render: (value: unknown, record: ResourceRecord) => {
-                if (value == null || value === "") return null;
-                const isChecked = Number(value) === 1;
-                return statusSwitchEnabled ? (
+                if (isStatusField && (value == null || value === "")) return null;
+                const isChecked = listSwitchField.numeric
+                  ? Number(value ?? 0) === 1
+                  : Boolean(value);
+                const recordId = identityOf(record);
+                const updatingKey = listSwitchKey(listSwitchField, recordId);
+                const switchDisabled =
+                  (switchUpdatingKey !== null &&
+                    switchUpdatingKey !== updatingKey) ||
+                  (isStatusField &&
+                    (!!record[protectedField] ||
+                      !!statusSwitchDisabled?.(record)));
+                return (
                   <Switch
                     checked={isChecked}
                     checkedChildren={t("common.enabled")}
-                    disabled={
-                      (statusUpdatingId !== null &&
-                        statusUpdatingId === identityOf(record)) ||
-                      !!record[protectedField] ||
-                      !!statusSwitchDisabled?.(record)
-                    }
-                    loading={statusUpdatingId === identityOf(record)}
+                    disabled={switchDisabled}
+                    loading={switchUpdatingKey === updatingKey}
                     unCheckedChildren={t("common.disabled")}
-                    onChange={(checked) => void changeStatus(record, checked)}
+                    onChange={(checked) =>
+                      void changeListSwitch(record, listSwitchField, checked)
+                    }
                   />
-                ) : (
+                );
+              },
+            };
+          })();
+          if (_listSwitchColumn) return _listSwitchColumn;
+          if (column.dataIndex === "status" && !listOperableSwitchByKey.has("status")) {
+            return {
+              ...column,
+              ellipsis: false,
+              render: (value: unknown) => {
+                if (value == null || value === "") return null;
+                const isChecked = Number(value) === 1;
+                return (
                   <Tag color={isChecked ? "success" : "default"}>
                     {isChecked ? t("common.enabled") : t("common.disabled")}
                   </Tag>
@@ -1517,8 +1631,11 @@ export function ResourceCrudPage({
         },
       ]),
     [
-      changeStatus,
+      changeListSwitch,
       columns,
+      identityOf,
+      listOperableSwitchByKey,
+      listSwitchKey,
       deleteCode,
       deleteDisabled,
       deleteDisabledReason,
@@ -1530,8 +1647,7 @@ export function ResourceCrudPage({
       rowActions,
       statusSwitchDisabled,
       statusSwitchConfirm,
-      statusSwitchEnabled,
-      statusUpdatingId,
+      switchUpdatingKey,
       t,
       updateCode,
       updateDisabled,
@@ -1919,14 +2035,16 @@ export function ResourceCrudPage({
               : `create-${JSON.stringify(createOverrides)}`
           }
           form={form}
-          labelCol={{ span: 6 }}
+          layout="vertical"
           preserve={false}
           scrollToFirstError={SCROLL_TO_FIRST_ERROR}
           initialValues={formInitialValues}
+          validateFirst
         >
           {fields
             .filter(
               (field) =>
+                !isListOperableSwitchField(field) &&
                 !(field.hiddenOnCreate && !editing) &&
                 !(field.hiddenOnEdit && editing),
             )
@@ -1938,9 +2056,11 @@ export function ResourceCrudPage({
               const type =
                 field.typeWhen?.((name) => form.getFieldValue(name)) ??
                 (editing ? field.type : (field.typeOnCreate ?? field.type));
-              const placeholder =
-                fieldPlaceholders[field.key] ||
-                resolveFieldPlaceholder(field, type);
+              const fieldHelp = resolveFieldHelpText(field);
+              const placeholder = resolveControlPlaceholder(
+                field,
+                fieldPlaceholders[field.key],
+              );
               const control =
                 type === "number" ? (
                   <NumberStepper
@@ -1952,13 +2072,28 @@ export function ResourceCrudPage({
                 ) : type === "image" ? (
                   <StorageImageUpload />
                 ) : type === "switch" ? (
-                  // Every boolean control carries the same 启用/停用 wording as
-                  // the member list's status switch.
-                  <Switch
-                    checkedChildren={t("common.enabled")}
-                    disabled={isFieldLocked(field)}
-                    unCheckedChildren={t("common.disabled")}
-                  />
+                  isSwitchSettingField(field, type) ? (
+                    <SwitchSettingRow
+                      descriptionOff={
+                        field.switchDescriptionOff ??
+                        field.switchDescriptionOn ??
+                        ""
+                      }
+                      descriptionOn={
+                        field.switchDescriptionOn ??
+                        field.switchDescriptionOff ??
+                        ""
+                      }
+                      disabled={isFieldLocked(field)}
+                      title={field.label}
+                    />
+                  ) : (
+                    <Switch
+                      checkedChildren={t("common.enabled")}
+                      disabled={isFieldLocked(field)}
+                      unCheckedChildren={t("common.disabled")}
+                    />
+                  )
                 ) : type == "segmented" ? (
                   <Segmented
                     disabled={isFieldLocked(field)}
@@ -2066,6 +2201,11 @@ export function ResourceCrudPage({
                   })()
                 ) : type === "rich-text" ? (
                   <RichTextEditor
+                    key={
+                      editing
+                        ? `edit-${identityOf(editing)}`
+                        : "create"
+                    }
                     disabled={isFieldLocked(field)}
                     label={field.label}
                     placeholder={placeholder}
@@ -2226,14 +2366,22 @@ export function ResourceCrudPage({
                     ]
                   : []),
               ];
+              const switchSettingRow = isSwitchSettingField(field, type);
               const sharedItemProps = {
-                dependencies: field.dependencies,
-                label: field.label,
-                tooltip: field.hint
-                  ? formFieldTooltip(field.hint)
+                className: switchSettingRow
+                  ? "form-switch-setting-item"
                   : undefined,
+                dependencies: field.dependencies,
+                extra: switchSettingRow ? undefined : fieldHelp,
+                label: switchSettingRow ? undefined : field.label,
+                tooltip:
+                  switchSettingRow || !field.hint
+                    ? undefined
+                    : formFieldTooltip(field.hint),
                 name: field.key,
                 rules: fieldRules,
+                validateTrigger:
+                  type === "rich-text" ? (["onBlur", "onSubmit"] as const) : undefined,
                 valuePropName: type === "switch" ? "checked" : "value",
                 ...(field.treeCheckStrictly
                   ? {
@@ -2268,21 +2416,11 @@ export function ResourceCrudPage({
                       richText: type === "rich-text",
                     })
                   }
-                  placeholderKind={
-                    fieldPlaceholderKind(type) ?? undefined
-                  }
-                  showErrors={showFieldErrors}
                 >
                   {linkedControl}
                 </ValidatedFormItem>
               ) : (
-                <Form.Item
-                  {...sharedItemProps}
-                  className={showFieldErrors ? undefined : "form-item-validated"}
-                  // An empty help prop suppresses the error line; when the page
-                  // wants errors visible, leave it undefined.
-                  help={showFieldErrors ? undefined : ""}
-                >
+                <Form.Item {...sharedItemProps} validateFirst>
                   {linkedControl}
                 </Form.Item>
               );

@@ -53,7 +53,8 @@ func TestConfigValueErrorKey(t *testing.T) {
 		{name: "invite ttl high", metadata: number, key: "security.inviteTtlHours", value: "721", want: "errors.validation"},
 		{name: "invite ttl ok", metadata: number, key: "security.inviteTtlHours", value: "72", want: ""},
 		{name: "purge days low", metadata: number, key: "system.scheduledPurgeDays", value: "0", want: "errors.validation"},
-		{name: "purge days ok", metadata: number, key: "system.scheduledPurgeDays", value: "3650", want: ""},
+		{name: "purge days high", metadata: number, key: "system.scheduledPurgeDays", value: "731", want: "errors.validation"},
+		{name: "purge days ok", metadata: number, key: "system.scheduledPurgeDays", value: "730", want: ""},
 	}
 
 	for _, test := range tests {

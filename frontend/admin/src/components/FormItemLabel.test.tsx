@@ -13,12 +13,12 @@ function Fixture() {
   return (
     <Form form={form} onFinish={() => undefined}>
       <ValidatedFormItem
-        defaultPlaceholder="默认提示"
+        extra="默认提示"
         label="名称"
         name="name"
         rules={[{ required: true, message: '请输入名称' }]}
       >
-        <Input id="name" placeholder="默认提示" />
+        <Input id="name" />
       </ValidatedFormItem>
       <Button htmlType="submit" type="primary">
         保存
@@ -45,9 +45,9 @@ function AutoDeriveFixture() {
 }
 
 describe('formFieldPlaceholder', () => {
-  it('builds 请输入 / 请选择 from the label', () => {
-    expect(formFieldPlaceholder('账号', 'input')).toBe('请输入账号');
-    expect(formFieldPlaceholder('角色', 'select')).toBe('请选择角色');
+  it('does not invent label-echo resting placeholders', () => {
+    expect(formFieldPlaceholder('账号', 'input')).toBeUndefined();
+    expect(formFieldPlaceholder('角色', 'select')).toBeUndefined();
   });
 });
 
@@ -112,24 +112,24 @@ describe('formFieldTooltip', () => {
 describe('ValidatedFormItem', () => {
   afterEach(cleanup);
 
-  it('puts empty required errors in the placeholder and hides bottom explain text', async () => {
+  it('shows a single required error under the control and keeps visible field help', async () => {
     render(<Fixture />);
     fireEvent.submit(document.querySelector('form')!);
 
     await waitFor(() => {
-      // antd v6 mounts an empty explain node for `help=""`; CSS
-      // (.form-item-validated) hides the row, and no error text leaks into DOM.
-      const explain = document.querySelector('.ant-form-item-explain-error');
-      expect(explain?.textContent ?? '').toBe('');
-      expect(document.getElementById('name')).toHaveAttribute('placeholder', '请输入名称');
+      expect(document.querySelector('.ant-form-item-explain-error')?.textContent).toBe(
+        '请输入名称',
+      );
+      expect(screen.getByText('默认提示')).toBeInTheDocument();
+      expect(document.getElementById('name')).not.toHaveAttribute('placeholder');
     });
   });
 
-  it('shows the error line and keeps the resting placeholder when showErrors is on', async () => {
+  it('shows the error line under the control for a non-empty invalid value', async () => {
     render(
       <Form>
         <ValidatedFormItem
-          defaultPlaceholder="请输入手机号"
+          extra="请输入手机号"
           label="手机号"
           name="mobile"
           rules={[
@@ -140,7 +140,6 @@ describe('ValidatedFormItem', () => {
                   : Promise.reject(new Error('请输入 11 位中国大陆手机号')),
             },
           ]}
-          showErrors
         >
           <Input id="mobile" />
         </ValidatedFormItem>
@@ -155,15 +154,14 @@ describe('ValidatedFormItem', () => {
         document.querySelector('.ant-form-item-explain-error')?.textContent,
       ).toBe('请输入 11 位中国大陆手机号'),
     );
-    expect(input).toHaveAttribute('placeholder', '请输入手机号');
+    expect(input).not.toHaveAttribute('placeholder');
+    expect(screen.getByText('请输入手机号')).toBeInTheDocument();
   });
 
-  it('auto-derives resting placeholders from the field label', () => {    render(<AutoDeriveFixture />);
-    expect(document.getElementById('nickname')).toHaveAttribute(
-      'placeholder',
-      '请输入姓名',
-    );
-    expect(screen.getByText('请选择角色')).toBeInTheDocument();
+  it('leaves resting placeholders empty when none are provided', () => {
+    render(<AutoDeriveFixture />);
+    expect(document.getElementById('nickname')).not.toHaveAttribute('placeholder');
+    expect(screen.queryByText('请选择角色')).toBeNull();
   });
 
   it('keeps both antd store sync and the control onChange when the child has one', async () => {
