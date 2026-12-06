@@ -22,6 +22,7 @@ import {
   DatePicker,
   Form,
   Input,
+  Modal,
   Segmented,
   Select,
   Space,
@@ -442,6 +443,15 @@ interface Props {
   statusFilterAfterExtra?: boolean;
   /** Extra guard for the status Switch (e.g. block self-disable). */
   statusSwitchDisabled?: (record: ResourceRecord) => boolean;
+  /**
+   * Extra confirmation before a status switch applies. Return the modal
+   * content to confirm (shown via Modal.confirm), or null to proceed
+   * silently. The switch never applies while the modal is open.
+   */
+  statusSwitchConfirm?: (
+    record: ResourceRecord,
+    nextChecked: boolean,
+  ) => Promise<ReactNode> | ReactNode;
   /** Bump to make the list reload without touching page/filter state. */
   reloadToken?: number;
   title: string;
@@ -741,6 +751,7 @@ export function ResourceCrudPage({
   sidePanel,
   statusFilterAfterExtra = false,
   statusSwitchDisabled,
+  statusSwitchConfirm,
   reloadToken,
   title,
   createTitle,
@@ -1303,7 +1314,7 @@ export function ResourceCrudPage({
     (field) =>
       field.key === "status" && field.type === "switch" && field.numeric,
   );
-  const changeStatus = useCallback(
+  const applyStatus = useCallback(
     async (record: ResourceRecord, checked: boolean) => {
       const id = identityOf(record);
       setStatusUpdatingId(id);
@@ -1322,6 +1333,25 @@ export function ResourceCrudPage({
       }
     },
     [cascadeStatus, endpoint, identityOf, rowKey, t],
+  );
+  const changeStatus = useCallback(
+    async (record: ResourceRecord, checked: boolean) => {
+      if (statusSwitchConfirm) {
+        const content = await statusSwitchConfirm(record, checked);
+        if (content) {
+          Modal.confirm({
+            title: t("crud.statusConfirmTitle"),
+            content,
+            okText: t("common.confirm"),
+            cancelText: t("common.cancel"),
+            onOk: () => applyStatus(record, checked),
+          });
+          return;
+        }
+      }
+      await applyStatus(record, checked);
+    },
+    [applyStatus, statusSwitchConfirm, t],
   );
   const tableColumns = useMemo<TableColumnsType<ResourceRecord>>(
     () =>
@@ -1499,6 +1529,7 @@ export function ResourceCrudPage({
       remove,
       rowActions,
       statusSwitchDisabled,
+      statusSwitchConfirm,
       statusSwitchEnabled,
       statusUpdatingId,
       t,

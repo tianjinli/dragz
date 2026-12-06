@@ -91,11 +91,14 @@ func createNoticeHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		creatorID, _ := currentUserID(r.Context())
-		id, err := ctx.Auth.CreateNotice(r.Context(), noticeInput(req), creatorID)
+		input := noticeInput(req)
+		id, err := ctx.Auth.CreateNotice(r.Context(), input, creatorID)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_save_failed")
 			return
 		}
+		annotateAuditChange(r, "create", "notice", strconv.FormatUint(id, 10), input.Title,
+			nil, noticeAuditFromInput(input))
 		ok(w, r, map[string]uint64{"id": id})
 	}
 }
@@ -111,7 +114,13 @@ func updateNoticeHandler(ctx *app.Context) http.HandlerFunc {
 		if !decode(w, r, &req) || !validateNotice(w, r, req) {
 			return
 		}
-		if err := ctx.Auth.UpdateNotice(r.Context(), id, noticeInput(req)); err != nil {
+		readerID, _ := currentUserID(r.Context())
+		input := noticeInput(req)
+		if current, err := ctx.Auth.NoticeDetail(r.Context(), id, readerID); err == nil {
+			annotateAuditChange(r, "update", "notice", strconv.FormatUint(id, 10), current.Title,
+				noticeAuditFromDetail(current), noticeAuditFromInput(input))
+		}
+		if err := ctx.Auth.UpdateNotice(r.Context(), id, input); err != nil {
 			writeNoticeError(w, r, err)
 			return
 		}
@@ -128,6 +137,12 @@ func publishNoticeHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		publisherID, _ := currentUserID(r.Context())
 		tenantID, _ := ctxkey.TenantIDFrom(r.Context())
+		if current, err := ctx.Auth.NoticeDetail(r.Context(), id, publisherID); err == nil {
+			annotateAuditChange(r, "publish", "notice", strconv.FormatUint(id, 10), current.Title,
+				map[string]any{"status": current.Status},
+				map[string]any{"status": "published"},
+			)
+		}
 		body, _ := json.Marshal(map[string]any{"noticeId": id, "publishedBy": publisherID})
 		if err := ctx.Auth.PublishNoticeWithOutbox(r.Context(), id, publisherID, tenantID, "notice.published", body); err != nil {
 			writeNoticeError(w, r, err)
@@ -162,6 +177,10 @@ func revokeNoticeHandler(ctx *app.Context) http.HandlerFunc {
 			writeNoticeError(w, r, store.ErrNoticeRevokeExpired)
 			return
 		}
+		annotateAuditChange(r, "revoke", "notice", strconv.FormatUint(id, 10), detail.Title,
+			map[string]any{"status": detail.Status},
+			map[string]any{"status": "revoked"},
+		)
 		// Resolve audience before revoking (the audience query needs status
 		// 'published'). Broadcast notices skip audience expansion entirely:
 		// the revoke event is tenant-scoped.
@@ -193,6 +212,11 @@ func deleteNoticeHandler(ctx *app.Context) http.HandlerFunc {
 		if !valid {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.notice_id_invalid")
 			return
+		}
+		readerID, _ := currentUserID(r.Context())
+		if current, err := ctx.Auth.NoticeDetail(r.Context(), id, readerID); err == nil {
+			annotateAuditChange(r, "delete", "notice", strconv.FormatUint(id, 10), current.Title,
+				noticeAuditFromDetail(current), nil)
 		}
 		if err := ctx.Auth.DeleteNotice(r.Context(), id); err != nil {
 			writeNoticeError(w, r, err)
@@ -404,6 +428,29 @@ func noticeInput(req saveNoticeRequest) store.SaveNoticeInput {
 		TargetIDs:  targetIDs,
 		IsPinned:   req.IsPinned,
 		PublishAt:  req.PublishAt,
+	}
+}
+
+func noticeAuditFromDetail(item store.Notice) map[string]any {
+	return map[string]any{
+		"title":      item.Title,
+		"noticeType": item.NoticeType,
+		"priority":   item.Priority,
+		"content":    item.Content,
+		"targetType": item.TargetType,
+		"status":     item.Status,
+		"isPinned":   item.IsPinned,
+	}
+}
+
+func noticeAuditFromInput(input store.SaveNoticeInput) map[string]any {
+	return map[string]any{
+		"title":      input.Title,
+		"noticeType": input.NoticeType,
+		"priority":   input.Priority,
+		"content":    input.Content,
+		"targetType": input.TargetType,
+		"isPinned":   input.IsPinned,
 	}
 }
 

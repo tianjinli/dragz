@@ -121,7 +121,7 @@ type InviteInput struct {
 type Member struct {
 	UserID        uint64    `json:"userId"`
 	Username      string    `json:"username"`
-	Nickname   string    `json:"Nickname"`
+	Nickname      string    `json:"nickname"`
 	Email         string    `json:"email"`
 	Mobile        string    `json:"mobile"`
 	AvatarFileID  *uint64   `json:"avatarFileId"`
@@ -1011,29 +1011,33 @@ ORDER BY m.created_at DESC, m.user_id DESC`, tenantID)
 }
 
 // UpdateMember applies a partial membership change. Demoting or disabling the
-// last active administrator is refused: a tenant with no administrator cannot
-// be recovered from inside the tenant.
+// last active administrator is refused (ErrLastTenantAdmin), including when a
+// platform super administrator is also a member: is_super_admin is a recovery
+// path via platform enter, not a substitute for a tenant administrator flag.
 func (r *TenantRepository) UpdateMember(ctx context.Context, tenantID, userID uint64, in MemberUpdate) error {
 	return r.sessionTx(ctx, func(ctx context.Context, tx *Tx) error {
 		if err := lockTenantMembership(ctx, tx, tenantID); err != nil {
 			return err
 		}
 		if err := lockMember(ctx, tx, tenantID, userID); err != nil {
+			// Only this one is the caller's fault. Anything else that comes back
+			// from the writes below is an internal inconsistency and must not be
+			// reported as "member not found".
+			if errors.Is(err, ErrNotFound) {
+				return ErrMemberNotFound
+			}
 			return err
 		}
-		if in.IsTenantAdmin != nil && !*in.IsTenantAdmin {
-			if err := ensureOtherAdmin(ctx, tx, tenantID, userID); err != nil {
-				return err
-			}
-		}
-		if in.Status != nil && *in.Status != 1 {
-			var admin bool
-			if err := tx.QueryRowContext(ctx, `
+		var currentlyAdmin bool
+		if err := tx.QueryRowContext(ctx, `
 SELECT is_tenant_admin FROM sys_tenant_member
-WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&admin); err != nil {
-				return err
-			}
-			if admin {
+WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&currentlyAdmin); err != nil {
+			return err
+		}
+		if currentlyAdmin {
+			demoting := in.IsTenantAdmin != nil && !*in.IsTenantAdmin
+			disabling := in.Status != nil && *in.Status != 1
+			if demoting || disabling {
 				if err := ensureOtherAdmin(ctx, tx, tenantID, userID); err != nil {
 					return err
 				}
@@ -1140,19 +1144,15 @@ func (r *TenantRepository) RemoveMember(ctx context.Context, tenantID, userID ui
 }
 
 // removeMemberTx performs the tenant-scoped half of unbinding an account: it
-// enforces the last-admin invariant, drops the tenant's grants, deletes the
-// membership, releases the seat, revokes this tenant's refresh sessions, and
-// kills any pending invitation still addressed to the account so the removal
-// cannot be undone with an old link. The global sys_user row is left alone.
+// drops the tenant's grants, deletes the membership, releases the seat,
+// revokes this tenant's refresh sessions, and kills any pending invitation
+// still addressed to the account so the removal cannot be undone with an old
+// link. The global sys_user row is left alone.
 //
-// The last-admin invariant has one exception: a platform administrator may be
-// unbound even when they are the tenant's only administrator, provided another
-// active platform administrator remains, because platform administrators can
-// manage this tenant without a membership.
-//
-// The transaction-scoped advisory lock serialises membership mutations for one
-// tenant. Without it two administrators could each see the other as "another
-// admin" and both remove or demote themselves, leaving the tenant without one.
+// Unbinding the last active administrator is refused (ErrLastTenantAdmin). A
+// platform super administrator in the tenant does not count as a substitute:
+// the tenant must keep at least one is_tenant_admin row. The advisory lock
+// serialises membership mutations for one tenant.
 func removeMemberTx(ctx context.Context, tx *Tx, tenantID, userID uint64) error {
 	if err := lockTenantMembership(ctx, tx, tenantID); err != nil {
 		return err
@@ -1168,20 +1168,7 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&admin); err != n
 	}
 	if admin {
 		if err := ensureOtherAdmin(ctx, tx, tenantID, userID); err != nil {
-			if !errors.Is(err, ErrLastTenantAdmin) {
-				return err
-			}
-			// Platform administrators can enter every tenant without a membership,
-			// so a platform administrator's own membership is not what keeps the
-			// tenant administrable. Allow the unbind when another active platform
-			// administrator remains to manage this tenant.
-			allowed, err := otherPlatformAdminRemains(ctx, tx, userID)
-			if err != nil {
-				return err
-			}
-			if !allowed {
-				return ErrLastTenantAdmin
-			}
+			return err
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `
@@ -1283,46 +1270,98 @@ WHERE m.tenant_id = $1 AND m.user_id <> $2 AND m.status = 1 AND m.is_tenant_admi
 	return nil
 }
 
-// otherPlatformAdminRemains reports that userID is a platform administrator and
-// another active platform administrator still exists. Platform administrators
-// can manage any tenant through the platform bypass, so one remaining is enough
-// to keep this tenant administrable after userID's membership is dropped.
-func otherPlatformAdminRemains(ctx context.Context, tx *Tx, userID uint64) (bool, error) {
-	var allowed bool
-	if err := tx.QueryRowContext(ctx, `
-SELECT EXISTS (
-  SELECT 1 FROM sys_user
-  WHERE id = $1 AND is_super_admin = TRUE AND deleted_at IS NULL
-) AND EXISTS (
-  SELECT 1 FROM sys_user
-  WHERE id <> $1 AND is_super_admin = TRUE AND status = 1 AND deleted_at IS NULL
-)`, userID).Scan(&allowed); err != nil {
-		return false, err
-	}
-	return allowed, nil
-}
-
 // guardLastTenantAdmin applies the last-administrator rule to global account
-// changes made from the users page. Disabling the account behind the tenant's
-// only administrator is refused just like removing or demoting the membership.
+// changes made from the users page (disable). sys_user.status=0 takes effect
+// in every tenant at once, so the floor is checked across ALL of the
+// account's administrator memberships, not just the caller's tenant:
+// disabling a shared account must never leave any tenant without an active
+// is_tenant_admin. The platform view (tenant 0) uses the same floor: a super
+// administrator who needs to disable a sole admin must first ensure another
+// is_tenant_admin exists (platform enter / invite), not silently strand the
+// workspace.
+//
+// The scan runs with app.rls_bypass=true for the duration of the check only.
+// A plain tenant session would hide other memberships under RLS and the
+// floor would only protect the caller's tenant — the exact hole this guard
+// exists to close. Bypass is restored before return so later writes in the
+// caller's transaction stay tenant-scoped.
 func guardLastTenantAdmin(ctx context.Context, tx *Tx, tenantID, userID uint64) error {
-	if tenantID == 0 {
+	// The floor only guards the active -> disabled transition. If the account
+	// is already disabled the tenants behind it are already stranded and
+	// refusing profile edits or a repeated disable would just get in the way
+	// of fixing the situation.
+	var status int16
+	if err := tx.QueryRowContext(ctx, `
+SELECT status FROM sys_user WHERE id = $1 AND deleted_at IS NULL`, userID).Scan(&status); err != nil {
+		return err
+	}
+	if status != 1 {
 		return nil
 	}
-	if err := lockTenantMembership(ctx, tx, tenantID); err != nil {
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.rls_bypass', $1, true)`, "true"); err != nil {
 		return err
 	}
-	if err := lockMember(ctx, tx, tenantID, userID); err != nil {
+	defer func() {
+		_, _ = tx.ExecContext(ctx, `SELECT set_config('app.rls_bypass', $1, true)`, "false")
+	}()
+
+	// Lock every tenancy where the account is an active administrator (plus
+	// the caller's tenant when it is a real tenancy) so a concurrent demote
+	// elsewhere cannot race past the stranded check. Ordered by tenant_id to
+	// avoid deadlock. tenant 0 is the platform view, not a membership key.
+	rows, err := tx.QueryContext(ctx, `
+SELECT tenant_id FROM sys_tenant_member
+WHERE user_id = $1 AND status = 1 AND is_tenant_admin = TRUE
+ORDER BY tenant_id`, userID)
+	if err != nil {
 		return err
 	}
-	var admin bool
+	var adminTenants []uint64
+	for rows.Next() {
+		var id uint64
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		adminTenants = append(adminTenants, id)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	seen := make(map[uint64]struct{}, len(adminTenants)+1)
+	for _, id := range adminTenants {
+		seen[id] = struct{}{}
+		if err := lockTenantMembership(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	if tenantID != 0 {
+		if _, ok := seen[tenantID]; !ok {
+			if err := lockTenantMembership(ctx, tx, tenantID); err != nil {
+				return err
+			}
+		}
+	}
+
+	var stranded int
 	if err := tx.QueryRowContext(ctx, `
-SELECT is_tenant_admin FROM sys_tenant_member
-WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&admin); err != nil {
+SELECT COUNT(*) FROM sys_tenant_member m
+WHERE m.user_id = $1 AND m.status = 1 AND m.is_tenant_admin = TRUE
+  AND NOT EXISTS (
+    SELECT 1 FROM sys_tenant_member m2
+    INNER JOIN sys_user u2 ON u2.id = m2.user_id
+         AND u2.deleted_at IS NULL AND u2.status = 1
+    WHERE m2.tenant_id = m.tenant_id AND m2.user_id <> m.user_id
+      AND m2.status = 1 AND m2.is_tenant_admin = TRUE
+  )`, userID).Scan(&stranded); err != nil {
 		return err
 	}
-	if admin {
-		return ensureOtherAdmin(ctx, tx, tenantID, userID)
+	if stranded > 0 {
+		return ErrLastTenantAdmin
 	}
 	return nil
 }
@@ -1605,7 +1644,7 @@ ON CONFLICT (user_id, position_id) DO NOTHING`,
 type InviteCandidate struct {
 	ID          uint64 `json:"id"`
 	Username    string `json:"username"`
-	Nickname string `json:"Nickname"`
+	Nickname string `json:"nickname"`
 	Email       string `json:"email"`
 }
 

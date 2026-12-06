@@ -133,9 +133,16 @@ var (
 	ErrInviteEmailRegistered = errors.New("invitation email already registered")
 	// ErrAlreadyMember means the chosen account already belongs to the tenant.
 	ErrAlreadyMember = errors.New("user is already a tenant member")
-	// ErrLastTenantAdmin means the change would leave the tenant with no active
-	// administrator, which cannot be repaired from inside the tenant.
+	// ErrLastTenantAdmin means demoting, disabling, or unbinding the only
+	// active tenant administrator. A platform super administrator in the
+	// tenant does not waive the rule; recovery is via platform enter / invite.
 	ErrLastTenantAdmin = errors.New("tenant must keep at least one administrator")
+	// ErrMemberNotFound means the account holds no membership row in the
+	// requested tenant. It is deliberately narrower than ErrNotFound: a
+	// membership write can also miss on an unrelated row (the built-in
+	// tenant_admin role, for one), and reporting that as "member not found"
+	// sends the administrator looking for a member that is right there.
+	ErrMemberNotFound = errors.New("tenant membership not found")
 	// ErrTenantInactive means the tenant is disabled, so it cannot be entered.
 	ErrTenantInactive = errors.New("tenant is disabled")
 	// ErrPlanMenuInvalid means a plan binding names a menu that cannot belong

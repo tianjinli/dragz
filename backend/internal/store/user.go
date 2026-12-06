@@ -107,6 +107,11 @@ type UserDetail struct {
 	Remark      string   `json:"remark"`
 	RoleIDs     []uint64 `json:"roleIds"`
 	PositionIDs []uint64 `json:"positionIds"`
+	// AdminTenantNames lists the tenants where the account is an active
+	// administrator. Filled only in the platform view: a tenant administrator
+	// must not learn which other tenants an account belongs to. It feeds the
+	// disable confirmation; guardLastTenantAdmin is the enforcing check.
+	AdminTenantNames []string `json:"adminTenantNames,omitempty"`
 }
 
 // parseNamedRefs reads the JSON array the list query builds for a user's roles
@@ -260,7 +265,44 @@ func (r *AuthRepository) UserDetail(ctx context.Context, userID uint64) (UserDet
 		return UserDetail{}, err
 	}
 	detail.PositionIDs, err = r.queries.ListUserPositionIDs(ctx, userID)
+	if err != nil {
+		return detail, err
+	}
+	// Only the platform console gets the cross-tenant admin picture; tenant
+	// view callers stay blind to other tenancies by design.
+	if tenantID, _ := ctxkey.TenantIDFrom(ctx); tenantID == 0 {
+		detail.AdminTenantNames, err = r.activeAdminTenantNames(ctx, userID)
+	}
 	return detail, err
+}
+
+// activeAdminTenantNames lists the tenants where the account is an active
+// administrator. It runs on the platform identity with RLS bypass, mirroring
+// listUsersAllTenants: a plain tenant session would only see the caller's
+// tenant, which defeats the whole warning.
+func (r *AuthRepository) activeAdminTenantNames(ctx context.Context, userID uint64) ([]string, error) {
+	db := r.platformHandle()
+	if db == nil {
+		return nil, nil
+	}
+	bctx := ctxkey.WithRLSBypass(ctxkey.WithoutTx(ctx), true)
+	tx, err := db.BeginTx(bctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := r.qtx(tx).ListActiveAdminTenants(bctx, int64(userID))
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(rows))
+	for _, row := range rows {
+		names = append(names, row.Name)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return names, nil
 }
 
 // CreateUser inserts the account, its role/position assignments, and the

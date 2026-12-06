@@ -290,9 +290,14 @@ export function MemberPage() {
   };
 
   const removeMemberAndReload = async (row: Member) => {
-    await removeMember(row.userId);
-    void message.success(t('system.members.removed'));
-    await load();
+    try {
+      await removeMember(row.userId);
+      void message.success(t('system.members.removed'));
+    } finally {
+      // Reload even on failure: the row may have changed (e.g. a 409 from the
+      // last-admin guard) and the switch/icon should reflect the server state.
+      await load();
+    }
   };
 
   const submitInvite = async () => {

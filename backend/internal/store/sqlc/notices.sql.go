@@ -549,7 +549,6 @@ func (q *Queries) NoticeAllowedForUser(ctx context.Context, arg NoticeAllowedFor
 }
 
 const publishNotice = `-- name: PublishNotice :execrows
--- Keep a scheduled (future) publish_at; only backfill when none was planned.
 UPDATE sys_notice SET status = 'published',
   publish_at = COALESCE(publish_at, NOW()), published_by = $1, revoked_at = NULL,
   notified_at = NULL, updated_by = $1
@@ -561,6 +560,7 @@ type PublishNoticeParams struct {
 	ID          int64         `json:"id"`
 }
 
+// Keep a scheduled (future) publish_at; only backfill when none was planned.
 func (q *Queries) PublishNotice(ctx context.Context, arg PublishNoticeParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, publishNotice, arg.PublishedBy, arg.ID)
 	if err != nil {

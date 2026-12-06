@@ -105,11 +105,29 @@ func (t *Translator) T(r *http.Request, messageID string, templateData ...map[st
 	if t == nil {
 		return messageID
 	}
+	return t.localize(t.Localizer(r), messageID, templateData...)
+}
+
+// TByLang localizes messageID for an explicit language instead of a live
+// request. Background work (outbound mail) has no Accept-Language header, so
+// the caller captures Lang(r) while the request is still available.
+func (t *Translator) TByLang(lang, messageID string, templateData ...map[string]any) string {
+	if t == nil {
+		return messageID
+	}
+	lang = strings.TrimSpace(lang)
+	if lang == "" {
+		lang = SourceLanguage
+	}
+	return t.localize(goi18n.NewLocalizer(t.bundle, lang), messageID, templateData...)
+}
+
+func (t *Translator) localize(localizer *goi18n.Localizer, messageID string, templateData ...map[string]any) string {
 	cfg := &goi18n.LocalizeConfig{MessageID: messageID}
 	if len(templateData) > 0 && templateData[0] != nil {
 		cfg.TemplateData = templateData[0]
 	}
-	value, err := t.Localizer(r).Localize(cfg)
+	value, err := localizer.Localize(cfg)
 	if err != nil || value == "" {
 		return messageID
 	}

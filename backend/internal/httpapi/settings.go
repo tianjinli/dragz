@@ -121,6 +121,10 @@ func updateConfigHandler(ctx *app.Context) http.HandlerFunc {
 			}
 		}
 		operatorID, _ := currentUserID(r.Context())
+		annotateAuditChange(r, "update", "config", key, metadata.Name,
+			map[string]string{"key": key, "value": auditConfigValue(metadata.IsSecret, metadata.Value)},
+			map[string]string{"key": key, "value": auditConfigValue(metadata.IsSecret, req.Value)},
+		)
 		if err := ctx.Auth.UpdateConfig(r.Context(), key, value, operatorID); err != nil {
 			if strings.Contains(err.Error(), "readonly") {
 				fail(w, r, http.StatusConflict, 40901, "errors.settings.readonly")
@@ -217,6 +221,10 @@ func updateTenantConfigHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		operatorID, _ := currentUserID(r.Context())
+		annotateAuditChange(r, "update", "config", key, metadata.Name,
+			map[string]string{"key": key, "value": auditConfigValue(metadata.IsSecret, tenantConfigEffective(ctx, r, key, metadata.Value))},
+			map[string]string{"key": key, "value": auditConfigValue(metadata.IsSecret, req.Value)},
+		)
 		if err := ctx.Auth.UpsertTenantOverride(r.Context(), key, req.Value, operatorID); err != nil {
 			writeSettingsError(w, r, err)
 			return
@@ -237,12 +245,31 @@ func resetTenantConfigHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		operatorID, _ := currentUserID(r.Context())
+		if metadata, err := ctx.Auth.ConfigMetadata(r.Context(), key); err == nil {
+			annotateAuditChange(r, "delete", "config", key, metadata.Name,
+				map[string]string{"key": key, "value": auditConfigValue(metadata.IsSecret, tenantConfigEffective(ctx, r, key, metadata.Value))},
+				nil,
+			)
+		}
 		if err := ctx.Auth.ResetTenantOverride(r.Context(), key, operatorID); err != nil {
 			writeSettingsError(w, r, err)
 			return
 		}
 		ok(w, r, map[string]bool{"success": true})
 	}
+}
+
+func tenantConfigEffective(ctx *app.Context, r *http.Request, key, fallback string) string {
+	items, err := ctx.Auth.ListTenantOverrides(r.Context())
+	if err != nil {
+		return fallback
+	}
+	for _, item := range items {
+		if item.Key == key {
+			return item.EffectiveValue
+		}
+	}
+	return fallback
 }
 
 func listAuthProvidersHandler(ctx *app.Context) http.HandlerFunc {

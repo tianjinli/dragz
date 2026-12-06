@@ -234,7 +234,8 @@ WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
 
 -- name: ListOperationLogsFiltered :many
 SELECT id, user_id, username, module, action, permission,
-  method, path, target_type, target_id, target_name, request_id, ip, success, status_code, duration_ms,
+  method, path, target_type, target_id, target_name, request_id, ip, user_agent,
+  success, status_code, duration_ms,
   COALESCE(before_json, '{}'::jsonb) AS before_json,
   COALESCE(after_json, '{}'::jsonb) AS after_json,
   error_code, error_message, created_at

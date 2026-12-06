@@ -92,6 +92,9 @@ type OperationLog struct {
 	TargetName string `json:"targetName"`
 	RequestID  string `json:"requestId"`
 	IP         string `json:"ip"`
+	// UserAgent is the browser/device string captured at write time. Empty on
+	// rows written before the list query started selecting it.
+	UserAgent string `json:"userAgent,omitempty"`
 	// Location is the ipgeo message id for IP (empty for public IPs awaiting
 	// GeoIP), localized by the handler like the 在线用户 rows.
 	Location     string          `json:"location,omitempty"`
@@ -475,7 +478,8 @@ func (r *AuthRepository) ListOperationLogs(ctx context.Context, filter Operation
 			Module: row.Module, Action: row.Action, Permission: row.Permission, Method: row.Method,
 			Path: row.Path, TargetType: row.TargetType, TargetID: row.TargetID, TargetName: row.TargetName,
 			RequestID: row.RequestID,
-			IP:        row.Ip, Location: ipgeo.Lookup(row.Ip), Success: smallIntBool(row.Success), StatusCode: int(row.StatusCode),
+			IP:        row.Ip, UserAgent: row.UserAgent, Location: ipgeo.Lookup(row.Ip),
+			Success: smallIntBool(row.Success), StatusCode: int(row.StatusCode),
 			DurationMS: int64(row.DurationMs), BeforeJSON: rawFromNull(row.BeforeJson), AfterJSON: rawFromNull(row.AfterJson),
 			ErrorCode: row.ErrorCode, ErrorMessage: row.ErrorMessage, CreatedAt: row.CreatedAt,
 		})

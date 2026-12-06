@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import {
   getRoleGrantsApi,
+  getUserApi,
   listDepartmentsApi,
   listMenusApi,
   resetUserPasswordApi,
@@ -341,6 +342,36 @@ export function UserPage() {
     }
   };
 
+  // Disabling a global account deactivates it in every tenant at once. The
+  // backend guard refuses only when a tenant would lose its LAST active
+  // administrator; this confirm surfaces the wider blast radius before the
+  // operator commits. Tenant view detail omits other tenancies by design, so
+  // the guard stays the only line of defense there.
+  const confirmDisableUser = async (
+    record: ResourceRecord,
+    nextChecked: boolean,
+  ) => {
+    if (nextChecked) return null;
+    try {
+      const detail = await getUserApi(Number(record.id));
+      const adminTenants = (detail?.adminTenantNames ?? []) as string[];
+      if (adminTenants.length === 0) return null;
+      return (
+        <div>
+          <p>{t("system.users.disableAdminDesc")}</p>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            {adminTenants.map((name) => (
+              <li key={name}>{name}</li>
+            ))}
+          </ul>
+        </div>
+      );
+    } catch {
+      // Detail fetch failed: fall through and let the backend guard decide.
+      return null;
+    }
+  };
+
   const rowActions: RowAction[] = [
     {
       icon: <KeyRound size={16} />,
@@ -395,6 +426,7 @@ export function UserPage() {
         statusSwitchDisabled={(record) =>
           String(record.id) === currentUserId || !record.tenantMember
         }
+        statusSwitchConfirm={confirmDisableUser}
         title={t("system.users.title")}
         updateCode="system:user:update"
         updateDisabled={(record) => !record.tenantMember}

@@ -1297,6 +1297,23 @@ ON CONFLICT (user_id) DO NOTHING`,
   WHERE status = 'pending' AND invited_user_id IS NOT NULL`,
 	`ALTER TABLE sys_tenant_invite
   ADD COLUMN IF NOT EXISTS position_ids BIGINT[] NOT NULL DEFAULT '{}'::bigint[]`,
+	// Heal tenants that have an administrator flag but no built-in tenant_admin
+	// role. Tenants provisioned before the role existed (the bootstrap tenant 1
+	// among them) could not be repaired from the UI: binding the flag to the
+	// missing role failed and surfaced as "member not found". The statement below
+	// then binds the freshly created role, and the boot menu sync grants it the
+	// plan-bounded pages. Idempotent for fresh installs.
+	`INSERT INTO sys_role (tenant_id, code, name, data_scope, sort, status, is_system, remark)
+SELECT DISTINCT m.tenant_id, 'tenant_admin', '租户管理员', 0, 0, 1, TRUE, '租户内置管理员角色'
+FROM sys_tenant_member m
+WHERE m.is_tenant_admin = TRUE
+  AND NOT EXISTS (
+    SELECT 1
+    FROM sys_role r
+    WHERE r.tenant_id = m.tenant_id
+      AND r.code = 'tenant_admin'
+      AND r.deleted_at IS NULL
+  )`,
 	// Heal flag-only tenant admins: is_tenant_admin without the built-in
 	// tenant_admin role left the sidebar empty. Idempotent for fresh installs.
 	`INSERT INTO sys_user_role (tenant_id, user_id, role_id, created_by)

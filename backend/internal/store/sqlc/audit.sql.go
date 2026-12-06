@@ -654,7 +654,8 @@ func (q *Queries) ListOnlineUsersFiltered(ctx context.Context, arg ListOnlineUse
 
 const listOperationLogsFiltered = `-- name: ListOperationLogsFiltered :many
 SELECT id, user_id, username, module, action, permission,
-  method, path, target_type, target_id, target_name, request_id, ip, success, status_code, duration_ms,
+  method, path, target_type, target_id, target_name, request_id, ip, user_agent,
+  success, status_code, duration_ms,
   COALESCE(before_json, '{}'::jsonb) AS before_json,
   COALESCE(after_json, '{}'::jsonb) AS after_json,
   error_code, error_message, created_at
@@ -704,6 +705,7 @@ type ListOperationLogsFilteredRow struct {
 	TargetName   string                `json:"target_name"`
 	RequestID    string                `json:"request_id"`
 	Ip           string                `json:"ip"`
+	UserAgent    string                `json:"user_agent"`
 	Success      int16                 `json:"success"`
 	StatusCode   int32                 `json:"status_code"`
 	DurationMs   uint64                `json:"duration_ms"`
@@ -749,6 +751,7 @@ func (q *Queries) ListOperationLogsFiltered(ctx context.Context, arg ListOperati
 			&i.TargetName,
 			&i.RequestID,
 			&i.Ip,
+			&i.UserAgent,
 			&i.Success,
 			&i.StatusCode,
 			&i.DurationMs,

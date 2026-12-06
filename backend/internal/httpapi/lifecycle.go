@@ -30,13 +30,13 @@ import (
 const signupPlanConfig = "tenant.signup.plan"
 
 type signupRequest struct {
-	TenantName  string `json:"tenantName"`
-	TenantCode  string `json:"tenantCode"`
-	Username    string `json:"username"`
-	Password    string `json:"password"`
-	Email       string `json:"email"`
-	Mobile      string `json:"mobile"`
-	Nickname string `json:"Nickname"`
+	TenantName string `json:"tenantName"`
+	TenantCode string `json:"tenantCode"`
+	Username   string `json:"username"`
+	Password   string `json:"password"`
+	Email      string `json:"email"`
+	Mobile     string `json:"mobile"`
+	Nickname   string `json:"Nickname"`
 }
 
 type signupStatusResponse struct {
@@ -242,11 +242,11 @@ type acceptInviteResponse struct {
 }
 
 type registerInviteRequest struct {
-	Username    string `json:"username"`
-	Password    string `json:"password"`
-	Nickname string `json:"Nickname"`
-	DeviceID    string `json:"deviceId"`
-	DeviceName  string `json:"deviceName"`
+	Username   string `json:"username"`
+	Password   string `json:"password"`
+	Nickname   string `json:"Nickname"`
+	DeviceID   string `json:"deviceId"`
+	DeviceName string `json:"deviceName"`
 }
 
 // acceptInviteHandler joins the signed-in account to the invite's tenant. The
@@ -536,10 +536,14 @@ func deliverInvite(ctx *app.Context, r *http.Request, invite store.Invite, token
 		return store.InviteMailSkipped
 	}
 	_ = ctx.Tenants.MarkInviteDelivery(reqCtx, invite.ID, store.InviteMailPending, "")
+	// The recipient has no known language, so the invitation is written in the
+	// inviter's interface language, captured before the background send loses
+	// the request.
+	lang := pkgi18n.Lang(r)
 	if wait {
-		return sendInviteEmail(ctx, baseURL, token, invite.ID, inviterID)
+		return sendInviteEmail(ctx, lang, baseURL, token, invite.ID, inviterID)
 	}
-	go sendInviteEmail(ctx, baseURL, token, invite.ID, inviterID)
+	go sendInviteEmail(ctx, lang, baseURL, token, invite.ID, inviterID)
 	return store.InviteMailPending
 }
 
@@ -547,7 +551,7 @@ func deliverInvite(ctx *app.Context, r *http.Request, invite store.Invite, token
 // context; a process restart mid-send leaves the invite "pending", which the
 // UI renders as still sending. A delivery failure never invalidates the
 // invitation — the admin copies the one-time link by hand instead.
-func sendInviteEmail(ctx *app.Context, baseURL, token string, inviteID, inviterID uint64) string {
+func sendInviteEmail(ctx *app.Context, lang, baseURL, token string, inviteID, inviterID uint64) string {
 	bgCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
@@ -570,8 +574,19 @@ func sendInviteEmail(ctx *app.Context, baseURL, token string, inviteID, inviterI
 		inviterEmail = strings.TrimSpace(user.Email)
 	}
 
-	subject := fmt.Sprintf("邀请加入 %s", full.TenantName)
-	body := fmt.Sprintf(`您好，
+	if strings.TrimSpace(inviter) == "" {
+		inviter = mailTextForLang(ctx.Translator, lang, "mail.invite_inviter_fallback", "管理员", nil)
+	}
+	data := map[string]any{
+		"Inviter":    inviter,
+		"TenantName": full.TenantName,
+		"Link":       inviteLinkURL(baseURL, token),
+		"ExpiresAt":  full.ExpiresAt.Format("2006-01-02 15:04"),
+	}
+	subject := mailTextForLang(ctx.Translator, lang, "mail.invite_subject",
+		"邀请加入 "+full.TenantName, map[string]any{"TenantName": full.TenantName})
+	body := mailTextForLang(ctx.Translator, lang, "mail.invite_body",
+		fmt.Sprintf(`您好，
 
 %s 邀请您加入「%s」。
 
@@ -580,18 +595,21 @@ func sendInviteEmail(ctx *app.Context, baseURL, token string, inviteID, inviterI
 
 链接有效期至：%s
 若链接无法点击，请将其复制到浏览器地址栏打开。此邮件由系统发送，请勿回复。
-`,
-		inviterOrFallback(inviter), full.TenantName, inviteLinkURL(baseURL, token),
-		full.ExpiresAt.Format("2006-01-02 15:04"))
+`, inviter, full.TenantName, data["Link"], data["ExpiresAt"]),
+		data,
+	)
 
 	return ctx.SendInviteMailWithStatus(inviteID, full.TenantID, inviterEmail, full.Email, subject, body)
 }
 
-func inviterOrFallback(name string) string {
-	if strings.TrimSpace(name) == "" {
-		return "管理员"
+// mailTextForLang renders one mail message for a language captured at request
+// time. The seed-language literal keeps background callers and unit tests
+// working when no translator is configured.
+func mailTextForLang(translator *pkgi18n.Translator, lang, key, fallback string, data map[string]any) string {
+	if value := translator.TByLang(lang, key, data); value != key {
+		return value
 	}
-	return name
+	return fallback
 }
 
 // inviteLinkURL mirrors the frontend inviteLink(): {origin}/auth/invite/{token}.
@@ -701,11 +719,16 @@ func updateMemberHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
 			return
 		}
-		// Match the members UI: an administrator must not disable their own
-		// membership and lock themselves out of the workspace.
-		if req.Status != nil && *req.Status == 0 {
-			if currentID, ok := currentUserID(r.Context()); ok && currentID == userID {
+		// Match the members UI: an administrator must not disable or demote
+		// themselves. Store.UpdateMember also refuses demoting/disabling the
+		// tenant's last administrator (ErrLastTenantAdmin).
+		if currentID, ok := currentUserID(r.Context()); ok && currentID == userID {
+			if req.Status != nil && *req.Status == 0 {
 				fail(w, r, http.StatusConflict, apierrors.CodeConflict, "errors.member_disable_self")
+				return
+			}
+			if req.IsTenantAdmin != nil && !*req.IsTenantAdmin {
+				fail(w, r, http.StatusConflict, apierrors.CodeConflict, "errors.member_demote_self")
 				return
 			}
 		}
@@ -718,12 +741,18 @@ func updateMemberHandler(ctx *app.Context) http.HandlerFunc {
 		case errors.Is(err, store.ErrLastTenantAdmin):
 			fail(w, r, http.StatusConflict, apierrors.CodeConflict, "errors.member_last_admin")
 			return
-		case errors.Is(err, store.ErrNotFound):
+		case errors.Is(err, store.ErrMemberNotFound):
 			fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.member_not_found")
 			return
 		case err != nil:
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
+		}
+		// Role membership feeds the Redis permission cache. Drop it whenever
+		// the admin flag, role set, or disabled status may have changed so the
+		// next request does not keep evaluating the previous role list.
+		if req.IsTenantAdmin != nil || req.RoleIDs != nil || (req.Status != nil && *req.Status == 0) {
+			ctx.InvalidateUserPermissionCache(userID)
 		}
 		// A disabled member loses the tenant immediately; close the live socket
 		// instead of waiting for the access token to expire.
@@ -763,6 +792,10 @@ func removeMemberHandler(ctx *app.Context) http.HandlerFunc {
 		// The membership is gone, so a live socket must not keep receiving this
 		// tenant's broadcasts until its access token expires.
 		_ = ctx.WS.KickUser(tenantID, userID)
+		// resolveTenant already rejects the removed account, but the cached
+		// role list would still hand the old grants back if the account is
+		// re-invited before the cache TTL expires.
+		ctx.InvalidateUserPermissionCache(userID)
 		ok(w, r, map[string]bool{"success": true})
 	}
 }

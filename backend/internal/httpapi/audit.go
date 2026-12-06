@@ -124,14 +124,18 @@ func annotateAudit(r *http.Request, action, targetType, targetID string) {
 	input.TargetID = targetID
 }
 
-// annotateAuditChange labels an audited mutation and stores before/after
-// snapshots for later review (contact changes, admin edits, …).
+// annotateAuditChange labels an audited mutation and stores curated before/after
+// business snapshots for later review. Raw HTTP request/response bodies are
+// intentionally never persisted here: they carry secrets, bloat the table, and
+// obscure the business fact the drawer should show.
 func annotateAuditChange(r *http.Request, action, targetType, targetID, targetName string, before, after any) {
 	input := auditInputFrom(r.Context())
 	if input == nil {
 		return
 	}
-	input.Action = action
+	if action != "" {
+		input.Action = action
+	}
 	input.TargetType = targetType
 	input.TargetID = targetID
 	input.TargetName = targetName
@@ -145,6 +149,25 @@ func annotateAuditChange(r *http.Request, action, targetType, targetID, targetNa
 			input.AfterJSON = raw
 		}
 	}
+}
+
+// auditRedacted marks a secret config value in an audit snapshot.
+const auditRedacted = "********"
+
+func auditConfigValue(isSecret bool, value string) string {
+	if isSecret {
+		return auditRedacted
+	}
+	return value
+}
+
+func auditValueEqual(left, right any) bool {
+	a, errA := json.Marshal(left)
+	b, errB := json.Marshal(right)
+	if errA != nil || errB != nil {
+		return false
+	}
+	return string(a) == string(b)
 }
 
 // auditAttribution resolves the permission code recorded in audit rows:

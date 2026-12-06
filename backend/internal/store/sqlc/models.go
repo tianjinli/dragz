@@ -154,20 +154,6 @@ type SysFileReference struct {
 	CreatedAt    time.Time `json:"created_at"`
 }
 
-type SysJobLog struct {
-	ID           int64          `json:"id"`
-	JobID        uint64         `json:"job_id"`
-	TriggerType  string         `json:"trigger_type"`
-	StartedAt    time.Time      `json:"started_at"`
-	FinishedAt   sql.NullTime   `json:"finished_at"`
-	Success      sql.NullInt16  `json:"success"`
-	Attempt      int32          `json:"attempt"`
-	Output       sql.NullString `json:"output"`
-	ErrorMessage sql.NullString `json:"error_message"`
-	CreatedAt    time.Time      `json:"created_at"`
-	CreatedBy    uint64         `json:"created_by"`
-}
-
 type SysLoginLog struct {
 	ID            int64         `json:"id"`
 	TenantID      uint64        `json:"tenant_id"`
@@ -459,6 +445,20 @@ type SysScheduledJob struct {
 	UpdatedAt      time.Time             `json:"updated_at"`
 	UpdatedBy      uint64                `json:"updated_by"`
 	DeletedAt      sql.NullTime          `json:"deleted_at"`
+}
+
+type SysScheduledJobLog struct {
+	ID           int64          `json:"id"`
+	JobID        uint64         `json:"job_id"`
+	TriggerType  string         `json:"trigger_type"`
+	StartedAt    time.Time      `json:"started_at"`
+	FinishedAt   sql.NullTime   `json:"finished_at"`
+	Success      sql.NullInt16  `json:"success"`
+	Attempt      int32          `json:"attempt"`
+	Output       sql.NullString `json:"output"`
+	ErrorMessage sql.NullString `json:"error_message"`
+	CreatedAt    time.Time      `json:"created_at"`
+	CreatedBy    uint64         `json:"created_by"`
 }
 
 type SysStorageConfig struct {

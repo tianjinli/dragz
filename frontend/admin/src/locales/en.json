@@ -615,13 +615,13 @@
       "operationLog": "Operation Logs",
       "module": "Module",
       "operationAction": "Action",
-      "targetObject": "Target",
       "operationDetail": "Operation Details",
       "permissionCode": "Permission Code",
       "requestId": "Request ID",
       "beforeValue": "Before",
       "afterValue": "After",
-      "errorInfo": "Error"
+      "errorInfo": "Error",
+      "technicalInfo": "Technical details"
     },
     "settings": {
       "common": {
@@ -988,6 +988,7 @@
       "loginAccount": "Account",
       "membershipCount": "Tenants",
       "deleteBlockedMemberships": "The user still belongs to tenants and cannot be deleted",
+      "disableAdminDesc": "Disabling this account also revokes its administrator role in these tenants:",
       "initialPassword": "Password",
       "initialPasswordHint": "Password must be 8-64 characters, contain at least three of uppercase letters, lowercase letters, digits and special characters, and must not include 6 consecutive or repeated characters",
       "nickname": "Nickname",
@@ -1194,6 +1195,7 @@
     "statusUpdateFailed": "Failed to update status",
     "enabledStatus": "Enabled",
     "disabledStatus": "Disabled",
+    "statusConfirmTitle": "Change status?",
     "disabled": "Disabled",
     "query": "Search",
     "modify": "Edit",

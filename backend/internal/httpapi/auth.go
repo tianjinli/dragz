@@ -505,12 +505,47 @@ func updateProfileHandler(ctx *app.Context) http.HandlerFunc {
 			}
 			input.AvatarFileID = sql.NullInt64{Int64: int64(*req.AvatarFileID), Valid: true}
 		}
+		before := profileAuditSnapshot(current)
+		after := profileAuditSnapshot(current)
+		after["nickname"] = req.Nickname
+		if req.Gender != nil {
+			after["gender"] = *req.Gender
+		}
+		if req.Birthday != nil {
+			after["birthday"] = strings.TrimSpace(*req.Birthday)
+		}
+		if req.Bio != nil {
+			after["bio"] = strings.TrimSpace(*req.Bio)
+		}
+		if req.AvatarFileID != nil {
+			after["avatarFileId"] = *req.AvatarFileID
+		}
+		annotateAuditChange(r, "update", "user", strconv.FormatUint(userID, 10), current.Username, before, after)
 		if err := ctx.Auth.UpdateSelfProfile(r.Context(), userID, input); err != nil {
 			fail(w, r, http.StatusNotFound, 40401, "errors.user_not_found")
 			return
 		}
 		ok(w, r, map[string]bool{"success": true})
 	}
+}
+
+func profileAuditSnapshot(user store.User) map[string]any {
+	snapshot := map[string]any{
+		"nickname": user.Nickname,
+		"gender":   user.Gender,
+		"bio":      user.Bio,
+	}
+	if user.Birthday.Valid {
+		snapshot["birthday"] = user.Birthday.Time.Format("2006-01-02")
+	} else {
+		snapshot["birthday"] = ""
+	}
+	if user.AvatarFileID.Valid {
+		snapshot["avatarFileId"] = uint64(user.AvatarFileID.Int64)
+	} else {
+		snapshot["avatarFileId"] = nil
+	}
+	return snapshot
 }
 
 func changePasswordHandler(ctx *app.Context) http.HandlerFunc {

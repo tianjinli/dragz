@@ -67,6 +67,43 @@ func TestInviteNotifyRendersInReaderLanguage(t *testing.T) {
 	}
 }
 
+// Background senders (outbound mail) have no request to read Accept-Language
+// from, so they translate against a language captured earlier.
+func TestTByLangRendersWithoutRequest(t *testing.T) {
+	translator, err := NewTranslator()
+	if err != nil {
+		t.Fatalf("NewTranslator: %v", err)
+	}
+	cases := map[string]string{
+		"zh": "邮箱验证码",
+		"en": "Email verification code",
+	}
+	for lang, want := range cases {
+		if got := translator.TByLang(lang, "mail.verify_subject"); got != want {
+			t.Fatalf("%s subject = %q, want %q", lang, got, want)
+		}
+	}
+
+	body := translator.TByLang("en", "mail.verify_body", map[string]any{"Code": "123456", "Minutes": 10})
+	for _, want := range []string{"123456", "valid for 10 minutes"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("verify body missing %q in %q", want, body)
+		}
+	}
+
+	invite := translator.TByLang("en", "mail.invite_body", map[string]any{
+		"Inviter":    "Ada",
+		"TenantName": "Acme",
+		"Link":       "/auth/invite/tok",
+		"ExpiresAt":  "2026-12-20 15:04",
+	})
+	for _, want := range []string{"Ada", "Acme", "/auth/invite/tok", "2026-12-20 15:04"} {
+		if !strings.Contains(invite, want) {
+			t.Fatalf("invite body missing %q in %q", want, invite)
+		}
+	}
+}
+
 func TestLocalizeStoredAcceptsBareKeyAndLegacyText(t *testing.T) {
 	translator, err := NewTranslator()
 	if err != nil {

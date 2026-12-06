@@ -99,6 +99,16 @@ WHERE u.id = sqlc.arg(id) AND u.deleted_at IS NULL
     OR m.user_id IS NOT NULL
   );
 
+-- name: ListActiveAdminTenants :many
+-- Tenants where the account is an active administrator (status=1 on both the
+-- membership and — enforced by callers — the account). Read-only preview for
+-- the disable confirmation; the enforcing check lives in guardLastTenantAdmin.
+SELECT t.id, t.name
+FROM sys_tenant_member m
+INNER JOIN sys_tenant t ON t.id = m.tenant_id AND t.deleted_at IS NULL
+WHERE m.user_id = $1 AND m.status = 1 AND m.is_tenant_admin = TRUE
+ORDER BY t.id;
+
 -- name: ListUserRoleIDs :many
 SELECT role_id FROM sys_user_role WHERE user_id = $1 ORDER BY role_id;
 

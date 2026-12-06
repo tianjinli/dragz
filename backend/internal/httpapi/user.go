@@ -222,6 +222,8 @@ func createUserHandler(ctx *app.Context) http.HandlerFunc {
 			writeSaveUserError(w, r, err)
 			return
 		}
+		annotateAuditChange(r, "create", "user", strconv.FormatUint(userID, 10), req.Username,
+			nil, userAuditFromRequest(req))
 		ok(w, r, map[string]uint64{"id": userID})
 	}
 }
@@ -248,36 +250,43 @@ func updateUserHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusForbidden, 40302, "errors.user_move_scope")
 			return
 		}
-		current, err := ctx.Auth.FindUserByID(r.Context(), userID)
+		detail, err := ctx.Auth.UserDetail(r.Context(), userID)
 		if err != nil {
 			fail(w, r, http.StatusNotFound, 40401, "errors.user_not_found")
 			return
 		}
 		nextEmail := strings.TrimSpace(req.Email)
 		nextMobile := strings.TrimSpace(req.Mobile)
-		emailChanged := !strings.EqualFold(current.Email, nextEmail)
-		mobileChanged := current.Mobile != nextMobile
+		emailChanged := !strings.EqualFold(detail.Email, nextEmail)
+		mobileChanged := detail.Mobile != nextMobile
+		before := userAuditFromDetail(detail)
+		after := userAuditFromRequest(req)
 		switch {
-		case emailChanged && mobileChanged:
-			annotateAuditChange(r, "change_contact", "user", strconv.FormatUint(userID, 10), current.Username,
-				map[string]string{"email": current.Email, "mobile": current.Mobile},
+		case emailChanged && mobileChanged && !userAuditFieldsChanged(before, after, "email", "mobile"):
+			annotateAuditChange(r, "change_contact", "user", strconv.FormatUint(userID, 10), detail.Username,
+				map[string]string{"email": detail.Email, "mobile": detail.Mobile},
 				map[string]string{"email": nextEmail, "mobile": nextMobile},
 			)
-		case emailChanged:
-			annotateAuditChange(r, "change_email", "user", strconv.FormatUint(userID, 10), current.Username,
-				map[string]string{"email": current.Email},
+		case emailChanged && !mobileChanged && !userAuditFieldsChanged(before, after, "email"):
+			annotateAuditChange(r, "change_email", "user", strconv.FormatUint(userID, 10), detail.Username,
+				map[string]string{"email": detail.Email},
 				map[string]string{"email": nextEmail},
 			)
-		case mobileChanged:
-			annotateAuditChange(r, "change_mobile", "user", strconv.FormatUint(userID, 10), current.Username,
-				map[string]string{"mobile": current.Mobile},
+		case mobileChanged && !emailChanged && !userAuditFieldsChanged(before, after, "mobile"):
+			annotateAuditChange(r, "change_mobile", "user", strconv.FormatUint(userID, 10), detail.Username,
+				map[string]string{"mobile": detail.Mobile},
 				map[string]string{"mobile": nextMobile},
 			)
+		default:
+			annotateAuditChange(r, "update", "user", strconv.FormatUint(userID, 10), detail.Username, before, after)
 		}
 		if err := logic.NewUserLogic(logicContext(ctx)).UpdateUser(r.Context(), userID, saveUserInput(req, "")); err != nil {
 			writeSaveUserError(w, r, err)
 			return
 		}
+		// UpdateUser always rewrites role assignments; drop the cached role
+		// list so the next request sees the new set immediately.
+		ctx.InvalidateUserPermissionCache(userID)
 		if req.Status != 1 {
 			// Disabling the global account revokes its sessions; close live
 			// sockets in every tenant too.
@@ -302,6 +311,15 @@ func updateUserStatusHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.user_status_enum")
 			return
 		}
+		current, err := ctx.Auth.FindUserByID(r.Context(), userID)
+		if err != nil {
+			fail(w, r, http.StatusNotFound, 40401, "errors.user_not_found")
+			return
+		}
+		annotateAuditChange(r, "update", "user", strconv.FormatUint(userID, 10), current.Username,
+			map[string]any{"status": current.Status},
+			map[string]any{"status": req.Status},
+		)
 		if err := logic.NewUserLogic(logicContext(ctx)).UpdateUserStatus(r.Context(), userID, req.Status); err != nil {
 			writeSaveUserError(w, r, err)
 			return
@@ -327,6 +345,10 @@ func deleteUserHandler(ctx *app.Context) http.HandlerFunc {
 		if currentID == userID {
 			fail(w, r, http.StatusConflict, 40901, "errors.user_delete_self")
 			return
+		}
+		if detail, err := ctx.Auth.UserDetail(r.Context(), userID); err == nil {
+			annotateAuditChange(r, "delete", "user", strconv.FormatUint(userID, 10), detail.Username,
+				userAuditFromDetail(detail), nil)
 		}
 		if err := logic.NewUserLogic(logicContext(ctx)).DeleteUser(r.Context(), userID); err != nil {
 			switch {
@@ -506,4 +528,67 @@ func queryInt(value string, fallback int) int {
 func queryUint64(value string) uint64 {
 	parsed, _ := strconv.ParseUint(value, 10, 64)
 	return parsed
+}
+
+func userAuditFromDetail(detail store.UserDetail) map[string]any {
+	return map[string]any{
+		"username":           detail.Username,
+		"nickname":           detail.Nickname,
+		"email":              detail.Email,
+		"mobile":             detail.Mobile,
+		"gender":             detail.Gender,
+		"status":             detail.Status,
+		"mustChangePassword": detail.MustChangePassword,
+		"remark":             detail.Remark,
+		"departmentId":       detail.DepartmentID,
+		"roleIds":            normalizeUint64IDs(detail.RoleIDs),
+		"positionIds":        normalizeUint64IDs(detail.PositionIDs),
+	}
+}
+
+func userAuditFromRequest(req saveUserRequest) map[string]any {
+	return map[string]any{
+		"username":           strings.TrimSpace(req.Username),
+		"nickname":           strings.TrimSpace(req.Nickname),
+		"email":              strings.TrimSpace(req.Email),
+		"mobile":             strings.TrimSpace(req.Mobile),
+		"gender":             req.Gender,
+		"status":             req.Status,
+		"mustChangePassword": req.MustChangePassword,
+		"remark":             strings.TrimSpace(req.Remark),
+		"departmentId":       req.DepartmentID,
+		"roleIds":            normalizeUint64IDs(req.RoleIDs),
+		"positionIds":        normalizeUint64IDs(req.PositionIDs),
+	}
+}
+
+// userAuditFieldsChanged is true when any field other than ignored differs.
+func userAuditFieldsChanged(before, after map[string]any, ignored ...string) bool {
+	skip := make(map[string]struct{}, len(ignored))
+	for _, key := range ignored {
+		skip[key] = struct{}{}
+	}
+	keys := make(map[string]struct{}, len(before)+len(after))
+	for key := range before {
+		keys[key] = struct{}{}
+	}
+	for key := range after {
+		keys[key] = struct{}{}
+	}
+	for key := range keys {
+		if _, ok := skip[key]; ok {
+			continue
+		}
+		if !auditValueEqual(before[key], after[key]) {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeUint64IDs(ids []uint64) []uint64 {
+	if ids == nil {
+		return []uint64{}
+	}
+	return ids
 }

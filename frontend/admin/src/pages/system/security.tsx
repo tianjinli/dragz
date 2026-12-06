@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type Key } from "react";
-import { App as AntApp, Button, Descriptions, Drawer, Space, Tag, Tooltip, theme, type TableColumnsType } from "antd";
+import { App as AntApp, Button, Collapse, Descriptions, Drawer, Space, Tag, Tooltip, theme, type TableColumnsType } from "antd";
 import { CircleAlert, Eye, KeyRound, LogOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -343,22 +343,28 @@ const operationLogColumns = (): TableColumnsType<ResourceRecord> =>
       width: 120,
     },
     {
-      title: i18n.t("system.security.targetObject"),
-      key: "target",
-      width: 200,
-      render: (_: unknown, row: ResourceRecord) => {
-        const name = String(row.targetName ?? "");
-        if (name) return name;
-        const type = String(row.targetType ?? "");
-        const id = String(row.targetId ?? "");
-        if (!type) return "—";
-        return id && id !== "0" ? `${type}#${id}` : type;
-      },
+      title: i18n.t("system.security.ipAddress"),
+      dataIndex: "ip",
+      width: 140,
+      render: (value: unknown) => String(value ?? "") || "—",
+    },
+    {
+      title: i18n.t("system.security.ipLocation"),
+      dataIndex: "location",
+      width: 160,
+      render: (value: unknown) => String(value ?? "") || "—",
+    },
+    {
+      title: i18n.t("system.security.durationMs"),
+      key: "durationMs",
+      width: 110,
+      render: (_: unknown, row: ResourceRecord) =>
+        String(row.durationMs ?? "") || "—",
     },
     {
       title: i18n.t("system.security.result"),
       key: "result",
-      width: 120,
+      width: 100,
       render: (_: unknown, row: ResourceRecord) =>
         row.success ? (
           <Tag color="success">{i18n.t("common.success")}</Tag>
@@ -483,6 +489,18 @@ function jsonBlockStyle(token: ReturnType<typeof theme.useToken>["token"]) {
   };
 }
 
+function hasAuditSnapshot(value: unknown) {
+  if (value == null) return false;
+  if (typeof value === "object") {
+    return Object.keys(value as object).length > 0;
+  }
+  return String(value).trim() !== "";
+}
+
+function prettyAuditSnapshot(value: unknown) {
+  return JSON.stringify(value, null, 2);
+}
+
 function OperationLogDetailDrawer({
   row,
   open,
@@ -494,13 +512,8 @@ function OperationLogDetailDrawer({
 }) {
   const { t } = useTranslation();
   const { token } = theme.useToken();
-  const pretty = (value: unknown) => {
-    if (value == null) return "—";
-    if (typeof value === "object" && Object.keys(value as object).length === 0) {
-      return "—";
-    }
-    return JSON.stringify(value, null, 2);
-  };
+  const showBefore = hasAuditSnapshot(row?.before);
+  const showAfter = hasAuditSnapshot(row?.after);
   return (
     <Drawer
       open={open}
@@ -517,60 +530,90 @@ function OperationLogDetailDrawer({
                 : "—"}
             </Descriptions.Item>
             <Descriptions.Item label={t("system.security.account")}>
-              {String(row.username ?? "")}
+              {String(row.username ?? "") || "—"}
             </Descriptions.Item>
             <Descriptions.Item label={t("system.security.module")}>
-              {String(row.moduleLabel ?? row.module ?? "")}
+              {String(row.moduleLabel ?? row.module ?? "") || "—"}
             </Descriptions.Item>
             <Descriptions.Item label={t("system.security.operationAction")}>
-              {String(row.actionLabel ?? row.action ?? "")}
-            </Descriptions.Item>
-            <Descriptions.Item label={t("system.security.targetObject")}>
-              {String(row.targetName ?? "") ||
-                [row.targetType, row.targetId].filter(Boolean).join("#") ||
-                "—"}
-            </Descriptions.Item>
-            <Descriptions.Item label={t("system.security.result")}>
-              {row.success ? t("common.success") : t("common.failed")}
-              {row.statusCode ? ` (${String(row.statusCode)})` : ""}
-            </Descriptions.Item>
-            <Descriptions.Item label={t("system.security.method")}>
-              {String(row.method ?? "")}
-            </Descriptions.Item>
-            <Descriptions.Item label={t("system.security.path")}>
-              {String(row.path ?? "")}
+              {String(row.actionLabel ?? row.action ?? "") || "—"}
             </Descriptions.Item>
             <Descriptions.Item label={t("system.security.ipAddress")}>
-              {String(row.ip ?? "")}
-              {row.location ? ` · ${String(row.location)}` : ""}
+              {String(row.ip ?? "") || "—"}
             </Descriptions.Item>
-            <Descriptions.Item label={t("system.security.durationMs")}>
-              {String(row.durationMs ?? "")}
-            </Descriptions.Item>
-            <Descriptions.Item label={t("system.security.permissionCode")}>
-              {String(row.permission ?? "") || "—"}
-            </Descriptions.Item>
-            <Descriptions.Item label={t("system.security.requestId")}>
-              {String(row.requestId ?? "") || "—"}
+            <Descriptions.Item label={t("system.security.ipLocation")}>
+              {String(row.location ?? "") || "—"}
             </Descriptions.Item>
             {row.errorCode || row.errorMessage ? (
               <Descriptions.Item label={t("system.security.errorInfo")}>
                 {[row.errorCode, row.errorMessage].filter(Boolean).join(" · ")}
               </Descriptions.Item>
             ) : null}
+            <Descriptions.Item label={t("system.security.result")}>
+              <Space size={8}>
+                {row.success ? (
+                  <Tag color="success">{t("common.success")}</Tag>
+                ) : (
+                  <Tag color="error">{t("common.failed")}</Tag>
+                )}
+                {row.statusCode ? (
+                  <span style={{ color: token.colorTextSecondary }}>
+                    {String(row.statusCode)}
+                  </span>
+                ) : null}
+              </Space>
+            </Descriptions.Item>
           </Descriptions>
-          <div>
-            <div style={{ marginBottom: token.marginXS, fontWeight: 500 }}>
-              {t("system.security.beforeValue")}
+          {showBefore ? (
+            <div>
+              <div style={{ marginBottom: token.marginXS, fontWeight: 500 }}>
+                {t("system.security.beforeValue")}
+              </div>
+              <pre style={jsonBlockStyle(token)}>{prettyAuditSnapshot(row.before)}</pre>
             </div>
-            <pre style={jsonBlockStyle(token)}>{pretty(row.before)}</pre>
-          </div>
-          <div>
-            <div style={{ marginBottom: token.marginXS, fontWeight: 500 }}>
-              {t("system.security.afterValue")}
+          ) : null}
+          {showAfter ? (
+            <div>
+              <div style={{ marginBottom: token.marginXS, fontWeight: 500 }}>
+                {t("system.security.afterValue")}
+              </div>
+              <pre style={jsonBlockStyle(token)}>{prettyAuditSnapshot(row.after)}</pre>
             </div>
-            <pre style={jsonBlockStyle(token)}>{pretty(row.after)}</pre>
-          </div>
+          ) : null}
+          <Collapse
+            destroyOnHidden
+            items={[
+              {
+                key: "technical",
+                label: t("system.security.technicalInfo"),
+                children: (
+                  <Descriptions column={1} bordered size="small">
+                    <Descriptions.Item label={t("system.security.method")}>
+                      {String(row.method ?? "") || "—"}
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t("system.security.path")}>
+                      {String(row.path ?? "") || "—"}
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t("system.security.permissionCode")}>
+                      {String(row.permission ?? "") || "—"}
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t("system.security.requestId")}>
+                      {String(row.requestId ?? "") || "—"}
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t("system.security.durationMs")}>
+                      {String(row.durationMs ?? "") || "—"}
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t("system.security.device")}>
+                      {formatDevice(String(row.userAgent ?? "")) || "—"}
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t("system.security.browser")}>
+                      {formatBrowser(String(row.userAgent ?? "")) || "—"}
+                    </Descriptions.Item>
+                  </Descriptions>
+                ),
+              },
+            ]}
+          />
         </Space>
       ) : null}
     </Drawer>
@@ -648,6 +691,11 @@ export function OperationLogPage() {
             key: "username",
             label: t("system.security.account"),
             width: 140,
+          },
+          {
+            key: "ip",
+            label: t("system.security.ipAddress"),
+            width: 150,
           },
           {
             key: "success",

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"dragz-admin/backend/internal/app"
@@ -94,6 +95,8 @@ func createRoleHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.translation_save_failed")
 			return
 		}
+		annotateAuditChange(r, "create", "role", strconv.FormatUint(id, 10), input.Name,
+			nil, roleAuditFromInput(input))
 		ok(w, r, map[string]uint64{"id": id})
 	}
 }
@@ -118,6 +121,10 @@ func updateRoleHandler(ctx *app.Context) http.HandlerFunc {
 		// A save made in another language rewrites the translation, not the
 		// Chinese columns.
 		input.Name, input.Remark = save.SourceName(), save.SourceRemark()
+		if current, ok := findRoleByID(ctx, r, id); ok {
+			annotateAuditChange(r, "update", "role", strconv.FormatUint(id, 10), current.Name,
+				roleAuditFromRole(current), roleAuditFromInput(input))
+		}
 		if err := logic.NewRBACLogic(logicContext(ctx)).UpdateRole(r.Context(), id, input); err != nil {
 			writeRBACError(w, r, err, "subjects.role")
 			return
@@ -146,6 +153,10 @@ func deleteRoleHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.role_id_invalid")
 			return
 		}
+		if current, ok := findRoleByID(ctx, r, id); ok {
+			annotateAuditChange(r, "delete", "role", strconv.FormatUint(id, 10), current.Name,
+				roleAuditFromRole(current), nil)
+		}
 		if err := logic.NewRBACLogic(logicContext(ctx)).DeleteRole(r.Context(), id); err != nil {
 			writeRBACError(w, r, err, "subjects.role")
 			return
@@ -165,6 +176,12 @@ func updateRoleStatusHandler(ctx *app.Context) http.HandlerFunc {
 		if !decode(w, r, &req) || !validStatus(req.Status) {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.role_status_enum")
 			return
+		}
+		if current, ok := findRoleByID(ctx, r, id); ok {
+			annotateAuditChange(r, "update", "role", strconv.FormatUint(id, 10), current.Name,
+				map[string]any{"status": current.Status},
+				map[string]any{"status": req.Status},
+			)
 		}
 		if err := logic.NewRBACLogic(logicContext(ctx)).UpdateRoleStatus(r.Context(), id, req.Status); err != nil {
 			writeRBACError(w, r, err, "subjects.role")
@@ -393,6 +410,41 @@ func roleInput(req saveRoleRequest) store.SaveRoleInput {
 		Code: strings.TrimSpace(req.Code), Name: strings.TrimSpace(req.Name), DataScope: *req.DataScope,
 		Sort: req.Sort, Status: req.Status, Remark: strings.TrimSpace(req.Remark),
 		DepartmentIDs: req.DepartmentIDs,
+	}
+}
+
+func findRoleByID(ctx *app.Context, r *http.Request, roleID uint64) (store.Role, bool) {
+	roles, err := logic.NewRBACLogic(logicContext(ctx)).ListRoles(r.Context(), "", nil)
+	if err != nil {
+		return store.Role{}, false
+	}
+	for _, role := range roles {
+		if role.ID == roleID {
+			return role, true
+		}
+	}
+	return store.Role{}, false
+}
+
+func roleAuditFromRole(role store.Role) map[string]any {
+	return map[string]any{
+		"code":      role.Code,
+		"name":      role.Name,
+		"dataScope": role.DataScope,
+		"sort":      role.Sort,
+		"status":    role.Status,
+		"remark":    role.Remark,
+	}
+}
+
+func roleAuditFromInput(input store.SaveRoleInput) map[string]any {
+	return map[string]any{
+		"code":      input.Code,
+		"name":      input.Name,
+		"dataScope": input.DataScope,
+		"sort":      input.Sort,
+		"status":    input.Status,
+		"remark":    input.Remark,
 	}
 }
 

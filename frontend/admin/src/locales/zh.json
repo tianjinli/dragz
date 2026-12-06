@@ -615,13 +615,13 @@
       "operationLog": "操作日志",
       "module": "所属模块",
       "operationAction": "操作类型",
-      "targetObject": "操作对象",
       "operationDetail": "操作详情",
       "permissionCode": "权限码",
       "requestId": "请求 ID",
       "beforeValue": "变更前",
       "afterValue": "变更后",
-      "errorInfo": "错误信息"
+      "errorInfo": "错误信息",
+      "technicalInfo": "技术信息"
     },
     "settings": {
       "common": {
@@ -988,6 +988,7 @@
       "loginAccount": "账号",
       "membershipCount": "租户数",
       "deleteBlockedMemberships": "该用户仍属于租户，无法删除",
+      "disableAdminDesc": "禁用后该账号在以下租户的管理员身份将同时失效：",
       "initialPassword": "密码",
       "initialPasswordHint": "密码须为 8-64 位，包含大写字母、小写字母、数字、特殊字符中的至少三类，不能包含 6 位连续或重复字符",
       "nickname": "昵称",
@@ -1194,6 +1195,7 @@
     "statusUpdateFailed": "状态更新失败",
     "enabledStatus": "已启用",
     "disabledStatus": "已停用",
+    "statusConfirmTitle": "确认更改状态？",
     "disabled": "禁用",
     "query": "查询",
     "modify": "修改",
