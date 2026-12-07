@@ -158,22 +158,14 @@ describe('StorageConfigPage', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '新增' }));
     const dialog = await screen.findByRole('dialog');
-    const storageItem = within(dialog).getByText('存储类型').closest('.ant-form-item') as HTMLElement;
-    fireEvent.mouseDown(storageItem.querySelector('.ant-select') as HTMLElement);
-    const s3Option = await waitFor(() => {
-      const match = Array.from(
-        document.querySelectorAll<HTMLElement>('.ant-select-item-option-content'),
-      ).find((node) => node.textContent === 'S3 / MinIO');
-      expect(match).toBeDefined();
-      return match as HTMLElement;
-    });
-    fireEvent.click(s3Option);
+    fireEvent.click(within(dialog).getByText('S3 / MinIO').closest('label') as HTMLElement);
 
-    const pathStyleItem = within(dialog)
-      .getByText('路径风格访问', { selector: 'label' })
-      .closest('.ant-form-item') as HTMLElement;
-    await waitFor(() => expect(pathStyleItem).toBeVisible());
-    expect(within(pathStyleItem).queryByRole('button', { name: '字段说明' })).toBeNull();
-    expect(pathStyleItem.querySelector('.ant-form-item-extra')?.textContent).toMatch(/MinIO/);
+    await waitFor(() => {
+      const pathStyleItem = within(dialog)
+        .getByText('路径风格访问', { selector: 'label' })
+        .closest('.ant-form-item') as HTMLElement;
+      expect(within(pathStyleItem).queryByRole('button', { name: '字段说明' })).toBeNull();
+      expect(pathStyleItem.querySelector('.ant-form-item-extra')?.textContent).toMatch(/MinIO/);
+    });
   });
 });

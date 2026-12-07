@@ -264,6 +264,28 @@ function resolveRestingPlaceholder(
   return defaultPlaceholder ?? existing;
 }
 
+/** Form.Item metadata that must not be forwarded onto native or leaf controls. */
+function omitFormItemInjectionProps(
+  props: Record<string, unknown>,
+): Record<string, unknown> {
+  const {
+    validateFirst: _validateFirst,
+    validateTrigger: _validateTrigger,
+    rules: _rules,
+    name: _name,
+    isListField: _isListField,
+    fieldKey: _fieldKey,
+    meta: _meta,
+    errors: _errors,
+    warnings: _warnings,
+    touched: _touched,
+    validating: _validating,
+    validated: _validated,
+    ...controlProps
+  } = props;
+  return controlProps;
+}
+
 function ValidatedControl({
   children,
   defaultPlaceholder,
@@ -275,10 +297,11 @@ function ValidatedControl({
   name?: NamePath;
 } & Record<string, unknown>) {
   const meta = controlMeta(children);
+  const controlProps = omitFormItemInjectionProps(fieldProps);
 
   if (!isValidElement(children) || !meta?.acceptsPlaceholder) {
     if (!isValidElement(children)) return children;
-    return cloneElement(children as ReactElement, fieldProps);
+    return cloneElement(children as ReactElement, controlProps);
   }
 
   const existing = (children as ReactElement<{ placeholder?: string }>).props
@@ -298,10 +321,10 @@ function ValidatedControl({
     children as ReactElement<{ onChange?: (...args: unknown[]) => void }>
   ).props.onChange;
   const storeOnChange = (
-    fieldProps as { onChange?: (...args: unknown[]) => void }
+    controlProps as { onChange?: (...args: unknown[]) => void }
   ).onChange;
   const mergedProps: Record<string, unknown> = {
-    ...fieldProps,
+    ...controlProps,
     ...(children as ReactElement<{ placeholder?: string }>).props,
     placeholder: placeholder ?? existing,
   };
