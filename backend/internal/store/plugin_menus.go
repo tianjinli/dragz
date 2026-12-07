@@ -262,12 +262,11 @@ func revivePluginMenu(ctx context.Context, tx *Tx, id uint64, node menuperm.Menu
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE sys_menu
 		 SET deleted_at = NULL, status = 1, parent_id = 0, type = $2,
-		     route_name = $3, route_path = $4, component = $5, redirect = $6,
-		     icon = $7, updated_at = NOW()
+		     route_path = $3, component = $4, redirect = $5,
+		     icon = $6, updated_at = NOW()
 		 WHERE id = $1`,
 		id,
 		menuperm.NormalizeType(node.Type),
-		node.RouteName,
 		node.RoutePath,
 		node.Component,
 		node.Redirect,
@@ -296,14 +295,13 @@ func insertPluginMenu(ctx context.Context, tx *Tx, node menuperm.MenuNode) (uint
 	var id int64
 	err := tx.QueryRowContext(ctx,
 		`INSERT INTO sys_menu
-		   (parent_id, type, name, code, route_name, route_path, component,
+		   (parent_id, type, name, code, route_path, component,
 		    redirect, icon, sort, status, plugin_id)
-		 VALUES (0, $1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10)
+		 VALUES (0, $1, $2, $3, $4, $5, $6, $7, $8, 1, $9)
 		 RETURNING id`,
 		menuperm.NormalizeType(node.Type),
 		node.Name,
 		node.Code,
-		node.RouteName,
 		node.RoutePath,
 		node.Component,
 		node.Redirect,
@@ -342,12 +340,11 @@ func insertPluginMenu(ctx context.Context, tx *Tx, node menuperm.MenuNode) (uint
 func updatePluginMenu(ctx context.Context, tx *Tx, id uint64, node menuperm.MenuNode) error {
 	_, err := tx.ExecContext(ctx,
 		`UPDATE sys_menu
-		 SET type = $2, route_name = $3, route_path = $4, component = $5,
-		     redirect = $6, icon = $7, updated_at = NOW()
+		 SET type = $2, route_path = $3, component = $4,
+		     redirect = $5, icon = $6, updated_at = NOW()
 		 WHERE id = $1 AND deleted_at IS NULL`,
 		id,
 		menuperm.NormalizeType(node.Type),
-		node.RouteName,
 		node.RoutePath,
 		node.Component,
 		node.Redirect,

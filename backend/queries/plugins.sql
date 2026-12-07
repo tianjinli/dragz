@@ -80,11 +80,11 @@ SELECT COUNT(*) FROM sys_plugin_migration;
 -- plugin_id is left at its '' default: the plugin center is core, so it must
 -- stay visible even when every non-builtin plugin is off.
 INSERT INTO sys_menu
-  (id, parent_id, type, name, code, route_name, route_path, component, redirect, icon,
+  (id, parent_id, type, name, code, route_path, component, redirect, icon,
    sort, status)
 VALUES
   (87, COALESCE((SELECT id FROM sys_menu WHERE code = 'platform' AND deleted_at IS NULL LIMIT 1), 0),
-   'page', '插件管理', 'system_plugin', 'SystemPlugin', '/platform/plugins',
+   'page', '插件管理', 'system_plugin', '/platform/plugins',
    '/system/plugin/index', '', 'lucide:puzzle', 78, 1)
 ON CONFLICT DO NOTHING;
 

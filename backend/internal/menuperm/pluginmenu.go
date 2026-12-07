@@ -18,7 +18,6 @@ type MenuNode struct {
 	Type      string
 	Name      string
 	NameEn    string
-	RouteName string
 	RoutePath string
 	Component string
 	Redirect  string

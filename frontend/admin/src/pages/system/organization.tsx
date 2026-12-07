@@ -422,6 +422,112 @@ const routeOnly = (getFieldValue: (name: string) => unknown) =>
 // Only a page renders a component; a directory groups routes and mounts nothing.
 const pageOnly = (getFieldValue: (name: string) => unknown) =>
   getFieldValue("type") === "page";
+const buttonOnly = (getFieldValue: (name: string) => unknown) =>
+  getFieldValue("type") === "button";
+/** Must stay aligned with backend isValidMenuRoutePath. */
+function isValidMenuRoutePath(value: string) {
+  const text = value.trim();
+  if (!text) return false;
+  return (
+    text.startsWith("/") ||
+    text.startsWith("http://") ||
+    text.startsWith("https://")
+  );
+}
+function sanitizeMenuCodeSegment(segment: string) {
+  const lowered = segment.trim().toLowerCase();
+  if (!lowered) return "";
+  let result = "";
+  let lastUnderscore = false;
+  for (const ch of lowered) {
+    if (/[a-z0-9]/.test(ch)) {
+      result += ch;
+      lastUnderscore = false;
+      continue;
+    }
+    if (!lastUnderscore && result) {
+      result += "_";
+      lastUnderscore = true;
+    }
+  }
+  return result.replace(/^_+|_+$/g, "");
+}
+/** Mirrors backend store.MenuCodeFromName for directory/page fallbacks. */
+function menuCodeFromName(name: string) {
+  const parts: string[] = [];
+  let current = "";
+  const flush = () => {
+    if (current) {
+      parts.push(current);
+      current = "";
+    }
+  };
+  for (const ch of name.trim()) {
+    if (/[a-z]/.test(ch)) current += ch;
+    else if (/[A-Z]/.test(ch)) {
+      flush();
+      current += ch.toLowerCase();
+    } else if (/[0-9]/.test(ch)) current += ch;
+    else flush();
+  }
+  flush();
+  const slug = parts.join("_").replace(/^_+|_+$/g, "").slice(0, 120);
+  return slug || `menu_${Date.now().toString(36)}`;
+}
+/** Mirrors backend store.MenuCodeFromRoutePath for directory/page rows. */
+function menuCodeFromRoutePath(routePath: string, name: string) {
+  const trimmed = routePath.trim();
+  if (!trimmed) return menuCodeFromName(name);
+  const segments: string[] = [];
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    try {
+      const url = new URL(trimmed);
+      const host = url.hostname.replace(/^www\./i, "").toLowerCase();
+      for (const part of host.split(".")) {
+        const slug = sanitizeMenuCodeSegment(part);
+        if (slug) segments.push(slug);
+      }
+      const path = url.pathname.replace(/^\/+|\/+$/g, "");
+      if (path) {
+        for (const part of path.split("/")) {
+          const slug = sanitizeMenuCodeSegment(part);
+          if (slug) segments.push(slug);
+        }
+      }
+    } catch {
+      return menuCodeFromName(name);
+    }
+  } else if (trimmed.startsWith("/")) {
+    const path = trimmed.replace(/^\//, "");
+    for (const part of path.split("/")) {
+      const slug = sanitizeMenuCodeSegment(part);
+      if (slug) segments.push(slug);
+    }
+  } else {
+    return menuCodeFromName(name);
+  }
+  let code = segments.join("_").replace(/^_+|_+$/g, "").slice(0, 120);
+  if (!code) return menuCodeFromName(name);
+  return code;
+}
+function mapMenuSubmitValues(
+  values: Record<string, unknown>,
+  editing: ResourceRecord | null,
+) {
+  const type = String(values.type ?? "");
+  if (type === "directory" || type === "page") {
+    const existingCode = String(editing?.code ?? "").trim();
+    const routePath = String(values.routePath ?? "").trim();
+    const code =
+      String(values.code ?? "").trim() ||
+      existingCode ||
+      (routePath
+        ? menuCodeFromRoutePath(routePath, String(values.name ?? ""))
+        : menuCodeFromName(String(values.name ?? "")));
+    return { ...values, code };
+  }
+  return values;
+}
 export const MenuPage = resource(() => ({
   title: i18n.t("system.org.menu"),
   endpoint: "/system/menus",
@@ -429,6 +535,7 @@ export const MenuPage = resource(() => ({
   // Overriding defaultValues replaces the shared { sort: 0, status: 1 }, so
   // keep sort here: a new menu lands at the same 0 as every other resource.
   defaultValues: { sort: 0, status: 1, visible: true },
+  mapSubmitValues: mapMenuSubmitValues,
   columns: [
     {
       title: i18n.t("system.org.menuName"),
@@ -463,9 +570,19 @@ export const MenuPage = resource(() => ({
       render: (value) => pathCell(value),
     },
     {
-      title: i18n.t("system.org.permissionCode"),
+      title: i18n.t("system.org.menuCodeColumn"),
       dataIndex: "code",
       width: 220,
+      render: (value, row) => {
+        if (row.type === "button") {
+          return String(value ?? "");
+        }
+        return (
+          <span title={i18n.t("system.org.menuCodeLockedHint")}>
+            {String(value ?? "")}
+          </span>
+        );
+      },
     },
     { title: i18n.t("system.org.method"), dataIndex: "method", width: 90 },
     {
@@ -490,6 +607,9 @@ export const MenuPage = resource(() => ({
       key: "code",
       label: i18n.t("system.org.permissionCode"),
       required: true,
+      dependencies: ["type"],
+      // Directory/page codes stay in the database but are auto-filled on save.
+      visibleWhen: buttonOnly,
       // The route table owns a synced button's code; a hand-made one is free.
       disabledOnEdit: isManagedButton,
     },
@@ -509,17 +629,31 @@ export const MenuPage = resource(() => ({
       visibleWhen: (getFieldValue) => getFieldValue("type") === "button",
     },
     {
-      key: "routeName",
-      label: i18n.t("system.org.routeName"),
-      dependencies: ["type"],
-      visibleWhen: routeOnly,
-    },
-    {
       key: "routePath",
       label: i18n.t("system.org.routePath"),
       extra: i18n.t("system.org.routePathHint"),
       dependencies: ["type"],
       visibleWhen: routeOnly,
+      rules: ({ getFieldValue }) => {
+        const type = String(getFieldValue("type") ?? "");
+        if (type === "button") return [];
+        const label = i18n.t("system.org.routePath");
+        return [
+          {
+            validator: async (_rule, value) => {
+              const text = String(value ?? "").trim();
+              if (!text) {
+                throw new Error(
+                  i18n.t("crud.requiredField", { label }),
+                );
+              }
+              if (!isValidMenuRoutePath(text)) {
+                throw new Error(i18n.t("system.org.routePathInvalid"));
+              }
+            },
+          },
+        ];
+      },
     },
     {
       key: "component",

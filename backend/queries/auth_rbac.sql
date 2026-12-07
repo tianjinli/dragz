@@ -88,7 +88,7 @@ WITH RECURSIVE visible_menu AS (
     AND c.type <> 'button'
     AND (c.plugin_id = '' OR COALESCE(p.enabled, FALSE))
 )
-SELECT m.id, m.parent_id, m.type, m.name, m.code, m.route_name, m.route_path, m.component, m.redirect,
+SELECT m.id, m.parent_id, m.type, m.name, m.code, m.route_path, m.component, m.redirect,
   m.icon, m.sort
 FROM sys_menu m
 INNER JOIN visible_menu v ON v.id = m.id
@@ -149,7 +149,7 @@ visible_menu AS (
     AND c.type <> 'button'
     AND (c.plugin_id = '' OR COALESCE(p.enabled, FALSE))
 )
-SELECT DISTINCT m.id, m.parent_id, m.type, m.name, m.code, m.route_name, m.route_path,
+SELECT DISTINCT m.id, m.parent_id, m.type, m.name, m.code, m.route_path,
   m.component, m.redirect, m.icon, m.sort
 FROM sys_menu m
 INNER JOIN granted_menus gm ON gm.id = m.id

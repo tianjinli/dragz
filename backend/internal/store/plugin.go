@@ -1534,30 +1534,30 @@ $$`,
 	// (ListAllVisibleMenus). These rows are not granted in sys_role_menu, so
 	// other roles do not see them.
 	`INSERT INTO sys_menu
-  (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, plugin_id)
-SELECT 0, 'directory', '平台管理', 'platform', 'Platform', '/platform', '', '/platform/tenants', 'lucide:building-2', 70, 1, ''
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, status, plugin_id)
+SELECT 0, 'directory', '平台管理', 'platform', '/platform', '', '/platform/tenants', 'lucide:building-2', 70, 1, ''
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_menu WHERE code = 'platform' AND deleted_at IS NULL
 )`,
 	`INSERT INTO sys_menu
-  (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, plugin_id)
-SELECT p.id, 'page', '租户管理', 'platform_tenants', 'PlatformTenants', '/platform/tenants', '/platform/tenants/index', '', 'lucide:building', 71, 1, ''
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, status, plugin_id)
+SELECT p.id, 'page', '租户管理', 'platform_tenants', '/platform/tenants', '/platform/tenants/index', '', 'lucide:building', 71, 1, ''
 FROM sys_menu p
 WHERE p.code = 'platform' AND p.deleted_at IS NULL
   AND NOT EXISTS (
     SELECT 1 FROM sys_menu WHERE code = 'platform_tenants' AND deleted_at IS NULL
   )`,
 	`INSERT INTO sys_menu
-  (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, plugin_id)
-SELECT p.id, 'page', '套餐管理', 'platform_plans', 'PlatformPlans', '/platform/plans', '/platform/plans/index', '', 'lucide:package', 72, 1, ''
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, status, plugin_id)
+SELECT p.id, 'page', '套餐管理', 'platform_plans', '/platform/plans', '/platform/plans/index', '', 'lucide:package', 72, 1, ''
 FROM sys_menu p
 WHERE p.code = 'platform' AND p.deleted_at IS NULL
   AND NOT EXISTS (
     SELECT 1 FROM sys_menu WHERE code = 'platform_plans' AND deleted_at IS NULL
   )`,
 	`INSERT INTO sys_menu
-  (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, visible, plugin_id)
-SELECT p.id, 'page', '执行日志', 'system_job_log', 'SystemJobLog', '/platform/job-logs', '/system/job/log/index', '', 'lucide:scroll-text', 80, 1, FALSE, ''
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, status, visible, plugin_id)
+SELECT p.id, 'page', '执行日志', 'system_job_log', '/platform/job-logs', '/system/job/log/index', '', 'lucide:scroll-text', 80, 1, FALSE, ''
 FROM sys_menu p
 WHERE p.code = 'platform' AND p.deleted_at IS NULL
   AND NOT EXISTS (
@@ -1569,8 +1569,8 @@ WHERE p.code = 'platform' AND p.deleted_at IS NULL
 	// because system:member:* buttons declare MenuCode=system_member: an
 	// unresolvable parent would abort the boot for a core route.
 	`INSERT INTO sys_menu
-  (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, plugin_id)
-SELECT p.id, 'page', '成员管理', 'system_member', 'SystemMember', '/settings/members', '/system/member/index', '', 'lucide:users-round', 21, 1, ''
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, status, plugin_id)
+SELECT p.id, 'page', '成员管理', 'system_member', '/settings/members', '/system/member/index', '', 'lucide:users-round', 21, 1, ''
 FROM sys_menu p
 WHERE p.code = 'settings' AND p.deleted_at IS NULL
   AND NOT EXISTS (
@@ -1604,8 +1604,8 @@ ON CONFLICT DO NOTHING`,
 	// reuses the system:member:* buttons, so no new permission code is added.
 	// Sort 50 puts it first under 运维审计, above 在线用户 (sort 51).
 	`INSERT INTO sys_menu
-  (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, plugin_id)
-SELECT p.id, 'page', '邀请记录', 'system_invite', 'SystemInvite', '/operations/invites', '/system/invite/index', '', 'lucide:mail', 50, 1, ''
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, status, plugin_id)
+SELECT p.id, 'page', '邀请记录', 'system_invite', '/operations/invites', '/system/invite/index', '', 'lucide:mail', 50, 1, ''
 FROM sys_menu p
 WHERE p.code = 'operations' AND p.deleted_at IS NULL
   AND NOT EXISTS (
@@ -1635,8 +1635,8 @@ ON CONFLICT DO NOTHING`,
 	// 邮件日志 sits directly under 邀请记录 (50). The three existing operations
 	// pages shift down by one so the order stays 邀请记录 → 邮件日志 → 在线用户.
 	`INSERT INTO sys_menu
-  (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, plugin_id)
-SELECT p.id, 'page', '邮件日志', 'system_mail_log', 'SystemMailLog',
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, status, plugin_id)
+SELECT p.id, 'page', '邮件日志', 'system_mail_log',
        '/operations/mail-logs', '/system/mail-log/index', '', 'lucide:mail-check', 51, 1, ''
 FROM sys_menu p
 WHERE p.code = 'operations' AND p.deleted_at IS NULL
@@ -1666,8 +1666,8 @@ WHERE code = 'system_mail_log' AND deleted_at IS NULL
 ON CONFLICT DO NOTHING`,
 	// 租户设置 sits under 系统管理 after 成员管理 (27) (migrations/081).
 	`INSERT INTO sys_menu
-  (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, plugin_id)
-SELECT p.id, 'page', '租户设置', 'system_tenant_config', 'SystemTenantConfig',
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, status, plugin_id)
+SELECT p.id, 'page', '租户设置', 'system_tenant_config',
        '/settings/tenant-config', '/system/tenant-config/index', '', 'lucide:sliders-vertical', 28, 1, ''
 FROM sys_menu p
 WHERE p.code = 'settings' AND p.deleted_at IS NULL
@@ -2191,30 +2191,30 @@ WHERE m.code = 'system_plugin' AND m.deleted_at IS NULL
 	// (fresh installs seed it as id 50 / code operations; upgrades rename the
 	// former 安全审计 directory or the "ops" abbreviation in place).
 	`UPDATE sys_menu
-SET code = 'operations', name = '运维审计', route_name = 'Operations', route_path = '/operations',
+SET code = 'operations', name = '运维审计', route_path = '/operations',
     redirect = '/operations/online-users', icon = 'lucide:shield', sort = 50, updated_at = NOW()
 WHERE code = 'security' AND deleted_at IS NULL
   AND NOT EXISTS (
     SELECT 1 FROM sys_menu WHERE code = 'operations' AND deleted_at IS NULL
   )`,
 	`UPDATE sys_menu
-SET code = 'operations', name = '运维审计', route_name = 'Operations', route_path = '/operations',
+SET code = 'operations', name = '运维审计', route_path = '/operations',
     redirect = '/operations/online-users', icon = 'lucide:shield', sort = 50, updated_at = NOW()
 WHERE code = 'ops' AND deleted_at IS NULL
   AND NOT EXISTS (
     SELECT 1 FROM sys_menu WHERE code = 'operations' AND deleted_at IS NULL
   )`,
 	`INSERT INTO sys_menu
-  (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, status, plugin_id)
-SELECT 0, 'directory', '运维审计', 'operations', 'Operations', '/operations', '', '/operations/online-users', 'lucide:shield', 50, 1, ''
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, status, plugin_id)
+SELECT 0, 'directory', '运维审计', 'operations', '/operations', '', '/operations/online-users', 'lucide:shield', 50, 1, ''
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_menu WHERE code = 'operations' AND deleted_at IS NULL
 )`,
 	`UPDATE sys_menu
-SET name = '运维审计', route_name = 'Operations', route_path = '/operations',
+SET name = '运维审计', route_path = '/operations',
     redirect = '/operations/online-users', icon = 'lucide:shield', sort = 50, updated_at = NOW()
 WHERE code = 'operations' AND deleted_at IS NULL
-  AND (name <> '运维审计' OR route_name <> 'Operations' OR route_path <> '/operations'
+  AND (name <> '运维审计' OR route_path <> '/operations'
        OR redirect <> '/operations/online-users' OR icon <> 'lucide:shield' OR sort <> 50)`,
 	`UPDATE sys_translation SET code = 'menu.operations', updated_at = NOW()
 WHERE code IN ('menu.security', 'menu.ops')

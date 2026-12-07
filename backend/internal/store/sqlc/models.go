@@ -191,7 +191,6 @@ type SysMenu struct {
 	Type      string       `json:"type"`
 	Name      string       `json:"name"`
 	Code      string       `json:"code"`
-	RouteName string       `json:"route_name"`
 	RoutePath string       `json:"route_path"`
 	Component string       `json:"component"`
 	Redirect  string       `json:"redirect"`

@@ -673,7 +673,6 @@ func TestEnableSyncsDeclaredMenus(t *testing.T) {
 			Menus: []plugin.Menu{{
 				Code:       "demo_page",
 				Name:       "示例",
-				RouteName:  "Demo",
 				RoutePath:  "/demo",
 				Component:  "/demo/index",
 				ParentCode: "",

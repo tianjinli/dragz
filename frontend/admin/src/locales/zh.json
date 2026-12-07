@@ -561,13 +561,14 @@
       "menuName": "菜单名称",
       "route": "路由",
       "permissionCode": "权限码",
+      "menuCodeColumn": "编码",
+      "menuCodeLockedHint": "目录/页面编码创建后固定；仅按钮行使用 Casbin 权限码。",
       "method": "方法",
       "path": "路径",
       "menuSourceSynced": "路由同步",
       "menuSourceManual": "手工",
       "requestMethod": "请求方法",
       "apiPath": "接口路径",
-      "routeName": "路由名称",
       "routePath": "路由路径",
       "componentPath": "组件路径",
       "menuType": {
@@ -575,7 +576,8 @@
         "page": "页面",
         "button": "按钮"
       },
-      "routePathHint": "以 http(s):// 开头时按外部链接处理；否则按站内路由跳转。",
+      "routePathHint": "必填。以 / 开头为站内路由，以 http(s):// 开头为外部链接；新建时将根据路径自动填写菜单编码。",
+      "routePathInvalid": "路由路径须以 / 或 http:// 或 https:// 开头",
       "icon": "图标"
     },
     "security": {
@@ -637,7 +639,7 @@
         "displayCheckbox": "多选框",
         "builtin": "内置",
         "preview": "预览",
-        "typeSearchPlaceholder": "搜索字典名称或编码",
+        "typeSearchPlaceholder": "名称或编码",
         "color": "颜色",
         "colorNone": "无颜色",
         "colorPrimary": "主要",

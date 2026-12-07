@@ -181,7 +181,6 @@ Menus: []plugin.Menu{
         Code:      "example_page",     // sys_menu.code，全局唯一
         Name:      "示例插件",          // 中文名，首次插入时写入
         NameEn:    "Example Plugin",   // 首次插入时写入 sys_translation
-        RouteName: "ExamplePage",
         RoutePath: "/example",
         Component: "/example/index",
         Icon:      "lucide:puzzle",

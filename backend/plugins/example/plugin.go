@@ -47,7 +47,6 @@ func (Plugin) Meta() plugin.Meta {
 				Code:      "example_page",
 				Name:      "示例插件",
 				NameEn:    "Example Plugin",
-				RouteName: "ExamplePage",
 				RoutePath: "/example",
 				Component: "/example/index",
 				Icon:      "lucide:puzzle",

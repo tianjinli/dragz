@@ -97,7 +97,6 @@ type Menu struct {
 	Type      string
 	Name      string
 	Code      string
-	RouteName string
 	RoutePath string
 	Component string
 	Redirect  string
@@ -593,7 +592,7 @@ func (r *AuthRepository) Menus(ctx context.Context, userID uint64, superAdmin bo
 		for _, row := range rows {
 			menus = append(menus, Menu{
 				ID: uint64(row.ID), ParentID: row.ParentID, Type: row.Type, Name: row.Name, Code: row.Code,
-				RouteName: row.RouteName, RoutePath: row.RoutePath, Component: row.Component, Redirect: row.Redirect,
+				RoutePath: row.RoutePath, Component: row.Component, Redirect: row.Redirect,
 				Icon: row.Icon, Sort: int(row.Sort),
 			})
 		}
@@ -617,7 +616,7 @@ func (r *AuthRepository) Menus(ctx context.Context, userID uint64, superAdmin bo
 		}
 		menus = append(menus, Menu{
 			ID: uint64(row.ID), ParentID: row.ParentID, Type: row.Type, Name: row.Name, Code: row.Code,
-			RouteName: row.RouteName, RoutePath: row.RoutePath, Component: row.Component, Redirect: row.Redirect,
+			RoutePath: row.RoutePath, Component: row.Component, Redirect: row.Redirect,
 			Icon: row.Icon, Sort: int(row.Sort),
 		})
 	}
@@ -628,7 +627,7 @@ func (r *AuthRepository) Menus(ctx context.Context, userID uint64, superAdmin bo
 }
 
 const workbenchMenuSQL = `
-SELECT id, parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort
+SELECT id, parent_id, type, name, code, route_path, component, redirect, icon, sort
 FROM sys_menu
 WHERE code = 'dashboard'
   AND deleted_at IS NULL
@@ -649,7 +648,7 @@ func ensureWorkbenchMenu(ctx context.Context, r *AuthRepository, menus []Menu) (
 	var sort int32
 	err := DBTX(ctx, r.db).QueryRowContext(ctx, workbenchMenuSQL).Scan(
 		&item.ID, &item.ParentID, &item.Type, &item.Name, &item.Code,
-		&item.RouteName, &item.RoutePath, &item.Component, &item.Redirect, &item.Icon, &sort,
+		&item.RoutePath, &item.Component, &item.Redirect, &item.Icon, &sort,
 	)
 	if err == sql.ErrNoRows {
 		return menus, nil

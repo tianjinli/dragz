@@ -761,7 +761,7 @@ func buildRouteTree(menus []store.Menu) []*routeNode {
 			Title: menu.Name, Icon: menu.Icon, Order: menu.Sort,
 		}
 		node := &routeNode{
-			ID: menu.ID, ParentID: menu.ParentID, Path: menu.RoutePath, Name: menu.RouteName,
+			ID: menu.ID, ParentID: menu.ParentID, Path: menu.RoutePath, Name: menu.Code,
 			Component: menu.Component, Redirect: menu.Redirect, Meta: meta,
 		}
 		nodes[node.ID] = node

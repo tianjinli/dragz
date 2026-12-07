@@ -561,13 +561,14 @@
       "menuName": "Menu Name",
       "route": "Route",
       "permissionCode": "Permission Code",
+      "menuCodeColumn": "Code",
+      "menuCodeLockedHint": "Directory and page codes are fixed after create; only permission buttons use Casbin permission codes.",
       "method": "Method",
       "path": "Path",
       "menuSourceSynced": "Route Sync",
       "menuSourceManual": "Manual",
       "requestMethod": "Request Method",
       "apiPath": "API Path",
-      "routeName": "Route Name",
       "routePath": "Route Path",
       "componentPath": "Component Path",
       "menuType": {
@@ -575,7 +576,8 @@
         "page": "Page",
         "button": "Button"
       },
-      "routePathHint": "A value starting with http(s):// is treated as an external link; otherwise it is an internal route.",
+      "routePathHint": "Required. Start with / for an internal route, or with http(s):// for an external link. The menu code is auto-filled from the path on create.",
+      "routePathInvalid": "Route path must start with / or http:// or https://",
       "icon": "Icon"
     },
     "security": {
@@ -637,7 +639,7 @@
         "displayCheckbox": "Checkbox",
         "builtin": "Built-in",
         "preview": "Preview",
-        "typeSearchPlaceholder": "Search dictionary name or code",
+        "typeSearchPlaceholder": "Name or code",
         "color": "Color",
         "colorNone": "No color",
         "colorPrimary": "Primary",

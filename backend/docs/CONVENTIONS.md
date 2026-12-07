@@ -163,6 +163,10 @@ separate permission table and no second grant tree.
   populated and never read. Page codes (`system_user`) and permission codes
   cannot collide because the colon is a strict discriminator in `validateMenu`:
   button codes must contain one, every other type must not.
+- **Directory and page codes are stable keys.** The admin UI derives
+  `sys_menu.code` from the route path on create; on edit the code is locked
+  (same rule as a built-in dictionary type code) so `menu.<code>` translations
+  and plugin ownership do not move when the path or display name changes.
 - **The route table is the source of truth.** `plugin.Route.Permission` /
   `AnyOf` declare the codes; the startup sync (`store.SyncPermissionMenus`,
   driven by `internal/menuperm`) upserts one button per code after every plugin

@@ -46,15 +46,15 @@ func TestPermissionCodesMenusAndRolesUseTenantFromContext(t *testing.T) {
 	mock.ExpectQuery(tenantGrantFilter).
 		WithArgs(uint64(3), uint64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "parent_id", "type", "name", "code", "route_name", "route_path",
+			"id", "parent_id", "type", "name", "code", "route_path",
 			"component", "redirect", "icon", "sort",
 		}))
 	// Role grants omitted the workbench; Menus always injects it for home access.
 	mock.ExpectQuery(`code = 'dashboard'`).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "parent_id", "type", "name", "code", "route_name", "route_path",
+			"id", "parent_id", "type", "name", "code", "route_path",
 			"component", "redirect", "icon", "sort",
-		}).AddRow(1, 0, "page", "工作台", "dashboard", "Analytics", "/analytics",
+		}).AddRow(1, 0, "page", "工作台", "dashboard", "/analytics",
 			"/dashboard/analytics/index", "", "lucide:layout-dashboard", 0))
 
 	repo := NewAuthRepository(&DB{DB: db})

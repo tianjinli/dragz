@@ -211,6 +211,8 @@
   "errors.role_fields_invalid": "角色编码、名称或数据范围无效",
   "errors.role_status_enum": "角色状态无效",
   "errors.menu_fields_invalid": "菜单名称和编码不能为空",
+  "errors.menu_route_path_required": "目录和页面的路由路径不能为空",
+  "errors.menu_route_path_invalid": "路由路径须以 / 或 http:// 或 https:// 开头",
   "errors.menu_type_invalid": "菜单类型无效",
   "errors.menu_code_invalid": "菜单编码不能包含冒号（冒号仅用于接口权限码）",
   "errors.menu_parent_invalid": "按钮必须挂在目录或页面下，不能挂在按钮下",

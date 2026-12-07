@@ -211,6 +211,8 @@
   "errors.role_fields_invalid": "Invalid role code, name, or data scope",
   "errors.role_status_enum": "Invalid role status",
   "errors.menu_fields_invalid": "Menu name and code are required",
+  "errors.menu_route_path_required": "Route path is required for directories and pages",
+  "errors.menu_route_path_invalid": "Route path must start with / or http:// or https://",
   "errors.menu_type_invalid": "Invalid menu type",
   "errors.menu_code_invalid": "Menu code must not contain a colon (reserved for permission codes)",
   "errors.menu_parent_invalid": "A button must hang under a directory or page, not under another button",

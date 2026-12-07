@@ -291,7 +291,7 @@ func (r *AuthRepository) activeAdminTenantNames(ctx context.Context, userID uint
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	rows, err := r.qtx(tx).ListActiveAdminTenants(bctx, int64(userID))
+	rows, err := r.qtx(tx).ListActiveAdminTenants(bctx, userID)
 	if err != nil {
 		return nil, err
 	}

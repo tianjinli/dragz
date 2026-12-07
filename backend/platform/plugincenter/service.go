@@ -676,7 +676,6 @@ func menuNodes(pluginID string, menus []plugin.Menu) []menuperm.MenuNode {
 			Type:       menu.Type,
 			Name:       menu.Name,
 			NameEn:     menu.NameEn,
-			RouteName:  menu.RouteName,
 			RoutePath:  menu.RoutePath,
 			Component:  menu.Component,
 			Redirect:   menu.Redirect,

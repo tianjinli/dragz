@@ -51,7 +51,7 @@ WITH RECURSIVE visible_menu AS (
     AND c.type <> 'button'
     AND (c.plugin_id = '' OR COALESCE(p.enabled, FALSE))
 )
-SELECT m.id, m.parent_id, m.type, m.name, m.code, m.route_name, m.route_path, m.component, m.redirect,
+SELECT m.id, m.parent_id, m.type, m.name, m.code, m.route_path, m.component, m.redirect,
   m.icon, m.sort
 FROM sys_menu m
 INNER JOIN visible_menu v ON v.id = m.id
@@ -64,7 +64,6 @@ type ListAllVisibleMenusRow struct {
 	Type      string `json:"type"`
 	Name      string `json:"name"`
 	Code      string `json:"code"`
-	RouteName string `json:"route_name"`
 	RoutePath string `json:"route_path"`
 	Component string `json:"component"`
 	Redirect  string `json:"redirect"`
@@ -93,7 +92,6 @@ func (q *Queries) ListAllVisibleMenus(ctx context.Context) ([]ListAllVisibleMenu
 			&i.Type,
 			&i.Name,
 			&i.Code,
-			&i.RouteName,
 			&i.RoutePath,
 			&i.Component,
 			&i.Redirect,
@@ -443,7 +441,7 @@ visible_menu AS (
     AND c.type <> 'button'
     AND (c.plugin_id = '' OR COALESCE(p.enabled, FALSE))
 )
-SELECT DISTINCT m.id, m.parent_id, m.type, m.name, m.code, m.route_name, m.route_path,
+SELECT DISTINCT m.id, m.parent_id, m.type, m.name, m.code, m.route_path,
   m.component, m.redirect, m.icon, m.sort
 FROM sys_menu m
 INNER JOIN granted_menus gm ON gm.id = m.id
@@ -462,7 +460,6 @@ type ListUserVisibleMenusRow struct {
 	Type      string `json:"type"`
 	Name      string `json:"name"`
 	Code      string `json:"code"`
-	RouteName string `json:"route_name"`
 	RoutePath string `json:"route_path"`
 	Component string `json:"component"`
 	Redirect  string `json:"redirect"`
@@ -493,7 +490,6 @@ func (q *Queries) ListUserVisibleMenus(ctx context.Context, arg ListUserVisibleM
 			&i.Type,
 			&i.Name,
 			&i.Code,
-			&i.RouteName,
 			&i.RoutePath,
 			&i.Component,
 			&i.Redirect,

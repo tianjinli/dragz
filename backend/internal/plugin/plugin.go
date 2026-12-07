@@ -48,7 +48,6 @@ type Menu struct {
 	NameEn string
 
 	// The remaining fields describe the route the menu points at.
-	RouteName string
 	RoutePath string
 	Component string
 	Redirect  string

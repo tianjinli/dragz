@@ -63,7 +63,6 @@ type MenuResource struct {
 	Type      string `json:"type"`
 	Name      string `json:"name"`
 	Code      string `json:"code"`
-	RouteName string `json:"routeName"`
 	RoutePath string `json:"routePath"`
 	Component string `json:"component"`
 	Redirect  string `json:"redirect"`
@@ -85,7 +84,6 @@ type SaveMenuInput struct {
 	Type      string
 	Name      string
 	Code      string
-	RouteName string
 	RoutePath string
 	Component string
 	Redirect  string
@@ -373,13 +371,31 @@ func (r *AuthRepository) ListMenuResources(ctx context.Context, superAdmin bool)
 		}
 		items = append(items, MenuResource{
 			ID: uint64(row.ID), ParentID: row.ParentID, Type: row.Type, Name: row.Name, Code: row.Code,
-			RouteName: row.RouteName, RoutePath: row.RoutePath, Component: row.Component, Redirect: row.Redirect,
+			RoutePath: row.RoutePath, Component: row.Component, Redirect: row.Redirect,
 			Icon: row.Icon, Sort: int(row.Sort), Status: int8(row.Status), Visible: row.Visible,
 			Method: row.Method, Path: row.Path,
 			Managed: smallIntBool(row.Managed), CreatedAt: row.CreatedAt,
 		})
 	}
 	return items, nil
+}
+
+// PinDirectoryPageMenuCode keeps sys_menu.code for directory and page rows.
+// The admin UI derives a code from the route path on create only; on edit the
+// code is the stable translation key (menu.<code>) and must not follow renames
+// or route changes.
+func (r *AuthRepository) PinDirectoryPageMenuCode(ctx context.Context, menuID uint64, input SaveMenuInput) (SaveMenuInput, error) {
+	row, err := r.queries.GetMenuManagedFields(ctx, int64(menuID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return input, ErrNotFound
+	}
+	if err != nil {
+		return input, err
+	}
+	if row.Type == "directory" || row.Type == "page" {
+		input.Code = row.Code
+	}
+	return input, nil
 }
 
 // lockManagedMenuFields overwrites every field the route-table sync owns when
@@ -472,7 +488,7 @@ func (r *AuthRepository) CreateMenu(ctx context.Context, input SaveMenuInput) (u
 	menuID, err := q.CreateMenu(ctx, sqlcstore.CreateMenuParams{
 		ParentID: input.ParentID, Type: input.Type,
 		Name: input.Name, Code: input.Code,
-		RouteName: input.RouteName, RoutePath: input.RoutePath, Component: input.Component,
+		RoutePath: input.RoutePath, Component: input.Component,
 		Redirect: input.Redirect, Icon: input.Icon,
 		Method: input.Method, Path: input.Path,
 		Sort: int32(input.Sort), Status: int16(input.Status),
@@ -488,6 +504,10 @@ func (r *AuthRepository) CreateMenu(ctx context.Context, input SaveMenuInput) (u
 // UpdateMenu rewrites a menu row after pinning the fields the sync owns and rejecting a move below itself.
 func (r *AuthRepository) UpdateMenu(ctx context.Context, menuID uint64, input SaveMenuInput) error {
 	input, err := r.lockManagedMenuFields(ctx, menuID, input)
+	if err != nil {
+		return err
+	}
+	input, err = r.PinDirectoryPageMenuCode(ctx, menuID, input)
 	if err != nil {
 		return err
 	}
@@ -516,7 +536,7 @@ func (r *AuthRepository) UpdateMenu(ctx context.Context, menuID uint64, input Sa
 	affected, err := q.UpdateMenu(ctx, sqlcstore.UpdateMenuParams{
 		ParentID: input.ParentID, Type: input.Type,
 		Name: input.Name, Code: input.Code,
-		RouteName: input.RouteName, RoutePath: input.RoutePath, Component: input.Component,
+		RoutePath: input.RoutePath, Component: input.Component,
 		Redirect: input.Redirect, Icon: input.Icon,
 		Method: input.Method, Path: input.Path,
 		Sort: int32(input.Sort), Status: int16(input.Status),

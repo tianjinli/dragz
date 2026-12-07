@@ -463,42 +463,6 @@ func (q *Queries) GetUserDetail(ctx context.Context, arg GetUserDetailParams) (G
 	return i, err
 }
 
-const listActiveAdminTenants = `-- name: ListActiveAdminTenants :many
--- Tenants where the account is an active administrator (status=1 on both the
--- membership and — enforced by callers — the account). Read-only preview for
--- the disable confirmation; the enforcing check lives in guardLastTenantAdmin.
-SELECT t.id, t.name
-FROM sys_tenant_member m
-INNER JOIN sys_tenant t ON t.id = m.tenant_id AND t.deleted_at IS NULL
-WHERE m.user_id = $1 AND m.status = 1 AND m.is_tenant_admin = TRUE
-ORDER BY t.id
-`
-
-type ListActiveAdminTenantsRow struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
-}
-
-func (q *Queries) ListActiveAdminTenants(ctx context.Context, userID int64) ([]ListActiveAdminTenantsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listActiveAdminTenants, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListActiveAdminTenantsRow
-	for rows.Next() {
-		var i ListActiveAdminTenantsRow
-		if err := rows.Scan(&i.ID, &i.Name); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const getUserScopeBasics = `-- name: GetUserScopeBasics :one
 SELECT m.department_id, u.is_super_admin
 FROM sys_user u
@@ -666,6 +630,45 @@ type InsertUserRoleIfActiveParams struct {
 func (q *Queries) InsertUserRoleIfActive(ctx context.Context, arg InsertUserRoleIfActiveParams) error {
 	_, err := q.db.ExecContext(ctx, insertUserRoleIfActive, arg.UserID, arg.ID)
 	return err
+}
+
+const listActiveAdminTenants = `-- name: ListActiveAdminTenants :many
+SELECT t.id, t.name
+FROM sys_tenant_member m
+INNER JOIN sys_tenant t ON t.id = m.tenant_id AND t.deleted_at IS NULL
+WHERE m.user_id = $1 AND m.status = 1 AND m.is_tenant_admin = TRUE
+ORDER BY t.id
+`
+
+type ListActiveAdminTenantsRow struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// Tenants where the account is an active administrator (status=1 on both the
+// membership and — enforced by callers — the account). Read-only preview for
+// the disable confirmation; the enforcing check lives in guardLastTenantAdmin.
+func (q *Queries) ListActiveAdminTenants(ctx context.Context, userID uint64) ([]ListActiveAdminTenantsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveAdminTenants, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActiveAdminTenantsRow{}
+	for rows.Next() {
+		var i ListActiveAdminTenantsRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listNoticeTargetUsers = `-- name: ListNoticeTargetUsers :many

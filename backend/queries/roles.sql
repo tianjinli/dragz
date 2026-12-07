@@ -63,7 +63,7 @@ WHERE r.deleted_at IS NULL
 ORDER BY r.sort, r.id;
 
 -- name: ListMenuResources :many
-SELECT id, parent_id, type, name, code, route_name,
+SELECT id, parent_id, type, name, code,
   route_path, component, redirect, icon, method, path, managed, sort, status, created_at, visible
 FROM sys_menu
 WHERE deleted_at IS NULL
@@ -73,9 +73,9 @@ ORDER BY sort, id;
 -- managed is hardcoded: anything the admin UI creates is a normal row. Only the
 -- startup sync sets managed = 1, and only for codes the route table declares.
 INSERT INTO sys_menu
-  (parent_id, type, name, code, route_name, route_path, component, redirect, icon,
+  (parent_id, type, name, code, route_path, component, redirect, icon,
    method, path, managed, sort, status, created_by, updated_by, visible)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0, $12, $13, $14, $14, $15)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0, $11, $12, $13, $13, $14)
 RETURNING id;
 
 -- name: MenuParentIsDescendant :one
@@ -83,11 +83,11 @@ SELECT menu_parent_is_descendant(sqlc.arg(menu_id), sqlc.arg(parent_id));
 
 -- name: UpdateMenu :execrows
 UPDATE sys_menu SET parent_id = $1, type = $2, name = $3,
-  code = $4, route_name = $5, route_path = $6, component = $7, redirect = $8, icon = $9,
-  method = $10, path = $11,
-  sort = $12, status = $13,
-  updated_by = $14, visible = $16
-WHERE id = $15 AND deleted_at IS NULL;
+  code = $4, route_path = $5, component = $6, redirect = $7, icon = $8,
+  method = $9, path = $10,
+  sort = $11, status = $12,
+  updated_by = $13, visible = $15
+WHERE id = $14 AND deleted_at IS NULL;
 
 -- name: UpdateMenuStatus :execrows
 UPDATE sys_menu SET status = $1, updated_by = $3

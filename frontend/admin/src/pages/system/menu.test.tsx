@@ -110,6 +110,11 @@ function readSegmented(): string[] {
   return Array.from(document.querySelectorAll('.ant-segmented-item-label')).map((node) => node.textContent ?? '');
 }
 
+async function fillRoutePath(value: string) {
+  await waitFor(() => expect(document.getElementById('routePath')).toBeInTheDocument());
+  fireEvent.change(document.getElementById('routePath')!, { target: { value } });
+}
+
 async function chooseStatus(label: string) {
   const select = document.querySelector('.ant-select');
   expect(select).not.toBeNull();
@@ -271,12 +276,17 @@ describe('MenuPage', () => {
     // The segmented highlights 目录 from the first render, so that is what the
     // operator believes is selected and saving must not report it as unset.
     await waitFor(() => expect(document.querySelector('.ant-segmented-item-selected')?.textContent).toBe('目录'));
-    fireEvent.change(await screen.findByLabelText('菜单名称', { selector: 'input' }), { target: { value: '新菜单' } });
-    fireEvent.change(await screen.findByLabelText('权限码', { selector: 'input' }), { target: { value: 'system:new-menu' } });
+    fireEvent.change(await screen.findByLabelText('菜单名称', { selector: 'input' }), { target: { value: 'New Menu' } });
+    await fillRoutePath('/new/menu');
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
     await waitFor(() => expect(createResourceApi).toHaveBeenCalled());
-    expect(createResourceApi.mock.calls[0]?.[1]).toMatchObject({ type: 'directory', name: '新菜单' });
+    expect(createResourceApi.mock.calls[0]?.[1]).toMatchObject({
+      type: 'directory',
+      name: 'New Menu',
+      routePath: '/new/menu',
+      code: 'new_menu',
+    });
     expect(document.querySelector('.ant-form-item-explain-error')?.textContent).toBeUndefined();
   }, 120000);
 
@@ -478,9 +488,15 @@ describe('MenuPage status and component field', () => {
     await waitFor(() => expect(document.querySelector('.ant-segmented-item-selected')?.textContent).toBe('目录'));
     expect(within(dialog).queryByLabelText('侧边栏可见')).not.toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText('菜单名称', { selector: 'input' }), { target: { value: '新目录' } });
-    fireEvent.change(within(dialog).getByLabelText('权限码', { selector: 'input' }), { target: { value: 'system:new-dir' } });
+    await fillRoutePath('/new-directory');
+    expect(within(dialog).queryByLabelText('权限码')).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
-    await waitFor(() => expect(createMock).toHaveBeenCalledWith('/system/menus', expect.objectContaining({ visible: true })));
+    await waitFor(() =>
+      expect(createMock).toHaveBeenCalledWith(
+        '/system/menus',
+        expect.objectContaining({ visible: true, routePath: '/new-directory', code: 'new_directory' }),
+      ),
+    );
   }, 120000);
 
   it('saves a page without any scope field', async () => {
@@ -497,12 +513,13 @@ describe('MenuPage status and component field', () => {
     expect(document.getElementById('scope')).toBeNull();
 
     fireEvent.change(await screen.findByLabelText('菜单名称', { selector: 'input' }), { target: { value: '新页面' } });
-    fireEvent.change(await screen.findByLabelText('权限码', { selector: 'input' }), { target: { value: 'system:new-page' } });
+    await fillRoutePath('/new-page');
+    expect(screen.queryByLabelText('权限码')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
     await waitFor(() => expect(createMock).toHaveBeenCalled());
     const payload = createMock.mock.calls[0]?.[1] as Record<string, unknown>;
-    expect(payload).toMatchObject({ type: 'page' });
+    expect(payload).toMatchObject({ type: 'page', routePath: '/new-page', code: 'new_page' });
     expect(payload).not.toHaveProperty('scope');
   }, 120000);
 
@@ -517,13 +534,46 @@ describe('MenuPage status and component field', () => {
     await waitFor(() => expect(readSegmented()).toEqual(['目录', '页面']));
 
     fireEvent.change(await screen.findByLabelText('菜单名称', { selector: 'input' }), { target: { value: '新目录' } });
-    fireEvent.change(await screen.findByLabelText('权限码', { selector: 'input' }), { target: { value: 'system:new-dir' } });
+    await fillRoutePath('/org/new-dir');
+    expect(screen.queryByLabelText('权限码')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
     await waitFor(() => expect(createMock).toHaveBeenCalled());
     const payload = createMock.mock.calls[0]?.[1] as Record<string, unknown>;
-    expect(payload).toMatchObject({ type: 'directory' });
+    expect(payload).toMatchObject({
+      type: 'directory',
+      routePath: '/org/new-dir',
+      code: 'org_new_dir',
+    });
     expect(payload).not.toHaveProperty('scope');
+  }, 120000);
+});
+
+describe('MenuPage directory/page code identity', () => {
+  it('keeps the stored code when the route path changes on edit', async () => {
+    const { updateResourceApi } = await import('@/api/system');
+    const updateMock = updateResourceApi as ReturnType<typeof vi.fn>;
+    updateMock.mockClear();
+    mockMenus();
+    render(<StrictMode><MenuPage /></StrictMode>);
+    await screen.findByText('工作台');
+
+    fireEvent.click(within(rowOf(screen.getByText('工作台'))!).getByRole('button', { name: '修改' }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(within(dialog).getByLabelText('路由路径')).toHaveValue('/analytics'));
+    await fillRoutePath('/analytics/renamed');
+    fireEvent.change(within(dialog).getByLabelText('菜单名称', { selector: 'input' }), {
+      target: { value: '工作台改名' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
+
+    await waitFor(() => expect(updateMock).toHaveBeenCalled());
+    const payload = updateMock.mock.calls[0]?.[2] as Record<string, unknown>;
+    expect(payload).toMatchObject({
+      code: 'dashboard',
+      routePath: '/analytics/renamed',
+      name: '工作台改名',
+    });
   }, 120000);
 });
 
@@ -594,6 +644,27 @@ describe('MenuPage search and path links', () => {
     const routePathItem = document.getElementById('routePath')!.closest('.ant-form-item') as HTMLElement;
     expect(within(routePathItem).queryByRole('button', { name: '字段说明' })).toBeNull();
     expect(document.querySelector(`.${FORM_FIELD_HINT_TOOLTIP_CLASS}`)).toBeNull();
-    expect(routePathItem.querySelector('.ant-form-item-extra')?.textContent).toContain('https://');
+    const hint = routePathItem.querySelector('.ant-form-item-extra')?.textContent ?? '';
+    expect(hint).toMatch(/http\(s\):\/\//);
+    expect(hint).toMatch(/\/|必填/);
+  });
+
+  it('rejects a route path without a leading slash or http(s) scheme', async () => {
+    mockMenus();
+    render(<StrictMode><MenuPage /></StrictMode>);
+    fireEvent.click(await screen.findByRole('button', { name: '新增' }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(screen.getByText('新增菜单')).toBeInTheDocument());
+
+    fireEvent.change(within(dialog).getByLabelText('菜单名称', { selector: 'input' }), {
+      target: { value: 'Bad Route' },
+    });
+    await fillRoutePath('organization/users');
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
+
+    const routePathItem = document.getElementById('routePath')!.closest('.ant-form-item') as HTMLElement;
+    await waitFor(() =>
+      expect(within(routePathItem).queryByText(/http:\/\/|https:\/\//)).toBeInTheDocument(),
+    );
   });
 });

@@ -146,6 +146,9 @@ NOTHING`）。翻译管理页通过 `v_preset_entity` 的一个 UNION 分支展�
   `sys_menu.permission` 已删除：它从来没被填过，也从来没被读过。页面码
   （`system_user`）和权限码不可能撞车，因为冒号是 `validateMenu` 里的严格判别符：
   按钮码必须含冒号，其他类型必须不含。
+- **目录/页面编码是稳定标识。** 管理后台在新建时从路由路径推导 `sys_menu.code`；
+  编辑时编码锁定（与内置字典 type code 相同规则），路径或显示名变更不会让
+  `menu.<code>` 翻译和插件归属跟着搬家。
 - **路由表是唯一真源。** `plugin.Route.Permission` / `AnyOf` 声明权限码；
   启动同步（`store.SyncPermissionMenus`，由 `internal/menuperm` 驱动）在所有插件
   迁移跑完后，为每个码 upsert 一个按钮。所以新增一条路由，权限就可以被授予，不需要改 seed。

@@ -165,7 +165,6 @@ Menus: []plugin.Menu{
         Code:       "example_page",     // sys_menu.code, unique table-wide
         Name:       "Example Plugin",   // Chinese label, written on first insert
         NameEn:     "Example Plugin",   // seeded into sys_translation on first insert
-        RouteName:  "ExamplePage",
         RoutePath:  "/example",
         Component:  "/example/index",
         Icon:       "lucide:puzzle",

@@ -216,7 +216,6 @@ func renderPluginGo(id, name, pageCode, component, table string, withMigration b
 	b.WriteString(fmt.Sprintf("\t\t\tCode:      %q,\n", pageCode))
 	b.WriteString(fmt.Sprintf("\t\t\tName:      %q,\n", name))
 	b.WriteString(fmt.Sprintf("\t\t\tNameEn:    %q,\n", titleFromID(id)))
-	b.WriteString(fmt.Sprintf("\t\t\tRouteName: %q,\n", exportNameFromID(id)))
 	b.WriteString(fmt.Sprintf("\t\t\tRoutePath: %q,\n", "/"+id))
 	b.WriteString(fmt.Sprintf("\t\t\tComponent: %q,\n", component))
 	b.WriteString("\t\t\tIcon:      \"lucide:box\",\n")

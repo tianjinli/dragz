@@ -52,7 +52,7 @@ func TestSyncPluginMenusAgainstPostgres(t *testing.T) {
 
 	declared := []menuperm.MenuNode{
 		{Code: "probe_page", ParentCode: "probe_core", Name: "探针页", NameEn: "Probe Page",
-			RouteName: "Probe", RoutePath: "/probe", Component: "/probe/index",
+			RoutePath: "/probe", Component: "/probe/index",
 			Icon: "lucide:box", Sort: 5, PluginID: "probe"},
 		{Code: "probe_child", ParentCode: "probe_page", Name: "子页", PluginID: "probe"},
 	}
@@ -182,8 +182,8 @@ func TestSyncPluginMenusTakesOverHardCodedRowAgainstPostgres(t *testing.T) {
 	// the grant that makes the id worth preserving.
 	for _, statement := range []string{
 		`INSERT INTO sys_menu
-		   (id, type, name, code, route_name, route_path, component, icon, sort, plugin_id)
-		 VALUES (1000, 'page', '示例插件', 'example_page', 'ExamplePage', '/example',
+		   (id, type, name, code, route_path, component, icon, sort, plugin_id)
+		 VALUES (1000, 'page', '示例插件', 'example_page', '/example',
 		         '/example/index', 'lucide:box', 900, 'example')`,
 		`INSERT INTO sys_role_menu (role_id, menu_id) VALUES (1, 1000)`,
 	} {
@@ -196,7 +196,6 @@ func TestSyncPluginMenusTakesOverHardCodedRowAgainstPostgres(t *testing.T) {
 		Code:      "example_page",
 		Name:      "示例插件",
 		NameEn:    "Example Plugin",
-		RouteName: "ExamplePage",
 		RoutePath: "/example",
 		Component: "/example/index",
 		Icon:      "lucide:box",
@@ -253,7 +252,6 @@ func setupMenuProbe(t *testing.T, ctx context.Context, tx *Tx, schema string) {
 		   type VARCHAR(16) NOT NULL,
 		   name VARCHAR(128) NOT NULL,
 		   code VARCHAR(128) NOT NULL,
-		   route_name VARCHAR(128) NOT NULL DEFAULT '',
 		   route_path VARCHAR(255) NOT NULL DEFAULT '',
 		   component VARCHAR(255) NOT NULL DEFAULT '',
 		   redirect VARCHAR(255) NOT NULL DEFAULT '',

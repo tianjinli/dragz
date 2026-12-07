@@ -34,7 +34,6 @@ type saveMenuRequest struct {
 	Type      string `json:"type"`
 	Name      string `json:"name"`
 	Code      string `json:"code"`
-	RouteName string `json:"routeName"`
 	RoutePath string `json:"routePath"`
 	Component string `json:"component"`
 	Redirect  string `json:"redirect"`
@@ -319,6 +318,11 @@ func updateMenuHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		input := menuInput(req)
+		input, err := ctx.Auth.PinDirectoryPageMenuCode(r.Context(), id, input)
+		if err != nil {
+			writeRBACError(w, r, err, "subjects.menu")
+			return
+		}
 		save, err := preparePresetSave(ctx.Auth, r, menuPresetEdit(id, input))
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.translation_save_failed")
@@ -449,9 +453,29 @@ func roleAuditFromInput(input store.SaveRoleInput) map[string]any {
 }
 
 func validateMenu(w http.ResponseWriter, r *http.Request, req saveMenuRequest) bool {
-	if strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.Code) == "" {
+	if strings.TrimSpace(req.Name) == "" {
 		fail(w, r, http.StatusBadRequest, 40001, "errors.menu_fields_invalid")
 		return false
+	}
+	code := strings.TrimSpace(req.Code)
+	name := strings.TrimSpace(req.Name)
+	routePath := strings.TrimSpace(req.RoutePath)
+	if req.Type != "button" {
+		if routePath == "" {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.menu_route_path_required")
+			return false
+		}
+		if !isValidMenuRoutePath(routePath) {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.menu_route_path_invalid")
+			return false
+		}
+	}
+	if code == "" {
+		if req.Type == "button" {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.menu_fields_invalid")
+			return false
+		}
+		code = store.MenuCodeFromRoutePath(routePath, name)
 	}
 	// Keep accepting "button": the startup sync owns those rows, but the admin
 	// UI still reads and renames them.
@@ -464,11 +488,11 @@ func validateMenu(w http.ResponseWriter, r *http.Request, req saveMenuRequest) b
 	// sys_menu.code is unique across both. The rule cuts both ways: a button
 	// without a colon would sit in the page namespace and shadow a route.
 	if req.Type == "button" {
-		if !strings.Contains(req.Code, ":") {
+		if !strings.Contains(code, ":") {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.menu_code_scope_missing")
 			return false
 		}
-	} else if strings.Contains(req.Code, ":") {
+	} else if strings.Contains(code, ":") {
 		fail(w, r, http.StatusBadRequest, 40001, "errors.menu_code_invalid")
 		return false
 	}
@@ -477,6 +501,16 @@ func validateMenu(w http.ResponseWriter, r *http.Request, req saveMenuRequest) b
 		return false
 	}
 	return true
+}
+
+func isValidMenuRoutePath(routePath string) bool {
+	routePath = strings.TrimSpace(routePath)
+	if routePath == "" {
+		return false
+	}
+	return strings.HasPrefix(routePath, "/") ||
+		strings.HasPrefix(routePath, "http://") ||
+		strings.HasPrefix(routePath, "https://")
 }
 
 func isAllowedMenuType(menuType string) bool {
@@ -489,10 +523,16 @@ func isAllowedMenuType(menuType string) bool {
 }
 
 func menuInput(req saveMenuRequest) store.SaveMenuInput {
+	name := strings.TrimSpace(req.Name)
+	routePath := strings.TrimSpace(req.RoutePath)
+	code := strings.TrimSpace(req.Code)
+	if code == "" && req.Type != "button" {
+		code = store.MenuCodeFromRoutePath(routePath, name)
+	}
 	return store.SaveMenuInput{
 		ParentID: req.ParentID, Type: req.Type,
-		Name: strings.TrimSpace(req.Name), Code: strings.TrimSpace(req.Code),
-		RouteName: strings.TrimSpace(req.RouteName), RoutePath: strings.TrimSpace(req.RoutePath),
+		Name: name, Code: code,
+		RoutePath: routePath,
 		Component: strings.TrimSpace(req.Component), Redirect: strings.TrimSpace(req.Redirect),
 		Icon:   strings.TrimSpace(req.Icon),
 		Method: strings.ToUpper(strings.TrimSpace(req.Method)), Path: strings.TrimSpace(req.Path),
