@@ -1,4 +1,3 @@
-import { FORM_FIELD_HINT_TOOLTIP_CLASS } from '@/components/FormItemLabel';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -78,6 +77,7 @@ vi.mock('@/api/system', () => ({
   listDepartmentsApi: apiMocks.listDepartmentsApi,
   listDictionaryValuesApi: apiMocks.listDictionaryValuesApi,
   listMenusApi: apiMocks.listMenusApi,
+  listAssignableMenusApi: apiMocks.listMenusApi,
   listPositionsApi: apiMocks.listPositionsApi,
   listResourceApi: apiMocks.listResourceApi,
   listRolesApi: apiMocks.listRolesApi,
@@ -317,7 +317,6 @@ describe('UserPage query form', () => {
     const passwordItem = screen.getByLabelText('密码', { selector: 'input' }).closest('.ant-form-item') as HTMLElement;
     expect(within(passwordItem).queryByRole('button', { name: '字段说明' })).toBeNull();
     expect(passwordItem.querySelector('.ant-form-item-extra')?.textContent).toContain('8-64');
-    expect(document.querySelector(`.${FORM_FIELD_HINT_TOOLTIP_CLASS}`)).toBeNull();
   });
 
   it('renders the first-login password switch as a setting row on create', async () => {

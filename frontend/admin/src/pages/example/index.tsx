@@ -36,7 +36,7 @@ export function ExamplePage() {
   return (
     <Page title={t("pages.example.title")}>
       <Card className="table-card">
-        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+        <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
           <Typography.Paragraph>
             <Trans
               i18nKey="pages.example.intro"

@@ -102,15 +102,19 @@ NOTHING`）。翻译管理页通过 `v_preset_entity` 的一个 UNION 分支展�
 - **业务 SQL 只写在 `queries/*.sql` 里** —— 跑 `sqlc generate`；不要在
   `internal/store/*.go` 里内嵌 `SELECT`/`INSERT`/`UPDATE`/`WITH` 字符串字面量
   （生成的 `sqlc/` 除外）
-- 表结构源要与 `migrations/` 保持一致（见 `schema/`）
-- Docker Compose 首次初始化 Postgres 时挂载 `001_system_init.sql`（系统基线），
-  `token_version` 和 `menu_parent_is_descendant` 都在 `001_system_init` 里。
-  已存在的命名卷不会重跑初始化 —— 早于这些对象的库需要手工执行一次
-  `ALTER` / `CREATE FUNCTION`（或者重建卷）；权威 DDL 见 `schema/tables.sql`。
-  `migrations/` 只保留参与建库的脚本（001 / 009）；退役的业务脚本已从代码树移除，
-  它们当年 seed 的行由 `internal/store/plugin.go` 里的 `retiredModuleStatements`
-  在启动时删除。
+- `schema/tables.sql` 是 `migrations/` 跑完之后的 sqlc 快照。改列的迁移要在同一次改动里更新这个文件。
+- 自由文本的「备注」列一律叫 **`remark`**，不叫 `description`（`sys_position`、`sys_department`、`sys_config`、`sys_plan`）。API/JSON 字段跟列名走。旧库由 `migrations/026_rename_description_to_remark.sql` 改名，同一条语句也放在 `bootstrapStatements` 开头，升级时不必手工 `psql`。
+- 名叫 `is_*` 的标志是 **BOOLEAN**（`DEFAULT FALSE`），不是 SMALLINT 0/1。SQL 谓词用 `TRUE`/`FALSE`。没有 `is_` 前缀的旧标志（`managed`、`enabled`、`success` 等）暂时仍是 SMALLINT。`migrations/027_is_columns_to_boolean.sql` 转换存量库，同一转换也放在 `bootstrapStatements` 开头。
+- `tenant_id BIGINT NOT NULL` 不设列默认值。`app_fill_tenant_id` 触发器只补 NULL/0，所以 `DEFAULT 1` 会把别的租户的写入静默送进租户 1。种子数据写明租户；`migrations/029_drop_tenant_id_default.sql`（以及插件迁移 `004`）去掉旧默认值。
 - 新增另一种数据库：见 [NORMS_GAP_CN.md](NORMS_GAP_CN.md) 的 playbook —— 不要重写业务逻辑
+
+### 核心迁移
+
+- 文件在 `migrations/NNN_name.sql`。`NNN` 是三位且唯一；`scripts/check-migrations.sh` 拒绝重复前缀。字典序就是执行顺序。
+- `admin-api` 启动时执行尚未记录的文件，把 `version` 和 SHA-256 写入 `schema_migration`。已执行的文件不再改；要修就新加一个文件。校验和不符就拒绝启动。
+- 对已经有 `sys_user`、但账本还是空的库，第一次启动把二进制里的全部文件盖章为已执行，不重放。重放会把删数据的语句再跑一遍。没有核心表的库才会逐个执行。每个文件自己带 `BEGIN`/`COMMIT`，并且保持幂等：提交成功、记账之前进程挂了，下次会重跑这一个文件。
+- Postgres 镜像里烘焙了同一批文件，空卷在应用启动前就是完整的。应用随后给账本盖章。`jobs-runner` 不跑这些文件；先起 `admin-api`。
+- `bootstrapStatements` 仍在每次启动时重放幂等修补。新表和新列写进新的迁移文件和 `schema/tables.sql`，不要再加进这份清单。退役种子行仍由 `retiredModuleStatements` 删除，因为盖章过的库不会重放当初负责删除的那个文件。
 
 ### 软删除与业务键
 
@@ -155,8 +159,11 @@ NOTHING`）。翻译管理页通过 `v_preset_entity` 的一个 UNION 分支展�
 - **归属与可编辑。** `parent_id`、`method`、`path`、`plugin_id` 和 `code`
   归同步所有。管理员可以改 `name`、`sort` 和 `status`；
   `store.lockManagedMenuFields` 会覆盖其余字段，`DeleteMenu` 直接拒绝这些行。
-  `status` 是显示开关：列表开关对所有存活行都可切换，它只把节点从侧边栏树里隐藏，
-  永远不会吊销权限。
+  `status` 是启停开关：列表开关对所有存活行都可切换，它只把节点从侧边栏树里隐藏，
+  永远不会吊销权限。`visible` 是独立的“侧边栏显示”开关（执行日志等隐藏页依赖它），
+  侧栏查询要求 `status = 1 AND visible = TRUE`，两者任一关闭都只影响展示，不影响权限。
+  `status` 开关不联动 `visible`：重新启用一个曾随停用被隐藏的菜单时要把 `visible` 一并打开
+  （092 已修复历史数据）。
 - **`sys_menu.managed` 是归属标记。** 路由表声明的每个码，同步都写 `1`；
   管理后台写入 `0`（列默认值）。只有 `managed = 1` 的行会被锁定，也只有它们会被退役，
   这正是管理员手工建一个权限按钮、下次启动不会被删掉的原因。手工按钮的码后来出现在
@@ -185,11 +192,45 @@ NOTHING`）。翻译管理页通过 `v_preset_entity` 的一个 UNION 分支展�
   覆盖新增、修改和删除，因为路由表就是这么声明的。不要在 UI 里发明
   `:create` / `:delete` 字面量；它们永远不会被授予。
 
+## status 字段语义
+
+同名 `status` 有两种含义，写代码前先确认属于哪一种：
+
+| 类别 | 字段 | 语义与约束 |
+|---|---|---|
+| 启停开关（0/1） | user、role、department、position、menu、dict_type、dict_item、storage_config、tenant、tenant_member、plan、scheduled_job、auth_provider | 0 停用 / 1 启用，022 的 CHECK 兜底。job 与 auth_provider 默认 0（需显式开启），其余默认 1 |
+| 生命周期（字符串） | file（pending/ready/failed/recycled/purged）、notice（draft/published/revoked）、tenant_invite（pending/accepted/revoked/expired）、mail_log（sent/failed/skipped）、subscription（trial/active/overdue/cancelled） | 092/055 的 CHECK 兜底，禁止写入未知值 |
+| 生命周期（数字） | outbox（0 pending / 1 sent / 2 dead / 3 processing） | 这里的 0 是“待投递”，不是“停用”，不要套用启停逻辑 |
+| 辅助状态 | tenant.purge_status（''/pending_delete/purged） | 与 tenant.status 正交：启用租户会取消待清理 |
+
+同一个“停用”的效力并不相同，必须按实体理解：
+
+- 菜单：只隐藏侧栏，不回收权限；权限码查询刻意不过滤 `status`。
+- 角色：立即从权限码查询中消失，等同于收回该角色。
+- 字典项：被业务数据引用时禁止停用；字典类型停用同样会校验其所有在用值。
+- 字典类型：停用后消费者拿不到任何选项。
+- 定时任务：只停止定时触发，手动执行仍然允许。
+- 存储配置：默认后端不能停用，停用的后端也不能被设为默认；切换默认与启停是独立接口。
+- 存储配置：默认后端不能停用，停用的后端也不能被设为默认；切换默认与启停是独立接口。
+- 租户：`status=0` 后成员无法进入；启用会同时取消待清理计划。
+- 用户管理 vs 成员管理：租户视图的用户列表只列“活跃成员”（`sys_tenant_member.status = 1`），
+  禁用成员请在成员管理里查看和恢复；账号级的 `sys_user.status` 是全局状态，不能用来代替成员状态。
+
+`status` 不是安全边界。需要真正阻断接口访问时，删除角色授权或删除用户/成员，而不是只关菜单。
+
 ## 接口契约
 
 - 手写 `api/desc/all.api`；不需要 goctl 代码生成
 - 入口：`api.RegisterRoutes`
 - 存活：`GET /api/health`；就绪：`GET /api/ready`（DB + Redis）
+- **安全响应头**：所有路由都经 `kernel.securityHeaders` 包裹，连 401/404 也带 `X-Content-Type-Options: nosniff`、`X-Frame-Options: SAMEORIGIN`（同源 PDF 预览必须可用）与 `Referrer-Policy: strict-origin-when-cross-origin`。SPA 外壳的完整策略（CSP、`frame-ancestors 'none'`、`Permissions-Policy`）由 nginx 下发（`deploy/docker/nginx.admin*.conf`）；新头加在那里，不要加在 handler 里。
+
+## 前端边界
+
+- **access token 只存内存**。`stores/access.ts` 持久化权限码，但绝不持久化令牌；兄弟标签页通过 `BroadcastChannel`（`utils/auth-sync.ts`）共享。不要把它加回 `partialize`。
+- **刷新是跨标签页串行的**。`/auth/refresh` 严格轮换 refresh cookie，复用即撤销整族，所以 `acquireAccessToken` 先抢一个短期 `localStorage` 锁再调用。采纳对端令牌必须不回发（`adoptAccessToken`），否则两个标签页会无限乒乓。
+- **`hasAccessByCodes` 只是 UI**。没有通配符：超管走 `isSuperAdmin`。永远不要把它当鉴权。
+- **登录锁是 UX，不是边界**。存在 `sessionStorage`，可被清掉；真正的防线是服务端限流。
 
 ## 定时任务（asynq）
 

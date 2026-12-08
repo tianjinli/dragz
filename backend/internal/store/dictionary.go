@@ -166,6 +166,24 @@ func (r *AuthRepository) UpdateDictionaryType(ctx context.Context, dictTypeID ui
 	if current.IsSystem && current.Code != input.Code {
 		return ErrDictCodeLocked
 	}
+	// Disabling a whole type hides every value from consumers just like
+	// disabling a single item hides one. Apply the same reference guard so a
+	// dictionary a business table still stores cannot silently disappear.
+	if current.Status == 1 && input.Status == 0 {
+		items, err := r.ListDictionaryItems(ctx, dictTypeID, false)
+		if err != nil {
+			return err
+		}
+		for _, item := range items {
+			inUse, err := r.dictItemInUse(ctx, current.Code, item.Value)
+			if err != nil {
+				return err
+			}
+			if inUse {
+				return ErrDictItemInUse
+			}
+		}
+	}
 	affected, err := r.queries.UpdateDictionaryType(ctx, sqlcstore.UpdateDictionaryTypeParams{
 		Code: input.Code, Name: input.Name, DisplayType: input.DisplayType, Status: int16(input.Status), Remark: input.Remark, ID: int64(dictTypeID),
 		UpdatedBy: actorID(ctx),

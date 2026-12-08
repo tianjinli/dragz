@@ -26,6 +26,9 @@ WHERE id = $1 AND deleted_at IS NULL;
 -- name: GetRoleDataScope :one
 SELECT data_scope FROM sys_role WHERE id = $1 AND deleted_at IS NULL;
 
+-- name: GetRoleStatus :one
+SELECT status FROM sys_role WHERE id = $1 AND deleted_at IS NULL;
+
 -- name: GetRoleIsSystem :one
 SELECT is_system FROM sys_role WHERE id = $1 AND deleted_at IS NULL;
 
@@ -68,6 +71,20 @@ SELECT id, parent_id, type, name, code,
 FROM sys_menu
 WHERE deleted_at IS NULL
 ORDER BY sort, id;
+
+-- name: ListAssignableMenuResources :many
+-- Menus an operator may bind to a role or plan. Disabled rows and every menu
+-- owned by a disabled plugin are excluded; a missing sys_plugin row counts as
+-- disabled. Sidebar visibility is irrelevant here: hidden pages still guard
+-- endpoints, so they remain grantable.
+SELECT m.id, m.parent_id, m.type, m.name, m.code,
+  m.route_path, m.component, m.redirect, m.icon, m.method, m.path, m.managed, m.sort, m.status, m.created_at, m.visible
+FROM sys_menu m
+LEFT JOIN sys_plugin p ON p.plugin_id = m.plugin_id
+WHERE m.deleted_at IS NULL
+  AND m.status = 1
+  AND (m.plugin_id = '' OR COALESCE(p.enabled, FALSE))
+ORDER BY m.sort, m.id;
 
 -- name: CreateMenu :one
 -- managed is hardcoded: anything the admin UI creates is a normal row. Only the

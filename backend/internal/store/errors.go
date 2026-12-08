@@ -33,10 +33,15 @@ var (
 	ErrCannotRevoke = errors.New("must be revoked first")
 	// ErrNoticeRevokeExpired means the revoke window after publishing has elapsed.
 	ErrNoticeRevokeExpired = errors.New("revoke window expired")
+	// ErrNoticeTargetInvalid means a notice target is missing, disabled, soft
+	// deleted, or outside the current tenant.
+	ErrNoticeTargetInvalid = errors.New("notice target invalid")
 	// ErrDefaultOrInUse means a storage config is the default one or still referenced by files.
 	ErrDefaultOrInUse = errors.New("default or in use")
 	// ErrCannotDisableDefault means the current default storage cannot be disabled.
 	ErrCannotDisableDefault = errors.New("cannot disable default storage")
+	// ErrDefaultStorageDisabled means a disabled storage cannot be promoted to default.
+	ErrDefaultStorageDisabled = errors.New("cannot set disabled storage as default")
 	// ErrFileInUse means the file still has business references and cannot be recycled.
 	ErrFileInUse = errors.New("file still referenced")
 	// ErrUserProtected means the user is missing or is the built-in administrator.
@@ -47,6 +52,16 @@ var (
 	ErrUserHasMemberships = errors.New("user still belongs to a tenant")
 	// ErrRoleProtected means the role is missing or is the built-in super administrator.
 	ErrRoleProtected = errors.New("role not found or protected")
+	// ErrRoleDisabled means an operator tried to assign a disabled role.
+	ErrRoleDisabled = errors.New("role is disabled")
+
+	// ErrPositionDisabled means an operator tried to assign a disabled position.
+	ErrPositionDisabled = errors.New("position is disabled")
+
+	// ErrDepartmentDisabled means an operator tried to form a NEW association
+	// with a disabled department. Existing associations are kept: disabling a
+	// department must not force unrelated edits to re-pick one.
+	ErrDepartmentDisabled = errors.New("department is disabled")
 	// ErrMenuHasChildren means a menu with children cannot be deleted.
 	ErrMenuHasChildren = errors.New("menu has children")
 	// ErrMenuCycle means a menu was set as its own parent.
@@ -89,6 +104,14 @@ var (
 	// ErrDepartmentParentDisabled means the target parent is disabled, and an
 	// active department may not hang under an inactive one.
 	ErrDepartmentParentDisabled = errors.New("parent department is disabled")
+	// ErrDepartmentLeaderInvalid means the chosen leader is not an active
+	// member of this tenant. sys_user is a global table, so an unchecked
+	// leader id could point at another tenant's account and leak its nickname
+	// back through the department list.
+	ErrDepartmentLeaderInvalid = errors.New("department leader is not a tenant member")
+	// ErrRelationOutOfTenant means a role or position id belongs to another
+	// tenant. The assignment row carries this tenant, the id lives in another.
+	ErrRelationOutOfTenant = errors.New("role or position belongs to another tenant")
 	// ErrPositionInUse means the position is still assigned to a user.
 	ErrPositionInUse = errors.New("position is still assigned to a user")
 	// ErrTokenReused means a refresh token that was already rotated was
@@ -148,10 +171,19 @@ var (
 	// ErrPlanMenuInvalid means a plan binding names a menu that cannot belong
 	// to a plan: an unknown id, a permission button, or a platform-only page.
 	ErrPlanMenuInvalid = errors.New("plan menu is invalid")
+	// ErrPlanMenuPlatform means a plan binding names a menu from the platform
+	// console subtree. Those pages write global tables and their routes are
+	// Platform-gated, so they are not a tenant entitlement.
+	ErrPlanMenuPlatform = errors.New("plan menu belongs to the platform console")
 	// ErrMenuOutOfPlanBound means a role was granted a menu outside the
 	// tenant's plan. The grant is refused, not trimmed: trimming would hide a
 	// caller that believes it saved something.
 	ErrMenuOutOfPlanBound = errors.New("menu is outside the plan bound")
+	// ErrScopeEscalation means the caller tried to hand out more authority than
+	// it holds itself: a data scope wider than its own, a permission code it
+	// does not have, or a role whose scope is ALL. Refused rather than trimmed,
+	// for the same reason as the plan bound.
+	ErrScopeEscalation = errors.New("grant exceeds the caller's own authority")
 	// ErrNotOverridable means a config key is not allowlisted for tenant
 	// overrides (sys_config.tenant_overridable), so no sys_tenant_config row
 	// may be written for it.

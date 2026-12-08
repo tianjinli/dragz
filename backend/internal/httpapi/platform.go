@@ -332,6 +332,12 @@ func updatePlatformSubscriptionHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
+		// The move may have trimmed the tenant's grants to the new plan bound.
+		// The enforcer is in memory, so rebuild it before answering.
+		if err := ctx.AfterRoleGrantsChanged(r.Context()); err != nil {
+			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
+			return
+		}
 		ok(w, r, map[string]any{"id": subscriptionID, "tenantId": id, "planId": req.PlanID, "status": req.Status})
 	}
 }
@@ -372,7 +378,9 @@ func impersonatePlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
-		accessToken, accessExpires, err := ctx.Tokens.IssueAccess(user.ID, user.Username, user.TokenVersion, id, time.Duration(req.Hours)*time.Hour, 0)
+		// AUDIT-TENANT-004: the token carries the imp claim so every request
+		// re-checks the grant — revoking the row ends the token's reach.
+		accessToken, accessExpires, err := ctx.Tokens.IssueImpersonatedAccess(user.ID, user.Username, user.TokenVersion, id, time.Duration(req.Hours)*time.Hour, impersonationID)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.token_issue_failed")
 			return
@@ -384,6 +392,33 @@ func impersonatePlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
 			"impersonationId": impersonationID,
 			"tenantId":        id,
 		})
+	}
+}
+
+// revokeImpersonationHandler ends an open impersonation grant (AUDIT-TENANT-004).
+// Tokens minted against the row carry its id in the imp claim, so the tenant
+// resolve refuses them on the next request — revocation is effective at once,
+// not when the token expires.
+func revokeImpersonationHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		impID, valid := pathID(r)
+		if !valid || impID == 0 {
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
+			return
+		}
+		if ctx.Tenants == nil {
+			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
+			return
+		}
+		if err := ctx.Tenants.RevokeImpersonation(r.Context(), impID); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.impersonation_not_found")
+				return
+			}
+			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
+			return
+		}
+		ok(w, r, map[string]any{"id": impID, "revoked": true})
 	}
 }
 
@@ -442,6 +477,10 @@ func createPlatformPlanHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusConflict, apierrors.CodeDuplicate, "errors.plan_code_taken")
 			return
 		}
+		if errors.Is(err, store.ErrPlanMenuPlatform) {
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.plan_menu_platform")
+			return
+		}
 		if errors.Is(err, store.ErrPlanMenuInvalid) {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.plan_menu_invalid")
 			return
@@ -483,11 +522,23 @@ func updatePlatformPlanHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusConflict, apierrors.CodeDuplicate, "errors.plan_code_taken")
 			return
 		}
+		if errors.Is(err, store.ErrPlanMenuPlatform) {
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.plan_menu_platform")
+			return
+		}
 		if errors.Is(err, store.ErrPlanMenuInvalid) {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.plan_menu_invalid")
 			return
 		}
 		if err != nil {
+			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
+			return
+		}
+		// An edit may have trimmed every role on this plan to the new bound
+		// (propagatePlan). The enforcer and the per-user role cache live in
+		// memory, so rebuild them before answering — otherwise the API keeps
+		// allowing what the plan just removed.
+		if err := ctx.AfterRoleGrantsChanged(r.Context()); err != nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}

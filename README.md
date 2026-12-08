@@ -96,8 +96,9 @@ All of these must be green before committing:
 ```bash
 cd backend
 go build ./... && go vet ./... && go test ./...
-gofmt -l .                               # must be empty
+gofmt -l .                               # must be empty; CI fails otherwise
 bash scripts/check-imports.sh            # three-layer dependency direction
+bash scripts/check-migrations.sh         # unique NNN_ migration prefixes
 bash scripts/check_fail_i18n.sh          # message keys aligned across zh/en
 go run ./cmd/gen-api                     # regenerate openapi.json when routes change
 

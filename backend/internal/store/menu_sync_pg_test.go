@@ -74,6 +74,14 @@ func TestSyncPermissionMenusRevivesRetiredButtonsAgainstPostgres(t *testing.T) {
 		   code VARCHAR(64) NOT NULL,
 		   deleted_at TIMESTAMPTZ NULL
 		 )`,
+		// The tenant_admin branch resolves each role's plan from its latest open
+		// subscription, so the table has to exist even when no role rows do.
+		`CREATE TABLE sys_tenant_subscription (
+		   id BIGSERIAL PRIMARY KEY,
+		   tenant_id BIGINT NOT NULL,
+		   plan_id BIGINT NOT NULL DEFAULT 0,
+		   status VARCHAR(16) NOT NULL
+		 )`,
 		// The live table fills tenant_id from a BEFORE INSERT trigger; the
 		// scratch copy takes a default so the sync's bare (role_id, menu_id)
 		// insert still works.

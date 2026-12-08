@@ -84,7 +84,9 @@ VALUES ($1, $2, $3, $4, 1, $5, $6, $2);
 -- sys_user is global, so the tenant boundary is membership. A non-null
 -- tenant_id limits the row to an active member of that tenant; a NULL
 -- tenant_id is the platform view. Department comes from that membership: the
--- account table no longer carries one.
+-- account table no longer carries one. Disabled members are managed on the
+-- member page, not here: the account actions below require an active
+-- membership anyway.
 SELECT u.id, m.department_id, COALESCE(d.name, '') AS department_name,
   COALESCE(d.code, '') AS department_code, u.username,
   u.nickname, u.email, u.mobile, u.gender, u.status, u.is_super_admin,
@@ -216,6 +218,8 @@ UPDATE sys_user SET failed_login_count = 0, locked_until = NULL,
 -- Tenant membership is part of the filter, not a wrapper around it: sys_user is
 -- a global table, so without this clause a tenant administrator would count
 -- every account on the platform. A NULL tenant_id keeps the platform view.
+-- Only active members count here; disabled members live on the member page,
+-- where membership status (not account status) is the thing being managed.
 SELECT COUNT(*) FROM sys_user u
 LEFT JOIN sys_tenant_member m
   ON m.user_id = u.id AND m.tenant_id = sqlc.narg('tenant_id')::bigint AND m.status = 1
@@ -300,6 +304,7 @@ FROM sys_user u
 LEFT JOIN sys_tenant_member m
   ON m.user_id = u.id AND m.tenant_id = sqlc.narg('tenant_id')::bigint AND m.status = 1
 WHERE u.deleted_at IS NULL
+  AND u.status = 1
   AND (sqlc.narg('tenant_id')::bigint IS NULL OR m.user_id IS NOT NULL)
   AND (sqlc.narg('keyword_pattern')::text IS NULL OR (
     u.username LIKE sqlc.narg('keyword_pattern')

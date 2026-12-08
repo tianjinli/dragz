@@ -157,7 +157,7 @@ export function ResizableTablePreviewPage() {
         </Space>
       }
     >
-      <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+      <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
         <Alert showIcon type="info" message={t('preview.dragHint')} />
         <Card title={t('preview.resizeCardTitle')}>
           <ResizableTable<DemoRow>

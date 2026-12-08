@@ -2,6 +2,8 @@ import { type ComponentProps, type ReactNode, useMemo } from "react";
 import { Plus } from "lucide-react";
 import {
   ResourceCrudPage,
+  reparentOrphanRows,
+  selectableTreeRows,
   type ColumnConfig,
   type FieldConfig,
   type RowAction,
@@ -9,7 +11,12 @@ import {
   type SelectOption,
   type SelectTreeNode,
 } from "@/components/ResourceCrudPage";
-import { listDepartmentsApi, listMenusApi, listUsersApi } from "@/api/system";
+import {
+  listAssignableMenusApi,
+  listDepartmentsApi,
+  listMenusApi,
+  listUsersApi,
+} from "@/api/system";
 import i18n from "@/i18n";
 import { iconNode } from "@/router/menu-utils";
 import { formatDateTime } from "@/utils/format-time";
@@ -32,6 +39,8 @@ const visible = (): FieldConfig => ({
   label: i18n.t("common.visible"),
   listOnly: true,
   type: "switch",
+  switchDescriptionOn: i18n.t("system.org.menuVisibleOn"),
+  switchDescriptionOff: i18n.t("system.org.menuVisibleOff"),
 });
 /** Created-at columns use the configured `system.dateTimeFormat`. */
 const createdAtColumn = (): ColumnConfig => ({
@@ -87,6 +96,7 @@ interface ResourceOptions {
   sidePanel?: ComponentProps<typeof ResourceCrudPage>["sidePanel"];
   statusFilterAfterExtra?: boolean;
   statusSwitchDisabled?: (row: ResourceRecord) => boolean;
+  statusSwitchConfirm?: ComponentProps<typeof ResourceCrudPage>["statusSwitchConfirm"];
   tree?: boolean;
 }
 
@@ -150,6 +160,7 @@ function resource(config: () => ResourceConfig) {
         sidePanel={options?.sidePanel}
         statusFilterAfterExtra={options?.statusFilterAfterExtra}
         statusSwitchDisabled={options?.statusSwitchDisabled}
+        statusSwitchConfirm={options?.statusSwitchConfirm}
         title={title}
         tree={options?.tree}
         updateCode={updateCode}
@@ -188,11 +199,15 @@ export const DepartmentPage = resource(() => ({
       key: "parentId",
       label: i18n.t("system.org.parentDepartment"),
       type: "tree-select",
-      optionLoader: async () =>
-        (await listDepartmentsApi()).map((item) => ({
-          label: String(item.name),
+      optionLoader: async ({ editing }) =>
+        selectableTreeRows(
+          await listDepartmentsApi(),
+          editing?.parentId ? [Number(editing.parentId)] : [],
+        ).map(({ row: item, disabled }) => ({
+          label: `${String(item.name)}${disabled ? ` · ${i18n.t("common.disabledOption")}` : ""}`,
           parentId: Number(item.parentId || 0),
           value: item.id,
+          disabled,
         })),
     },
     {
@@ -219,7 +234,8 @@ export const DepartmentPage = resource(() => ({
           return currentLeaderId
             ? [
                 {
-                  label: String(editing?.leaderName || currentLeaderId),
+                  disabled: true,
+                  label: `${String(editing?.leaderName || currentLeaderId)} · ${i18n.t("common.disabledOption")}`,
                   value: currentLeaderId,
                 },
               ]
@@ -243,7 +259,7 @@ export const DepartmentPage = resource(() => ({
         results
           .flatMap((result) => result.items)
           .forEach((item) => users.set(Number(item.id), item));
-        const options = Array.from(users.values()).map((item) => {
+        const options: SelectOption[] = Array.from(users.values()).map((item) => {
           const username = String(item.username || "");
           const nickname = String(item.nickname || username || item.id);
           const outsideCurrentDepartment =
@@ -256,10 +272,13 @@ export const DepartmentPage = resource(() => ({
             value: item.id,
           };
         });
+        // Current leader missing from the enabled search (disabled or moved):
+        // keep the reference visible and greyed so save does not drop it.
         if (currentLeaderId && !users.has(currentLeaderId))
           options.unshift({
             className: undefined,
-            label: String(editing?.leaderName || currentLeaderId),
+            disabled: true,
+            label: `${String(editing?.leaderName || currentLeaderId)} · ${i18n.t("common.disabledOption")}`,
             value: currentLeaderId,
           });
         return options;
@@ -276,6 +295,13 @@ export const DepartmentPage = resource(() => ({
   options: {
     tree: true,
     cascadeStatus: true,
+    // Disabling a department cascades to its whole subtree server-side, and
+    // re-enabling the parent does not restore the children. The confirm names
+    // that blast radius before the operator commits.
+    statusSwitchConfirm: (record, nextChecked) =>
+      nextChecked ? null : i18n.t("system.org.disableCascadeHint", {
+        name: String(record.name ?? record.code ?? record.id),
+      }),
     rowActions: [
       {
         icon: <Plus size={16} />,
@@ -378,21 +404,37 @@ const menuParentField = (): FieldConfig => ({
   type: "tree-select",
   treeDefaultExpandAll: false,
   optionLoader: async ({ editing }) => {
-    const menus = await listMenusApi();
+    const [catalog, assignable] = await Promise.all([
+      listMenusApi(),
+      listAssignableMenusApi(),
+    ]);
     const excluded = new Set<number>(
       editing
-        ? [Number(editing.id), ...menuDescendantIds(menus, Number(editing.id))]
+        ? [Number(editing.id), ...menuDescendantIds(catalog, Number(editing.id))]
         : [],
+    );
+    const assignableIds = new Set(
+      assignable.map((menu) => Number(menu.id)),
     );
     // Directories and pages may own children; a button may not. Pages are
     // included so an existing button can show its parent instead of an empty
-    // field.
-    return menus
-      .filter(
-        (menu) =>
-          menu.type !== "button" && !excluded.has(Number(menu.id)),
+    // field. The full catalog keeps disabled ancestors so enabled children
+    // stay in the tree; only assignable rows can be newly picked.
+    return reparentOrphanRows(
+      selectableTreeRows(
+        catalog,
+        editing?.parentId ? [Number(editing.parentId)] : [],
       )
-      .map(menuTreeOption);
+        .filter(
+          ({ row: menu }) =>
+            menu.type !== "button" && !excluded.has(Number(menu.id)),
+        )
+        .map(({ row: menu, disabled }) => ({
+          ...menuTreeOption(menu),
+          label: `${String(menu.name || "")}${disabled ? ` · ${i18n.t("common.disabledOption")}` : ""}`,
+          disabled: disabled || !assignableIds.has(Number(menu.id)),
+        })),
+    );
   },
   treeTitleRender: (node: SelectTreeNode) => (
     <span className="department-tree-title">
@@ -631,29 +673,24 @@ export const MenuPage = resource(() => ({
     {
       key: "routePath",
       label: i18n.t("system.org.routePath"),
+      // Required for routes; the field is not rendered for buttons, so the
+      // static flag stays harmless there.
+      required: true,
       extra: i18n.t("system.org.routePathHint"),
       dependencies: ["type"],
       visibleWhen: routeOnly,
-      rules: ({ getFieldValue }) => {
-        const type = String(getFieldValue("type") ?? "");
-        if (type === "button") return [];
-        const label = i18n.t("system.org.routePath");
-        return [
-          {
-            validator: async (_rule, value) => {
-              const text = String(value ?? "").trim();
-              if (!text) {
-                throw new Error(
-                  i18n.t("crud.requiredField", { label }),
-                );
-              }
-              if (!isValidMenuRoutePath(text)) {
-                throw new Error(i18n.t("system.org.routePathInvalid"));
-              }
-            },
+      rules: () => [
+        {
+          validator: async (_rule, value) => {
+            const text = String(value ?? "").trim();
+            // Empty is the `required` rule's job; only the shape is checked here.
+            if (!text) return;
+            if (!isValidMenuRoutePath(text)) {
+              throw new Error(i18n.t("system.org.routePathInvalid"));
+            }
           },
-        ];
-      },
+        },
+      ],
     },
     {
       key: "component",

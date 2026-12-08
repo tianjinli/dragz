@@ -113,12 +113,19 @@ Frontend copy conventions: [`frontend/admin/README.md`](../../frontend/admin/REA
 
 - Engine: **postgresql only** for now (`sqlc.yaml`)
 - **Business SQL lives only in `queries/*.sql`** — run `sqlc generate`; do not embed `SELECT`/`INSERT`/`UPDATE`/`WITH` string literals in `internal/store/*.go` (except generated `sqlc/`)
-- Schema source should stay aligned with `migrations/` (see `schema/`)
+- `schema/tables.sql` is the sqlc snapshot of the schema after `migrations/` have run. A migration that changes columns updates that file in the same change.
 - Free-text "note" columns are named **`remark`**, never `description` (`sys_position`, `sys_department`, `sys_config`, `sys_plan`). The API/JSON field follows the column name. Legacy databases are migrated by `migrations/026_rename_description_to_remark.sql`, whose rename is repeated at the top of `bootstrapStatements` so a server upgrade does not need a manual `psql` step.
 - Flags named `is_*` are **BOOLEAN** (`DEFAULT FALSE`), never SMALLINT 0/1. SQL predicates use `TRUE`/`FALSE`. Other legacy flags that do not carry the `is_` prefix (`managed`, `enabled`, `success`, …) are still SMALLINT for now. `migrations/027_is_columns_to_boolean.sql` converts existing databases and its conversion is repeated at the top of `bootstrapStatements`.
 - `tenant_id BIGINT NOT NULL` never has a column default. The `app_fill_tenant_id` trigger only replaces NULL/0, so `DEFAULT 1` silently routes writes from other tenants into tenant 1. Bootstrap seeds name the tenant explicitly; `migrations/029_drop_tenant_id_default.sql` (and plugin migrations `004`) remove the old default from existing databases.
-- Docker Compose mounts `001_system_init.sql` (system base) for first-time Postgres init (`token_version` and `menu_parent_is_descendant` are in `001_system_init`). Existing named volumes do not re-run init — DBs that predate those objects need a one-off `ALTER` / `CREATE FUNCTION` (or recreate the volume); see `schema/tables.sql` for the canonical DDL. `migrations/` holds only scripts that participate in database creation (001 / 009). Retired business scripts have been removed from the tree; the rows they used to seed are deleted at startup by `retiredModuleStatements` in `internal/store/plugin.go`.
 - Adding another database: see [NORMS_GAP.md](NORMS_GAP.md) playbook — do not rewrite logic
+
+### Core migrations
+
+- Files live in `migrations/NNN_name.sql`. `NNN` is three digits and unique; `scripts/check-migrations.sh` rejects a reused prefix. Lexical order is execution order.
+- `admin-api` applies them on startup and records `version` + SHA-256 in `schema_migration`. An applied file is never edited; fix forward with a new file. A checksum mismatch refuses to start.
+- The first boot against a database that already has `sys_user` and an empty ledger stamps every file in the binary as applied and does not replay it. Replaying history would repeat data deletes. A database with no core tables runs every file. Each file keeps its own `BEGIN`/`COMMIT` and stays idempotent, because a crash after the commit and before the ledger row re-runs that file.
+- The Postgres image bakes the same files in, so a fresh volume is complete before the app starts. The app then stamps the ledger. `jobs-runner` does not apply them; start `admin-api` first.
+- `bootstrapStatements` still re-applies idempotent repairs on every start. New tables and columns go in a new migration file and in `schema/tables.sql`, not in that list. Retired seed rows are still removed by `retiredModuleStatements`, because a baselined database does not replay the file that used to delete them.
 
 ### Soft delete and business keys
 
@@ -175,9 +182,14 @@ separate permission table and no second grant tree.
 - **Owned vs editable.** `parent_id`, `method`, `path`, `plugin_id` and `code`
   belong to the sync. An administrator may change `name`, `sort` and `status`;
   `store.lockManagedMenuFields` overwrites everything else, and `DeleteMenu`
-  rejects those rows outright. `status` is a display flag: the list switch
-  toggles it on every live row, it hides a node from the sidebar tree, and it
-  never revokes a permission.
+  rejects those rows outright. `status` is the enabled/disabled switch: the
+  list switch toggles it on every live row, it hides a node from the sidebar
+  tree, and it never revokes a permission. `visible` is a separate "show in the
+  sidebar" switch used by hidden pages (for example the job log page); the
+  sidebar requires `status = 1 AND visible = TRUE`. Neither flag affects API
+  access, and the `status` switch does not touch `visible`: re-enabling a menu
+  that was hidden together with its old disabled state needs both switches on
+  (092 repaired the historical rows).
 - **`sys_menu.managed` is the ownership flag.** The sync writes `1` for every
   code the route table declares; the admin UI writes `0` (the column default).
   Only `managed = 1` rows are locked and only they are retired, which is what
@@ -217,11 +229,54 @@ separate permission table and no second grant tree.
   delete because that is what the route table declares. Do not invent `:create`
   / `:delete` literals in the UI; they would never be granted.
 
+## status semantics
+
+The same column name carries two meanings. Decide which one applies before
+writing code:
+
+| Kind | Columns | Meaning |
+|---|---|---|
+| Enable/disable (0/1) | user, role, department, position, menu, dict_type, dict_item, storage_config, tenant, tenant_member, plan, scheduled_job, auth_provider | 0 disabled / 1 enabled, enforced by 022's CHECK. Jobs and auth providers default to 0 and must be enabled explicitly |
+| Lifecycle (string) | file (pending/ready/failed/recycled/purged), notice (draft/published/revoked), tenant_invite (pending/accepted/revoked/expired), mail_log (sent/failed/skipped), subscription (trial/active/overdue/cancelled) | Enforced by 092/055 CHECKs; never write an unknown value |
+| Lifecycle (number) | outbox (0 pending / 1 sent / 2 dead / 3 processing) | 0 means "waiting", not "disabled" |
+| Auxiliary | tenant.purge_status ('', pending_delete, purged) | Orthogonal to tenant.status: enabling a tenant cancels a pending purge |
+
+"Disable" does not mean the same thing everywhere:
+
+- Menu: hides the sidebar entry only; permission codes are still granted.
+- Role: disappears from permission queries immediately, which revokes it.
+- Dictionary item: refused while business rows still reference the value; a
+  dictionary type is refused while any of its values is still referenced.
+- Dictionary type: consumers receive no options at all.
+- Scheduled job: stops the schedule only; manual runs remain available.
+- Storage config: the default backend cannot be disabled and a disabled backend
+  cannot become default; toggling status and switching default are separate
+  endpoints.
+- Storage config: the default backend cannot be disabled and a disabled backend
+  cannot become default; toggling status and switching default are separate
+  endpoints.
+- Tenant: members lose access; enabling also cancels a scheduled purge.
+- Users vs members: the tenant-scoped user list shows active members only
+  (`sys_tenant_member.status = 1`). Disabled members are inspected and restored
+  on the member page; the global `sys_user.status` is not a substitute for the
+  membership status.
+
+`status` is not a security boundary. Revoke the role grant or remove the
+membership when access must actually be blocked.
+
 ## API contract
 
 - Hand-written `api/desc/all.api`; no goctl code generation required
 - Entry point: `api.RegisterRoutes`
 - Liveness: `GET /api/health`; readiness: `GET /api/ready` (DB + Redis)
+- **Security headers**: every route is wrapped by `kernel.securityHeaders`, so even 401/404 carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN` (same-origin PDF preview must keep working) and `Referrer-Policy: strict-origin-when-cross-origin`. The SPA shell gets the full policy — CSP, `frame-ancestors 'none'`, `Permissions-Policy` — from nginx (`deploy/docker/nginx.admin*.conf`); add new headers there, not in handlers.
+
+## Frontend boundaries
+
+- **The access token lives in memory only.** `stores/access.ts` persists permission codes but never the token; sibling tabs get it over `BroadcastChannel` (`utils/auth-sync.ts`). Do not add it back to `partialize`.
+- **Refresh is cross-tab serialized.** `/auth/refresh` rotates the cookie strictly and revokes the whole family on reuse, so `acquireAccessToken` takes a short `localStorage` lock before calling it. Adopting a peer token must not re-broadcast (`adoptAccessToken`), or two tabs ping-pong forever.
+- **`hasAccessByCodes` is UI only.** It has no wildcard: super admins pass via `isSuperAdmin`. Never treat it as authorization.
+- **Login lock is UX, not a boundary.** It lives in `sessionStorage` and can be cleared; the server-side rate limit is the real defence.
 
 ## Scheduled jobs (asynq)
 

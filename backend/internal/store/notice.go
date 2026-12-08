@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/lib/pq"
+
 	"dragz-admin/backend/internal/pkg/ctxkey"
 	sqlcstore "dragz-admin/backend/internal/store/sqlc"
 )
@@ -73,13 +75,25 @@ type ListNoticesInput struct {
 func (r *AuthRepository) ListNotices(ctx context.Context, input ListNoticesInput) ([]Notice, int64, error) {
 	page, pageSize := normalizePage(input.Page, input.PageSize)
 	pattern := optionalPattern(input.Keyword)
-	st := optionalString(input.Status)
+	status := input.Status
+	// "scheduled" is not a stored state: a future publish_at on a published
+	// notice is what the UI calls scheduled. Keep the filter values mutually
+	// exclusive so "published" means already visible to users.
+	var scheduled sql.NullBool
+	switch status {
+	case "scheduled":
+		status = ""
+		scheduled = sql.NullBool{Bool: true, Valid: true}
+	case NoticeStatusPublished:
+		scheduled = sql.NullBool{Bool: false, Valid: true}
+	}
+	st := optionalString(status)
 	noticeType := optionalString(input.NoticeType)
 	priority := optionalString(input.Priority)
 	createdFrom := nullTimeFromPtr(input.CreatedFrom)
 	createdTo := nullTimeFromPtr(input.CreatedTo)
 	total, err := r.queries.CountNoticesFiltered(ctx, sqlcstore.CountNoticesFilteredParams{
-		KeywordPattern: pattern, Status: st, NoticeType: noticeType,
+		KeywordPattern: pattern, Status: st, Scheduled: scheduled, NoticeType: noticeType,
 		Priority: priority, CreatedFrom: createdFrom, CreatedTo: createdTo,
 	})
 	if err != nil {
@@ -87,7 +101,7 @@ func (r *AuthRepository) ListNotices(ctx context.Context, input ListNoticesInput
 	}
 	rows, err := r.queries.ListNoticesFiltered(ctx, sqlcstore.ListNoticesFilteredParams{
 		Limit: int32(pageSize), Offset: int32((page - 1) * pageSize),
-		KeywordPattern: pattern, Status: st, NoticeType: noticeType,
+		KeywordPattern: pattern, Status: st, Scheduled: scheduled, NoticeType: noticeType,
 		Priority: priority, CreatedFrom: createdFrom, CreatedTo: createdTo,
 	})
 	if err != nil {
@@ -126,6 +140,54 @@ func (r *AuthRepository) NoticeDetail(ctx context.Context, noticeID, readerID ui
 		CreatedBy: row.CreatedBy, CreatorName: row.CreatorName,
 		Read: row.IsRead, ReadCount: row.ReadCount, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}, nil
+}
+
+// ValidateNoticeTargets refuses audience ids that the picker would never have
+// offered: soft-deleted, disabled, or outside the current tenant. The delivery
+// job already filters live users, so a stale id would silently shrink the
+// audience after the author thought the notice was addressed to them.
+func (r *AuthRepository) ValidateNoticeTargets(ctx context.Context, targetType string, targetIDs []uint64) error {
+	ids := distinctIDs(targetIDs)
+	if len(ids) == 0 {
+		return nil
+	}
+	var query string
+	switch targetType {
+	case "user":
+		// A user is valid only while it is an active member of this tenant.
+		query = `
+SELECT COUNT(*)
+FROM sys_user u
+JOIN sys_tenant_member m
+  ON m.user_id = u.id AND m.status = 1
+ AND ($1::bigint IS NULL OR m.tenant_id = $1::bigint)
+WHERE u.id = ANY($2::bigint[])
+  AND u.deleted_at IS NULL AND u.status = 1`
+	case "department":
+		query = `
+SELECT COUNT(*)
+FROM sys_department d
+WHERE d.id = ANY($2::bigint[])
+  AND d.deleted_at IS NULL AND d.status = 1
+  AND ($1::bigint IS NULL OR d.tenant_id = $1::bigint)`
+	case "role":
+		query = `
+SELECT COUNT(*)
+FROM sys_role r
+WHERE r.id = ANY($2::bigint[])
+  AND r.deleted_at IS NULL AND r.status = 1
+  AND ($1::bigint IS NULL OR r.tenant_id = $1::bigint)`
+	default:
+		return nil
+	}
+	var valid int
+	if err := r.db.QueryRowContext(ctx, query, tenantFilter(ctx), pq.Array(ids)).Scan(&valid); err != nil {
+		return err
+	}
+	if valid != len(ids) {
+		return ErrNoticeTargetInvalid
+	}
+	return nil
 }
 
 // CreateNotice inserts a draft; publishing is a separate step.
@@ -214,7 +276,7 @@ func (r *AuthRepository) ListDueNoticesForNotify(ctx context.Context, limit int)
 				ID: uint64(row.ID), TenantID: row.TenantID,
 				Title: row.Title, NoticeType: row.NoticeType, Priority: row.Priority,
 				Content: row.Content, TargetType: row.TargetType, PublishAt: nullTimePtr(row.PublishAt),
-				PublishedBy: nullInt64Ptr(row.PublishedBy), Status: "published",
+				PublishedBy: nullInt64Ptr(row.PublishedBy), Status: NoticeStatusPublished,
 				PublisherName: row.PublisherName, PublisherAvatarFileID: row.PublisherAvatarFileID,
 			})
 		}

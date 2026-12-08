@@ -343,3 +343,43 @@ func expectQuiet(t *testing.T, incoming <-chan []byte) {
 	case <-time.After(150 * time.Millisecond):
 	}
 }
+
+// A socket loop must not grow the process without bound: the per-user budget
+// is enforced at registration, and a rejected peer never reaches the indexes.
+func TestHubBoundsSocketsPerUser(t *testing.T) {
+	hub := newHub(nil)
+
+	for i := 0; i < maxPeersPerUser; i++ {
+		if !hub.add(&peer{userID: 7, tenantID: 1}) {
+			t.Fatalf("socket %d rejected, want accepted", i+1)
+		}
+	}
+	if hub.add(&peer{userID: 7, tenantID: 1}) {
+		t.Fatal("socket over the per-user budget was accepted")
+	}
+	if hub.peers != maxPeersPerUser {
+		t.Fatalf("peer count = %d, want %d", hub.peers, maxPeersPerUser)
+	}
+	// The budget is per user: another account still connects.
+	if !hub.add(&peer{userID: 8, tenantID: 1}) {
+		t.Fatal("another user was rejected by someone else's budget")
+	}
+
+	// remove runs from three places (delivery error, kick, deferred cleanup);
+	// the counter must only drop once.
+	p := &peer{userID: 9, tenantID: 1}
+	if !hub.add(p) {
+		t.Fatal("add for user 9 failed")
+	}
+	hub.remove(p)
+	hub.remove(p)
+	if hub.peers != maxPeersPerUser+1 {
+		t.Fatalf("peer count = %d after double remove, want %d", hub.peers, maxPeersPerUser+1)
+	}
+	if _, ok := hub.conns[9]; ok {
+		t.Fatal("removed peer still indexed by user")
+	}
+	if _, ok := hub.byTenant[1]; !ok {
+		t.Fatal("tenant index dropped while peers remain")
+	}
+}

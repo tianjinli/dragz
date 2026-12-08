@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -83,7 +84,7 @@ func listFilesHandler(ctx *app.Context) http.HandlerFunc {
 func fileListFilterFromQuery(query url.Values, page, pageSize int) store.FileListFilter {
 	filter := store.FileListFilter{
 		Keyword: query.Get("keyword"), MimeType: query.Get("mimeType"),
-		Status: "ready", UploaderID: queryUint64(query.Get("uploaderId")),
+		Status: store.FileStatusReady, UploaderID: queryUint64(query.Get("uploaderId")),
 		Uploader: query.Get("uploader"), BusinessType: query.Get("businessType"),
 		FileCategory: query.Get("fileCategory"),
 		Page:         page, PageSize: pageSize,
@@ -134,6 +135,19 @@ func getFileHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		ok(w, r, map[string]any{"file": item, "references": references})
 	}
+}
+
+// markUploadQuotaCharged flags the pending file when its bytes were charged
+// against the tenant's storage quota (FILE-QUOTA-001). Delete then releases
+// exactly what was consumed instead of returning the size unconditionally —
+// bytes uploaded while the plan did not meter storage must not grant unearned
+// headroom later. Returns false when the flag could not be written; callers
+// treat that like any other metadata failure.
+func markUploadQuotaCharged(ctx *app.Context, r *http.Request, reserved bool, fileID uint64) bool {
+	if !reserved {
+		return true
+	}
+	return ctx.Auth.MarkFileQuotaConsumed(r.Context(), fileID) == nil
 }
 
 func uploadFileHandler(ctx *app.Context) http.HandlerFunc {
@@ -219,6 +233,12 @@ func uploadFileHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.file_meta_create_failed")
 			return
 		}
+		if !markUploadQuotaCharged(ctx, r, reserved, fileID) {
+			releaseStorage()
+			ctx.Auth.FailFile(r.Context(), fileID, "mark quota_consumed failed")
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.file_meta_create_failed")
+			return
+		}
 		provider, err := storageProvider(ctx, config)
 		if err != nil {
 			releaseStorage()
@@ -250,7 +270,7 @@ func uploadFileHandler(ctx *app.Context) http.HandlerFunc {
 			"uploaderName": item.UploaderName, "uploadedAt": item.UploadedAt, "createdAt": item.CreatedAt,
 		}
 		if item.AccessType == "public" {
-			payload["url"] = systemStoragePublicURL(config, item.ObjectKey, r, fileID)
+			payload["url"] = systemStoragePublicURL(config, item.ObjectKey, fileID)
 		}
 		ok(w, r, payload)
 	}
@@ -311,7 +331,11 @@ func uploadAvatarHandler(ctx *app.Context) http.HandlerFunc {
 		if contentType == "" {
 			contentType = mime.TypeByExtension("." + extension)
 		}
-		if !strings.HasPrefix(contentType, "image/") {
+		if !strings.HasPrefix(contentType, "image/") ||
+			strings.EqualFold(strings.TrimSpace(contentType), "image/svg+xml") {
+			// SVG can carry scripts: served inline from the public content
+			// endpoint it becomes same-origin XSS, so the avatar path refuses
+			// it regardless of the (extension-based) allow list.
 			fail(w, r, http.StatusBadRequest, 40005, "errors.file_ext_not_allowed")
 			return
 		}
@@ -343,6 +367,12 @@ func uploadAvatarHandler(ctx *app.Context) http.HandlerFunc {
 		})
 		if err != nil {
 			releaseStorage()
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.file_meta_create_failed")
+			return
+		}
+		if !markUploadQuotaCharged(ctx, r, reserved, fileID) {
+			releaseStorage()
+			ctx.Auth.FailFile(r.Context(), fileID, "mark quota_consumed failed")
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.file_meta_create_failed")
 			return
 		}
@@ -389,7 +419,7 @@ func uploadAvatarHandler(ctx *app.Context) http.HandlerFunc {
 		ok(w, r, map[string]any{
 			"success": true,
 			"id":      fileID,
-			"url":     systemStoragePublicURL(config, objectKey, r, fileID),
+			"url":     systemStoragePublicURL(config, objectKey, fileID),
 		})
 	}
 }
@@ -402,7 +432,7 @@ func downloadFileHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		item, err := ctx.Auth.FileByID(r.Context(), id)
-		if err != nil || item.Status != "ready" {
+		if err != nil || item.Status != store.FileStatusReady {
 			fail(w, r, http.StatusNotFound, 40401, "errors.file_not_downloadable")
 			return
 		}
@@ -439,21 +469,15 @@ func publicFileContentHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
-// systemPublicFileURL returns an absolute http(s) public content URL for echo/preview.
-func systemPublicFileURL(r *http.Request, fileID uint64) string {
-	scheme := "http"
-	if r != nil && (r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")) {
-		scheme = "https"
-	}
-	host := "localhost"
-	if r != nil {
-		if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); forwarded != "" {
-			host = strings.TrimSpace(strings.Split(forwarded, ",")[0])
-		} else if h := strings.TrimSpace(r.Host); h != "" {
-			host = h
-		}
-	}
-	return fmt.Sprintf("%s://%s/api/system/files/%d/content", scheme, host, fileID)
+// systemPublicFileURL returns the origin-relative public content URL for
+// echo/preview. It deliberately ignores Host / X-Forwarded-* headers
+// (FILE-HDR-001): those are client-controlled on any direct request, and a
+// forged value would poison every URL echoed back into admin pages. The
+// browser resolves the relative path against the current origin; the storage
+// CDN branch (systemStoragePublicURL) stays absolute because PublicBaseURL is
+// a platform-configured trusted value.
+func systemPublicFileURL(fileID uint64) string {
+	return fmt.Sprintf("/api/system/files/%d/content", fileID)
 }
 
 // storagePublicURLString returns the CDN public URL when publicBaseURL is configured,
@@ -475,11 +499,11 @@ func storagePublicURLString(publicBaseURL, objectKey string) string {
 }
 
 // systemStoragePublicURL prefers the storage CDN address and falls back to the proxy URL.
-func systemStoragePublicURL(config store.StorageConfig, objectKey string, r *http.Request, fileID uint64) string {
+func systemStoragePublicURL(config store.StorageConfig, objectKey string, fileID uint64) string {
 	if publicURL := storagePublicURLString(config.PublicBaseURL, objectKey); publicURL != "" {
 		return publicURL
 	}
-	return systemPublicFileURL(r, fileID)
+	return systemPublicFileURL(fileID)
 }
 
 func writeFileContent(w http.ResponseWriter, r *http.Request, ctx *app.Context, item store.File, asAttachment bool) {
@@ -488,7 +512,14 @@ func writeFileContent(w http.ResponseWriter, r *http.Request, ctx *app.Context, 
 		fail(w, r, http.StatusInternalServerError, 50000, "errors.storage_config_load_failed")
 		return
 	}
-	if !asAttachment {
+	// mime_type is whatever the uploading client declared, so the response is
+	// never trusted to be what it claims (FILE-XSS-001). nosniff always; a
+	// browser-executable type is forced into a download and never redirected
+	// to the CDN, whose headers we do not control.
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if inlineUnsafeMime(item.MimeType) {
+		asAttachment = true
+	} else if !asAttachment {
 		if redirect := storagePublicURLString(config.PublicBaseURL, item.ObjectKey); redirect != "" {
 			http.Redirect(w, r, redirect, http.StatusFound)
 			return
@@ -530,12 +561,20 @@ func deleteFileHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusNotFound, 40401, "errors.file_not_found")
 			return
 		}
-		if item.Status != "ready" && item.Status != "recycled" && item.Status != "failed" {
+		if item.Status != store.FileStatusReady && item.Status != store.FileStatusRecycled && item.Status != store.FileStatusFailed {
 			fail(w, r, http.StatusNotFound, 40401, "errors.file_not_found")
 			return
 		}
+		// ReferenceCount covers sys_file_reference rows plus live avatar links
+		// (see GetFileByID). References exist to keep business URLs and profile
+		// avatars working, so a referenced file must not vanish behind them:
+		// the caller clears the references (or re-uploads the avatar) first.
+		if item.ReferenceCount > 0 {
+			fail(w, r, http.StatusConflict, 40902, "errors.file_referenced")
+			return
+		}
 		config, err := ctx.Auth.StorageConfigByID(r.Context(), item.StorageID)
-		if err == nil && item.Status != "failed" {
+		if err == nil && item.Status != store.FileStatusFailed {
 			provider, providerErr := storageProvider(ctx, config)
 			if providerErr != nil || provider.Delete(r.Context(), item.ObjectKey) != nil {
 				fail(w, r, http.StatusBadGateway, 50201, "errors.storage_delete_failed")
@@ -547,8 +586,10 @@ func deleteFileHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		// The bytes are gone from the bucket, so the metered storage quota has
-		// to give them back; otherwise a tenant could never reclaim space.
-		if tenantID, okTenant := ctxkey.TenantIDFrom(r.Context()); okTenant && tenantID != 0 && ctx.Tenants != nil && item.Size > 0 {
+		// to give them back — but only for bytes that were actually charged at
+		// upload time (FILE-QUOTA-001). Files uploaded while the plan did not
+		// meter storage never consumed anything and must not grant headroom.
+		if tenantID, okTenant := ctxkey.TenantIDFrom(r.Context()); okTenant && tenantID != 0 && ctx.Tenants != nil && item.Size > 0 && item.QuotaConsumed {
 			_ = ctx.Tenants.ReleaseQuota(r.Context(), tenantID, "storage_bytes", item.Size)
 		}
 		ok(w, r, map[string]bool{"success": true})
@@ -594,7 +635,9 @@ type uploadFileURLRequest struct {
 
 // uploadURLFileHandler 拉取远程链接的文件并按现有上传链路入库。
 // 仅允许 http/https；整体 10 秒超时；最多跟随一次重定向；大小上限与直传一致；
-// 类型按响应 Content-Type 存储。
+// 类型按响应 Content-Type 存储。连接层拒绝一切非公网地址（FILE-SSRF-001）：
+// 回环、私网、链路本地（含 169.254 云元数据）、CGNAT 在拨号时按解析后的 IP
+// 拦截，重定向目标与 DNS 解析结果同样受检。
 func uploadURLFileHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req uploadFileURLRequest
@@ -613,15 +656,7 @@ func uploadURLFileHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40002, "errors.storage_unavailable")
 			return
 		}
-		client := &http.Client{
-			Timeout: 10 * time.Second,
-			CheckRedirect: func(_ *http.Request, via []*http.Request) error {
-				if len(via) >= 2 {
-					return errors.New("too many redirects")
-				}
-				return nil
-			},
-		}
+		client := ssrfSafeClient()
 		fetchReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, rawURL, nil)
 		if err != nil {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.file_url_invalid")
@@ -639,19 +674,38 @@ func uploadURLFileHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		size := resp.ContentLength
 		var body io.Reader = resp.Body
+		var tempFile *os.File
+		defer func() {
+			if tempFile != nil {
+				_ = tempFile.Close()
+				_ = os.Remove(tempFile.Name())
+			}
+		}()
 		if size <= 0 {
-			// 没有 Content-Length 时先按上限读入内存，超限即失败。
-			buffered, readErr := io.ReadAll(io.LimitReader(resp.Body, int64(config.MaxFileSize)+1))
-			if readErr != nil {
+			// 没有 Content-Length 时先流式落到临时文件（FILE-MEM-001）：
+			// 上限由 MaxFileSize 决定，可能是 GB 级，整块进内存会被并发请求
+			// 打爆实例；磁盘缓冲 + 超限即失败与直传语义一致。
+			buffered, createErr := os.CreateTemp("", "upload-url-*")
+			if createErr != nil {
+				fail(w, r, http.StatusInternalServerError, 50000, "errors.internal")
+				return
+			}
+			tempFile = buffered
+			written, copyErr := io.Copy(tempFile, io.LimitReader(resp.Body, int64(config.MaxFileSize)+1))
+			if copyErr != nil {
 				fail(w, r, http.StatusBadGateway, 50202, "errors.file_url_fetch_failed")
 				return
 			}
-			if uint64(len(buffered)) > config.MaxFileSize {
+			if uint64(written) > config.MaxFileSize {
 				fail(w, r, http.StatusBadRequest, 40004, "errors.file_too_large")
 				return
 			}
-			size = int64(len(buffered))
-			body = bytes.NewReader(buffered)
+			size = written
+			if _, seekErr := tempFile.Seek(0, io.SeekStart); seekErr != nil {
+				fail(w, r, http.StatusInternalServerError, 50000, "errors.internal")
+				return
+			}
+			body = tempFile
 		}
 		if size <= 0 || uint64(size) > config.MaxFileSize {
 			fail(w, r, http.StatusBadRequest, 40004, "errors.file_too_large")
@@ -712,6 +766,12 @@ func uploadURLFileHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.file_meta_create_failed")
 			return
 		}
+		if !markUploadQuotaCharged(ctx, r, reserved, fileID) {
+			releaseStorage()
+			ctx.Auth.FailFile(r.Context(), fileID, "mark quota_consumed failed")
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.file_meta_create_failed")
+			return
+		}
 		provider, err := storageProvider(ctx, config)
 		if err != nil {
 			releaseStorage()
@@ -740,7 +800,7 @@ func uploadURLFileHandler(ctx *app.Context) http.HandlerFunc {
 			"size": item.Size, "accessType": item.AccessType, "status": item.Status,
 		}
 		if item.AccessType == "public" {
-			payload["url"] = systemStoragePublicURL(config, item.ObjectKey, r, fileID)
+			payload["url"] = systemStoragePublicURL(config, item.ObjectKey, fileID)
 		}
 		ok(w, r, payload)
 	}

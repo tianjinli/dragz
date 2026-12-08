@@ -165,7 +165,7 @@ func TestPublishOutboxSetsTenantAndMarksSent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("publish outbox: %v", err)
 	}
-	if output != "published 1 outbox event(s)" || published != "notice.published" {
+	if output != "published 1 outbox event(s), failed 0" || published != "notice.published" {
 		t.Fatalf("output %q published %q", output, published)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -191,7 +191,7 @@ func TestPublishOutboxNilBusMarksSent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("publish outbox: %v", err)
 	}
-	if output != "published 1 outbox event(s)" {
+	if output != "published 1 outbox event(s), failed 0" {
 		t.Fatalf("output %q", output)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -224,4 +224,62 @@ func expectMarkOutboxSent(mock sqlmock.Sqlmock) {
 	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).WithArgs("false").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`UPDATE sys_outbox`).WithArgs(int64(8)).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
+}
+
+// A poison event must not block the batch: the failing row is marked failed
+// (backoff + eventual dead-letter) and the next event is still delivered.
+func TestPublishOutboxMarksFailedAndContinues(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+	wrapped := &store.DB{DB: db}
+
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT set_config\('app\.tenant_id'`).WithArgs("0").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).WithArgs("true").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`ReclaimStaleOutbox`).WithArgs(int32(900)).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
+
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT set_config\('app\.tenant_id'`).WithArgs("0").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).WithArgs("true").WillReturnResult(sqlmock.NewResult(0, 0))
+	// Row 1 carries a payload that is not JSON, row 2 is fine.
+	mock.ExpectQuery(`FROM sys_outbox`).WithArgs(sqlmock.AnyArg(), int32(100)).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id", "event_type", "payload", "created_at"}).
+			AddRow(int64(1), uint64(7), "notice.published", []byte(`not-json`), time.Now()).
+			AddRow(int64(2), uint64(7), "notice.published", []byte(`{"noticeId":2}`), time.Now()))
+	mock.ExpectCommit()
+
+	// Failure marker for row 1 (tenant session, status stays retryable). The
+	// statement takes the error text first and the row id second.
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT set_config\('app\.tenant_id'`).WithArgs("7").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).WithArgs("false").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`UPDATE sys_outbox`).WithArgs(sqlmock.AnyArg(), int64(1)).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	// Row 2 is delivered (nil bus only marks it sent).
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT set_config\('app\.tenant_id'`).WithArgs("7").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).WithArgs("false").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`UPDATE sys_outbox`).WithArgs(int64(2)).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	// A bus must be wired for the payload to be parsed at all: without one the
+	// relay only advances the row and never looks at its body.
+	output, err := RunHandler(context.Background(), HandlerEnv{
+		DB: wrapped, Repo: store.NewAuthRepository(wrapped),
+		Tenants: store.NewTenantRepository(wrapped), Bus: eventbus.New(),
+	}, store.ScheduledJob{Handler: "outbox.publish"})
+	if err != nil {
+		t.Fatalf("publish outbox: %v", err)
+	}
+	if output != "published 1 outbox event(s), failed 1" {
+		t.Fatalf("output %q", output)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
+	}
 }

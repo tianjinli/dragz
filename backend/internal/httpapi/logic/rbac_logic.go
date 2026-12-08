@@ -63,6 +63,12 @@ func (l *RBACLogic) ListMenuResources(ctx context.Context, superAdmin bool) ([]s
 	return l.svcCtx.Auth.ListMenuResources(ctx, superAdmin)
 }
 
+// ListAssignableMenuResources returns only menus that may be bound to a role
+// or plan (live rows under enabled plugins).
+func (l *RBACLogic) ListAssignableMenuResources(ctx context.Context, superAdmin bool) ([]store.MenuResource, error) {
+	return l.svcCtx.Auth.ListAssignableMenuResources(ctx, superAdmin)
+}
+
 // CreateMenu adds a menu node, including a hand-made permission button.
 func (l *RBACLogic) CreateMenu(ctx context.Context, input store.SaveMenuInput) (uint64, error) {
 	return l.svcCtx.Auth.CreateMenu(ctx, input)

@@ -27,6 +27,32 @@ set -a
 . "$ENV_FILE"
 set +a
 
+# Refuse to deploy on the values that ship in the repo. Every one of these has a
+# development default in the SQL / config files, so a .env.prod copied from the
+# example would otherwise produce a production stack whose database passwords
+# and JWT secret are public. admin-api's own config.Validate only catches the
+# JWT/master/bootstrap trio, and it never sees the DSN passwords.
+require_secret() {
+  local name="$1" dev_default="${2:-}" value="${!1:-}"
+  if [ -z "$value" ]; then
+    echo "FATAL: $name is empty; fill it in $ENV_FILE" >&2
+    exit 1
+  fi
+  if [ -n "$dev_default" ] && [ "$value" = "$dev_default" ]; then
+    echo "FATAL: $name still holds the development default; set a real value in $ENV_FILE" >&2
+    exit 1
+  fi
+}
+
+require_secret PG_PASSWORD
+require_secret APP_DB_PASSWORD dragz_app
+require_secret MIGRATE_DB_PASSWORD dragz_migrate
+require_secret PLATFORM_DB_PASSWORD dragz_platform
+require_secret REDIS_PASSWORD
+require_secret ADMIN_AUTH_SECRET development-only-replace-before-production-123456
+require_secret CONFIG_MASTER_KEY MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+require_secret BOOTSTRAP_ADMIN_PASSWORD Dragz123
+
 APP_TAG="${APP_TAG:-v1.0.1}"
 NODE_IP="${DB_BIND_IP:-$(hostname -I | awk '{print $1}')}"
 PG_HOST="dragz-postgres.${NS}.svc.cluster.local"

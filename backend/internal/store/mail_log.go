@@ -69,7 +69,7 @@ func (r *TenantRepository) LogMail(ctx context.Context, in MailLogInput) error {
 	content := truncate(strings.TrimSpace(in.Content), 2000)
 	status := strings.TrimSpace(in.Status)
 	if status == "" {
-		status = MailStatusSent
+		return fmt.Errorf("mail log requires an explicit status")
 	}
 	message := truncate(strings.TrimSpace(in.Error), 1000)
 

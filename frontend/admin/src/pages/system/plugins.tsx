@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Button, Card, Popconfirm, Switch, Tag, Tooltip, Typography, message } from "antd";
+import { Button, Card, Input, Modal, Switch, Tag, Tooltip, Typography, message } from "antd";
 import { Download, PackageMinus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ListPagePanel } from "@/components/ListPagePanel";
@@ -32,6 +32,10 @@ export function PluginPage() {
   const [items, setItems] = useState<PluginRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [pending, setPending] = useState<string>();
+  // PLUGIN-DROP-001: uninstall drops the plugin's tables with no backup, so
+  // the modal demands the plugin id be typed verbatim before arming the call.
+  const [uninstallTarget, setUninstallTarget] = useState<PluginRecord>();
+  const [uninstallConfirm, setUninstallConfirm] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -204,25 +208,19 @@ export function PluginPage() {
                     : undefined;
                   return (
                     <Tooltip title={blocked || t("system.plugins.uninstall")}>
-                      <Popconfirm
-                        title={t("system.plugins.uninstallTitle", { name: row.name })}
-                        description={t("system.plugins.uninstallDescription")}
-                        okText={t("system.plugins.confirmUninstall")}
-                        okButtonProps={{ danger: true }}
-                        cancelText={t("common.cancel")}
-                        disabled={!!blocked}
-                        onConfirm={() => void uninstall(row)}
-                      >
-                        <Button
-                          aria-label={t("system.plugins.uninstall")}
-                          danger
-                          type="link"
-                          size="small"
-                          icon={<PackageMinus size={16} />}
-                          disabled={!!blocked || pending === row.id}
-                          loading={pending === row.id}
-                        />
-                      </Popconfirm>
+                      <Button
+                        aria-label={t("system.plugins.uninstall")}
+                        danger
+                        type="link"
+                        size="small"
+                        icon={<PackageMinus size={16} />}
+                        disabled={!!blocked || pending === row.id}
+                        loading={pending === row.id}
+                        onClick={() => {
+                          setUninstallTarget(row);
+                          setUninstallConfirm("");
+                        }}
+                      />
                     </Tooltip>
                   );
                 },
@@ -231,6 +229,34 @@ export function PluginPage() {
           />
         </ListPagePanel>
       </Card>
+      <Modal
+        title={t("system.plugins.uninstallTitle", { name: uninstallTarget?.name ?? "" })}
+        open={!!uninstallTarget}
+        onCancel={() => setUninstallTarget(undefined)}
+        okText={t("system.plugins.confirmUninstall")}
+        okButtonProps={{
+          danger: true,
+          disabled: uninstallConfirm.trim() !== uninstallTarget?.id,
+        }}
+        cancelText={t("common.cancel")}
+        confirmLoading={pending === uninstallTarget?.id}
+        onOk={() => {
+          if (uninstallTarget) void uninstall(uninstallTarget);
+        }}
+      >
+        <Typography.Paragraph type="danger">
+          {t("system.plugins.uninstallDescription")}
+        </Typography.Paragraph>
+        <Typography.Paragraph>
+          {t("system.plugins.uninstallConfirmPrompt", { id: uninstallTarget?.id ?? "" })}
+        </Typography.Paragraph>
+        <Input
+          value={uninstallConfirm}
+          onChange={(event) => setUninstallConfirm(event.target.value)}
+          placeholder={uninstallTarget?.id}
+          aria-label={t("system.plugins.uninstallConfirmPrompt", { id: uninstallTarget?.id ?? "" })}
+        />
+      </Modal>
     </Page>
   );
 }

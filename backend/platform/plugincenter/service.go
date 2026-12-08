@@ -288,6 +288,17 @@ func (s *Service) List(ctx context.Context) ([]pluginstate.Info, error) {
 		byID[record.ID] = record
 	}
 
+	// AUDIT PLUGIN-CACHE-001: one applied-versions query for the whole list
+	// instead of one per plugin.
+	srcs := make([]migrate.Source, 0, len(s.sources))
+	for _, source := range s.sources {
+		srcs = append(srcs, source)
+	}
+	pendingAll, err := s.engine.PendingAll(ctx, srcs)
+	if err != nil {
+		return nil, err
+	}
+
 	infos := make([]pluginstate.Info, 0, len(s.metas))
 	for _, meta := range s.metas {
 		record, inCatalog := byID[meta.ID]
@@ -305,12 +316,8 @@ func (s *Service) List(ctx context.Context) ([]pluginstate.Info, error) {
 			Enabled:     s.Enabled(meta.ID),
 			LastError:   record.LastError,
 		}
-		if source, ok := s.sources[meta.ID]; ok {
-			pending, pendingErr := s.engine.Pending(ctx, source)
-			if pendingErr != nil {
-				return nil, fmt.Errorf("count pending migrations for %q: %w", meta.ID, pendingErr)
-			}
-			info.PendingMigrations = pending
+		if _, hasMigrations := s.sources[meta.ID]; hasMigrations {
+			info.PendingMigrations = pendingAll[meta.ID]
 		}
 		// Builtin is always installed. Otherwise Installed requires a catalog
 		// row: Install stamps installed_at; Enable also stamps it (and legacy

@@ -80,6 +80,7 @@ vi.mock('@/components/TablePanel', () => ({
 }));
 
 import { updateMember } from '@/api/lifecycle';
+import { listDepartmentsApi, listPositionsApi, listRolesApi } from '@/api/system';
 import { MemberPage } from './members';
 
 describe('MemberPage edit drawer', () => {
@@ -97,7 +98,7 @@ describe('MemberPage edit drawer', () => {
     expect(screen.getByText('租户管理员')).toBeInTheDocument();
     expect(
       screen.getByText(
-        '授予本租户的全部管理权限',
+        '权限来自内置「租户管理员」角色',
       ),
     ).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: '字段说明' })).not.toBeInTheDocument();
@@ -116,7 +117,7 @@ describe('MemberPage edit drawer', () => {
       expect(tenantSwitch).toHaveAttribute('aria-checked', 'false');
     });
     expect(
-      screen.getByText('授予本租户的全部管理权限'),
+      screen.getByText('权限仅来自下方所选角色'),
     ).toBeInTheDocument();
 
     fireEvent.click(tenantSwitch);
@@ -131,5 +132,70 @@ describe('MemberPage edit drawer', () => {
       8,
       expect.not.objectContaining({ status: expect.anything() }),
     );
+  });
+
+  it('keeps disabled role, department and position references when editing', async () => {
+    vi.mocked(listRolesApi).mockResolvedValue([
+      { id: 5, code: 'tenant_admin', name: '租户管理员', status: 0 },
+      { id: 6, code: 'staff', name: '普通成员', status: 1 },
+    ]);
+    vi.mocked(listPositionsApi).mockResolvedValue({
+      items: [{ id: 3, name: '专员', status: 0 }],
+      total: 1,
+    });
+    vi.mocked(listDepartmentsApi).mockResolvedValue([
+      { id: 2, name: '停用部门', parentId: 0, status: 0 },
+    ]);
+
+    try {
+      render(
+        <StrictMode>
+          <MemberPage />
+        </StrictMode>,
+      );
+      const edits = await screen.findAllByRole('button', { name: '编辑' });
+      fireEvent.click(edits[0]);
+      const dialog = await screen.findByRole('dialog');
+      // TreeSelect shows the current value inline; multi Selects may collapse
+      // tags under maxTagCount="responsive" in jsdom, so assert via options.
+      await waitFor(() =>
+        expect(screen.getByText(/停用部门 · 已停用/)).toBeInTheDocument(),
+      );
+      const comboboxes = within(dialog).getAllByRole('combobox');
+      fireEvent.mouseDown(comboboxes[0]);
+      await waitFor(() =>
+        expect(
+          document.querySelector(
+            '.ant-select-item-option-disabled[title="租户管理员 · 已停用"]',
+          ),
+        ).not.toBeNull(),
+      );
+      fireEvent.mouseDown(comboboxes[2]);
+      await waitFor(() =>
+        expect(
+          document.querySelector(
+            '.ant-select-item-option-disabled[title="专员 · 已停用"]',
+          ),
+        ).not.toBeNull(),
+      );
+      fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
+      await waitFor(() =>
+        expect(updateMember).toHaveBeenCalledWith(
+          7,
+          expect.objectContaining({
+            roleIds: [5],
+            departmentId: 2,
+            positionIds: [3],
+          }),
+        ),
+      );
+    } finally {
+      vi.mocked(listRolesApi).mockResolvedValue([
+        { id: 5, code: 'tenant_admin', name: '租户管理员' },
+        { id: 6, code: 'staff', name: '普通成员' },
+      ]);
+      vi.mocked(listPositionsApi).mockResolvedValue({ items: [], total: 0 });
+      vi.mocked(listDepartmentsApi).mockResolvedValue([]);
+    }
   });
 });

@@ -99,14 +99,29 @@ export function NoticePage() {
   const statusLabels: Record<string, string> = {
     draft: t("system.content.draft"),
     published: t("system.content.publishedStatus"),
+    scheduled: t("system.content.scheduledStatus"),
     revoked: t("system.content.revokedStatus"),
   };
   const statusColors: Record<string, string> = {
     draft: "default",
     published: "green",
+    scheduled: "blue",
     revoked: "red",
   };
   const effectiveStatus = (row: ResourceRecord) => String(row.status ?? "");
+  // Stored state stays "published" for a future publish_at (migration 034
+  // merged the old scheduled state into it). Show the operator intent: the
+  // notice is published but has not reached users yet.
+  const displayStatus = (row: ResourceRecord) => {
+    const status = effectiveStatus(row);
+    if (status !== "published" || !row.publishAt) return status;
+    const publishAt = Date.parse(String(row.publishAt));
+    return !Number.isNaN(publishAt) && publishAt > Date.now()
+      ? "scheduled"
+      : status;
+  };
+  const displayStatusLabels: Record<string, string> = statusLabels;
+  const displayStatusColors: Record<string, string> = statusColors;
   const readonlyStatus = (row: ResourceRecord) =>
     ["published", "revoked"].includes(effectiveStatus(row));
   const actions: RowAction[] = [
@@ -319,6 +334,17 @@ export function NoticePage() {
         searchPlaceholder={t("system.content.searchPlaceholder")}
         extraSearchFilters={[
           {
+            key: "status",
+            label: t("common.status"),
+            placeholder: t("system.content.allStatuses"),
+            options: [
+              { label: statusLabels.draft, value: "draft" },
+              { label: statusLabels.published, value: "published" },
+              { label: statusLabels.scheduled, value: "scheduled" },
+              { label: statusLabels.revoked, value: "revoked" },
+            ],
+          },
+          {
             key: "noticeType",
             label: t("common.type"),
             placeholder: t("system.content.allTypes"),
@@ -392,10 +418,10 @@ export function NoticePage() {
           dataIndex: "status",
           width: 110,
           render: (_value, record) => {
-            const s = effectiveStatus(record);
+            const s = displayStatus(record);
             return (
-              <Tag color={statusColors[s] ?? "default"}>
-                {statusLabels[s] ?? s}
+              <Tag color={displayStatusColors[s] ?? "default"}>
+                {displayStatusLabels[s] ?? s}
               </Tag>
             );
           },
@@ -426,7 +452,7 @@ export function NoticePage() {
         open={!!detail}
         onClose={() => setDetail(null)}
         width={720}
-        destroyOnClose
+        destroyOnHidden
         title={
           detail
             ? `${
@@ -449,10 +475,10 @@ export function NoticePage() {
             detail={detail}
             targetNames={targetNames}
             statusLabel={
-              statusLabels[effectiveStatus(detail)] ??
+              displayStatusLabels[displayStatus(detail)] ??
               String(detail.status ?? "")
             }
-            statusColor={statusColors[effectiveStatus(detail)] ?? "default"}
+            statusColor={displayStatusColors[displayStatus(detail)] ?? "default"}
           />
         ) : null}
       </Drawer>

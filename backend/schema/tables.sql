@@ -121,6 +121,7 @@ CREATE TABLE sys_menu (
   status SMALLINT NOT NULL DEFAULT 1,
   -- Sidebar visibility. FALSE keeps the row (and its permission buttons) in
   -- sys_menu but removes it from the sidebar tree; it never revokes access.
+  -- status = 0 hides the node as well; both must be on for it to appear.
   visible BOOLEAN NOT NULL DEFAULT TRUE,
   -- Owning plugin. '' means a core menu, which is always visible; any other
   -- value is only visible while that plugin is enabled.
@@ -319,7 +320,12 @@ CREATE TABLE sys_file (
   size BIGINT NOT NULL DEFAULT 0,
   sha256 CHAR(64) NOT NULL DEFAULT '',
   access_type VARCHAR(16) NOT NULL DEFAULT 'private',
-  status VARCHAR(32) NOT NULL DEFAULT 'pending',
+  status VARCHAR(32) NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'ready', 'failed', 'recycled', 'purged')),
+  -- Whether this file's bytes were charged against the tenant's storage_bytes
+  -- quota at upload time (FILE-QUOTA-001). Delete releases quota only when
+  -- true, so unmetered-era files cannot grant unearned headroom.
+  quota_consumed BOOLEAN NOT NULL DEFAULT FALSE,
   uploader_id BIGINT NOT NULL,
   uploaded_at TIMESTAMPTZ NULL,
   recycle_at TIMESTAMPTZ NULL,
@@ -356,7 +362,8 @@ CREATE TABLE sys_notice (
   content TEXT NOT NULL,
   target_type VARCHAR(32) NOT NULL DEFAULT 'all',
   target_ids JSONB NULL,
-  status VARCHAR(32) NOT NULL DEFAULT 'draft',
+  status VARCHAR(32) NOT NULL DEFAULT 'draft'
+    CHECK (status IN ('draft', 'published', 'revoked')),
   is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
 
   publish_at TIMESTAMPTZ NULL,
@@ -497,8 +504,9 @@ CREATE TABLE sys_mail_log (
   subject VARCHAR(255) NOT NULL DEFAULT '',
   -- short plain-text preview of the message body
   content TEXT NOT NULL DEFAULT '',
-  -- sent | failed | skipped
-  status VARCHAR(16) NOT NULL DEFAULT 'sent',
+  -- sent | failed | skipped. No default: the caller must state the outcome.
+  status VARCHAR(16) NOT NULL
+    CHECK (status IN ('sent', 'failed', 'skipped')),
   error VARCHAR(1000) NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -535,6 +543,7 @@ CREATE TABLE sys_scheduled_job (
   payload JSONB NULL,
   timeout_seconds INT NOT NULL DEFAULT 60,
   max_retries INT NOT NULL DEFAULT 0,
+  -- 0 = disabled (not scheduled), 1 = enabled. Manual runs stay available.
   status SMALLINT NOT NULL DEFAULT 0,
   last_run_at TIMESTAMPTZ NULL,
   next_run_at TIMESTAMPTZ NULL,
@@ -650,6 +659,10 @@ CREATE INDEX idx_login_log_user ON sys_login_log (user_id, created_at);
 CREATE INDEX idx_login_log_username ON sys_login_log (username, created_at);
 
 CREATE INDEX idx_login_log_success ON sys_login_log (success, created_at);
+
+-- R2-PERF-001: the login log page reads newest-first inside the tenant session,
+-- so the RLS predicate needs tenant_id leading the index.
+CREATE INDEX idx_login_log_tenant_created ON sys_login_log (tenant_id, created_at DESC, id DESC);
 
 CREATE INDEX idx_operation_log_user ON sys_operation_log (user_id, created_at);
 
@@ -842,7 +855,8 @@ CREATE TABLE sys_tenant (
   -- pending delete becomes eligible for tenant.purge_due. Tenant id 1 is
   -- never purged.
   purge_after TIMESTAMPTZ NULL,
-  purge_status VARCHAR(32) NOT NULL DEFAULT '',
+  purge_status VARCHAR(32) NOT NULL DEFAULT ''
+    CHECK (purge_status IN ('', 'pending_delete', 'purged')),
   -- Public host label for {slug}.{base}. Empty means no subdomain.
   -- Unique among live tenants when non-empty. id 1 is backfilled to 'default'.
   slug VARCHAR(64) NOT NULL DEFAULT '',
@@ -908,7 +922,8 @@ CREATE TABLE sys_tenant_invite (
 
   token_hash CHAR(64) NOT NULL,
   -- pending | accepted | revoked | expired
-  status VARCHAR(16) NOT NULL DEFAULT 'pending',
+  status VARCHAR(16) NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'accepted', 'revoked', 'expired')),
   invited_by BIGINT NOT NULL,
   accepted_by BIGINT NULL,
   expires_at TIMESTAMPTZ NOT NULL,
@@ -1029,7 +1044,8 @@ CREATE TABLE sys_outbox (
   tenant_id BIGINT NOT NULL,
   event_type VARCHAR(128) NOT NULL,
   payload JSONB NOT NULL DEFAULT '{}'::jsonb,
-  -- 0 = pending, 1 = sent, 2 = dead, 3 = processing.
+  -- Delivery lifecycle: 0 = pending, 1 = sent, 2 = dead, 3 = processing.
+  -- This is not an enabled/disabled flag; 0 here means "waiting".
   status SMALLINT NOT NULL DEFAULT 0,
   attempts INT NOT NULL DEFAULT 0,
   last_error VARCHAR(1000) NOT NULL DEFAULT '',
@@ -1062,6 +1078,15 @@ CREATE TABLE sys_tenant_impersonation (
 
 CREATE INDEX idx_tenant_impersonation_open ON sys_tenant_impersonation (tenant_id, actor_user_id)
   WHERE ended_at IS NULL;
+
+-- Ledger for migrations/*.sql. admin-api creates it on startup as well
+-- (CREATE TABLE IF NOT EXISTS) so a database that predates this file still
+-- records versions. sqlc does not query it.
+CREATE TABLE schema_migration (
+  version VARCHAR(128) PRIMARY KEY,
+  checksum CHAR(64) NOT NULL,
+  applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
 -- ---- tenant-composite referential integrity -------------------------------
 -- RLS filters reads but says nothing about what a row may point at: a child

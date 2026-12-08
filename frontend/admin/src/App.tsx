@@ -43,7 +43,11 @@ function ThemeRoot() {
     <ConfigProvider
       componentSize={prefs.app.compact ? 'small' : 'middle'}
       form={{
-        layout: 'vertical',
+        // antd 6 dropped `layout` from ConfigProvider's FormConfig: Form reads
+        // the layout from its own props and defaults to "horizontal". The
+        // global vertical layout this block used to set has therefore had no
+        // effect since the upgrade; forms that need vertical must pass
+        // layout="vertical" themselves (ResourceCrudPage already does).
         labelWrap: true,
         scrollToFirstError: SCROLL_TO_FIRST_ERROR,
       }}

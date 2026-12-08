@@ -26,12 +26,19 @@ import {
   type PlanWrite,
   type PlatformPlan,
 } from "@/api/platform";
-import { listMenusApi, type ResourceRecord } from "@/api/system";
+import {
+  listAssignableMenusApi,
+  listMenusApi,
+  type ResourceRecord,
+} from "@/api/system";
 import { FormDrawer } from "@/components/FormDrawer";
 import { ListPagePanel } from "@/components/ListPagePanel";
 import { NumberStepper } from "@/components/NumberStepper";
 import { Page } from "@/components/Page";
-import { STATUS_OPTIONS } from "@/components/ResourceCrudPage";
+import {
+  STATUS_OPTIONS,
+  reparentOrphanRows,
+} from "@/components/ResourceCrudPage";
 import { TableActionGroup, actionColumnWidth } from "@/components/TableActionGroup";
 import { TablePanel } from "@/components/TablePanel";
 import { useAccessStore } from "@/stores/access";
@@ -62,21 +69,58 @@ const CODE_PATTERN = /^[A-Za-z0-9_-]+$/;
 const GIB = 1024 ** 3;
 
 /**
- * Every live menu row — directory, page or button — plus the ancestors that give
- * the tree its shape. The plan is the tenant's ceiling, so an operator may hand
+ * The picker shows every assignable row plus the ancestors that give the tree
+ * its shape. An ancestor can be disabled (or owned by a disabled plugin): it
+ * stays in the tree as a structural, non-bindable node so its enabled children
+ * do not disappear. The plan is the tenant's ceiling, so an operator may hand
  * it a single button without the rest of that page.
+ *
+ * The platform console subtree is dropped. Those pages write tables without a
+ * tenant_id and their routes are Platform-gated, so the API refuses to bind
+ * them; offering them here would only produce a 400 after the form is filled.
  */
-function planPickerMenus(menus: ResourceRecord[]): ResourceRecord[] {
+function planPickerMenus(
+  menus: ResourceRecord[],
+  assignableIds: Set<number>,
+  currentIds: Iterable<number> = [],
+): ResourceRecord[] {
+  const excluded = platformMenuIds(menus);
   const byId = new Map(menus.map((menu) => [Number(menu.id), menu]));
   const keep = new Set<number>();
-  for (const menu of menus) {
-    let id = Number(menu.id);
-    while (id > 0 && !keep.has(id)) {
-      keep.add(id);
-      id = Number(byId.get(id)?.parentId || 0);
+  // Assignable rows plus already-bound ids (even when disabled / plugin-off)
+  // and the ancestors that give the tree its shape — same grandfather rule as
+  // the role grant picker.
+  for (const id of [...assignableIds, ...currentIds]) {
+    const start = Number(id);
+    if (!Number.isFinite(start) || start <= 0) continue;
+    if (excluded.has(start) || !byId.has(start)) continue;
+    const seen = new Set<number>();
+    for (let cursor = start; cursor > 0 && !seen.has(cursor); ) {
+      if (excluded.has(cursor) || !byId.has(cursor)) break;
+      seen.add(cursor);
+      keep.add(cursor);
+      cursor = Number(byId.get(cursor)?.parentId || 0);
     }
   }
-  return menus.filter((menu) => keep.has(Number(menu.id)));
+  return menus.filter(
+    (menu) => keep.has(Number(menu.id)) && !excluded.has(Number(menu.id)),
+  );
+}
+
+/** The `platform` directory and everything below it. */
+function platformMenuIds(menus: ResourceRecord[]): Set<number> {
+  const excluded = new Set<number>();
+  const roots = menus.filter((menu) => String(menu.code) === "platform");
+  const queue = roots.map((menu) => Number(menu.id));
+  while (queue.length) {
+    const id = queue.shift() as number;
+    if (excluded.has(id)) continue;
+    excluded.add(id);
+    for (const menu of menus) {
+      if (Number(menu.parentId) === id) queue.push(Number(menu.id));
+    }
+  }
+  return excluded;
 }
 
 const RESERVED_QUOTA_KEYS = new Set(["quota.seats", "quota.storage_bytes"]);
@@ -91,6 +135,7 @@ function PlanCatalog() {
   const { t } = useTranslation();
   const [items, setItems] = useState<PlatformPlan[]>([]);
   const [menus, setMenus] = useState<ResourceRecord[]>([]);
+  const [assignableMenus, setAssignableMenus] = useState<ResourceRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<string>();
@@ -115,10 +160,18 @@ function PlanCatalog() {
   }, [keywordFilter]);
 
   const loadMenus = useCallback(async () => {
+    // The full catalog supplies disabled ancestors for tree shape; the
+    // assignable subset decides which nodes can actually be bound.
     try {
-      setMenus(await listMenusApi());
+      const [catalog, assignable] = await Promise.all([
+        listMenusApi(),
+        listAssignableMenusApi(),
+      ]);
+      setMenus(catalog);
+      setAssignableMenus(assignable);
     } catch {
       setMenus([]);
+      setAssignableMenus([]);
     }
   }, []);
 
@@ -127,7 +180,36 @@ function PlanCatalog() {
     void loadMenus();
   }, [load, loadMenus]);
 
-  const pickerMenus = useMemo(() => planPickerMenus(menus), [menus]);
+  const assignableMenuIds = useMemo(
+    () => new Set(assignableMenus.map((menu) => Number(menu.id))),
+    [assignableMenus],
+  );
+  const currentPlanMenuIds = useMemo(
+    () => (editing?.menus ?? []).map(Number).filter((id) => id > 0),
+    [editing],
+  );
+  const pickerMenus = useMemo(
+    () => planPickerMenus(menus, assignableMenuIds, currentPlanMenuIds),
+    [menus, assignableMenuIds, currentPlanMenuIds],
+  );
+  const pickerMenuIds = assignableMenuIds;
+  const preservedPlanMenuIds = useMemo(
+    () => new Set(currentPlanMenuIds),
+    [currentPlanMenuIds],
+  );
+  /**
+   * Keep assignable selections and already-bound rows (grandfathered when the
+   * menu or plugin was disabled later). Platform console ids still drop —
+   * they are not in the tree and the API refuses them.
+   */
+  const boundToPicker = useCallback(
+    (ids?: number[]) =>
+      (ids ?? []).filter(
+        (id) =>
+          pickerMenuIds.has(Number(id)) || preservedPlanMenuIds.has(Number(id)),
+      ),
+    [pickerMenuIds, preservedPlanMenuIds],
+  );
   /**
    * The workbench is granted to every signed-in member regardless of plan, so
    * the tree locks it on: always checked, never togglable.
@@ -135,29 +217,41 @@ function PlanCatalog() {
   const requiredMenuIds = useMemo(
     () =>
       pickerMenus
-        .filter((menu) => String(menu.code) === "dashboard")
+        .filter(
+          (menu) =>
+            String(menu.code) === "dashboard" && pickerMenuIds.has(Number(menu.id)),
+        )
         .map((menu) => Number(menu.id)),
-    [pickerMenus],
+    [pickerMenus, pickerMenuIds],
   );
   const withRequiredMenus = useCallback(
     (ids?: number[]) => Array.from(new Set([...(ids ?? []), ...requiredMenuIds])),
     [requiredMenuIds],
   );
   /**
-   * Every live row is checkable, buttons included. Required rows are locked on
-   * because the bound resolver adds them regardless of what the form says.
+   * Every assignable row is checkable, buttons included. Disabled ancestors
+   * are structural only; required rows are locked on because the bound
+   * resolver adds them regardless of what the form says.
    */
   const treeData = useMemo(
     () =>
-      buildMenuTree(pickerMenus, {
-        disableCheckbox: (item) => requiredMenuIds.includes(Number(item.id)),
+      buildMenuTree(reparentOrphanRows(pickerMenus), {
+        disableCheckbox: (item) =>
+          requiredMenuIds.includes(Number(item.id)) ||
+          !pickerMenuIds.has(Number(item.id)),
         title: (item) => {
           const icon = String(item.icon || "");
           const isButton = String(item.type) === "button";
+          const structural = !pickerMenuIds.has(Number(item.id));
           return (
             <span className="role-grant-tree-title">
               {icon ? iconNode(icon) : null}
               <span>{String(item.name)}</span>
+              {structural ? (
+                <span className="role-grant-tree-disabled">
+                  {t("common.disabledOption")}
+                </span>
+              ) : null}
               {isButton ? (
                 <Tag className="role-grant-tree-button">
                   {t("system.users.button")}
@@ -170,7 +264,7 @@ function PlanCatalog() {
           );
         },
       }),
-    [pickerMenus, requiredMenuIds, t],
+    [pickerMenus, pickerMenuIds, requiredMenuIds, t],
   );
 
   const filteredItems = useMemo(
@@ -221,7 +315,7 @@ function PlanCatalog() {
     try {
       await createPlan(
         toPlanWrite(
-          { ...EMPTY_PLAN_VALUES, ...values, menus: withRequiredMenus(values.menus) },
+          { ...EMPTY_PLAN_VALUES, ...values, menus: withRequiredMenus(boundToPicker(values.menus)) },
           values.code.trim(),
         ),
       );
@@ -243,8 +337,10 @@ function PlanCatalog() {
     } catch {
       return;
     }
-    const nextMenus = withRequiredMenus(values.menus);
-    const removed = (editing.menus ?? []).filter((id) => !nextMenus.includes(id));
+    const nextMenus = withRequiredMenus(boundToPicker(values.menus));
+    const removed = boundToPicker(editing.menus).filter(
+      (id) => !nextMenus.includes(id),
+    );
     if (removed.length > 0) {
       const confirmed = await new Promise<boolean>((resolve) => {
         Modal.confirm({

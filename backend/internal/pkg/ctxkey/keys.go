@@ -34,7 +34,23 @@ const (
 	// MustChangePassword is set from the session user on every authenticated
 	// request.
 	MustChangePassword
+	// ImpersonationID is the sys_tenant_impersonation row an access token was
+	// minted against (AUDIT-TENANT-004). Absent for normal login tokens.
+	ImpersonationID
+	// TxOutcome holds the *TxVerdict the tenant hook mutates once the request
+	// transaction reaches a verdict. The audit middleware reads it after the
+	// whole chain unwinds (AUDIT-500R-001).
+	TxOutcome
 )
+
+// TxVerdict records how the request transaction ended. The tenant hook owns
+// the transaction and writes the verdict; the audit middleware reads it from
+// a deferred callback that runs after the hook committed or rolled back, so
+// the audit row describes the business outcome instead of the handler's
+// optimistic status code.
+type TxVerdict struct {
+	Committed bool
+}
 
 // WithUserID stores the authenticated user id. The middleware chain sets it
 // once per request; audit columns read it through UserIDFrom.
@@ -129,6 +145,37 @@ func RLSBypassFrom(ctx context.Context) bool {
 // replace the initial password. Only the JWT authentication branch sets it.
 func WithMustChangePassword(ctx context.Context, required bool) context.Context {
 	return context.WithValue(ctx, MustChangePassword, required)
+}
+
+// WithImpersonationID stores the impersonation grant a token is bound to.
+// Only the JWT authentication branch sets it, from the imp claim.
+func WithImpersonationID(ctx context.Context, id uint64) context.Context {
+	return context.WithValue(ctx, ImpersonationID, id)
+}
+
+// ImpersonationIDFrom reports the bound impersonation grant. ok is false for
+// tokens that were not minted through the impersonation flow.
+func ImpersonationIDFrom(ctx context.Context) (id uint64, ok bool) {
+	if ctx == nil {
+		return 0, false
+	}
+	id, ok = ctx.Value(ImpersonationID).(uint64)
+	return id, ok
+}
+
+// WithTxOutcome stores the transaction outcome holder for this request.
+func WithTxOutcome(ctx context.Context, outcome *TxVerdict) context.Context {
+	return context.WithValue(ctx, TxOutcome, outcome)
+}
+
+// TxOutcomeFrom reports the holder. nil means no request transaction is
+// managed by the tenant hook (public routes, tests).
+func TxOutcomeFrom(ctx context.Context) *TxVerdict {
+	if ctx == nil {
+		return nil
+	}
+	outcome, _ := ctx.Value(TxOutcome).(*TxVerdict)
+	return outcome
 }
 
 // MustChangePasswordFrom reports the flag stored by WithMustChangePassword.

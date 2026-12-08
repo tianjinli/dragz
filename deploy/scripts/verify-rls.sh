@@ -34,13 +34,23 @@ docker run -d --name "$CONTAINER" \
   "$POSTGRES_IMAGE" >/dev/null
 
 echo "==> waiting for readiness"
+# pg_isready is not enough: the postgres entrypoint runs a temporary server on
+# the unix socket while initdb is still working, so pg_isready answers "ready"
+# before POSTGRES_DB exists and the next psql dies with "database does not
+# exist". Probe with a real query against the target database instead.
+ready=0
 for _ in $(seq 1 60); do
-  if docker exec "$CONTAINER" pg_isready -U dragz_bootstrap -d dragz_verify >/dev/null 2>&1; then
+  if docker exec "$CONTAINER" psql -U dragz_bootstrap -d dragz_verify -c 'SELECT 1' >/dev/null 2>&1; then
+    ready=1
     break
   fi
   sleep 1
 done
-docker exec "$CONTAINER" pg_isready -U dragz_bootstrap -d dragz_verify >/dev/null
+if [ "$ready" -ne 1 ]; then
+  echo "xx postgres never accepted a query on dragz_verify" >&2
+  docker logs "$CONTAINER" 2>&1 | tail -20 >&2
+  exit 1
+fi
 
 psql_in() {
   docker exec -i "$CONTAINER" psql -v ON_ERROR_STOP=1 -U dragz_bootstrap -d dragz_verify "$@"
@@ -60,8 +70,9 @@ GRANT CREATE ON SCHEMA public TO dragz_migrate;
 "
 
 echo "==> applying migrations as dragz_migrate"
-# Applied in lexical order, exactly like the runtime migrator. Each file is
-# written to be re-runnable, so the loop needs no bookkeeping table.
+# Lexical order, same as admin-api. This database is empty, so every file runs.
+# The application records applied files in schema_migration and does not replay
+# them; the scripts stay idempotent so this scratch loop can.
 for file in "$ROOT_DIR"/backend/migrations/*.sql; do
   echo "    $(basename "$file")"
   docker exec -i "$CONTAINER" psql -v ON_ERROR_STOP=1 -q \
@@ -83,7 +94,7 @@ PLATFORM_DSN="postgres://dragz_platform:dragz_platform@127.0.0.1:${PORT}/dragz_v
 echo "==> running isolation tests as dragz_app"
 DRAGZ_VERIFY_DSN="$APP_DSN" \
 DRAGZ_VERIFY_PLATFORM_DSN="$PLATFORM_DSN" \
-  go -C "$ROOT/backend" test ./internal/store \
+  go -C "$BACKEND_DIR" test ./internal/store \
     -run 'TestTenantRLS' -v -count=1
 
 echo "==> done: tenant isolation holds on a real PostgreSQL"

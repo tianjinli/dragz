@@ -17,7 +17,6 @@ import {
   updateTenantConfigApi,
   type TenantConfigRecord,
 } from "@/api/system";
-import { FormFieldHintDisclosure } from "@/components/FormItemLabel";
 import {
   configNumberBounds,
   isConfigFieldRequired,
@@ -86,16 +85,6 @@ const DATE_TIME_FORMAT_PRESETS = [
   "YYYY/MM/DD HH:mm:ss Z",
 ] as const;
 
-const CONFIG_NO_HELP_KEYS = new Set([
-  "system.companyName",
-  "system.companySiteLink",
-  "system.copyright",
-  "system.icp",
-  "system.icpLink",
-  "notice.revokeWindowMinutes",
-  "system.dateTimeFormat",
-]);
-
 const CONFIG_NO_REQUIRED_KEYS = new Set([
   "system.dateTimeFormat",
   "system.copyright",
@@ -141,7 +130,6 @@ function TenantConfigField({
   const [formatPresetsOpen, setFormatPresetsOpen] = useState(false);
   const key = row.key;
   const label = row.name || key;
-  const hint = CONFIG_NO_HELP_KEYS.has(key) ? "" : row.remark || "";
   const inputId = `tenant-config-${key}`;
   const unit = CONFIG_UNITS[key];
   const configExtraKey = CONFIG_FIELD_EXTRAS[key];
@@ -231,17 +219,14 @@ function TenantConfigField({
   return (
     <div className="config-form-field">
       <div className="config-form-label-wrap">
-        <span className="form-label-with-hint">
-          <label className="config-form-label" htmlFor={inputId}>
-            {!CONFIG_NO_REQUIRED_KEYS.has(key) ? (
-              <span aria-hidden className="config-form-required">
-                *
-              </span>
-            ) : null}
-            {label}
-          </label>
-          {hint ? <FormFieldHintDisclosure hint={hint} /> : null}
-        </span>
+        <label className="config-form-label" htmlFor={inputId}>
+          {!CONFIG_NO_REQUIRED_KEYS.has(key) ? (
+            <span aria-hidden className="config-form-required">
+              *
+            </span>
+          ) : null}
+          {label}
+        </label>
       </div>
       <div className="config-form-control">
         {control}

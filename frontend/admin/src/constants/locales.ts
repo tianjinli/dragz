@@ -17,20 +17,75 @@ import type { LocaleCode } from '@/types';
  */
 export const LOCALE_CODES: LocaleCode[] = ['zh-CN', 'en-US'];
 
-const ANTD_LOCALES: Record<LocaleCode, Locale> = {
-  'zh-CN': zhCN,
-  'en-US': enUS,
-};
-
 /** dayjs locale id paired with each UI language (calendar weekdays/months). */
 const DAYJS_LOCALES: Record<LocaleCode, string> = {
   'zh-CN': 'zh-cn',
   'en-US': 'en',
 };
 
+/**
+ * Ant Design ships resting Select / DatePicker copy like "请选择" /
+ * "请选择日期". Form labels already name the field, so blank those defaults
+ * while keeping range start/end hints that distinguish the two sides.
+ */
+function withoutSelectPlaceholders(locale: Locale): Locale {
+  const dateLang = locale.DatePicker?.lang;
+  const timeLocale = locale.TimePicker ?? locale.DatePicker?.timePickerLocale;
+  return {
+    ...locale,
+    global: {
+      ...locale.global,
+      placeholder: '',
+    },
+    DatePicker: locale.DatePicker
+      ? {
+          ...locale.DatePicker,
+          // Inside this branch lang and timePickerLocale are required, so read
+          // them straight off the object: a ternary over an optional local made
+          // them `| undefined`, which antd 6's PickerLocale rejects.
+          lang: {
+            ...locale.DatePicker.lang,
+            placeholder: '',
+            yearPlaceholder: '',
+            quarterPlaceholder: '',
+            monthPlaceholder: '',
+            weekPlaceholder: '',
+          },
+          timePickerLocale: {
+            ...locale.DatePicker.timePickerLocale,
+            placeholder: '',
+          },
+        }
+      : locale.DatePicker,
+    TimePicker: timeLocale
+      ? { ...timeLocale, placeholder: '' }
+      : locale.TimePicker,
+    Calendar: locale.Calendar
+      ? {
+          ...locale.Calendar,
+          lang: locale.Calendar.lang
+            ? {
+                ...locale.Calendar.lang,
+                placeholder: '',
+                yearPlaceholder: '',
+                quarterPlaceholder: '',
+                monthPlaceholder: '',
+                weekPlaceholder: '',
+              }
+            : locale.Calendar.lang,
+        }
+      : locale.Calendar,
+  };
+}
+
+const ANTD_LOCALES: Record<LocaleCode, Locale> = {
+  'zh-CN': withoutSelectPlaceholders(zhCN),
+  'en-US': withoutSelectPlaceholders(enUS),
+};
+
 /** Ant Design's own locale bundle for the given code (component strings). */
 export function antdLocale(code: LocaleCode): Locale {
-  return ANTD_LOCALES[code] ?? enUS;
+  return ANTD_LOCALES[code] ?? ANTD_LOCALES['en-US'];
 }
 
 /**

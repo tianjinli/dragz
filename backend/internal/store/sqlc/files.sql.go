@@ -40,6 +40,17 @@ func (q *Queries) AddFileReference(ctx context.Context, arg AddFileReferencePara
 	return id, err
 }
 
+const clearAvatarFileByFileID = `-- name: ClearAvatarFileByFileID :exec
+UPDATE sys_user SET avatar_file_id = NULL WHERE avatar_file_id = $1
+`
+
+// Detaches profiles pointing at a purged file so no user row keeps a dead
+// avatar reference after deletion (runs inside PurgeFileRecord's tx).
+func (q *Queries) ClearAvatarFileByFileID(ctx context.Context, avatarFileID sql.NullInt64) error {
+	_, err := q.db.ExecContext(ctx, clearAvatarFileByFileID, avatarFileID)
+	return err
+}
+
 const completeFile = `-- name: CompleteFile :execrows
 UPDATE sys_file SET status = 'ready', sha256 = $1, uploaded_at = NOW()
 WHERE id = $2 AND status = 'pending'
@@ -240,6 +251,7 @@ func (q *Queries) FileReadyStats(ctx context.Context) (FileReadyStatsRow, error)
 const getFileByID = `-- name: GetFileByID :one
 SELECT f.id, f.storage_id, s.name AS storage_name, s.storage_type,
   f.original_name, f.object_key, f.extension, f.mime_type, f.size, f.sha256, f.access_type, f.status,
+  f.quota_consumed,
   f.uploader_id, COALESCE(u.nickname, '') AS uploader_name, f.uploaded_at, f.recycle_at, f.purge_after,
   ((SELECT COUNT(*) FROM sys_file_reference fr WHERE fr.file_id = f.id)
     + (SELECT COUNT(*) FROM sys_user au WHERE au.avatar_file_id = f.id AND au.deleted_at IS NULL))::bigint AS reference_count,
@@ -263,6 +275,7 @@ type GetFileByIDRow struct {
 	Sha256         string       `json:"sha256"`
 	AccessType     string       `json:"access_type"`
 	Status         string       `json:"status"`
+	QuotaConsumed  bool         `json:"quota_consumed"`
 	UploaderID     uint64       `json:"uploader_id"`
 	UploaderName   string       `json:"uploader_name"`
 	UploadedAt     sql.NullTime `json:"uploaded_at"`
@@ -289,6 +302,7 @@ func (q *Queries) GetFileByID(ctx context.Context, id int64) (GetFileByIDRow, er
 		&i.Sha256,
 		&i.AccessType,
 		&i.Status,
+		&i.QuotaConsumed,
 		&i.UploaderID,
 		&i.UploaderName,
 		&i.UploadedAt,
@@ -589,6 +603,17 @@ func (q *Queries) ListFilesFiltered(ctx context.Context, arg ListFilesFilteredPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const markFileQuotaConsumed = `-- name: MarkFileQuotaConsumed :exec
+UPDATE sys_file SET quota_consumed = TRUE WHERE id = $1
+`
+
+// Flags that this file's bytes were charged against the tenant's storage
+// quota, so the delete path releases exactly what it consumed (089).
+func (q *Queries) MarkFileQuotaConsumed(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, markFileQuotaConsumed, id)
+	return err
 }
 
 const purgeFileRecord = `-- name: PurgeFileRecord :execrows

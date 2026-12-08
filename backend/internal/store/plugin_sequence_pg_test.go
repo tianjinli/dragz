@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -64,7 +65,16 @@ func TestSeedRepairsIdSequencesAgainstPostgres(t *testing.T) {
 		t.Fatalf("rollback to savepoint: %v", err)
 	}
 
-	for _, statement := range seedStatements {
+	// Only the sequence-repair block belongs in this probe. The rest of the seed
+	// is real DML against the real schema (sys_menu, sys_role, ...), which this
+	// scratch schema deliberately does not have; matching on setval keeps the
+	// test pinned to the repair instead of to the current shape of the list.
+	repairs := sequenceRepairStatements()
+	if len(repairs) == 0 {
+		t.Fatal("seedStatements no longer contains a setval repair; this probe is now blind")
+	}
+
+	for _, statement := range repairs {
 		if _, err := tx.ExecContext(ctx, statement); err != nil {
 			t.Fatalf("seed statement failed: %v\nstatement: %s", err, statement)
 		}
@@ -85,7 +95,7 @@ func TestSeedRepairsIdSequencesAgainstPostgres(t *testing.T) {
 	}
 
 	// Running the repair twice must not move anything backwards.
-	for _, statement := range seedStatements {
+	for _, statement := range repairs {
 		if _, err := tx.ExecContext(ctx, statement); err != nil {
 			t.Fatalf("second run of the seed statement failed: %v", err)
 		}
@@ -97,4 +107,16 @@ func TestSeedRepairsIdSequencesAgainstPostgres(t *testing.T) {
 	if again <= seededID {
 		t.Fatalf("second repair moved the sequence backwards: got id %d after %d", again, seededID)
 	}
+}
+
+// sequenceRepairStatements returns the seed statements that rebuild id
+// sequences, i.e. the ones this probe can run against a scratch schema.
+func sequenceRepairStatements() []string {
+	var out []string
+	for _, statement := range seedStatements {
+		if strings.Contains(statement, "setval(") {
+			out = append(out, statement)
+		}
+	}
+	return out
 }

@@ -198,6 +198,9 @@ func TestUpdateMenuKeepsDirectoryPageCode(t *testing.T) {
 	}
 	mock.ExpectClose()
 	mock.MatchExpectationsInOrder(false)
+	mock.ExpectQuery("SELECT parent_id FROM sys_menu").
+		WithArgs(int64(4)).
+		WillReturnRows(sqlmock.NewRows([]string{"parent_id"}).AddRow(int64(0)))
 	mock.ExpectQuery("SELECT type FROM sys_menu").
 		WithArgs(int64(4)).
 		WillReturnRows(sqlmock.NewRows([]string{"type"}).AddRow("page"))
@@ -351,11 +354,21 @@ func TestSaveRoleGrantsInsertsCompletedMenuSet(t *testing.T) {
 	mock.ExpectExec("UPDATE sys_role SET data_scope").
 		WithArgs(int16(1), int64(7), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	// No pre-existing grants: the compatibility read finds nothing to keep.
+	menuColumns := []string{
+		"id", "parent_id", "type", "name", "code", "route_path",
+		"component", "redirect", "icon", "method", "path", "managed", "sort", "status", "created_at", "visible",
+	}
+	mock.ExpectQuery("SELECT menu_id FROM sys_role_menu").
+		WithArgs(uint64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"menu_id"}))
+	mock.ExpectQuery("SELECT id, parent_id, type, name, code").
+		WillReturnRows(sqlmock.NewRows(menuColumns))
 	mock.ExpectExec("DELETE FROM sys_role_menu").
 		WithArgs(int64(7)).
 		WillReturnResult(sqlmock.NewResult(0, 0))
-	// Column list mirrors ListMenuResources (17 columns, no scope: plan scope
-	// is resolved by app_menu_effective_scope elsewhere, not by this query).
+	// Column list mirrors ListAssignableMenuResources (17 columns, no scope:
+	// plan scope is resolved by app_menu_effective_scope elsewhere).
 	menuRows := sqlmock.NewRows([]string{
 		"id", "parent_id", "type", "name", "code", "route_path",
 		"component", "redirect", "icon", "method", "path", "managed", "sort", "status", "created_at", "visible",
@@ -365,7 +378,7 @@ func TestSaveRoleGrantsInsertsCompletedMenuSet(t *testing.T) {
 		AddRow(int64(20), int64(0), "directory", "系统管理", "settings", "/settings", "", "", "", "", "", int16(0), int32(20), int16(1), time.Time{}, true).
 		AddRow(int64(21), int64(20), "page", "字典管理", "system_dict", "/settings/dictionaries", "/system/dict/index", "", "", "", "", int16(0), int32(21), int16(1), time.Time{}, true).
 		AddRow(int64(50), int64(0), "directory", "运维审计", "operations", "/operations", "", "", "", "", "", int16(0), int32(50), int16(1), time.Time{}, true)
-	mock.ExpectQuery("SELECT id, parent_id, type, name").
+	mock.ExpectQuery("SELECT m.id, m.parent_id, m.type, m.name").
 		WillReturnRows(menuRows)
 	// 11 pulls in 10, 21 pulls in 20; 500 (unknown) and 50 (unrequested) stay out.
 	for _, menuID := range []int64{10, 11, 20, 21} {
@@ -373,6 +386,11 @@ func TestSaveRoleGrantsInsertsCompletedMenuSet(t *testing.T) {
 			WithArgs(int64(7), menuID).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 	}
+	// replaceRoleDepartments reads current departments before the replace-all
+	// so a disabled id the role already holds can be grandfathered.
+	mock.ExpectQuery("SELECT department_id FROM sys_role_department").
+		WithArgs(uint64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{"department_id"}))
 	mock.ExpectExec("DELETE FROM sys_role_department").
 		WithArgs(int64(7)).
 		WillReturnResult(sqlmock.NewResult(0, 0))

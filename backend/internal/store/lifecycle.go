@@ -35,7 +35,7 @@ type SignupInput struct {
 	PasswordHash string
 	Email        string
 	Mobile       string
-	Nickname  string
+	Nickname     string
 	// PlanCode is the plan the tenant starts on. Empty means the lowest-sorted
 	// active plan.
 	PlanCode string
@@ -59,10 +59,10 @@ const (
 
 // Invite is one invitation row plus the tenant name the invite link shows.
 type Invite struct {
-	ID            uint64     `json:"id"`
-	TenantID      uint64     `json:"tenantId"`
-	TenantName    string     `json:"tenantName,omitempty"`
-	Email         string     `json:"email"`
+	ID         uint64 `json:"id"`
+	TenantID   uint64 `json:"tenantId"`
+	TenantName string `json:"tenantName,omitempty"`
+	Email      string `json:"email"`
 	// InvitedUserID is legacy (email invites leave it zero). Older rows may
 	// still bind a specific account; AcceptInvite keeps that check.
 	InvitedUserID uint64 `json:"invitedUserId,omitempty"`
@@ -485,6 +485,14 @@ WHERE tenant_id = $1 AND lower(email) = lower($2) AND status = 'pending' AND $2 
 	if in.DepartmentID != nil {
 		department = sql.NullInt64{Int64: int64(*in.DepartmentID), Valid: true}
 	}
+	// Invites are written on the platform pool (RLS bypass), so every status
+	// check must pin tenant_id itself. A disabled or foreign reference must
+	// not become a pending invite payload the acceptor would inherit later.
+	if in.DepartmentID != nil && *in.DepartmentID > 0 {
+		if err := assertInviteDepartmentEnabled(ctx, tx, in.TenantID, *in.DepartmentID); err != nil {
+			return Invite{}, "", err
+		}
+	}
 	admin := in.TenantAdmin
 	roleIDs := in.RoleIDs
 	if admin {
@@ -493,6 +501,22 @@ WHERE tenant_id = $1 AND lower(email) = lower($2) AND status = 'pending' AND $2 
 			return Invite{}, "", roleErr
 		}
 		roleIDs = withTenantAdminRoleID(roleIDs, adminRoleID)
+	}
+	for _, roleID := range roleIDs {
+		if roleID <= 0 {
+			continue
+		}
+		if err := assertInviteRoleEnabled(ctx, tx, in.TenantID, uint64(roleID)); err != nil {
+			return Invite{}, "", err
+		}
+	}
+	for _, positionID := range in.PositionIDs {
+		if positionID <= 0 {
+			continue
+		}
+		if err := assertInvitePositionEnabled(ctx, tx, in.TenantID, uint64(positionID)); err != nil {
+			return Invite{}, "", err
+		}
 	}
 	var invitedUser sql.NullInt64
 	err = tx.QueryRowContext(ctx, `
@@ -520,6 +544,111 @@ RETURNING id, tenant_id, email, COALESCE(invited_user_id, 0), role_ids, departme
 		invite.PositionIDs = []int64{}
 	}
 	return invite, token, nil
+}
+
+func assertInviteDepartmentEnabled(ctx context.Context, tx *Tx, tenantID, departmentID uint64) error {
+	var status int16
+	err := tx.QueryRowContext(ctx, `
+SELECT status FROM sys_department
+WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
+		departmentID, tenantID).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrRelationOutOfTenant
+	}
+	if err != nil {
+		return err
+	}
+	if status != 1 {
+		return ErrDepartmentDisabled
+	}
+	return nil
+}
+
+func assertInviteRoleEnabled(ctx context.Context, tx *Tx, tenantID, roleID uint64) error {
+	var status int16
+	err := tx.QueryRowContext(ctx, `
+SELECT status FROM sys_role
+WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
+		roleID, tenantID).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrRelationOutOfTenant
+	}
+	if err != nil {
+		return err
+	}
+	if status != 1 {
+		return fmt.Errorf("%w: role %d", ErrRoleDisabled, roleID)
+	}
+	return nil
+}
+
+func assertInvitePositionEnabled(ctx context.Context, tx *Tx, tenantID, positionID uint64) error {
+	var status int16
+	err := tx.QueryRowContext(ctx, `
+SELECT status FROM sys_position
+WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
+		positionID, tenantID).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrRelationOutOfTenant
+	}
+	if err != nil {
+		return err
+	}
+	if status != 1 {
+		return fmt.Errorf("%w: position %d", ErrPositionDisabled, positionID)
+	}
+	return nil
+}
+
+// assertInviteRefsEnabled re-checks ids chosen when the invite was created.
+// Acceptance is a new assignment: a role, department or position disabled while
+// the link was pending must not follow the account into the tenant. Acceptance
+// runs on the platform pool, so every query pins tenant_id itself.
+func assertInviteRefsEnabled(ctx context.Context, tx *Tx, invite Invite) error {
+	var enabled bool
+	if invite.DepartmentID != nil && *invite.DepartmentID > 0 {
+		if err := tx.QueryRowContext(ctx, `
+SELECT EXISTS (
+  SELECT 1 FROM sys_department
+  WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND status = 1
+)`, *invite.DepartmentID, invite.TenantID).Scan(&enabled); err != nil {
+			return err
+		}
+		if !enabled {
+			return ErrInviteInvalid
+		}
+	}
+	for _, roleID := range invite.RoleIDs {
+		if roleID <= 0 {
+			continue
+		}
+		if err := tx.QueryRowContext(ctx, `
+SELECT EXISTS (
+  SELECT 1 FROM sys_role
+  WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND status = 1
+)`, roleID, invite.TenantID).Scan(&enabled); err != nil {
+			return err
+		}
+		if !enabled {
+			return ErrInviteInvalid
+		}
+	}
+	for _, positionID := range invite.PositionIDs {
+		if positionID <= 0 {
+			continue
+		}
+		if err := tx.QueryRowContext(ctx, `
+SELECT EXISTS (
+  SELECT 1 FROM sys_position
+  WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND status = 1
+)`, positionID, invite.TenantID).Scan(&enabled); err != nil {
+			return err
+		}
+		if !enabled {
+			return ErrInviteInvalid
+		}
+	}
+	return nil
 }
 
 // InviteListFilter narrows the invitation audit list.
@@ -703,6 +832,31 @@ WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL`,
 	return inviter, roles, department, err
 }
 
+// departmentIfEnabled returns the invite's department, or nil when the
+// department was disabled (or vanished) after the invite was issued: accepting
+// an invite must not create a NEW association with a disabled department.
+// The tenant_id filter is explicit because acceptance runs on the platform
+// transaction, outside row-level security.
+func departmentIfEnabled(ctx context.Context, tx *Tx, tenantID uint64, departmentID *uint64) (*uint64, error) {
+	if departmentID == nil || *departmentID == 0 {
+		return departmentID, nil
+	}
+	var status int16
+	err := tx.QueryRowContext(ctx, `
+SELECT status FROM sys_department
+WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, int64(*departmentID), tenantID).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if status != 1 {
+		return nil, nil
+	}
+	return departmentID, nil
+}
+
 // AcceptInvite turns a pending invitation into a membership for userID.
 //
 // It is idempotent: accepting twice (a double-clicked link, a retried request)
@@ -737,6 +891,12 @@ FOR UPDATE OF i`, HashInviteToken(token))
 		if invite.Status != InvitePending || !invite.ExpiresAt.After(time.Now()) {
 			return ErrInviteInvalid
 		}
+		// The invite may have waited for weeks. Re-check the picker-backed
+		// refs so a role, department or position disabled in the meantime is
+		// not granted at acceptance time.
+		if err := assertInviteRefsEnabled(ctx, tx, invite); err != nil {
+			return err
+		}
 		if invite.InvitedUserID != 0 && invite.InvitedUserID != userID {
 			return ErrInviteUserMismatch
 		}
@@ -757,17 +917,23 @@ SELECT EXISTS (
 				return err
 			}
 			admin := invite.IsTenantAdmin
+			department, deptErr := departmentIfEnabled(ctx, tx, invite.TenantID, invite.DepartmentID)
+			if deptErr != nil {
+				return deptErr
+			}
 			if _, err := tx.ExecContext(ctx, `
 INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, status,
   created_by, updated_by)
 VALUES ($1, $2, $3, $4, 1, $5, $5)`,
-				invite.TenantID, userID, nullableUint64(invite.DepartmentID), admin, userID); err != nil {
+				invite.TenantID, userID, nullableUint64(department), admin, userID); err != nil {
 				return err
 			}
 			for _, roleID := range invite.RoleIDs {
 				if _, err := tx.ExecContext(ctx, `
 INSERT INTO sys_user_role (tenant_id, user_id, role_id, created_by)
-VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, role_id) DO NOTHING`,
+SELECT $1, $2, id, $4 FROM sys_role
+WHERE id = $3 AND tenant_id = $1 AND deleted_at IS NULL AND status = 1
+ON CONFLICT (user_id, role_id) DO NOTHING`,
 					invite.TenantID, userID, roleID, userID); err != nil {
 					return err
 				}
@@ -802,7 +968,7 @@ type RegisterInviteInput struct {
 	Token        string
 	Username     string
 	PasswordHash string
-	Nickname  string
+	Nickname     string
 }
 
 // RegisterInviteResult is enough for the HTTP layer to mint a session already
@@ -846,6 +1012,11 @@ FOR UPDATE OF i`, HashInviteToken(in.Token))
 		if invite.Status != InvitePending || !invite.ExpiresAt.After(time.Now()) {
 			return ErrInviteInvalid
 		}
+		// Same re-check as the existing-account acceptance path. The payload is
+		// old enough that any of its refs may have gone stale since creation.
+		if err := assertInviteRefsEnabled(ctx, tx, invite); err != nil {
+			return err
+		}
 		email := strings.TrimSpace(invite.Email)
 		if email == "" {
 			return ErrInviteEmailRequired
@@ -877,17 +1048,23 @@ RETURNING id`, username, in.PasswordHash, Nickname, email).Scan(&out.UserID); er
 		if err := consumeSeat(ctx, tx, invite.TenantID); err != nil {
 			return err
 		}
+		department, deptErr := departmentIfEnabled(ctx, tx, invite.TenantID, invite.DepartmentID)
+		if deptErr != nil {
+			return deptErr
+		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, status,
   created_by, updated_by)
 VALUES ($1, $2, $3, $4, 1, $5, $5)`,
-			invite.TenantID, out.UserID, nullableUint64(invite.DepartmentID), invite.IsTenantAdmin, out.UserID); err != nil {
+			invite.TenantID, out.UserID, nullableUint64(department), invite.IsTenantAdmin, out.UserID); err != nil {
 			return err
 		}
 		for _, roleID := range invite.RoleIDs {
 			if _, err := tx.ExecContext(ctx, `
 INSERT INTO sys_user_role (tenant_id, user_id, role_id, created_by)
-VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, role_id) DO NOTHING`,
+SELECT $1, $2, id, $4 FROM sys_role
+WHERE id = $3 AND tenant_id = $1 AND deleted_at IS NULL AND status = 1
+ON CONFLICT (user_id, role_id) DO NOTHING`,
 				invite.TenantID, out.UserID, roleID, out.UserID); err != nil {
 				return err
 			}
@@ -929,8 +1106,25 @@ WHERE status = 'pending' AND expires_at <= NOW()`)
 }
 
 // ListMembers joins each membership with its global account and its role set.
-func (r *TenantRepository) ListMembers(ctx context.Context, tenantID uint64) ([]Member, error) {
+// scope narrows the page to what the caller may administer, in the same shape
+// as ListUsersFiltered: nil or All means the whole tenant, otherwise the
+// caller's own record plus the members of the departments it covers. Without
+// it, a manager scoped to one department would read every colleague's email
+// and mobile number from the tenant's primary people page.
+func (r *TenantRepository) ListMembers(ctx context.Context, tenantID uint64, scope *DataScope) ([]Member, error) {
 	var items []Member
+	scopeAll := scope == nil || scope.All
+	var selfUserID sql.NullInt64
+	var departmentIDs []int64
+	if !scopeAll {
+		if scope.SelfUserID != 0 {
+			selfUserID = sql.NullInt64{Int64: int64(scope.SelfUserID), Valid: true}
+		}
+		departmentIDs = make([]int64, 0, len(scope.DepartmentIDs))
+		for _, id := range scope.DepartmentIDs {
+			departmentIDs = append(departmentIDs, int64(id))
+		}
+	}
 	err := r.sessionTx(ctx, func(ctx context.Context, tx *Tx) error {
 		rows, err := tx.QueryContext(ctx, `
 SELECT m.user_id, u.username, u.nickname, u.email, u.mobile, u.avatar_file_id, m.department_id,
@@ -968,7 +1162,11 @@ SELECT m.user_id, u.username, u.nickname, u.email, u.mobile, u.avatar_file_id, m
 FROM sys_tenant_member m
 INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
 WHERE m.tenant_id = $1
-ORDER BY m.created_at DESC, m.user_id DESC`, tenantID)
+  AND ($2::boolean
+       OR ($3::bigint IS NOT NULL AND m.user_id = $3::bigint)
+       OR m.department_id = ANY($4::bigint[]))
+ORDER BY m.created_at DESC, m.user_id DESC`,
+			tenantID, scopeAll, selfUserID, pq.Array(departmentIDs))
 		if err != nil {
 			return err
 		}
@@ -1029,9 +1227,10 @@ func (r *TenantRepository) UpdateMember(ctx context.Context, tenantID, userID ui
 			return err
 		}
 		var currentlyAdmin bool
+		var currentDepartment sql.NullInt64
 		if err := tx.QueryRowContext(ctx, `
-SELECT is_tenant_admin FROM sys_tenant_member
-WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&currentlyAdmin); err != nil {
+SELECT is_tenant_admin, department_id FROM sys_tenant_member
+WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&currentlyAdmin, &currentDepartment); err != nil {
 			return err
 		}
 		if currentlyAdmin {
@@ -1067,6 +1266,16 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID, admin, actorID(ctx)); 
 			}
 		}
 		if in.DepartmentID != nil {
+			// Department diff: keeping the current department is allowed even
+			// if it was disabled since; only a CHANGED department must be
+			// enabled. The old value comes from the row read above, never
+			// from the client payload.
+			if *in.DepartmentID > 0 &&
+				(!currentDepartment.Valid || currentDepartment.Int64 != int64(*in.DepartmentID)) {
+				if err := assertDepartmentEnabled(ctx, tx, *in.DepartmentID); err != nil {
+					return err
+				}
+			}
 			if _, err := tx.ExecContext(ctx, `
 UPDATE sys_tenant_member SET department_id = $3, updated_at = NOW(), updated_by = $4
 WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID, *in.DepartmentID, actorID(ctx)); err != nil {
@@ -1074,6 +1283,25 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID, *in.DepartmentID, acto
 			}
 		}
 		if in.PositionIDs != nil {
+			// Position diff: only ADDED positions must be enabled; positions
+			// the member already holds may stay even if disabled since.
+			oldPositionIDs, err := memberPositionIDs(ctx, tx, tenantID, userID)
+			if err != nil {
+				return err
+			}
+			added := addedIDs(int64SliceToUint64(in.PositionIDs), oldPositionIDs)
+			for _, id := range added {
+				status, statusErr := columnStatus(ctx, tx, "sys_position", id)
+				if errors.Is(statusErr, sql.ErrNoRows) {
+					continue
+				}
+				if statusErr != nil {
+					return statusErr
+				}
+				if status != 1 {
+					return fmt.Errorf("%w: position %d", ErrPositionDisabled, id)
+				}
+			}
 			if _, err := tx.ExecContext(ctx, `
 DELETE FROM sys_user_position WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID); err != nil {
 				return err
@@ -1102,6 +1330,25 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&admin); err != n
 					return roleErr
 				}
 				roleIDs = withTenantAdminRoleID(roleIDs, adminRoleID)
+			}
+			// Role diff: only ADDED roles must be enabled; roles the member
+			// already holds may stay even if disabled since.
+			oldRoleIDs, err := memberRoleIDs(ctx, tx, tenantID, userID)
+			if err != nil {
+				return err
+			}
+			added := addedIDs(int64SliceToUint64(roleIDs), oldRoleIDs)
+			for _, id := range added {
+				status, statusErr := columnStatus(ctx, tx, "sys_role", id)
+				if errors.Is(statusErr, sql.ErrNoRows) {
+					continue
+				}
+				if statusErr != nil {
+					return statusErr
+				}
+				if status != 1 {
+					return fmt.Errorf("%w: role %d", ErrRoleDisabled, id)
+				}
 			}
 			if _, err := tx.ExecContext(ctx, `
 DELETE FROM sys_user_role WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID); err != nil {
@@ -1628,10 +1875,12 @@ func applyInvitePositions(ctx context.Context, tx *Tx, tenantID, userID uint64, 
 		if positionID <= 0 {
 			continue
 		}
+		// status = 1: a position disabled after the invite was issued must not
+		// become a new association at acceptance time; it is skipped silently.
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO sys_user_position (tenant_id, user_id, position_id, created_by)
 SELECT $1, $2, id, $4 FROM sys_position
-WHERE id = $3 AND tenant_id = $1 AND deleted_at IS NULL
+WHERE id = $3 AND tenant_id = $1 AND deleted_at IS NULL AND status = 1
 ON CONFLICT (user_id, position_id) DO NOTHING`,
 			tenantID, userID, positionID, actorID(ctx)); err != nil {
 			return err
@@ -1642,10 +1891,10 @@ ON CONFLICT (user_id, position_id) DO NOTHING`,
 
 // InviteCandidate is one global account that can be invited into a tenant.
 type InviteCandidate struct {
-	ID          uint64 `json:"id"`
-	Username    string `json:"username"`
+	ID       uint64 `json:"id"`
+	Username string `json:"username"`
 	Nickname string `json:"nickname"`
-	Email       string `json:"email"`
+	Email    string `json:"email"`
 }
 
 // ListInviteCandidates returns active accounts that are not yet members of the

@@ -72,6 +72,12 @@ func NewPluginRepository(db *DB) *PluginRepository {
 
 // bootstrapStatements must stay idempotent: they run on every startup, against
 // a brand-new database and against one created months ago.
+//
+// New schema changes do not go here. They go in migrations/NNN_name.sql (applied
+// once, recorded in schema_migration) and in schema/tables.sql. These statements
+// stay because an existing database is baselined — historical files are stamped
+// applied and are not replayed — so a repair that lived only in an old file
+// still has to be asserted on every start.
 var bootstrapStatements = []string{
 	// Migration 084: rename the scheduled-job attempt log. Placed first because
 	// every statement below already addresses the new name, so an existing
@@ -309,7 +315,7 @@ END $$`,
 	`DROP TABLE IF EXISTS sys_api_token`,
 	`DELETE FROM sys_config WHERE config_key = 'feature.apiToken.enabled'`,
 	`DELETE FROM sys_plan_entitlement WHERE entitlement_key = 'feature.apiToken.enabled'`,
-	// Feature switches retired (see migrations/052). Quota.* entitlements stay.
+	// Feature switches retired (see migrations/088). Quota.* entitlements stay.
 	`DELETE FROM sys_config WHERE config_key IN ('feature.notice.enabled', 'feature.fileUpload.enabled', 'feature.scheduler.enabled')`,
 	`DELETE FROM sys_plan_entitlement WHERE entitlement_key IN ('feature.notice.enabled', 'feature.fileUpload.enabled', 'feature.scheduler.enabled')`,
 	// Error logs were retired (see migrations/038). Existing databases need
@@ -769,6 +775,12 @@ BEGIN
       AND table_name = 'v_preset_entity'
       AND ordinal_position = 1
       AND column_name <> 'code'
+  ) OR EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'v_preset_entity'
+      AND column_name = 'source'
+      AND data_type <> 'character varying'
   ) THEN
     DROP VIEW IF EXISTS v_preset_entity;
   END IF;
@@ -793,6 +805,22 @@ END $$`,
 	// RLS-protected dictionary tables. Both joined tables are global now, and
 	// CREATE OR REPLACE VIEW keeps the old reloption, so reset it explicitly.
 	`ALTER VIEW v_preset_entity RESET (security_invoker)`,
+	// Older databases created v_preset_source_row with source/remark as text
+	// (earlier definitions cast one branch to text); the current definition
+	// resolves source to varchar(128) from the name columns. CREATE OR REPLACE
+	// VIEW cannot change a column type — 42P16 — so drop the stale shape first.
+	`DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'v_preset_source_row'
+      AND column_name = 'source'
+      AND data_type <> 'character varying'
+  ) THEN
+    DROP VIEW IF EXISTS v_preset_source_row;
+  END IF;
+END $$`,
 	`CREATE OR REPLACE VIEW v_preset_source_row AS
   SELECT 'menu'::text AS namespace, id, code AS code, name AS source,
          ''::text AS remark
@@ -1004,6 +1032,9 @@ $$`,
 	`ALTER TABLE sys_role_department ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
 	`ALTER TABLE sys_role_menu ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
 	`ALTER TABLE sys_file ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
+	// FILE-QUOTA-001: delete releases quota only for files whose bytes were
+	// charged at upload time; see migrations/089_file_quota_consumed.sql.
+	`ALTER TABLE sys_file ADD COLUMN IF NOT EXISTS quota_consumed BOOLEAN NOT NULL DEFAULT FALSE`,
 	`ALTER TABLE sys_file_reference ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
 	`ALTER TABLE sys_notice ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
 	`ALTER TABLE sys_notice_read ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL`,
@@ -1075,6 +1106,16 @@ END $$`,
 )`,
 	`CREATE INDEX IF NOT EXISTS idx_tenant_config_tenant ON sys_tenant_config (tenant_id)`,
 	`ALTER TABLE sys_config_log ADD COLUMN IF NOT EXISTS tenant_id BIGINT NOT NULL DEFAULT 0`,
+	// AUDIT-TENANT-011: the config-change log is tenant data. tenant_id 0 rows
+	// (platform-scope changes) stay reachable only through the bypass identity.
+	`CREATE INDEX IF NOT EXISTS idx_config_log_tenant_created
+  ON sys_config_log (tenant_id, created_at DESC, id DESC)`,
+	`ALTER TABLE sys_config_log ENABLE ROW LEVEL SECURITY`,
+	`ALTER TABLE sys_config_log FORCE ROW LEVEL SECURITY`,
+	`DROP POLICY IF EXISTS tenant_isolation ON sys_config_log`,
+	`CREATE POLICY tenant_isolation ON sys_config_log
+  USING (app_rls_bypass() OR tenant_id = app_current_tenant_id())
+  WITH CHECK (app_rls_bypass() OR tenant_id = app_current_tenant_id())`,
 	// Tenant-overridable gate (migrations/081 + 082). Basic site identity and
 	// the notice revoke window are allowlisted; security policy stays platform-only.
 	`ALTER TABLE sys_config ADD COLUMN IF NOT EXISTS tenant_overridable BOOLEAN NOT NULL DEFAULT FALSE`,
@@ -1720,9 +1761,9 @@ WHERE NOT EXISTS (
 )`,
 
 	// ---- schema hardening (migrations/022_schema_hardening.sql) ----------
-	// 016's tenant-composite FKs lived only in its own file, and the project
-	// has no migration runner, so a database rebuilt from 001 + bootstrap had
-	// no foreign keys at all. Parent keys and FKs are (re)created here on every
+	// 016's tenant-composite FKs lived only in its own file. Historical files are
+	// baselined rather than replayed, so a database that never ran 016 would
+	// keep missing them. Parent keys and FKs are (re)created here on every
 	// start, which is also what keeps future rebuilds honest.
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_department_tenant_id ON sys_department (tenant_id, id)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_position_tenant_id ON sys_position (tenant_id, id)`,
@@ -1851,6 +1892,7 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
 	// the hot paths need tenant_id first.
 	`CREATE INDEX IF NOT EXISTS idx_notification_tenant_user ON sys_notification (tenant_id, user_id, created_at DESC)`,
 	`CREATE INDEX IF NOT EXISTS idx_operation_log_tenant_created ON sys_operation_log (tenant_id, created_at DESC)`,
+	`CREATE INDEX IF NOT EXISTS idx_login_log_tenant_created ON sys_login_log (tenant_id, created_at DESC, id DESC)`,
 	`CREATE INDEX IF NOT EXISTS idx_notice_tenant_status ON sys_notice (tenant_id, status, publish_at)`,
 	`CREATE INDEX IF NOT EXISTS idx_file_tenant_created ON sys_file (tenant_id, created_at DESC)`,
 	`DROP INDEX IF EXISTS idx_job_log_tenant_job`,
@@ -1990,6 +2032,9 @@ END $$`,
 	`ALTER TABLE sys_auth_provider ADD COLUMN IF NOT EXISTS updated_by BIGINT NOT NULL DEFAULT 0`,
 	`ALTER TABLE sys_storage_config ADD COLUMN IF NOT EXISTS created_by BIGINT NOT NULL DEFAULT 0`,
 	`ALTER TABLE sys_storage_config ADD COLUMN IF NOT EXISTS updated_by BIGINT NOT NULL DEFAULT 0`,
+	// migrations/087. Kept here because a baselined database does not replay it.
+	`ALTER TABLE sys_storage_config ADD COLUMN IF NOT EXISTS path_style BOOLEAN NOT NULL DEFAULT FALSE`,
+	`CREATE INDEX IF NOT EXISTS idx_user_avatar_file ON sys_user (avatar_file_id) WHERE avatar_file_id IS NOT NULL`,
 	`ALTER TABLE sys_scheduled_job ADD COLUMN IF NOT EXISTS created_by BIGINT NOT NULL DEFAULT 0`,
 	`ALTER TABLE sys_scheduled_job ADD COLUMN IF NOT EXISTS updated_by BIGINT NOT NULL DEFAULT 0`,
 	`ALTER TABLE sys_translation ADD COLUMN IF NOT EXISTS created_by BIGINT NOT NULL DEFAULT 0`,
@@ -2074,10 +2119,11 @@ END $$`,
 // retiredModuleStatements delete rows belonging to product modules that were
 // removed from the code base.
 //
-// They exist because there is no migration runner: the Postgres image only
-// executes migrations/*.sql against an empty data directory, so deleting a seed
-// file does nothing for databases that are already initialised. Running these
-// on every boot is safe — once the rows are gone the statements match nothing.
+// Historical migration files are baselined and not replayed, and the Postgres
+// image only executes migrations/*.sql against an empty data directory, so
+// deleting a seed file does nothing for databases that are already initialised.
+// Running these on every boot is safe — once the rows are gone the statements
+// match nothing.
 //
 // Every retired module must be listed here at removal time, and the block can be
 // dropped once no deployment can still hold the old rows.
@@ -2736,6 +2782,9 @@ func (r *PluginRepository) withRLSBypass(ctx context.Context, fn func(context.Co
 func (r *PluginRepository) Bootstrap(ctx context.Context) error {
 	ctx = ctxkey.WithRLSBypass(ctx, true)
 	if err := r.withRLSBypass(ctx, func(ctx context.Context, conn *sql.Conn) error {
+		if err := r.applyCoreMigrations(ctx, conn); err != nil {
+			return err
+		}
 		for _, statement := range bootstrapStatements {
 			if _, err := conn.ExecContext(ctx, statement); err != nil {
 				return err
@@ -2775,10 +2824,10 @@ func warnIfRLSBypassed(ctx context.Context, conn *sql.Conn) {
 
 // requiredConstraints are the tenant-composite foreign keys that make a
 // cross-tenant reference impossible to store. They used to live only in
-// migrations/016, and the project has no migration runner, so a rebuilt
-// database silently lost them (verified: a single FK remained). Bootstrap
-// creates them every start; this check is what turns a regression in that list
-// into a failed start instead of a quiet integrity hole.
+// migrations/016. Historical files are baselined rather than replayed, so a
+// rebuilt database can still miss them. Bootstrap creates them every start;
+// this check is what turns a regression in that list into a failed start
+// instead of a quiet integrity hole.
 var requiredConstraints = []string{
 	"fk_user_role_role_tenant",
 	"fk_user_position_position_tenant",
@@ -3076,6 +3125,24 @@ func (r *PluginRepository) AppliedMigrations(ctx context.Context, pluginID strin
 	applied := make(map[string]string, len(rows))
 	for _, row := range rows {
 		applied[row.Version] = row.Checksum
+	}
+	return applied, nil
+}
+
+// AppliedMigrationsAll returns every plugin's applied versions in one query.
+func (r *PluginRepository) AppliedMigrationsAll(ctx context.Context) (map[string]map[string]bool, error) {
+	rows, err := r.queries.ListAllPluginMigrations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	applied := make(map[string]map[string]bool)
+	for _, row := range rows {
+		perPlugin, ok := applied[row.PluginID]
+		if !ok {
+			perPlugin = make(map[string]bool)
+			applied[row.PluginID] = perPlugin
+		}
+		perPlugin[row.Version] = true
 	}
 	return applied, nil
 }

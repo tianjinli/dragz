@@ -1,4 +1,8 @@
--- 052: retire the global feature switches (2026-12-02).
+-- 088: retire the global feature switches (2026-12-02).
+--
+-- Formerly 052_drop_feature_flags.sql. The number was shared with
+-- 052_captcha_type.sql; the prefix has to be unique. Nothing after the old
+-- number reinserts these keys, so deleting them last is the same result.
 --
 -- Notice, file upload and scheduler are always on now. The gates were removed
 -- from the route table, the jobs runtime and the WebSocket handshake, so the

@@ -20,6 +20,27 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    services:
+      # The row-level-security, menu-sync and plugin-uninstall tests skip
+      # themselves unless DRAGZ_VERIFY_DSN points at a disposable database, and
+      # without this service that meant the security-critical SQL was never
+      # executed by CI at all. Each test builds its own scratch schema and rolls
+      # it back, so one empty database is enough.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: dragz
+          POSTGRES_PASSWORD: dragz
+          POSTGRES_DB: dragz_verify
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dragz -d dragz_verify"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DRAGZ_VERIFY_DSN: postgres://dragz:dragz@127.0.0.1:5432/dragz_verify?sslmode=disable
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -30,6 +51,15 @@ jobs:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
 
+      - name: gofmt
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then
+            echo "$out"
+            echo "::error::gofmt -l is not empty; run gofmt -w ."
+            exit 1
+          fi
+
       - name: go vet
         run: go vet ./...
 
@@ -37,10 +67,15 @@ jobs:
         run: go build ./...
 
       - name: go test
-        run: go test ./...
+        # -race is not optional here: the hub, the outbox relay and the limiter
+        # are all concurrent, and a data race is invisible to a plain run.
+        run: go test -race ./...
 
       - name: Import boundary check
         run: bash scripts/check-imports.sh
+
+      - name: Migration version check
+        run: bash scripts/check-migrations.sh
 
       - name: API error i18n key check
         run: bash scripts/check_fail_i18n.sh
@@ -52,6 +87,28 @@ jobs:
             echo "::error file=backend/api/openapi/openapi.json::openapi.json 与路由注册表不一致：请在 backend 下执行 go run ./cmd/gen-api 后提交"
             exit 1
           fi
+
+  rls:
+    name: Tenant isolation (real PostgreSQL)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      # Superusers and BYPASSRLS roles are exempt from row-level security, so the
+      # ordinary `go test` job (which connects as the database owner) cannot
+      # prove the tenant predicate. This script builds the production shape —
+      # bootstrap superuser, schema-owning migration role, BYPASSRLS platform
+      # role, plain application role — applies every migration to an empty
+      # database and runs the isolation tests as the application role.
+      - name: Verify row-level security
+        run: bash deploy/scripts/verify-rls.sh
 
   frontend:
     name: Frontend (admin)

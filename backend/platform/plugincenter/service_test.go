@@ -134,6 +134,18 @@ func (f *fakeRepo) AppliedMigrations(_ context.Context, pluginID string) (map[st
 	return out, nil
 }
 
+func (f *fakeRepo) AppliedMigrationsAll(_ context.Context) (map[string]map[string]bool, error) {
+	out := map[string]map[string]bool{}
+	for pluginID, versions := range f.applied {
+		flags := map[string]bool{}
+		for version := range versions {
+			flags[version] = true
+		}
+		out[pluginID] = flags
+	}
+	return out, nil
+}
+
 func (f *fakeRepo) ApplyMigration(_ context.Context, pluginID, version, _, sum, _ string) error {
 	f.applyCalls++
 	if f.failVersions[pluginID+"/"+version] {

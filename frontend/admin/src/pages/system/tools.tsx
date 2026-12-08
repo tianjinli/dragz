@@ -651,14 +651,22 @@ export function JobPage() {
             width: 100,
             ellipsis: false,
             render: (value: unknown, row: ResourceRecord) => (
-              <Switch
-                checked={Number(value ?? 0) === 1}
-                checkedChildren={t("common.enabled")}
-                loading={statusUpdatingId === row.id}
-                disabled={statusUpdatingId === row.id}
-                unCheckedChildren={t("common.disabled")}
-                onChange={(checked) => void changeStatus(row, checked)}
-              />
+              <Tooltip
+                title={
+                  Number(value ?? 0) === 1
+                    ? undefined
+                    : t("system.tools.disabledRunHint")
+                }
+              >
+                <Switch
+                  checked={Number(value ?? 0) === 1}
+                  checkedChildren={t("common.enabled")}
+                  loading={statusUpdatingId === row.id}
+                  disabled={statusUpdatingId === row.id}
+                  unCheckedChildren={t("common.disabled")}
+                  onChange={(checked) => void changeStatus(row, checked)}
+                />
+              </Tooltip>
             ),
           },
           {

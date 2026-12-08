@@ -369,6 +369,29 @@ func registerInviteHandler(ctx *app.Context) http.HandlerFunc {
 // Membership
 // ---------------------------------------------------------------------------
 
+// checkPositionsAssignable runs the disabled-position guard (the position
+// counterpart of the disabled-role check) and writes the error response itself
+// when it fails. It returns false when the caller must stop.
+func checkPositionsAssignable(ctx *app.Context, w http.ResponseWriter, r *http.Request, positionIDs []int64) bool {
+	ids := make([]uint64, 0, len(positionIDs))
+	for _, id := range positionIDs {
+		if id > 0 {
+			ids = append(ids, uint64(id))
+		}
+	}
+	err := ctx.Auth.AssertPositionsAssignable(r.Context(), ids)
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, store.ErrPositionDisabled):
+		fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.rbac.position_disabled")
+		return false
+	default:
+		fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
+		return false
+	}
+}
+
 type createInviteRequest struct {
 	Email         string  `json:"email"`
 	RoleIDs       []int64 `json:"roleIds"`
@@ -411,6 +434,43 @@ func createInviteHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
 			return
 		}
+		// Invites bypass UpdateMember, so the privilege ceiling must be
+		// enforced here too. Resolving the caller's real scope keeps a narrow
+		// administrator from minting a tenant administrator or an ALL-scope
+		// role it does not hold itself.
+		scope, valid := requestUserDataScope(ctx, w, r)
+		if !valid {
+			return
+		}
+		if !scope.All && req.IsTenantAdmin {
+			fail(w, r, http.StatusForbidden, 40300, "errors.rbac.scope_escalation")
+			return
+		}
+		if !scope.All && req.DepartmentID != nil && !scope.AllowsDepartment(*req.DepartmentID) {
+			fail(w, r, http.StatusForbidden, 40302, "errors.user_move_scope")
+			return
+		}
+		roleIDs := make([]uint64, 0, len(req.RoleIDs))
+		for _, roleID := range req.RoleIDs {
+			if roleID > 0 {
+				roleIDs = append(roleIDs, uint64(roleID))
+			}
+		}
+		if err := ctx.Auth.AssertRolesAssignable(r.Context(), scope, roleIDs); err != nil {
+			if errors.Is(err, store.ErrScopeEscalation) {
+				fail(w, r, http.StatusForbidden, 40300, "errors.rbac.scope_escalation")
+				return
+			}
+			if errors.Is(err, store.ErrRoleDisabled) {
+				fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.rbac.role_disabled")
+				return
+			}
+			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
+			return
+		}
+		if !checkPositionsAssignable(ctx, w, r, req.PositionIDs) {
+			return
+		}
 		// TTL comes from the tenant-effective config (platform value unless the
 		// tenant overrides security.inviteTtlHours); client values are ignored.
 		req.TTLHours = configIntEffectiveWithDefault(r.Context(), ctx.Auth, "security.inviteTtlHours", 0, 72, 1, 24*30)
@@ -426,6 +486,18 @@ func createInviteHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		case errors.Is(err, store.ErrInviteEmailRequired):
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.email_required")
+			return
+		case errors.Is(err, store.ErrDepartmentDisabled):
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.org.department_disabled")
+			return
+		case errors.Is(err, store.ErrRoleDisabled):
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.rbac.role_disabled")
+			return
+		case errors.Is(err, store.ErrPositionDisabled):
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.rbac.position_disabled")
+			return
+		case errors.Is(err, store.ErrRelationOutOfTenant):
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.user.relation_out_of_tenant")
 			return
 		case err != nil:
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
@@ -686,7 +758,11 @@ func listMembersHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.tenant_invalid")
 			return
 		}
-		items, err := ctx.Tenants.ListMembers(r.Context(), tenantID)
+		scope, valid := requestUserDataScope(ctx, w, r)
+		if !valid {
+			return
+		}
+		items, err := ctx.Tenants.ListMembers(r.Context(), tenantID, &scope)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
@@ -732,7 +808,57 @@ func updateMemberHandler(ctx *app.Context) http.HandlerFunc {
 				return
 			}
 		}
-		err := ctx.Tenants.UpdateMember(r.Context(), tenantID, userID, store.MemberUpdate{
+		// Same boundary as the tenant member page: a caller whose data scope
+		// does not cover the target must not change its status, department or
+		// role set, and must not move it to a department outside that scope.
+		scope, valid := requestUserDataScope(ctx, w, r)
+		if !valid {
+			return
+		}
+		if !dataScopeCoversUser(ctx, w, r, scope, userID) {
+			return
+		}
+		if !scope.All && req.DepartmentID != nil && !scope.AllowsDepartment(*req.DepartmentID) {
+			fail(w, r, http.StatusForbidden, 40302, "errors.user_move_scope")
+			return
+		}
+		// Promoting to tenant administrator hands out the built-in ALL-scope
+		// role, so it is an administrator operation. So is awarding any other
+		// ALL-scope role through the role picker.
+		if !scope.All && req.IsTenantAdmin != nil && *req.IsTenantAdmin {
+			fail(w, r, http.StatusForbidden, 40300, "errors.rbac.scope_escalation")
+			return
+		}
+		// A disabled role is not newly assignable by anyone, ALL-scope callers
+		// included. Roles already held by the member are grandfathered, so an
+		// unrelated edit does not silently drop a reference whose role was
+		// disabled later.
+		roleIDs := make([]uint64, 0, len(req.RoleIDs))
+		for _, roleID := range req.RoleIDs {
+			if roleID > 0 {
+				roleIDs = append(roleIDs, uint64(roleID))
+			}
+		}
+		currentRoleIDs, err := ctx.Auth.UserRoleIDsIncludingDisabled(r.Context(), userID)
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
+			return
+		}
+		if err := ctx.Auth.AssertRolesAssignable(r.Context(), scope, roleIDs, currentRoleIDs); err != nil {
+			if errors.Is(err, store.ErrScopeEscalation) {
+				fail(w, r, http.StatusForbidden, 40300, "errors.rbac.scope_escalation")
+				return
+			}
+			if errors.Is(err, store.ErrRoleDisabled) {
+				fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.rbac.role_disabled")
+				return
+			}
+			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
+			return
+		}
+		// Disabled positions are diff-checked in UpdateMember (kept positions
+		// pass, added ones are refused), so no handler-level check here.
+		err = ctx.Tenants.UpdateMember(r.Context(), tenantID, userID, store.MemberUpdate{
 			Status: req.Status, IsTenantAdmin: req.IsTenantAdmin,
 			DepartmentID: req.DepartmentID, RoleIDs: req.RoleIDs,
 			PositionIDs: req.PositionIDs,
@@ -743,6 +869,15 @@ func updateMemberHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		case errors.Is(err, store.ErrMemberNotFound):
 			fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.member_not_found")
+			return
+		case errors.Is(err, store.ErrRoleDisabled):
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.rbac.role_disabled")
+			return
+		case errors.Is(err, store.ErrPositionDisabled):
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.rbac.position_disabled")
+			return
+		case errors.Is(err, store.ErrDepartmentDisabled):
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.org.department_disabled")
 			return
 		case err != nil:
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
@@ -775,6 +910,9 @@ func removeMemberHandler(ctx *app.Context) http.HandlerFunc {
 		// the only session that can still administer this tenant.
 		if currentID, ok := currentUserID(r.Context()); ok && currentID == userID {
 			fail(w, r, http.StatusConflict, apierrors.CodeConflict, "errors.member_unbind_self")
+			return
+		}
+		if !requestCanAccessUser(ctx, w, r, userID) {
 			return
 		}
 		err := ctx.Tenants.RemoveMember(r.Context(), tenantID, userID)

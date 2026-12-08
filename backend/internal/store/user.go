@@ -44,7 +44,7 @@ type UserListItem struct {
 	DepartmentID       *uint64    `json:"departmentId"`
 	DepartmentName     string     `json:"departmentName"`
 	Username           string     `json:"username"`
-	Nickname        string     `json:"Nickname"`
+	Nickname           string     `json:"Nickname"`
 	Email              string     `json:"email"`
 	Mobile             string     `json:"mobile"`
 	Gender             int8       `json:"gender"`
@@ -73,8 +73,8 @@ type UserListItem struct {
 
 // NoticeTargetUser is the minimal row the notice audience picker needs.
 type NoticeTargetUser struct {
-	ID          uint64
-	Username    string
+	ID       uint64
+	Username string
 	Nickname string
 }
 
@@ -93,8 +93,8 @@ func (r *AuthRepository) ListNoticeTargetUsers(ctx context.Context, keyword stri
 	items := make([]NoticeTargetUser, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, NoticeTargetUser{
-			ID:          uint64(row.ID),
-			Username:    row.Username,
+			ID:       uint64(row.ID),
+			Username: row.Username,
 			Nickname: row.Nickname,
 		})
 	}
@@ -133,7 +133,7 @@ type SaveUserInput struct {
 	DepartmentID       *uint64
 	Username           string
 	PasswordHash       string
-	Nickname        string
+	Nickname           string
 	Email              string
 	Mobile             string
 	Gender             int8
@@ -345,10 +345,17 @@ func (r *AuthRepository) CreateUser(ctx context.Context, input SaveUserInput) (u
 	if err != nil {
 		return 0, wrapDuplicate(err)
 	}
-	if err := replaceUserRelations(txCtx, q, uint64(userID), input.RoleIDs, input.PositionIDs); err != nil {
+	if err := replaceUserRelations(txCtx, tx, q, uint64(userID), input.RoleIDs, input.PositionIDs, false); err != nil {
 		return 0, err
 	}
 	if tenantID != 0 {
+		// Create: every association is new, so a chosen department must be
+		// enabled (missing or out-of-tenant ids are rejected as well).
+		if input.DepartmentID != nil && *input.DepartmentID > 0 {
+			if err := assertDepartmentEnabled(txCtx, tx, *input.DepartmentID); err != nil {
+				return 0, err
+			}
+		}
 		if err := addTenantMember(txCtx, tx, tenantID, uint64(userID), input.DepartmentID); err != nil {
 			return 0, err
 		}
@@ -420,7 +427,7 @@ func (r *AuthRepository) UpdateUser(ctx context.Context, userID uint64, input Sa
 	}
 	affected, err := q.UpdateUser(ctx, sqlcstore.UpdateUserParams{
 		Nickname: input.Nickname,
-		Email:       input.Email, Mobile: input.Mobile, Gender: int16(input.Gender),
+		Email:    input.Email, Mobile: input.Mobile, Gender: int16(input.Gender),
 		Status: int16(input.Status), MustChangePassword: boolSmallInt16(input.MustChangePassword),
 		Remark: input.Remark, ID: int64(userID), UpdatedBy: actorID(ctx),
 	})
@@ -430,7 +437,7 @@ func (r *AuthRepository) UpdateUser(ctx context.Context, userID uint64, input Sa
 	if affected != 1 {
 		return ErrUserProtected
 	}
-	if err := replaceUserRelations(ctx, q, userID, input.RoleIDs, input.PositionIDs); err != nil {
+	if err := replaceUserRelations(ctx, tx, q, userID, input.RoleIDs, input.PositionIDs, true); err != nil {
 		return err
 	}
 	// Users page role replace bypasses UpdateMember; keep the built-in
@@ -446,6 +453,24 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&admin)
 		}
 		if err == nil {
 			if err := syncTenantAdminRoleGrant(ctx, tx, tenantID, userID, admin); err != nil {
+				return err
+			}
+		}
+	}
+	// Department diff: an unchanged department may stay even if it was
+	// disabled since; only a CHANGED department must be enabled. The old value
+	// is read from the membership row, never trusted from the client.
+	tenantID, _ := ctxkey.TenantIDFrom(ctx)
+	if tenantID != 0 && input.DepartmentID != nil && *input.DepartmentID > 0 {
+		var oldDepartment sql.NullInt64
+		if err := tx.QueryRowContext(ctx, `
+SELECT department_id FROM sys_tenant_member
+WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&oldDepartment); err != nil &&
+			!errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if !oldDepartment.Valid || oldDepartment.Int64 != int64(*input.DepartmentID) {
+			if err := assertDepartmentEnabled(ctx, tx, *input.DepartmentID); err != nil {
 				return err
 			}
 		}
@@ -626,8 +651,32 @@ func (r *AuthRepository) ForceLogoutUser(ctx context.Context, userID uint64) err
 	return tx.Commit()
 }
 
-func replaceUserRelations(ctx context.Context, q *sqlcstore.Queries, userID uint64, roleIDs, positionIDs []uint64) error {
+func replaceUserRelations(ctx context.Context, tx *Tx, q *sqlcstore.Queries, userID uint64, roleIDs, positionIDs []uint64, addedOnly bool) error {
 	actor := actorID(ctx)
+	if err := assertRelationsBelongToTenant(ctx, tx, roleIDs, positionIDs); err != nil {
+		return err
+	}
+	// Status validation is diff-based: on update, a reference the account
+	// already holds may stay even if it was disabled since — only references
+	// the write ADDS must be enabled. The old set is read from the database
+	// inside this transaction, never trusted from the client payload.
+	if addedOnly {
+		oldRoleIDs, err := q.ListUserRoleIDs(ctx, userID)
+		if err != nil {
+			return err
+		}
+		oldPositionIDs, err := q.ListUserPositionIDs(ctx, userID)
+		if err != nil {
+			return err
+		}
+		if err := assertRefsEnabledDiff(ctx, tx, roleIDs, oldRoleIDs, positionIDs, oldPositionIDs); err != nil {
+			return err
+		}
+	} else {
+		if err := assertRefsEnabled(ctx, tx, roleIDs, positionIDs); err != nil {
+			return err
+		}
+	}
 	if err := q.DeleteUserRoles(ctx, userID); err != nil {
 		return err
 	}
@@ -651,8 +700,155 @@ func replaceUserRelations(ctx context.Context, q *sqlcstore.Queries, userID uint
 	return nil
 }
 
-func distinctIDs(values []uint64) []uint64 {
-	seen := make(map[uint64]struct{}, len(values))
+// addedIDs returns the distinct ids in newIDs that are not in oldIDs — the set
+// a diff-based status validation must check.
+func addedIDs(newIDs, oldIDs []uint64) []uint64 {
+	old := make(map[uint64]struct{}, len(oldIDs))
+	for _, id := range oldIDs {
+		old[id] = struct{}{}
+	}
+	seen := make(map[uint64]struct{}, len(newIDs))
+	added := make([]uint64, 0, len(newIDs))
+	for _, id := range newIDs {
+		if id == 0 {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		if _, exists := old[id]; !exists {
+			added = append(added, id)
+		}
+	}
+	return added
+}
+
+// columnStatus reports the status of one row by id, or sql.ErrNoRows.
+func columnStatus(ctx context.Context, tx *Tx, table string, id uint64) (int16, error) {
+	var status int16
+	err := tx.QueryRowContext(ctx,
+		`SELECT status FROM `+table+` WHERE id = $1 AND deleted_at IS NULL`, int64(id)).Scan(&status)
+	return status, err
+}
+
+// assertRefsEnabledDiff refuses references a write ADDS when they are
+// disabled; references the account already holds pass untouched. This is the
+// "modify keeps existing, added must be enabled" half of the shared status
+// convention.
+func assertRefsEnabledDiff(ctx context.Context, tx *Tx, roleIDs, oldRoleIDs, positionIDs, oldPositionIDs []uint64) error {
+	for _, id := range addedIDs(roleIDs, oldRoleIDs) {
+		status, err := columnStatus(ctx, tx, "sys_role", id)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue // the insert below reports the missing role
+		}
+		if err != nil {
+			return err
+		}
+		if status != 1 {
+			return fmt.Errorf("%w: role %d", ErrRoleDisabled, id)
+		}
+	}
+	for _, id := range addedIDs(positionIDs, oldPositionIDs) {
+		status, err := columnStatus(ctx, tx, "sys_position", id)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if status != 1 {
+			return fmt.Errorf("%w: position %d", ErrPositionDisabled, id)
+		}
+	}
+	return nil
+}
+
+// assertRefsEnabled refuses ANY disabled reference; used on create, where
+// every association is new.
+func assertRefsEnabled(ctx context.Context, tx *Tx, roleIDs, positionIDs []uint64) error {
+	return assertRefsEnabledDiff(ctx, tx, roleIDs, nil, positionIDs, nil)
+}
+
+// assertDepartmentEnabled refuses a NEW department association pointing at a
+// missing, out-of-tenant, or disabled department.
+func assertDepartmentEnabled(ctx context.Context, tx *Tx, departmentID uint64) error {
+	status, err := columnStatus(ctx, tx, "sys_department", departmentID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrRelationOutOfTenant
+	}
+	if err != nil {
+		return err
+	}
+	if status != 1 {
+		return ErrDepartmentDisabled
+	}
+	return nil
+}
+
+// assertDepartmentsEnabledDiff refuses departments a write ADDS when they are
+// disabled; ids already held (preserved) pass untouched.
+func assertDepartmentsEnabledDiff(ctx context.Context, tx *Tx, departmentIDs, preserved []uint64) error {
+	for _, id := range addedIDs(departmentIDs, preserved) {
+		if err := assertDepartmentEnabled(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// memberRoleIDs lists the role ids a member of one tenant currently holds.
+func memberRoleIDs(ctx context.Context, tx *Tx, tenantID, userID uint64) ([]uint64, error) {
+	rows, err := tx.QueryContext(ctx, `
+SELECT role_id FROM sys_user_role
+WHERE tenant_id = $1 AND user_id = $2 ORDER BY role_id`, tenantID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []uint64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, uint64(id))
+	}
+	return ids, rows.Err()
+}
+
+// memberPositionIDs lists the position ids a member of one tenant currently holds.
+func memberPositionIDs(ctx context.Context, tx *Tx, tenantID, userID uint64) ([]uint64, error) {
+	rows, err := tx.QueryContext(ctx, `
+SELECT position_id FROM sys_user_position
+WHERE tenant_id = $1 AND user_id = $2 ORDER BY position_id`, tenantID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []uint64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, uint64(id))
+	}
+	return ids, rows.Err()
+}
+
+// int64SliceToUint64 converts a wire id list for the diff helpers.
+func int64SliceToUint64(values []int64) []uint64 {
+	out := make([]uint64, 0, len(values))
+	for _, value := range values {
+		if value > 0 {
+			out = append(out, uint64(value))
+		}
+	}
+	return out
+}
+
+func distinctIDs(values []uint64) []uint64 {	seen := make(map[uint64]struct{}, len(values))
 	result := make([]uint64, 0, len(values))
 	for _, value := range values {
 		if value == 0 {
@@ -665,6 +861,52 @@ func distinctIDs(values []uint64) []uint64 {
 		result = append(result, value)
 	}
 	return result
+}
+
+// assertRelationsBelongToTenant refuses role/position ids owned by another
+// tenant. sys_user_role and sys_user_position carry the tenant of the
+// *assignment*, while the id they point at lives in a per-tenant table whose
+// foreign key only checks existence. The policy loader keys on
+// (roleID, tenantID), so a foreign grant never activates — but the row still
+// pollutes role usage counts and the "assigned users" lists, and it is a
+// cross-tenant reference the tenant boundary is supposed to forbid.
+func assertRelationsBelongToTenant(ctx context.Context, tx *Tx, roleIDs, positionIDs []uint64) error {
+	tenantID, _ := ctxkey.TenantIDFrom(ctx)
+	if tenantID == 0 {
+		return nil
+	}
+	tables := []struct {
+		name string
+		ids  []uint64
+	}{
+		{"sys_role", roleIDs},
+		{"sys_position", positionIDs},
+	}
+	for _, table := range tables {
+		ids := distinctIDs(table.ids)
+		if len(ids) == 0 {
+			continue
+		}
+		// table.name is a package constant; the ids and tenant are bound.
+		query := "SELECT COUNT(*) FROM " + table.name +
+			" WHERE id = ANY($1) AND tenant_id = $2 AND deleted_at IS NULL"
+		var found int
+		if err := tx.QueryRowContext(ctx, query, int64Slice(ids), tenantID).Scan(&found); err != nil {
+			return err
+		}
+		if found != len(ids) {
+			return ErrRelationOutOfTenant
+		}
+	}
+	return nil
+}
+
+func int64Slice(values []uint64) []int64 {
+	out := make([]int64, 0, len(values))
+	for _, value := range values {
+		out = append(out, int64(value))
+	}
+	return out
 }
 
 func normalizePage(page, pageSize int) (int, int) {

@@ -66,17 +66,23 @@ WHERE n.deleted_at IS NULL
        OR n.title LIKE $1
        OR n.content LIKE $1)
   AND ($2::text IS NULL OR n.status = $2)
-  AND ($3::text IS NULL
-       OR n.notice_type = $3
-       OR ($3 = 'announcement' AND n.notice_type = 'notice'))
-  AND ($4::text IS NULL OR n.priority = $4)
-  AND ($5::timestamptz IS NULL OR n.created_at >= $5)
-  AND ($6::timestamptz IS NULL OR n.created_at <= $6)
+  AND ($3::boolean IS NULL
+       OR ($3::boolean IS TRUE
+           AND n.status = 'published' AND n.publish_at > NOW())
+       OR ($3::boolean IS FALSE
+           AND NOT (n.status = 'published' AND n.publish_at > NOW())))
+  AND ($4::text IS NULL
+       OR n.notice_type = $4
+       OR ($4 = 'announcement' AND n.notice_type = 'notice'))
+  AND ($5::text IS NULL OR n.priority = $5)
+  AND ($6::timestamptz IS NULL OR n.created_at >= $6)
+  AND ($7::timestamptz IS NULL OR n.created_at <= $7)
 `
 
 type CountNoticesFilteredParams struct {
 	KeywordPattern sql.NullString `json:"keyword_pattern"`
 	Status         sql.NullString `json:"status"`
+	Scheduled      sql.NullBool   `json:"scheduled"`
 	NoticeType     sql.NullString `json:"notice_type"`
 	Priority       sql.NullString `json:"priority"`
 	CreatedFrom    sql.NullTime   `json:"created_from"`
@@ -87,6 +93,7 @@ func (q *Queries) CountNoticesFiltered(ctx context.Context, arg CountNoticesFilt
 	row := q.db.QueryRowContext(ctx, countNoticesFiltered,
 		arg.KeywordPattern,
 		arg.Status,
+		arg.Scheduled,
 		arg.NoticeType,
 		arg.Priority,
 		arg.CreatedFrom,
@@ -401,12 +408,17 @@ WHERE n.deleted_at IS NULL
        OR n.title LIKE $3
        OR n.content LIKE $3)
   AND ($4::text IS NULL OR n.status = $4)
-  AND ($5::text IS NULL
-       OR n.notice_type = $5
-       OR ($5 = 'announcement' AND n.notice_type = 'notice'))
-  AND ($6::text IS NULL OR n.priority = $6)
-  AND ($7::timestamptz IS NULL OR n.created_at >= $7)
-  AND ($8::timestamptz IS NULL OR n.created_at <= $8)
+  AND ($5::boolean IS NULL
+       OR ($5::boolean IS TRUE
+           AND n.status = 'published' AND n.publish_at > NOW())
+       OR ($5::boolean IS FALSE
+           AND NOT (n.status = 'published' AND n.publish_at > NOW())))
+  AND ($6::text IS NULL
+       OR n.notice_type = $6
+       OR ($6 = 'announcement' AND n.notice_type = 'notice'))
+  AND ($7::text IS NULL OR n.priority = $7)
+  AND ($8::timestamptz IS NULL OR n.created_at >= $8)
+  AND ($9::timestamptz IS NULL OR n.created_at <= $9)
 ORDER BY n.created_at DESC
 LIMIT $1 OFFSET $2
 `
@@ -416,6 +428,7 @@ type ListNoticesFilteredParams struct {
 	Offset         int32          `json:"offset"`
 	KeywordPattern sql.NullString `json:"keyword_pattern"`
 	Status         sql.NullString `json:"status"`
+	Scheduled      sql.NullBool   `json:"scheduled"`
 	NoticeType     sql.NullString `json:"notice_type"`
 	Priority       sql.NullString `json:"priority"`
 	CreatedFrom    sql.NullTime   `json:"created_from"`
@@ -448,6 +461,7 @@ func (q *Queries) ListNoticesFiltered(ctx context.Context, arg ListNoticesFilter
 		arg.Offset,
 		arg.KeywordPattern,
 		arg.Status,
+		arg.Scheduled,
 		arg.NoticeType,
 		arg.Priority,
 		arg.CreatedFrom,

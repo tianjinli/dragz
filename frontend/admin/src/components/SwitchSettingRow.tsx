@@ -1,7 +1,6 @@
 import { Switch } from "antd";
 import type { SwitchProps } from "antd";
 import { useTranslation } from "react-i18next";
-import { FormFieldHintDisclosure } from "@/components/FormItemLabel";
 
 export type SwitchSettingRowProps = Omit<
   SwitchProps,
@@ -10,8 +9,13 @@ export type SwitchSettingRowProps = Omit<
   checked?: boolean;
   descriptionOff: string;
   descriptionOn: string;
-  hint?: string;
   title: string;
+  /**
+   * antd 6's SwitchProps no longer declares the aria-* pass-through props, but
+   * the attribute still reaches the DOM. Declaring it here keeps
+   * `rest["aria-label"]` typed instead of indexing an object with no such key.
+   */
+  "aria-label"?: string;
 };
 
 /** Boolean setting row: title, state badge, summary line, and a plain switch. */
@@ -20,7 +24,6 @@ export function SwitchSettingRow({
   descriptionOff,
   descriptionOn,
   disabled,
-  hint,
   loading,
   onChange,
   title,
@@ -35,14 +38,7 @@ export function SwitchSettingRow({
     <div className="switch-setting-row">
       <div className="switch-setting-main">
         <div className="switch-setting-heading">
-          <span className="switch-setting-title">
-            {title}
-            {hint ? (
-              <span className="form-label-with-hint">
-                <FormFieldHintDisclosure hint={hint} />
-              </span>
-            ) : null}
-          </span>
+          <span className="switch-setting-title">{title}</span>
           <span
             className={`switch-setting-badge${on ? " is-on" : " is-off"}`}
             aria-hidden

@@ -44,7 +44,12 @@ class ResizeObserverStub {
 }
 vi.stubGlobal('ResizeObserver', ResizeObserverStub);
 
-import { ResourceCrudPage } from './ResourceCrudPage';
+import {
+  ResourceCrudPage,
+  buildSelectTree,
+  reparentOrphanRows,
+  selectableTreeRows,
+} from './ResourceCrudPage';
 
 describe('ResourceCrudPage edit drawer', () => {
   afterEach(() => {
@@ -460,6 +465,10 @@ describe('ResourceCrudPage rich text fields', () => {
     const editor = await screen.findByRole('textbox', { name: '正文' });
     editor.innerHTML = '<p><br></p>';
     fireEvent.input(editor);
+    // TipTap only emits onChange from a ProseMirror transaction. A raw DOM
+    // write is picked up by its DOMObserver on the next microtask; without this
+    // turn the form still holds the previous body and the save goes through.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
     expect(await screen.findByText('请输入正文')).toBeInTheDocument();
@@ -597,5 +606,34 @@ describe('ResourceCrudPage dynamic field type', () => {
     await waitFor(() => expect(checkboxes()[0].getAttribute('aria-checked')).toBe('false'));
     expect(checkboxes()[1].getAttribute('aria-checked')).toBe('true');
     expect(screen.queryByText('+1')).not.toBeInTheDocument();
+  });
+});
+
+describe('tree picker compatibility', () => {
+  it('keeps a disabled ancestor of an enabled row on create forms', () => {
+    const rows = [
+      { id: 1, parentId: 0, status: 0, name: '停用父级' },
+      { id: 2, parentId: 1, status: 1, name: '启用子级' },
+    ];
+    const visible = selectableTreeRows(rows, []).map(({ row }) => row.id);
+    expect(visible).toEqual([1, 2]);
+    const tree = buildSelectTree(
+      reparentOrphanRows(
+        visible.map((id) => ({ id, label: String(id), value: id, parentId: rows.find((row) => row.id === id)!.parentId })),
+      ),
+    );
+    expect(tree).toHaveLength(1);
+    expect(tree[0].value).toBe(1);
+    expect(tree[0].children?.[0].value).toBe(2);
+  });
+
+  it('renders an orphan enabled row at the root instead of dropping it', () => {
+    const tree = buildSelectTree(
+      reparentOrphanRows([
+        { id: 2, label: 'orphan', value: 2, parentId: 99 },
+      ]),
+    );
+    expect(tree).toHaveLength(1);
+    expect(tree[0].value).toBe(2);
   });
 });

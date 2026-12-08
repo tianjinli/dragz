@@ -44,10 +44,10 @@ func TestUpdatePlatformTenantStatusEnableClearsPendingPurge(t *testing.T) {
 	mock.ExpectQuery(`purge_status = 'pending_delete'`).
 		WithArgs(uint64(9)).
 		WillReturnRows(sqlmock.NewRows([]string{"pending"}).AddRow(true))
-	// $2 is used as smallint in both the assignment and the CASE guards.
-	// Without the explicit cast PostgreSQL deduces mixed types (42P08) even
-	// though this mock would happily accept the broken SQL.
-	mock.ExpectExec(`UPDATE sys_tenant\s+SET status = \$2::smallint`).
+	// Enabling must cancel the purge regardless of the deadline: an overdue
+	// pending row that survives would be enabled and then destroyed by
+	// tenant.purge_due on its next tick.
+	mock.ExpectExec(`purge_status = CASE\s+WHEN \$2::smallint = 1 AND purge_status = 'pending_delete' THEN ''`).
 		WithArgs(uint64(9), int16(1), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()

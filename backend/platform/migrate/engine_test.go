@@ -32,6 +32,18 @@ func (f *fakeStore) AppliedMigrations(_ context.Context, pluginID string) (map[s
 	return out, nil
 }
 
+func (f *fakeStore) AppliedMigrationsAll(_ context.Context) (map[string]map[string]bool, error) {
+	out := map[string]map[string]bool{}
+	for pluginID, versions := range f.applied {
+		flags := map[string]bool{}
+		for version := range versions {
+			flags[version] = true
+		}
+		out[pluginID] = flags
+	}
+	return out, nil
+}
+
 func (f *fakeStore) ApplyMigration(_ context.Context, pluginID, version, _, checksum, script string) error {
 	f.calls = append(f.calls, appliedCall{pluginID: pluginID, version: version, checksum: checksum, script: script})
 	if version == f.failOn {

@@ -67,12 +67,12 @@ type User struct {
 
 // SelfProfileInput is the subset of fields a user may change without contact verification.
 type SelfProfileInput struct {
-	Nickname     string
-	Gender       sql.NullInt16
-	Birthday     sql.NullTime
+	Nickname      string
+	Gender        sql.NullInt16
+	Birthday      sql.NullTime
 	ClearBirthday bool
-	Bio          sql.NullString
-	AvatarFileID sql.NullInt64
+	Bio           sql.NullString
+	AvatarFileID  sql.NullInt64
 }
 
 // RefreshSession is one refresh-token row, resolved by the hash of the token the client presented.
@@ -182,13 +182,13 @@ func (r *AuthRepository) FindUserByID(ctx context.Context, userID uint64) (User,
 }
 
 // UpdateSelfProfile writes nickname / birthday / gender / bio / avatar. Email
- // and mobile go through verified contact endpoints so a basic-profile save
- // cannot change login identities.
+// and mobile go through verified contact endpoints so a basic-profile save
+// cannot change login identities.
 func (r *AuthRepository) UpdateSelfProfile(ctx context.Context, userID uint64, input SelfProfileInput) error {
 	affected, err := r.queries.UpdateSelfProfile(ctx, sqlcstore.UpdateSelfProfileParams{
 		Nickname: input.Nickname, AvatarFileID: input.AvatarFileID, Gender: input.Gender,
 		ClearBirthday: sql.NullBool{Bool: input.ClearBirthday, Valid: true},
-		Birthday: input.Birthday, Bio: input.Bio,
+		Birthday:      input.Birthday, Bio: input.Bio,
 		UpdatedBy: actorID(ctx), ID: int64(userID),
 	})
 	if err != nil {
@@ -456,6 +456,13 @@ func (r *AuthRepository) UserRoleIDs(ctx context.Context, userID, tenantID uint6
 	return r.queries.ListUserRoleIDsActive(ctx, sqlcstore.ListUserRoleIDsActiveParams{
 		UserID: userID, TenantID: tenantID,
 	})
+}
+
+// UserRoleIDsIncludingDisabled lists every role id assigned to the user on
+// the current tenant, including disabled roles. UpdateMember uses it to
+// grandfather references already present before the edit.
+func (r *AuthRepository) UserRoleIDsIncludingDisabled(ctx context.Context, userID uint64) ([]uint64, error) {
+	return r.queries.ListUserRoleIDs(ctx, userID)
 }
 
 // UserRole is one role the account holds. The code addresses the preset

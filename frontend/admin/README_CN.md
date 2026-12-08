@@ -167,7 +167,7 @@ const canCreate = hasAccessByCodes(['system:user:create']);
 
 `src/api/request.ts` 统一处理：
 
-- 信封 `{ code, message, data }`，`code === 0 || code === 200` 视为成功，其余抛错；
+- 信封 `{ code, message, data }`，`code === 0` 视为成功（后端 `CodeOK`），其余抛错；
 - 401 时自动调 `/auth/refresh` 续期，并发请求排队等同一个 refresh（`refreshTokenQueue`）；
 - 续期失败、且不是登录/刷新这类公开端点，才弹全局错误提示并登出；
 - 业务代码只用 `apiGet/apiPost/apiPut/apiDelete`，不要直接用 axios 实例。
@@ -183,7 +183,6 @@ const canCreate = hasAccessByCodes(['system:user:create']);
 
 - **不分片**：`index--*.js` 单包约 840 kB（gzip 244 kB），构建会告警。要优化就从
   `manualChunks` 入手，别为了消警告去改 `chunkSizeWarningLimit`。
-- **无 eslint/prettier 配置文件**：格式一致性靠 oxlint + 人工 review，不要擅自加一套
-  和现有代码风格冲突的格式化配置。
+- **无 eslint/prettier 配置文件**：oxlint 是 lint 门禁（`pnpm lint`，CI 失败即不过）。不要再加一套会重排整棵树的格式化工具。
 - **菜单 component 是字符串契约**：前端 `page-map.tsx` 的 key 与数据库
   `sys_menu.component` 必须逐字一致，改名要两边一起改。

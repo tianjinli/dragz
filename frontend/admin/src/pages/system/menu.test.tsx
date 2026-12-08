@@ -1,8 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FORM_FIELD_HINT_TOOLTIP_CLASS } from '@/components/FormItemLabel';
-
 const apiMocks = vi.hoisted(() => ({
   listResourceApi: vi.fn(),
   listDepartmentsApi: vi.fn(),
@@ -27,6 +25,7 @@ vi.mock('@/api/system', () => ({
   updateResourceStatusApi: vi.fn(),
   listDepartmentsApi: apiMocks.listDepartmentsApi,
   listMenusApi: apiMocks.listMenusApi,
+  listAssignableMenusApi: apiMocks.listMenusApi,
   listUsersApi: apiMocks.listUsersApi,
 }));
 // Do not importOriginal menu-utils — it pulls the full Lucide catalog and can
@@ -634,7 +633,7 @@ describe('MenuPage search and path links', () => {
     expect(screen.queryByRole('link', { name: '/organization' })).toBeNull();
   });
 
-  it('shows the route path link rule as always-visible help under the field', async () => {
+  it('marks the route path as required and shows the link rule as always-visible help under the field', async () => {
     mockMenus();
     render(<StrictMode><MenuPage /></StrictMode>);
     fireEvent.click(await screen.findByRole('button', { name: '新增' }));
@@ -642,11 +641,12 @@ describe('MenuPage search and path links', () => {
     await waitFor(() => expect(document.getElementById('routePath')).toBeInTheDocument());
 
     const routePathItem = document.getElementById('routePath')!.closest('.ant-form-item') as HTMLElement;
+    // The asterisk carries the "required" signal now that the hint dropped it.
+    expect(routePathItem.querySelector('.ant-form-item-required')).not.toBeNull();
     expect(within(routePathItem).queryByRole('button', { name: '字段说明' })).toBeNull();
-    expect(document.querySelector(`.${FORM_FIELD_HINT_TOOLTIP_CLASS}`)).toBeNull();
     const hint = routePathItem.querySelector('.ant-form-item-extra')?.textContent ?? '';
     expect(hint).toMatch(/http\(s\):\/\//);
-    expect(hint).toMatch(/\/|必填/);
+    expect(hint).not.toMatch(/必填/);
   });
 
   it('rejects a route path without a leading slash or http(s) scheme', async () => {

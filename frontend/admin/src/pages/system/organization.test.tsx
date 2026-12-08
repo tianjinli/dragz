@@ -16,6 +16,7 @@ vi.mock('@/api/system', () => ({
   listDepartmentsApi: apiMocks.listDepartmentsApi,
   listUsersApi: apiMocks.listUsersApi,
   listMenusApi: async () => [],
+  listAssignableMenusApi: async () => [],
 }));
 vi.mock('@/stores/access', () => ({ hasAccessByCodes: () => true }));
 
@@ -78,7 +79,11 @@ describe('DepartmentPage edit drawer', () => {
       expect(document.getElementById('leaderUserId')?.closest('.ant-select')?.textContent).toContain('张三');
     });
     expect(document.getElementById('sort')).toHaveValue(0);
-    expect(document.getElementById('status')).toHaveAttribute('aria-checked', 'true');
+    // status is a list-operable switch (key "status" + numeric), so the drawer
+    // deliberately omits it and the list column owns the toggle. Asserting the
+    // omission keeps the two behaviours in step: if the field ever comes back
+    // into the drawer, this line fails and the list column must be revisited.
+    expect(document.getElementById('status')).toBeNull();
   });
 
   it('places the expand toggle left of the department name inside the name cell', async () => {

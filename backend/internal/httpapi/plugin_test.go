@@ -274,10 +274,13 @@ func TestInstallPluginHandlerMapsSentinelErrors(t *testing.T) {
 }
 
 // uninstallRequest targets DELETE /api/system/plugins/:id; the ID reaches the
-// handler through pathvar so an invalid one cannot break URL parsing.
+// handler through pathvar so an invalid one cannot break URL parsing. The body
+// repeats the plugin id: uninstall requires the typed confirmation.
 func uninstallRequest(t *testing.T, pluginID string) *http.Request {
 	t.Helper()
-	request := httptest.NewRequest(http.MethodDelete, "/api/system/plugins/x", nil)
+	request := httptest.NewRequest(http.MethodDelete, "/api/system/plugins/x",
+		strings.NewReader(`{"confirm":"`+pluginID+`"}`))
+	request.Header.Set("Content-Type", "application/json")
 	return pathvar.WithVars(request, map[string]string{"id": pluginID})
 }
 

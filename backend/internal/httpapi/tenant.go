@@ -41,7 +41,8 @@ func resolveTenant(appCtx *app.Context, next http.HandlerFunc) http.HandlerFunc 
 		} else if claimed != 0 {
 			// Super administrators may hold an impersonation token for a tenant
 			// they are not a member of.
-			enter, enterErr := platformMayEnterTenant(r.Context(), appCtx, userID, claimed)
+			impID, _ := ctxkey.ImpersonationIDFrom(r.Context())
+			enter, enterErr := platformMayEnterTenant(r.Context(), appCtx, userID, claimed, impID)
 			if enterErr != nil {
 				fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.tenant_load_failed")
 				return
@@ -57,7 +58,13 @@ func resolveTenant(appCtx *app.Context, next http.HandlerFunc) http.HandlerFunc 
 			return
 		}
 		reqCtx := ctxkey.WithTenantID(r.Context(), tenantID)
+		// AUDIT-500R-001: the outcome holder lets the audit middleware record
+		// the business verdict (commit vs rollback) instead of the handler's
+		// optimistic status code. It stays false until the commit succeeds.
+		outcome := &ctxkey.TxVerdict{}
+		reqCtx = ctxkey.WithTxOutcome(reqCtx, outcome)
 		if appCtx.DB == nil {
+			outcome.Committed = true
 			next(w, r.WithContext(reqCtx))
 			return
 		}
@@ -84,7 +91,9 @@ func resolveTenant(appCtx *app.Context, next http.HandlerFunc) http.HandlerFunc 
 			if !sw.wrote {
 				fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.tenant_load_failed")
 			}
+			return
 		}
+		outcome.Committed = true
 	}
 }
 
@@ -132,9 +141,20 @@ func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 // inside a tenant they do not belong to. Super administrators may also enter
 // when the tenant exists, which keeps the bootstrap admin usable before any
 // impersonation row is written.
-func platformMayEnterTenant(ctx context.Context, appCtx *app.Context, userID, tenantID uint64) (bool, error) {
+//
+// AUDIT-TENANT-004: a token bound to an impersonation row (imp claim) must
+// re-validate THAT row on every request — ending the grant ends the token's
+// reach immediately, instead of the token running out its clock.
+func platformMayEnterTenant(ctx context.Context, appCtx *app.Context, userID, tenantID, impersonationID uint64) (bool, error) {
 	if appCtx == nil || appCtx.Auth == nil || appCtx.Tenants == nil || tenantID == 0 {
 		return false, nil
+	}
+	if impersonationID != 0 {
+		ok, err := appCtx.Tenants.ImpersonationGrantActive(ctx, impersonationID, userID, tenantID)
+		if err != nil || !ok {
+			return false, err
+		}
+		return appCtx.Tenants.Exists(ctx, tenantID)
 	}
 	user, err := appCtx.Auth.FindUserByID(ctx, userID)
 	if errors.Is(err, sql.ErrNoRows) {

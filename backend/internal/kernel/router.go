@@ -82,7 +82,22 @@ func wrapRoute(ctx *app.Context, bound Bound, hooks plugin.Hooks) http.HandlerFu
 	// Metering wraps the whole chain, so a request rejected by Gate, HostTenant
 	// or the limiter is counted too: "everything is 401" is exactly the kind of
 	// picture an operator needs. A nil registry makes this a no-op.
-	return ctx.Metrics.Middleware(route.Path, handler)
+	return securityHeaders(ctx.Metrics.Middleware(route.Path, handler))
+}
+
+// securityHeaders stamps the API baseline on every response, including the
+// 401/404 produced by middleware further in. The SPA shell gets its full
+// policy (CSP + frame-ancestors) from nginx; here SAMEORIGIN is deliberate —
+// the file preview loads same-origin PDFs in an iframe, so DENY would break
+// it, while cross-site embedding stays blocked.
+func securityHeaders(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		header := w.Header()
+		header.Set("X-Content-Type-Options", "nosniff")
+		header.Set("X-Frame-Options", "SAMEORIGIN")
+		header.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		next(w, r)
+	}
 }
 
 // observe tags every log line emitted while serving the route with the

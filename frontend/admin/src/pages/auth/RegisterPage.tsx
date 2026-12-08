@@ -4,7 +4,7 @@ import type { AxiosError } from 'axios';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { getSignupStatus, registerTenant, type SignupInput, type SignupResult } from '@/api/lifecycle';
-import { formFieldTooltip, ValidatedFormItem } from '@/components/FormItemLabel';
+import { ValidatedFormItem } from '@/components/FormItemLabel';
 import { AuthLayout, AuthTitle } from '@/layout/AuthLayout';
 import type { ApiEnvelope } from '@/types';
 import {
@@ -129,10 +129,9 @@ export function RegisterPage() {
               <Input maxLength={128} size="large" />
             </ValidatedFormItem>
             <ValidatedFormItem
-              extra={t('signup.tenantCodePlaceholder')}
+              extra={`${t('signup.tenantCodePlaceholder')}\n${t('signup.tenantCodeHint')}`}
               label={t('signup.tenantCode')}
               name="tenantCode"
-              tooltip={formFieldTooltip(t('signup.tenantCodeHint'))}
               rules={[
                 {
                   validator: async (_rule, value?: string) => {
@@ -146,10 +145,10 @@ export function RegisterPage() {
               <Input maxLength={64} size="large" />
             </ValidatedFormItem>
             <ValidatedFormItem
+              extra={t('validation.username')}
               getValueFromEvent={asciiCredentialFromInput}
               label={t('auth.username')}
               name="username"
-              tooltip={formFieldTooltip(t('validation.username'))}
               rules={[{ required: true, message: t('auth.usernameRequired') }, { validator: formValidator(usernameError) }]}
             >
               <Input autoComplete="username" maxLength={64} size="large" />
@@ -158,12 +157,10 @@ export function RegisterPage() {
               <Input maxLength={64} size="large" />
             </ValidatedFormItem>
             <ValidatedFormItem
+              extra={t('pages.profile.passwordHint', { min: minLength })}
               getValueFromEvent={asciiCredentialFromInput}
               label={t('auth.password')}
               name="password"
-              tooltip={formFieldTooltip(
-                t('pages.profile.passwordHint', { min: minLength }),
-              )}
               rules={[
                 { required: true, message: t('auth.passwordRequired') },
                 { validator: formValidator((value) => passwordError(value ?? '', minLength)) },

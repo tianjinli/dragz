@@ -19,6 +19,7 @@ vi.mock("@/api/platform", () => ({
 
 vi.mock("@/api/system", () => ({
   listMenusApi: apiMocks.listMenusApi,
+  listAssignableMenusApi: apiMocks.listMenusApi,
 }));
 
 import { PlatformPlansPage } from "./plans";
@@ -249,5 +250,22 @@ describe("platform plans page", () => {
     const saved = apiMocks.updatePlan.mock.calls[0][1];
     expect(saved.menus).toContain(1);
     expect(saved.menus).not.toContain(73);
+  });
+
+  it("does not offer platform console pages as plan menus", async () => {
+    apiMocks.listMenusApi.mockResolvedValue([
+      ...menus,
+      { id: 7, parentId: 0, name: "Platform console", type: "directory", code: "platform" },
+      { id: 74, parentId: 7, name: "Menu management", type: "page", code: "system_menu" },
+    ]);
+    render(<PlatformPlansPage />);
+    await screen.findByText("Free");
+    fireEvent.click(screen.getByRole("button", { name: /编辑|Edit/i }));
+    await waitFor(() => expect(document.querySelector(".ant-tree")).toBeTruthy());
+
+    // Binding them is refused by the API, so the tree must not offer them.
+    expect(screen.queryByText("Platform console")).toBeNull();
+    expect(screen.queryByText("Menu management")).toBeNull();
+    expect(screen.getByText("System")).toBeInTheDocument();
   });
 });

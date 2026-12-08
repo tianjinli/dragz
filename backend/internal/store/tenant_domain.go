@@ -361,6 +361,7 @@ WHERE id = $1 AND tenant_id = $2`, domainID, tenantID, actorID(ctx))
 //  1. primary custom domain
 //  2. any other custom domain (verified first)
 //  3. {slug}.{baseDomain} when both are set
+//
 // An empty result means the caller should fall back to the request origin.
 func (r *TenantRepository) InviteHost(ctx context.Context, tenantID uint64) (string, error) {
 	if tenantID == 0 || r == nil || r.db == nil || r.db.DB == nil {

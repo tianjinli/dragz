@@ -40,6 +40,19 @@ func MapRBAC(err error, subjectKey string) HTTPError {
 	if errors.Is(err, store.ErrMenuOutOfPlanBound) {
 		return HTTPError{Status: http.StatusConflict, Code: CodeConflict, Message: "errors.rbac.menu_out_of_bound"}
 	}
+	// Delegation stops at the caller's own authority. This is a forbidden
+	// action, not a conflict: the request is well-formed but out of bounds.
+	if errors.Is(err, store.ErrScopeEscalation) {
+		return HTTPError{Status: http.StatusForbidden, Code: CodeForbidden, Message: "errors.rbac.scope_escalation"}
+	}
+	// Custom data-scope departments follow the same "added must be enabled"
+	// rule as member invites: the picker greys them out, so the API must too.
+	if errors.Is(err, store.ErrDepartmentDisabled) {
+		return HTTPError{Status: http.StatusBadRequest, Code: CodeValidation, Message: "errors.org.department_disabled"}
+	}
+	if errors.Is(err, store.ErrRelationOutOfTenant) {
+		return HTTPError{Status: http.StatusBadRequest, Code: CodeValidation, Message: "errors.user.relation_out_of_tenant"}
+	}
 	if errors.Is(err, store.ErrProtected) || errors.Is(err, store.ErrInUse) ||
 		errors.Is(err, store.ErrHasChildren) || errors.Is(err, store.ErrHasDescendant) ||
 		errors.Is(err, store.ErrMenuHasChildren) || errors.Is(err, store.ErrMenuCycle) ||
@@ -62,6 +75,22 @@ func MapUserSave(err error) HTTPError {
 	}
 	if errors.Is(err, store.ErrUserProtected) || errors.Is(err, store.ErrNotFound) {
 		return HTTPError{Status: http.StatusConflict, Code: CodeConflict, Message: "errors.user.protected"}
+	}
+	// A role/position id from another tenant is a bad request, not a server
+	// fault: the form picked something the tenant cannot own.
+	if errors.Is(err, store.ErrRelationOutOfTenant) {
+		return HTTPError{Status: http.StatusBadRequest, Code: CodeValidation, Message: "errors.user.relation_out_of_tenant"}
+	}
+	// Disabled-reference guards (shared status convention): only ADDED
+	// references reach these sentinels — kept disabled ones pass the diff.
+	if errors.Is(err, store.ErrRoleDisabled) {
+		return HTTPError{Status: http.StatusBadRequest, Code: CodeValidation, Message: "errors.rbac.role_disabled"}
+	}
+	if errors.Is(err, store.ErrPositionDisabled) {
+		return HTTPError{Status: http.StatusBadRequest, Code: CodeValidation, Message: "errors.rbac.position_disabled"}
+	}
+	if errors.Is(err, store.ErrDepartmentDisabled) {
+		return HTTPError{Status: http.StatusBadRequest, Code: CodeValidation, Message: "errors.org.department_disabled"}
 	}
 	// Seats are enforced on create; a plan limit is a conflict, not a server
 	// fault, and the client needs to say which limit was hit.
@@ -104,6 +133,9 @@ func MapSettings(err error) HTTPError {
 	}
 	if errors.Is(err, store.ErrCannotDisableDefault) {
 		return HTTPError{Status: http.StatusConflict, Code: CodeConflict, Message: "errors.storage_cannot_disable_default"}
+	}
+	if errors.Is(err, store.ErrDefaultStorageDisabled) {
+		return HTTPError{Status: http.StatusConflict, Code: CodeConflict, Message: "errors.storage_default_requires_enabled"}
 	}
 	return HTTPError{Status: http.StatusInternalServerError, Code: CodeInternal, Message: "errors.settings.failed"}
 }

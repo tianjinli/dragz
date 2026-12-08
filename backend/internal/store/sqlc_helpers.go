@@ -74,7 +74,11 @@ func optionalPattern(keyword string) sql.NullString {
 	if keyword == "" {
 		return sql.NullString{}
 	}
-	return sql.NullString{String: "%" + keyword + "%", Valid: true}
+	// Escape LIKE wildcards so a keyword like "50%" or "a_b" searches for the
+	// literal text. PostgreSQL LIKE treats backslash as the default escape
+	// character, so no ESCAPE clause is needed in the queries that take this
+	// pattern. Mirrors escapeLikePattern used by the file list.
+	return sql.NullString{String: "%" + escapeLikePattern(keyword) + "%", Valid: true}
 }
 
 func optionalInt16(v *int8) sql.NullInt16 {

@@ -177,6 +177,14 @@ UPDATE sys_storage_config SET is_default = FALSE WHERE deleted_at IS NULL;
 -- name: ClearOtherDefaultStorageConfigs :exec
 UPDATE sys_storage_config SET is_default = FALSE WHERE id <> $1 AND deleted_at IS NULL;
 
+-- name: UpdateStorageConfigStatus :execrows
+UPDATE sys_storage_config SET status = $2, updated_by = $3, updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL;
+
+-- name: SetStorageConfigDefault :execrows
+UPDATE sys_storage_config SET is_default = TRUE, updated_by = $2, updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL AND status = 1;
+
 -- name: CreateStorageConfig :one
 INSERT INTO sys_storage_config
   (name, storage_type, endpoint, bucket, region, access_key_encrypted, secret_key_encrypted,

@@ -67,7 +67,6 @@ import { normalizeListColumns } from "@/utils/table-columns";
 import { hasRichTextContent, sanitizeRichText } from "@/utils/rich-text";
 import { iconNode } from "@/router/menu-utils";
 import {
-  formFieldTooltip,
   formFieldValueEmpty,
   ValidatedFormItem,
 } from "./FormItemLabel";
@@ -104,6 +103,81 @@ export interface SelectOption {
   label: string;
   parentId?: number;
   value: boolean | number | string;
+}
+
+/** `status=1` is the enabled state on every sys_* table. Missing status counts as enabled. */
+export function isEnabledStatus(status: unknown): boolean {
+  return Number(status ?? 1) === 1;
+}
+
+/**
+ * Flat picker rows: enabled rows plus the current ids that have since been
+ * disabled. A disabled current value is kept so an edit form does not silently
+ * drop a legacy reference; callers flag it as disabled and label it.
+ */
+export function selectableRows<T extends { id: number; status?: unknown }>(
+  rows: T[],
+  currentIds: Iterable<number>,
+): Array<{ disabled: boolean; row: T }> {
+  const keep = new Set(currentIds);
+  return rows
+    .filter((row) => isEnabledStatus(row.status) || keep.has(Number(row.id)))
+    .map((row) => ({ row, disabled: !isEnabledStatus(row.status) }));
+}
+
+/**
+ * Tree picker rows: same rule as selectableRows, but an enabled child keeps its
+ * ancestors even when they are disabled, otherwise the tree loses its shape.
+ */
+export function selectableTreeRows<
+  T extends { id: number; parentId?: unknown; status?: unknown },
+>(rows: T[], currentIds: Iterable<number>): Array<{ disabled: boolean; row: T }> {
+  const byId = new Map(rows.map((row) => [Number(row.id), row]));
+  const keep = new Set<number>();
+  // Every enabled row is a seed, not just the current form values: an enabled
+  // child under a disabled parent would otherwise be orphaned and disappear
+  // from the tree on create forms too.
+  const seeds = [
+    ...currentIds,
+    ...rows.filter((row) => isEnabledStatus(row.status)).map((row) => Number(row.id)),
+  ];
+  for (const id of seeds) {
+    let current = Number(id);
+    while (current > 0 && !keep.has(current)) {
+      keep.add(current);
+      current = Number(byId.get(current)?.parentId || 0);
+    }
+  }
+  return rows
+    .filter((row) => isEnabledStatus(row.status) || keep.has(Number(row.id)))
+    .map((row) => ({ row, disabled: !isEnabledStatus(row.status) }));
+}
+
+/**
+ * Reattach rows whose parent was filtered out to the tree root. Call this at
+ * picker boundaries that deliberately drop rows; the generic tree builders
+ * must keep their original "missing parent means hidden" semantics so one
+ * picker cannot accidentally resurrect another picker's excluded subtree.
+ */
+export function reparentOrphanRows<
+  T extends { parentId?: unknown; id?: unknown; value?: unknown },
+>(rows: T[]): T[] {
+  const rowID = (row: T): number => Number((row as { id?: unknown }).id ?? (row as { value?: unknown }).value);
+  const byId = new Map(rows.map((row) => [rowID(row), row]));
+  return rows.map((row) => {
+    let parent = Number(row.parentId || 0);
+    if (!parent || !byId.has(parent)) {
+      return parent ? ({ ...row, parentId: 0 } as T) : row;
+    }
+    // Break dirty parent cycles as well: every row in the loop goes to root.
+    const seen = new Set<number>([rowID(row)]);
+    while (parent > 0 && !seen.has(parent)) {
+      seen.add(parent);
+      parent = Number(byId.get(parent)?.parentId || 0);
+      if (parent > 0 && !byId.has(parent)) return row;
+    }
+    return parent > 0 ? ({ ...row, parentId: 0 } as T) : row;
+  });
 }
 interface FieldOptionLoaderContext {
   editing: ResourceRecord | null;
@@ -207,15 +281,10 @@ export interface FieldConfig {
   /** Summary under the title when a boolean switch is off. */
   switchDescriptionOff?: string;
   /**
-   * 简短示例或填写提示，直接展示在控件下方（Form.Item extra）。
-   * 例如 Cron / 邮箱 / URL 示例、「留空保持不变」等单行说明。
+   * 字段说明，直接展示在控件下方（Form.Item extra，样式同 `.config-form-extra`）。
+   * 例如 Cron / 邮箱 / URL 示例、「留空保持不变」、校验规则等。
    */
   extra?: string;
-  /**
-   * 点击后弹出的字段说明，渲染成 label 右侧的帮助图标。用于多行或较长的
-   * 业务规则说明；简短示例请用 `extra`。
-   */
-  hint?: string;
   key: string;
   label: string;
   mode?: "multiple" | "tags";
@@ -334,7 +403,16 @@ function resolveControlPlaceholder(
   field: FieldConfig,
   loadedPlaceholder: string | undefined,
 ): string | undefined {
-  return loadedPlaceholder;
+  if (loadedPlaceholder != null) return loadedPlaceholder;
+  // Select / date controls otherwise inherit antd locale "请选择…" copy.
+  if (
+    field.type === "select" ||
+    field.type === "tree-select" ||
+    field.type === "datetime"
+  ) {
+    return "";
+  }
+  return undefined;
 }
 
 export interface ColumnConfig {
@@ -1506,17 +1584,22 @@ export function ResourceCrudPage({
                   (isStatusField &&
                     (!!record[protectedField] ||
                       !!statusSwitchDisabled?.(record)));
+                const switchHint = isChecked
+                  ? listSwitchField.switchDescriptionOn
+                  : listSwitchField.switchDescriptionOff;
                 return (
-                  <Switch
-                    checked={isChecked}
-                    checkedChildren={t("common.enabled")}
-                    disabled={switchDisabled}
-                    loading={switchUpdatingKey === updatingKey}
-                    unCheckedChildren={t("common.disabled")}
-                    onChange={(checked) =>
-                      void changeListSwitch(record, listSwitchField, checked)
-                    }
-                  />
+                  <Tooltip title={switchHint || undefined}>
+                    <Switch
+                      checked={isChecked}
+                      checkedChildren={t("common.enabled")}
+                      disabled={switchDisabled}
+                      loading={switchUpdatingKey === updatingKey}
+                      unCheckedChildren={t("common.disabled")}
+                      onChange={(checked) =>
+                        void changeListSwitch(record, listSwitchField, checked)
+                      }
+                    />
+                  </Tooltip>
                 );
               },
             };
@@ -2039,7 +2122,6 @@ export function ResourceCrudPage({
           preserve={false}
           scrollToFirstError={SCROLL_TO_FIRST_ERROR}
           initialValues={formInitialValues}
-          validateFirst
         >
           {fields
             .filter(
@@ -2374,14 +2456,10 @@ export function ResourceCrudPage({
                 dependencies: field.dependencies,
                 extra: switchSettingRow ? undefined : fieldHelp,
                 label: switchSettingRow ? undefined : field.label,
-                tooltip:
-                  switchSettingRow || !field.hint
-                    ? undefined
-                    : formFieldTooltip(field.hint),
                 name: field.key,
                 rules: fieldRules,
                 validateTrigger:
-                  type === "rich-text" ? (["onBlur", "onSubmit"] as const) : undefined,
+                  type === "rich-text" ? ["onBlur", "onSubmit"] : undefined,
                 valuePropName: type === "switch" ? "checked" : "value",
                 ...(field.treeCheckStrictly
                   ? {
@@ -2395,7 +2473,9 @@ export function ResourceCrudPage({
                         : {}),
                     }
                   : {}),
-              } as const;
+              };
+              // No `as const` here: it froze validateTrigger into a readonly
+              // tuple, which antd's mutable `string[]` prop type rejects.
               const placeholderInField =
                 type === undefined ||
                 type === "input" ||
@@ -2420,7 +2500,11 @@ export function ResourceCrudPage({
                   {linkedControl}
                 </ValidatedFormItem>
               ) : (
-                <Form.Item {...sharedItemProps} validateFirst>
+                // antd 6 removed `validateFirst` from Form/Form.Item: it used to
+                // stop at the first failing rule. The prop now only reaches the
+                // DOM (React logs an unknown-prop warning), so it is dropped and
+                // every failing rule reports at once.
+                <Form.Item {...sharedItemProps}>
                   {linkedControl}
                 </Form.Item>
               );

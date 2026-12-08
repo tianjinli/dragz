@@ -132,6 +132,26 @@ SELECT EXISTS (
     AND expires_at > NOW()
 )::bool;
 
+-- name: ImpersonationGrantActive :one
+-- AUDIT-TENANT-004: per-request re-check for tokens bound to a specific row
+-- (imp claim). Revoking the row cuts those tokens off immediately.
+SELECT EXISTS (
+  SELECT 1 FROM sys_tenant_impersonation
+  WHERE id = sqlc.arg(impersonation_id)
+    AND actor_user_id = sqlc.arg(actor_user_id)
+    AND tenant_id = sqlc.arg(tenant_id)
+    AND ended_at IS NULL
+    AND expires_at > NOW()
+)::bool;
+
+-- name: RevokeImpersonation :execrows
+-- AUDIT-TENANT-004: revoke an open impersonation grant. Tokens carrying the
+-- imp claim lose tenant access on their next request.
+UPDATE sys_tenant_impersonation
+SET ended_at = NOW()
+WHERE id = sqlc.arg(impersonation_id)
+  AND ended_at IS NULL;
+
 -- name: GetTenantQuota :one
 SELECT used_value, limit_value
 FROM sys_tenant_quota

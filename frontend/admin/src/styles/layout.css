@@ -1748,6 +1748,10 @@ button.breadcrumb-plain-link:hover {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.6875rem;
 }
+.role-grant-tree-disabled {
+  color: var(--muted);
+  font-size: 0.6875rem;
+}
 .department-tree-select-dropdown .ant-select-tree {
   user-select: none;
 }

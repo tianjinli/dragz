@@ -1,4 +1,12 @@
-# routes.golden - P0 路由基线（167 条 = 19 公开 + 148 受保护）
+# routes.golden - P0 路由基线（169 条 = 19 公开 + 150 受保护）
+# 2026-12-07: 菜单/翻译/配置/认证源/存储/字典/定时任务/插件 共 47 条路由改 platform 守卫。
+#            GET /api/system/menus 例外：改为 AnyOf(system:menu:query, system:role:query)，
+#            因为租户角色授权抽屉要靠它取 bound 内的菜单树（金样只记 AnyOf[0]）。
+#            这些页面 069/070/071 已从套餐与租户角色撤销，但接口仍只有权限码，
+#            套餐误绑即可把全局表写与全局任务交给租户。保留租户可达的只有
+#            /api/system/configs/public、/api/system/dictionary-values/:code、/api/system/mail-logs。
+# 2026-12-07: 用户管理 8 条路由改 platform 守卫（平台控制台语义，租户侧走 /api/tenant/members）；
+#            补登此前遗漏的 GET /api/system/logs/operation/options（受保护 +1）。
 # 2026-12-06: 补登此前遗漏的 3 条个人资料路由（contact/send-code、email、mobile）。
 # 2026-12-06: 租户配置覆盖（租户设置页，按钮挂在 system_tenant_config，+3 受保护）。
 # 2026-12-02: 平台租户可编辑名称与备注。新增 PUT /api/platform/tenants/:id
@@ -75,14 +83,14 @@ GET|/api/auth/codes|-|-|protected
 GET|/api/auth/menus|-|-|protected
 GET|/api/dashboard|-|-|protected
 POST|/api/analytics/page-view|-|-|protected
-GET|/api/system/users|system:user:query|-|protected
-GET|/api/system/users/:id|system:user:query|-|protected
-POST|/api/system/users|system:user:create|system:user:create|protected
-PUT|/api/system/users/:id|system:user:update|system:user:update|protected
-PUT|/api/system/users/:id/status|system:user:update|system:user:update|protected
-DELETE|/api/system/users/:id|system:user:delete|system:user:delete|protected
-POST|/api/system/users/:id/reset-password|system:user:reset-password|system:user:reset-password|protected
-POST|/api/system/users/:id/logout|system:user:force-logout|system:user:force-logout|protected
+GET|/api/system/users|platform|-|protected
+GET|/api/system/users/:id|platform|-|protected
+POST|/api/system/users|platform|system:user:create|protected
+PUT|/api/system/users/:id|platform|system:user:update|protected
+PUT|/api/system/users/:id/status|platform|system:user:update|protected
+DELETE|/api/system/users/:id|platform|system:user:delete|protected
+POST|/api/system/users/:id/reset-password|platform|system:user:reset-password|protected
+POST|/api/system/users/:id/logout|platform|system:user:force-logout|protected
 GET|/api/system/departments|system:department:query|-|protected
 POST|/api/system/departments|system:department:create|system:department:create|protected
 PUT|/api/system/departments/:id|system:department:update|system:department:update|protected
@@ -101,41 +109,43 @@ DELETE|/api/system/roles/:id|system:role:delete|system:role:delete|protected
 GET|/api/system/roles/:id/grants|system:role:query|-|protected
 PUT|/api/system/roles/:id/grants|system:role:grant|system:role:grant|protected
 GET|/api/system/menus|system:menu:query|-|protected
-POST|/api/system/menus|system:menu:manage|system:menu:manage|protected
-PUT|/api/system/menus/:id|system:menu:manage|system:menu:manage|protected
-PUT|/api/system/menus/:id/status|system:menu:manage|system:menu:manage|protected
-DELETE|/api/system/menus/:id|system:menu:manage|system:menu:manage|protected
-GET|/api/system/translations|system:translation:query|-|protected
-GET|/api/system/translations/candidates|system:translation:query|-|protected
-GET|/api/system/translations/languages|system:translation:query|-|protected
-GET|/api/system/translations/export|system:translation:query|-|protected
-POST|/api/system/translations|system:translation:manage|system:translation:manage|protected
-PUT|/api/system/translations/:id|system:translation:manage|system:translation:manage|protected
-DELETE|/api/system/translations/:id|system:translation:manage|system:translation:manage|protected
-DELETE|/api/system/translations/code/:code|system:translation:manage|system:translation:manage|protected
-POST|/api/system/translations/translate|system:translation:manage|system:translation:manage|protected
-POST|/api/system/translations/import|system:translation:manage|system:translation:manage|protected
-POST|/api/system/translations/purge-orphans|system:translation:manage|system:translation:manage|protected
-GET|/api/system/configs|system:config:query|-|protected
-PUT|/api/system/configs/:key|system:config:update|system:config:update|protected
-GET|/api/system/auth-providers|system:config:auth-provider|-|protected
-POST|/api/system/auth-providers|system:config:auth-provider|system:config:auth-provider|protected
-PUT|/api/system/auth-providers/:id|system:config:auth-provider|system:config:auth-provider|protected
-PUT|/api/system/auth-providers/:id/status|system:config:auth-provider|system:config:auth-provider|protected
-DELETE|/api/system/auth-providers/:id|system:config:auth-provider|system:config:auth-provider|protected
-GET|/api/system/storage-configs|system:config:storage|-|protected
-POST|/api/system/storage-configs|system:config:storage|system:config:storage|protected
-PUT|/api/system/storage-configs/:id|system:config:storage|system:config:storage|protected
-DELETE|/api/system/storage-configs/:id|system:config:storage|system:config:storage|protected
-POST|/api/system/storage-configs/:id/test|system:config:storage|system:config:storage|protected
-GET|/api/system/dictionaries|system:dict:query|-|protected
-POST|/api/system/dictionaries|system:dict:create|system:dict:create|protected
-PUT|/api/system/dictionaries/:id|system:dict:update|system:dict:update|protected
-DELETE|/api/system/dictionaries/:id|system:dict:delete|system:dict:delete|protected
-GET|/api/system/dictionaries/:id/items|system:dict:query|-|protected
-POST|/api/system/dictionaries/:id/items|system:dict:item:create|system:dict:item:create|protected
-PUT|/api/system/dictionary-items/:id|system:dict:item:update|system:dict:item:update|protected
-DELETE|/api/system/dictionary-items/:id|system:dict:item:delete|system:dict:item:delete|protected
+POST|/api/system/menus|platform|system:menu:manage|protected
+PUT|/api/system/menus/:id|platform|system:menu:manage|protected
+PUT|/api/system/menus/:id/status|platform|system:menu:manage|protected
+DELETE|/api/system/menus/:id|platform|system:menu:manage|protected
+GET|/api/system/translations|platform|-|protected
+GET|/api/system/translations/candidates|platform|-|protected
+GET|/api/system/translations/languages|platform|-|protected
+GET|/api/system/translations/export|platform|-|protected
+POST|/api/system/translations|platform|system:translation:manage|protected
+PUT|/api/system/translations/:id|platform|system:translation:manage|protected
+DELETE|/api/system/translations/:id|platform|system:translation:manage|protected
+DELETE|/api/system/translations/code/:code|platform|system:translation:manage|protected
+POST|/api/system/translations/translate|platform|system:translation:manage|protected
+POST|/api/system/translations/import|platform|system:translation:manage|protected
+POST|/api/system/translations/purge-orphans|platform|system:translation:manage|protected
+GET|/api/system/configs|platform|-|protected
+PUT|/api/system/configs/:key|platform|system:config:update|protected
+GET|/api/system/auth-providers|platform|-|protected
+POST|/api/system/auth-providers|platform|system:config:auth-provider|protected
+PUT|/api/system/auth-providers/:id|platform|system:config:auth-provider|protected
+PUT|/api/system/auth-providers/:id/status|platform|system:config:auth-provider|protected
+DELETE|/api/system/auth-providers/:id|platform|system:config:auth-provider|protected
+GET|/api/system/storage-configs|platform|-|protected
+POST|/api/system/storage-configs|platform|system:config:storage|protected
+PUT|/api/system/storage-configs/:id|platform|system:config:storage|protected
+PUT|/api/system/storage-configs/:id/status|platform|system:config:storage|protected
+PUT|/api/system/storage-configs/:id/default|platform|system:config:storage|protected
+DELETE|/api/system/storage-configs/:id|platform|system:config:storage|protected
+POST|/api/system/storage-configs/:id/test|platform|system:config:storage|protected
+GET|/api/system/dictionaries|platform|-|protected
+POST|/api/system/dictionaries|platform|system:dict:create|protected
+PUT|/api/system/dictionaries/:id|platform|system:dict:update|protected
+DELETE|/api/system/dictionaries/:id|platform|system:dict:delete|protected
+GET|/api/system/dictionaries/:id/items|platform|-|protected
+POST|/api/system/dictionaries/:id/items|platform|system:dict:item:create|protected
+PUT|/api/system/dictionary-items/:id|platform|system:dict:item:update|protected
+DELETE|/api/system/dictionary-items/:id|platform|system:dict:item:delete|protected
 GET|/api/system/dictionary-values/:code|-|-|protected
 GET|/api/system/notices|system:notice:query|-|protected
 GET|/api/system/notice-targets|system:notice:query|-|protected
@@ -163,17 +173,18 @@ POST|/api/system/sessions/by-user/:id/revoke|system:session:manage|system:sessio
 POST|/api/system/sessions/:id/revoke|system:session:manage|system:session:manage|protected
 GET|/api/system/logs/login|system:login-log:query|-|protected
 GET|/api/system/logs/operation|system:operation-log:query|-|protected
-GET|/api/system/jobs|system:job:manage|-|protected
-GET|/api/system/jobs/status|system:job:manage|-|protected
-POST|/api/system/jobs|system:job:manage|system:job:manage|protected
-PUT|/api/system/jobs/:id|system:job:manage|system:job:manage|protected
-DELETE|/api/system/jobs/:id|system:job:manage|system:job:manage|protected
-POST|/api/system/jobs/:id/run|system:job:manage|system:job:manage|protected
-GET|/api/system/jobs/:id/logs|system:job:manage|-|protected
-GET|/api/system/plugins|system:plugin:query|-|protected
-PUT|/api/system/plugins/:id/status|system:plugin:manage|system:plugin:manage|protected
-DELETE|/api/system/plugins/:id|system:plugin:manage|system:plugin:manage|protected
-POST|/api/system/plugins/:id/install|system:plugin:manage|system:plugin:manage|protected
+GET|/api/system/logs/operation/options|system:operation-log:query|-|protected
+GET|/api/system/jobs|platform|-|protected
+GET|/api/system/jobs/status|platform|-|protected
+POST|/api/system/jobs|platform|system:job:manage|protected
+PUT|/api/system/jobs/:id|platform|system:job:manage|protected
+DELETE|/api/system/jobs/:id|platform|system:job:manage|protected
+POST|/api/system/jobs/:id/run|platform|system:job:manage|protected
+GET|/api/system/jobs/:id/logs|platform|-|protected
+GET|/api/system/plugins|platform|-|protected
+PUT|/api/system/plugins/:id/status|platform|system:plugin:manage|protected
+DELETE|/api/system/plugins/:id|platform|system:plugin:manage|protected
+POST|/api/system/plugins/:id/install|platform|system:plugin:manage|protected
 GET|/api/system/my-notifications|-|-|protected
 POST|/api/system/my-notifications/read-all|-|-|protected
 POST|/api/system/my-notifications/:id/read|-|-|protected
@@ -186,6 +197,7 @@ PUT|/api/platform/tenants/:id/status|platform|platform|protected
 GET|/api/platform/plans|platform|-|protected
 PUT|/api/platform/tenants/:id/subscription|platform|platform|protected
 POST|/api/platform/tenants/:id/impersonate|platform|platform|protected
+POST|/api/platform/impersonations/:id/revoke|platform|platform|protected
 POST|/api/platform/tenants/:id/export|platform|platform|protected
 POST|/api/platform/tenants/:id/schedule-purge|platform|platform|protected
 POST|/api/platform/tenants/:id/cancel-purge|platform|platform|protected
@@ -214,7 +226,7 @@ PUT|/api/platform/tenants/:id|platform|platform|protected
 # 2026-12-04: 新增登录可读的 GET /api/system/configs/public（无权限码，UI 配置 store 专用）
 GET|/api/system/configs/public|-|-|protected
 # 2026-12-05: 邮件配置测试发送 + 运维审计邮件日志（日志页按钮挂在 system_mail_log）
-POST|/api/system/mail/test|system:config:update|system:config:update|protected
+POST|/api/system/mail/test|platform|system:config:update|protected
 GET|/api/system/mail-logs|system:mail-log:query|-|protected
 GET|/api/system/tenant-configs|system:tenantConfig:query|-|protected
 PUT|/api/system/tenant-configs/:key|system:tenantConfig:update|system:tenantConfig:update|protected

@@ -1,0 +1,5 @@
+# pnpm 12 reads overrides from here (the `pnpm` field in package.json is no
+# longer honoured). follow-redirects arrives through axios; 1.16.0/1.16.1 leak
+# credential headers across redirects, so pin the patched line.
+overrides:
+  follow-redirects: ^1.16.2

@@ -13,7 +13,7 @@ func sampleUserRow() store.UserListItem {
 	return store.UserListItem{
 		ID:             7,
 		Username:       "zhangsan",
-		Nickname:    "张三",
+		Nickname:       "张三",
 		Email:          "zhangsan@example.com",
 		DepartmentName: "总部",
 		DepartmentCode: "root",

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/lib/pq"
 )
@@ -20,18 +19,34 @@ import (
 // Roots are the plan's own bindings — every live row, buttons included.
 // Descendants expand the children of a bound page; ancestors make the tree
 // renderable and pull in the page that owns a bound button.
+//
+// The `platform` subtree is excluded from every branch. Those pages are the
+// platform console (menus, dictionaries, translations, configs, plugins, jobs),
+// they write tables without tenant_id, and their routes are Platform-gated. A
+// plan that names them is a misconfiguration, not an entitlement: excluding the
+// subtree here means the binding grants nothing, and the boot-time
+// tenant_admin sync also revokes a grant that predates this rule.
 const menuBoundSQL = `
 WITH RECURSIVE
+platform_tree AS (
+  SELECT id FROM sys_menu WHERE code = 'platform' AND deleted_at IS NULL
+  UNION ALL
+  SELECT child.id FROM sys_menu child
+  INNER JOIN platform_tree parent ON child.parent_id = parent.id
+  WHERE child.deleted_at IS NULL
+),
 plan_roots AS (
   SELECT m.id, m.parent_id
   FROM sys_plan_menu pm
   INNER JOIN sys_menu m ON m.id = pm.menu_id
   WHERE pm.plan_id = $1
     AND m.deleted_at IS NULL
+    AND m.id NOT IN (SELECT id FROM platform_tree)
 ),
 fallback_roots AS (
   SELECT m.id, m.parent_id FROM sys_menu m
   WHERE m.deleted_at IS NULL AND m.code = ANY($2)
+    AND m.id NOT IN (SELECT id FROM platform_tree)
     AND NOT EXISTS (SELECT 1 FROM plan_roots)
 ),
 roots AS (
@@ -185,32 +200,138 @@ func replacePlanMenus(ctx context.Context, tx *Tx, planID uint64, menuIDs []uint
 		return err
 	}
 	if len(menuIDs) == 0 {
+		if err := pruneGrantsOutsideBound(ctx, tx, planID); err != nil {
+			return err
+		}
 		return nil
 	}
 	_, err := tx.ExecContext(ctx, `
 INSERT INTO sys_plan_menu (plan_id, menu_id)
 SELECT $1, unnest($2::bigint[])
 ON CONFLICT (plan_id, menu_id) DO NOTHING`, planID, pq.Array(menuIDs))
-	return wrapPlanMenuConstraint(err)
+	if err := wrapPlanMenuConstraint(err); err != nil {
+		return err
+	}
+	return pruneGrantsOutsideBound(ctx, tx, planID)
+}
+
+// pruneGrantsOutsideBound revokes role grants the plan no longer covers, for
+// every tenant whose open subscription points at this plan.
+//
+// The plan is documented as an upper bound, but the enforcer loads policies
+// straight from sys_role_menu and never consults sys_plan_menu. A grant that
+// predates a plan edit therefore keeps passing AllowAny after the menu was
+// removed from the plan: the page disappears from the sidebar and from
+// /api/auth/codes, yet the API stays reachable. Pruning here makes the bound
+// real at the data layer, once per plan edit instead of once per request. The
+// caller must reload the policies afterwards.
+func pruneGrantsOutsideBound(ctx context.Context, tx *Tx, planID uint64) error {
+	boundIDs, err := resolveMenuBound(ctx, tx, planID)
+	if err != nil {
+		return err
+	}
+	if len(boundIDs) == 0 {
+		// An empty bound would delete every grant. resolveMenuBound falls back
+		// to the built-in page set, so this only guards against a future change
+		// that removes the fallback.
+		return nil
+	}
+	kept := make([]int64, 0, len(boundIDs))
+	for _, id := range boundIDs {
+		kept = append(kept, int64(id))
+	}
+	_, err = tx.ExecContext(ctx, `
+DELETE FROM sys_role_menu rm
+USING sys_role r
+WHERE r.id = rm.role_id
+  AND r.deleted_at IS NULL
+  AND rm.menu_id <> ALL($1::bigint[])
+  AND r.tenant_id IN (
+    SELECT s.tenant_id FROM sys_tenant_subscription s
+    WHERE s.status IN ('trial', 'active', 'overdue')
+      AND s.plan_id = $2
+      AND s.id = (
+        SELECT MAX(s2.id) FROM sys_tenant_subscription s2
+        WHERE s2.tenant_id = s.tenant_id
+          AND s2.status IN ('trial', 'active', 'overdue')
+      )
+  )`, pq.Array(kept), planID)
+	return err
 }
 
 func wrapPlanMenuConstraint(err error) error {
 	if err == nil {
 		return nil
 	}
+	// The menu scope mechanism (and its plan-selectable CHECK) was dropped when
+	// menu scopes were retired, so the only binding error left is a foreign key
+	// miss, which validatePlanMenus already reports as ErrPlanMenuInvalid.
 	var pqErr *pq.Error
-	if errors.As(err, &pqErr) &&
-		(pqErr.Code == "23514" || strings.Contains(pqErr.Message, "plan-selectable")) {
+	if errors.As(err, &pqErr) && pqErr.Code == "23514" {
 		return fmt.Errorf("%w: %s", ErrPlanMenuInvalid, pqErr.Message)
 	}
 	return err
 }
 
+// pruneTenantGrantsOutsideBound is the single-tenant form of
+// pruneGrantsOutsideBound, used when a subscription moves to another plan. A
+// downgrade that only hides menus leaves the old API grants in place, so the
+// tenant would keep using a plan it no longer pays for.
+func pruneTenantGrantsOutsideBound(ctx context.Context, tx *Tx, tenantID, planID uint64) error {
+	boundIDs, err := resolveMenuBound(ctx, tx, planID)
+	if err != nil {
+		return err
+	}
+	if len(boundIDs) == 0 {
+		return nil
+	}
+	kept := make([]int64, 0, len(boundIDs))
+	for _, id := range boundIDs {
+		kept = append(kept, int64(id))
+	}
+	_, err = tx.ExecContext(ctx, `
+DELETE FROM sys_role_menu rm
+USING sys_role r
+WHERE r.id = rm.role_id
+  AND r.tenant_id = $2
+  AND rm.menu_id <> ALL($1::bigint[])`, pq.Array(kept), tenantID)
+	return err
+}
+
+// listPlanMenuIDs returns the menu ids currently bound to a plan.
+func listPlanMenuIDs(ctx context.Context, tx *Tx, planID uint64) ([]uint64, error) {
+	rows, err := tx.QueryContext(ctx, `
+SELECT menu_id FROM sys_plan_menu WHERE plan_id = $1 ORDER BY menu_id`, planID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := make([]uint64, 0)
+	for rows.Next() {
+		var id uint64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // validatePlanMenus refuses a binding that names an unknown or deleted menu.
-// Every live row is bindable, buttons included: the plan is an upper bound, so
-// an operator may grant a single button without the rest of its page. Ancestors
-// are added when the bound is resolved, not here.
-func validatePlanMenus(ctx context.Context, tx *Tx, menuIDs []uint64) error {
+// Every live tenant-facing row is bindable, buttons included: the plan is an
+// upper bound, so an operator may grant a single button without the rest of its
+// page. Ancestors are added when the bound is resolved, not here.
+//
+// preserved holds ids the plan already binds. Those are grandfathered when the
+// menu or its plugin was disabled later — same convention as role grants —
+// while newly added ids must still be assignable (status=1, plugin enabled).
+//
+// The platform console subtree is refused outright. Its pages write global
+// tables and its routes are Platform-gated, so binding them either grants
+// nothing (the bound resolver drops them) or, before that rule existed, handed
+// a tenant the whole platform. Refusing here makes the mistake visible instead
+// of silently ineffective.
+func validatePlanMenus(ctx context.Context, tx *Tx, menuIDs, preserved []uint64) error {
 	if len(menuIDs) == 0 {
 		return nil
 	}
@@ -237,5 +358,75 @@ WHERE id = ANY($1::bigint[]) AND deleted_at IS NULL`, pq.Array(menuIDs))
 			return fmt.Errorf("%w: menu %d does not exist", ErrPlanMenuInvalid, id)
 		}
 	}
+
+	platform, err := platformMenuIDs(ctx, tx, menuIDs)
+	if err != nil {
+		return err
+	}
+	if len(platform) > 0 {
+		return fmt.Errorf("%w: menu %d is part of the platform console", ErrPlanMenuPlatform, platform[0])
+	}
+
+	added := addedIDs(menuIDs, preserved)
+	if len(added) == 0 {
+		return nil
+	}
+	assignableRows, err := tx.QueryContext(ctx, `
+SELECT m.id FROM sys_menu m
+LEFT JOIN sys_plugin p ON p.plugin_id = m.plugin_id
+WHERE m.id = ANY($1::bigint[]) AND m.deleted_at IS NULL
+  AND m.status = 1
+  AND (m.plugin_id = '' OR COALESCE(p.enabled, FALSE))`, pq.Array(added))
+	if err != nil {
+		return err
+	}
+	defer assignableRows.Close()
+	assignable := make(map[uint64]struct{}, len(added))
+	for assignableRows.Next() {
+		var id uint64
+		if err := assignableRows.Scan(&id); err != nil {
+			return err
+		}
+		assignable[id] = struct{}{}
+	}
+	if err := assignableRows.Err(); err != nil {
+		return err
+	}
+	for _, id := range added {
+		if _, ok := assignable[id]; !ok {
+			return fmt.Errorf("%w: menu %d is not assignable", ErrPlanMenuInvalid, id)
+		}
+	}
 	return nil
+}
+
+// platformMenuIDs returns which of menuIDs belong to the `platform` directory
+// subtree. One recursive walk, used by both the plan binding validator and the
+// bound resolver's exclusion.
+func platformMenuIDs(ctx context.Context, tx *Tx, menuIDs []uint64) ([]uint64, error) {
+	if len(menuIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := tx.QueryContext(ctx, `
+WITH RECURSIVE platform_tree AS (
+  SELECT id FROM sys_menu WHERE code = 'platform' AND deleted_at IS NULL
+  UNION ALL
+  SELECT child.id FROM sys_menu child
+  INNER JOIN platform_tree parent ON child.parent_id = parent.id
+  WHERE child.deleted_at IS NULL
+)
+SELECT id FROM platform_tree WHERE id = ANY($1::bigint[])`, pq.Array(menuIDs))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []uint64
+	for rows.Next() {
+		var id uint64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }

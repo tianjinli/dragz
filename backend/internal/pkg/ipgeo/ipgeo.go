@@ -12,9 +12,9 @@ import (
 
 // Message IDs localized by the HTTP layer (zh/en packs under pkg/i18n/locale).
 const (
-	LabelPrivate  = "ipgeo.private"
-	LabelLoopback = "ipgeo.loopback"
-	LabelLinkLocal = "ipgeo.link_local"
+	LabelPrivate     = "ipgeo.private"
+	LabelLoopback    = "ipgeo.loopback"
+	LabelLinkLocal   = "ipgeo.link_local"
 	LabelUnspecified = "ipgeo.unspecified"
 )
 

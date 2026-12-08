@@ -18,7 +18,7 @@ import {
   Tooltip,
   message,
 } from "antd";
-import { Eye, Pencil, PlugZap, Plus, Save, Send, Trash2 } from "lucide-react";
+import { Eye, Pencil, PlugZap, Plus, Save, Send, Star, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import i18n from "@/i18n";
 import {
@@ -30,6 +30,7 @@ import {
   listDictionaryItemsApi,
   listDictionaryTypesApi,
   sendTestMailApi,
+  setDefaultStorageConfigApi,
   testStorageConfigApi,
   updateConfigApi,
   updateDictionaryItemApi,
@@ -38,7 +39,7 @@ import {
 } from "@/api/system";
 import { Page } from "@/components/Page";
 import { FormDrawer } from "@/components/FormDrawer";
-import { FormFieldHintDisclosure, formFieldTooltip, ValidatedFormItem } from "@/components/FormItemLabel";
+import { ValidatedFormItem } from "@/components/FormItemLabel";
 import {
   configNumberBounds,
   isConfigFieldRequired,
@@ -142,16 +143,6 @@ const HIDDEN_CONFIG_KEYS = new Set([
   "system.companySiteLink",
   "system.icp",
   "system.icpLink",
-]);
-
-/** Self-explanatory fields whose backend description should not show a help icon. */
-const CONFIG_NO_HELP_KEYS = new Set([
-  "security.captcha.type",
-  "security.login.maxAttempts",
-  "security.login.lockMinutes",
-  "security.password.minLength",
-  "security.inviteTtlHours",
-  "system.scheduledPurgeDays",
 ]);
 
 /** Optional fields that do not carry the required asterisk. */
@@ -504,7 +495,6 @@ export function DictionaryPage() {
             onChange={(value) => setPreviewValue(value == null ? [] : [value])}
             options={previewOptions}
             optionRender={(option) => option.data.label}
-            placeholder={t("common.select")}
           />
         );
       case "checkbox":
@@ -950,10 +940,6 @@ function ConfigField({
   const [testingMail, setTestingMail] = useState(false);
   const key = String(row.key);
   const label = String(row.name || key);
-  const hint =
-    key.startsWith("mail.") || CONFIG_NO_HELP_KEYS.has(key)
-      ? ""
-      : String(row.remark || row.description || "");
   const inputId = `config-${key}`;
   const type = configType(row);
   const unit = CONFIG_UNITS[key];
@@ -1112,17 +1098,14 @@ function ConfigField({
       className={`config-form-field${key === "mail.smtp.encryption" ? " config-form-field--wide" : ""}`}
     >
       <div className="config-form-label-wrap">
-        <span className="form-label-with-hint">
-          <label className="config-form-label" htmlFor={inputId}>
-            {type !== "boolean" &&
-            key !== "mail.smtp.testTo" &&
-            !CONFIG_NO_REQUIRED_KEYS.has(key) ? (
-              <span aria-hidden className="config-form-required">*</span>
-            ) : null}
-            {label}
-          </label>
-          {hint ? <FormFieldHintDisclosure hint={hint} /> : null}
-        </span>
+        <label className="config-form-label" htmlFor={inputId}>
+          {type !== "boolean" &&
+          key !== "mail.smtp.testTo" &&
+          !CONFIG_NO_REQUIRED_KEYS.has(key) ? (
+            <span aria-hidden className="config-form-required">*</span>
+          ) : null}
+          {label}
+        </label>
       </div>
       <div className="config-form-control">
         {control}
@@ -1480,6 +1463,12 @@ export function StorageConfigPage({
           title: t("system.settings.common.default"),
           dataIndex: "isDefault",
           width: 100,
+          render: (value) =>
+            value === true ? (
+              <Tag color="blue">{t("system.settings.common.default")}</Tag>
+            ) : (
+              "—"
+            ),
         },
         { title: t("common.status"), dataIndex: "status", width: 100 },
       ]}
@@ -1581,6 +1570,8 @@ export function StorageConfigPage({
           key: "useHttps",
           label: t("system.settings.storage.useHttps"),
           type: "switch",
+          switchDescriptionOn: t("system.settings.storage.useHttpsOn"),
+          switchDescriptionOff: t("system.settings.storage.useHttpsOff"),
         },
         {
           key: "pathStyle",
@@ -1594,6 +1585,8 @@ export function StorageConfigPage({
           key: "privateAccess",
           label: t("system.settings.storage.privateAccess"),
           type: "switch",
+          switchDescriptionOn: t("system.settings.storage.privateAccessOn"),
+          switchDescriptionOff: t("system.settings.storage.privateAccessOff"),
         },
         {
           key: "maxFileSize",
@@ -1621,6 +1614,15 @@ export function StorageConfigPage({
         },
       ]}
       rowActions={[
+        {
+          icon: <Star size={16} />,
+          label: t("system.settings.storage.setDefault"),
+          hidden: (row) => row.isDefault === true,
+          disabled: (row) => Number(row.status) !== 1,
+          onClick: async (row) => {
+            await setDefaultStorageConfigApi(Number(row.id));
+          },
+        },
         {
           icon: <PlugZap size={16} />,
           label: t("system.settings.storage.testConnection"),

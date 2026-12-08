@@ -65,6 +65,12 @@ SELECT version, checksum FROM sys_plugin_migration
 WHERE plugin_id = $1
 ORDER BY version;
 
+-- name: ListAllPluginMigrations :many
+-- AUDIT PLUGIN-CACHE-001: one query for every plugin's applied versions, so
+-- the plugin-center list stops running PendingMigrations per plugin.
+SELECT plugin_id, version FROM sys_plugin_migration
+ORDER BY plugin_id, version;
+
 -- name: RecordPluginMigration :exec
 INSERT INTO sys_plugin_migration (plugin_id, version, name, checksum)
 VALUES ($1, $2, $3, $4);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   Button,
   Card,
   DatePicker,
@@ -33,7 +34,14 @@ import { UserAvatarCell } from '@/components/UserAvatar';
 import { InviteIssuedModal } from '@/components/InviteIssuedModal';
 import { ListPagePanel } from '@/components/ListPagePanel';
 import { Page } from '@/components/Page';
-import { buildSelectTree, type SelectOption } from '@/components/ResourceCrudPage';
+import {
+  buildSelectTree,
+  isEnabledStatus,
+  reparentOrphanRows,
+  selectableRows,
+  selectableTreeRows,
+  type SelectOption,
+} from '@/components/ResourceCrudPage';
 import { TableActionGroup, actionColumnWidth } from '@/components/TableActionGroup';
 import { SwitchSettingRow } from '@/components/SwitchSettingRow';
 import { TablePanel } from '@/components/TablePanel';
@@ -71,8 +79,7 @@ interface MemberFilters {
 
 const EMPTY_FILTERS: MemberFilters = { keyword: '' };
 
-/** The chosen department plus every department nested under it. */
-function departmentSubtreeIds(items: ResourceRecord[], rootId: number): Set<number> {
+/** The chosen department plus every department nested under it. */function departmentSubtreeIds(items: ResourceRecord[], rootId: number): Set<number> {
   const byParent = new Map<number, number[]>();
   items.forEach((item) => {
     const parentId = Number(item.parentId || 0);
@@ -91,6 +98,30 @@ function departmentSubtreeIds(items: ResourceRecord[], rootId: number): Set<numb
 }
 
 /**
+ * The server clamps pageSize to 200 (normalizePage), so a large position list
+ * must be paged through — a single oversized page request would be silently
+ * truncated and the dropdown would lose entries beyond the cap.
+ */
+const POSITION_PAGE_SIZE = 200;
+
+async function loadAllPositions(): Promise<ResourceRecord[]> {
+  const first = await listPositionsApi({ page: 1, pageSize: POSITION_PAGE_SIZE });
+  const items = [...(first.items ?? [])];
+  const total = Number(first.total ?? items.length);
+  const pages = Math.ceil(total / POSITION_PAGE_SIZE);
+  for (let page = 2; page <= pages; page += 1) {
+    const next = await listPositionsApi({ page, pageSize: POSITION_PAGE_SIZE });
+    items.push(...(next.items ?? []));
+  }
+  return items;
+}
+
+/** True when a request failed with 403 (missing permission), not a network hiccup. */
+function isForbidden(err: unknown): boolean {
+  return Boolean(err && typeof err === 'object' && (err as { response?: { status?: number } }).response?.status === 403);
+}
+
+/**
  * Tenant membership: who is in this tenant, and who has been invited.
  *
  * Members and invitations are one screen because they answer one question —
@@ -106,6 +137,15 @@ export function MemberPage() {
   const [roles, setRoles] = useState<ResourceRecord[]>([]);
   const [departments, setDepartments] = useState<ResourceRecord[]>([]);
   const [positions, setPositions] = useState<ResourceRecord[]>([]);
+  // Option sources the operator is not allowed to read (403). Each one feeds
+  // a picker; without the alert the pickers just look inexplicably empty.
+  const [deniedOptions, setDeniedOptions] = useState<string[]>([]);
+
+  const noteOptionLoadFailure = useCallback((source: string, err: unknown) => {
+    if (isForbidden(err)) {
+      setDeniedOptions((previous) => (previous.includes(source) ? previous : [...previous, source]));
+    }
+  }, []);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -133,13 +173,22 @@ export function MemberPage() {
     void load();
     void listRolesApi()
       .then(setRoles)
-      .catch(() => setRoles([]));
+      .catch((err: unknown) => {
+        setRoles([]);
+        noteOptionLoadFailure('role', err);
+      });
     void listDepartmentsApi()
       .then(setDepartments)
-      .catch(() => setDepartments([]));
-    void listPositionsApi({ page: 1, pageSize: 500 })
-      .then((result) => setPositions(result.items ?? []))
-      .catch(() => setPositions([]));
+      .catch((err: unknown) => {
+        setDepartments([]);
+        noteOptionLoadFailure('department', err);
+      });
+    void loadAllPositions()
+      .then(setPositions)
+      .catch((err: unknown) => {
+        setPositions([]);
+        noteOptionLoadFailure('position', err);
+      });
   }, [load]);
 
   // A member row carries role codes; the edit drawer maps them back to ids to
@@ -152,25 +201,103 @@ export function MemberPage() {
     return index;
   }, [roles]);
 
-  const roleOptions = useMemo(
-    () => roles.map((role) => ({ label: String(role.name ?? role.code ?? role.id), value: Number(role.id) })),
-    [roles],
+  // Only live roles are offered. A role that was disabled after it was
+  // assigned stays visible in the edit drawer, greyed out, so saving the
+  // member does not silently lose the reference.
+  const currentRoleIds = useMemo(
+    () =>
+      (editing?.roleCodes ?? [])
+        .map((code) => roleIdByCode.get(code))
+        .filter((id): id is number => typeof id === 'number'),
+    [editing, roleIdByCode],
   );
-  // Same option shape as 部门管理 › 上级部门: parentId-keyed records turned
-  // into a tree by buildSelectTree, instead of a pre-indented flat list.
+  const roleOptions = useMemo(
+    () =>
+      selectableRows(roles, currentRoleIds).map(({ row: role, disabled }) => ({
+        label: `${String(role.name ?? role.code ?? role.id)}${disabled ? ` · ${t('common.disabledOption')}` : ''}`,
+        value: Number(role.id),
+        disabled,
+      })),
+    [roles, currentRoleIds, t],
+  );
+  // Filters and the invite drawer only offer live departments.
   const deptSelectOptions = useMemo<SelectOption[]>(
     () =>
-      departments.map((item) => ({
-        label: String(item.name ?? item.code ?? item.id),
-        parentId: Number(item.parentId || 0),
-        value: Number(item.id),
-      })),
+      departments
+        .filter((item) => isEnabledStatus(item.status))
+        .map((item) => ({
+          label: String(item.name ?? item.code ?? item.id),
+          parentId: Number(item.parentId || 0),
+          value: Number(item.id),
+        })),
     [departments],
   );
-  const deptTreeData = useMemo(() => buildSelectTree(deptSelectOptions), [deptSelectOptions]);
+  const deptTreeData = useMemo(
+    () => buildSelectTree(reparentOrphanRows(deptSelectOptions)),
+    [deptSelectOptions],
+  );
+  // The edit drawer additionally keeps the member's current department even
+  // when it is disabled, plus the ancestors the tree needs to render it.
+  const deptFormTreeData = useMemo(
+    () =>
+      buildSelectTree(
+        selectableTreeRows(
+          departments,
+          editing?.departmentId ? [editing.departmentId] : [],
+        ).map(({ row: item, disabled }) => ({
+          label: `${String(item.name ?? item.code ?? item.id)}${disabled ? ` · ${t('common.disabledOption')}` : ''}`,
+          parentId: Number(item.parentId || 0),
+          value: Number(item.id),
+          disabled,
+        })),
+      ),
+    [departments, editing, t],
+  );
   const positionOptions = useMemo(
-    () => positions.map((item) => ({ label: String(item.name ?? item.code ?? item.id), value: Number(item.id) })),
+    () =>
+      selectableRows(positions, editing?.positionIds ?? []).map(
+        ({ row: item, disabled }) => ({
+          label: `${String(item.name ?? item.code ?? item.id)}${disabled ? ` · ${t('common.disabledOption')}` : ''}`,
+          value: Number(item.id),
+          disabled,
+        }),
+      ),
+    [positions, editing, t],
+  );
+  // Editing keeps the member's current references even when the role, post or
+  // department was disabled later: status is a display flag, not a silent
+  // cleanup trigger. The fields show them greyed out and submit them as-is.
+  const editableRoleIds = useMemo(
+    () => new Set(roleOptions.map((option) => Number(option.value))),
+    [roleOptions],
+  );
+  const editablePositionIds = useMemo(
+    () => new Set(positionOptions.map((option) => Number(option.value))),
+    [positionOptions],
+  );
+  const editableDepartmentIds = useMemo(() => {
+    const ids = new Set<number>();
+    const walk = (nodes: typeof deptFormTreeData) => {
+      nodes.forEach((node) => {
+        ids.add(Number(node.value));
+        if (node.children) walk(node.children);
+      });
+    };
+    walk(deptFormTreeData);
+    return ids;
+  }, [deptFormTreeData]);
+  // Invites always start empty, so only live options can be picked there.
+  const invitableRoleIds = useMemo(
+    () => new Set(roles.filter((item) => isEnabledStatus(item.status)).map((item) => Number(item.id))),
+    [roles],
+  );
+  const invitablePositionIds = useMemo(
+    () => new Set(positions.filter((item) => isEnabledStatus(item.status)).map((item) => Number(item.id))),
     [positions],
+  );
+  const invitableDepartmentIds = useMemo(
+    () => new Set(deptSelectOptions.map((option) => Number(option.value))),
+    [deptSelectOptions],
   );
 
   const inviteTtlHours = useSystemConfigStore((state) => {
@@ -256,16 +383,22 @@ export function MemberPage() {
     if (!editing) return;
     const values = await editForm.validateFields();
     // Product rule: is_tenant_admin keeps the built-in tenant_admin role.
-    const roleIds =
+    const assignedRoles =
       values.isTenantAdmin && typeof adminRoleId === 'number' && !values.roleIds.includes(adminRoleId)
         ? [...values.roleIds, adminRoleId]
         : values.roleIds;
+    const roleIds = assignedRoles.filter((id) => editableRoleIds.has(Number(id)));
+    const departmentId =
+      values.departmentId && editableDepartmentIds.has(Number(values.departmentId))
+        ? values.departmentId
+        : undefined;
+    const positionIds = (values.positionIds ?? []).filter((id) => editablePositionIds.has(Number(id)));
     setSaving(true);
     try {
       await updateMember(editing.userId, {
         roleIds,
-        departmentId: values.departmentId,
-        positionIds: values.positionIds ?? [],
+        departmentId,
+        positionIds,
         isTenantAdmin: values.isTenantAdmin,
       });
       void message.success(t('system.members.updated'));
@@ -307,7 +440,12 @@ export function MemberPage() {
     } catch {
       return;
     }
-    const roleIds = pinAdminRole(values.roleIds, values.isTenantAdmin);
+    const roleIds = pinAdminRole(values.roleIds, values.isTenantAdmin).filter((id) => invitableRoleIds.has(Number(id)));
+    const departmentId =
+      values.departmentId && invitableDepartmentIds.has(Number(values.departmentId))
+        ? values.departmentId
+        : undefined;
+    const positionIds = (values.positionIds ?? []).filter((id) => invitablePositionIds.has(Number(id)));
     setSaving(true);
     try {
       const result = await createInvite({
@@ -316,8 +454,8 @@ export function MemberPage() {
         ttlHours: inviteTtlHours,
         isTenantAdmin: values.isTenantAdmin,
         roleIds,
-        departmentId: values.departmentId,
-        positionIds: values.positionIds,
+        departmentId,
+        positionIds,
       });
       setInviteOpen(false);
       setIssued(result);
@@ -332,6 +470,16 @@ export function MemberPage() {
   return (
     <Page>
       <Card className="table-card fit-list">
+        {deniedOptions.length > 0 && (
+          <Alert
+            showIcon
+            type="warning"
+            style={{ marginBottom: 12 }}
+            message={t('system.members.optionPermissionDenied', {
+              sources: deniedOptions.map((source) => t(`system.members.optionSource.${source}`)).join('、'),
+            })}
+          />
+        )}
         <ListPagePanel
           title={t('system.members.membersTitle')}
           toolbar={{
@@ -576,7 +724,7 @@ export function MemberPage() {
               }}
             >
               <SwitchSettingRow
-                descriptionOff={t('system.members.tenantAdminEnabledSummary')}
+                descriptionOff={t('system.members.tenantAdminDisabledSummary')}
                 descriptionOn={t('system.members.tenantAdminEnabledSummary')}
                 disabled={editing.userId === currentUserId}
                 title={t('system.members.tenantAdmin')}
@@ -595,8 +743,13 @@ export function MemberPage() {
                       mode="multiple"
                       options={roleOptions.map((opt) => ({
                         ...opt,
-                        // Keep the built-in admin role pinned while the switch is on.
-                        disabled: adminOn && typeof adminRoleId === 'number' && opt.value === adminRoleId,
+                        // Merge: status-disabled roles stay greyed; the built-in
+                        // admin role is also pinned while the switch is on.
+                        disabled:
+                          !!opt.disabled ||
+                          (adminOn &&
+                            typeof adminRoleId === 'number' &&
+                            opt.value === adminRoleId),
                       }))}
                       maxTagCount="responsive"
                       onChange={(next: number[]) => {
@@ -613,7 +766,7 @@ export function MemberPage() {
                 className="full-width"
                 classNames={{ popup: { root: 'department-tree-select-dropdown' } }}
                 showSearch
-                treeData={deptTreeData}
+                treeData={deptFormTreeData}
                 treeDefaultExpandAll
                 treeNodeFilterProp="label"
                 treeNodeLabelProp="label"
@@ -681,7 +834,7 @@ export function MemberPage() {
             }}
           >
             <SwitchSettingRow
-              descriptionOff={t('system.members.tenantAdminEnabledSummary')}
+              descriptionOff={t('system.members.tenantAdminDisabledSummary')}
               descriptionOn={t('system.members.tenantAdminEnabledSummary')}
               title={t('system.members.tenantAdmin')}
             />
@@ -700,7 +853,10 @@ export function MemberPage() {
                     options={roleOptions.map((opt) => ({
                       ...opt,
                       disabled:
-                        adminOn && typeof adminRoleId === 'number' && opt.value === adminRoleId,
+                        !!opt.disabled ||
+                        (adminOn &&
+                          typeof adminRoleId === 'number' &&
+                          opt.value === adminRoleId),
                     }))}
                     maxTagCount="responsive"
                     onChange={(next: number[]) => {

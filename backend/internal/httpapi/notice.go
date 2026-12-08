@@ -87,7 +87,7 @@ func getNoticeHandler(ctx *app.Context) http.HandlerFunc {
 func createNoticeHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req saveNoticeRequest
-		if !decode(w, r, &req) || !validateNotice(w, r, req) {
+		if !decode(w, r, &req) || !validateNotice(ctx, w, r, req) {
 			return
 		}
 		creatorID, _ := currentUserID(r.Context())
@@ -111,7 +111,7 @@ func updateNoticeHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		var req saveNoticeRequest
-		if !decode(w, r, &req) || !validateNotice(w, r, req) {
+		if !decode(w, r, &req) || !validateNotice(ctx, w, r, req) {
 			return
 		}
 		readerID, _ := currentUserID(r.Context())
@@ -137,11 +137,17 @@ func publishNoticeHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		publisherID, _ := currentUserID(r.Context())
 		tenantID, _ := ctxkey.TenantIDFrom(r.Context())
-		if current, err := ctx.Auth.NoticeDetail(r.Context(), id, publisherID); err == nil {
-			annotateAuditChange(r, "publish", "notice", strconv.FormatUint(id, 10), current.Title,
-				map[string]any{"status": current.Status},
-				map[string]any{"status": "published"},
-			)
+		current, err := ctx.Auth.NoticeDetail(r.Context(), id, publisherID)
+		if err != nil {
+			writeNoticeError(w, r, err)
+			return
+		}
+		annotateAuditChange(r, "publish", "notice", strconv.FormatUint(id, 10), current.Title,
+			map[string]any{"status": current.Status},
+			map[string]any{"status": store.NoticeStatusPublished},
+		)
+		if !validateNoticeAudience(ctx, w, r, normalizeNoticeType(current.NoticeType), current.TargetType, current.TargetIDs) {
+			return
 		}
 		body, _ := json.Marshal(map[string]any{"noticeId": id, "publishedBy": publisherID})
 		if err := ctx.Auth.PublishNoticeWithOutbox(r.Context(), id, publisherID, tenantID, "notice.published", body); err != nil {
@@ -179,7 +185,7 @@ func revokeNoticeHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		annotateAuditChange(r, "revoke", "notice", strconv.FormatUint(id, 10), detail.Title,
 			map[string]any{"status": detail.Status},
-			map[string]any{"status": "revoked"},
+			map[string]any{"status": store.NoticeStatusRevoked},
 		)
 		// Resolve audience before revoking (the audience query needs status
 		// 'published'). Broadcast notices skip audience expansion entirely:
@@ -238,7 +244,7 @@ func listMyNoticesHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		for i := range items {
 			if items[i].PublisherAvatarFileID != 0 {
-				items[i].PublisherAvatar = systemPublicFileURL(r, items[i].PublisherAvatarFileID)
+				items[i].PublisherAvatar = systemPublicFileURL(items[i].PublisherAvatarFileID)
 			}
 		}
 		ok(w, r, map[string]any{"items": items, "total": total, "page": page, "pageSize": pageSize})
@@ -303,6 +309,9 @@ func listNoticeTargetsHandler(ctx *app.Context) http.HandlerFunc {
 		query := r.URL.Query()
 		targetType := strings.TrimSpace(query.Get("targetType"))
 		keyword := strings.TrimSpace(query.Get("keyword"))
+		// A disabled department or role must not be offered as a notice
+		// audience: the delivery job only notifies live members.
+		enabled := int8(1)
 		items := make([]noticeTargetOption, 0, 50)
 		switch targetType {
 		case "user":
@@ -324,20 +333,53 @@ func listNoticeTargetsHandler(ctx *app.Context) http.HandlerFunc {
 				items = append(items, noticeTargetOption{ID: row.ID, Label: label})
 			}
 		case "department":
-			rows, err := ctx.Auth.ListDepartments(r.Context(), keyword, nil)
+			// The audience picker is deliberately not data-scoped: an author
+			// with a narrow scope may still address any department in the
+			// tenant. Same decision as ListNoticeTargetUsers, and the reason
+			// the nil scope is explicit here rather than forgotten.
+			//
+			// Load every department (no status filter), then offer only the
+			// enabled ones. An enabled department under a disabled ancestor is
+			// re-parented to its nearest enabled ancestor (or the root), so the
+			// tree select does not orphan it under a node the picker dropped.
+			rows, err := ctx.Auth.ListDepartments(r.Context(), "", nil, nil)
 			if err != nil {
 				fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_list_failed")
 				return
 			}
+			enabledByID := make(map[uint64]bool, len(rows))
+			parentByID := make(map[uint64]uint64, len(rows))
 			for _, row := range rows {
+				enabledByID[row.ID] = row.Status == 1
+				parentByID[row.ID] = row.ParentID
+			}
+			needle := strings.ToLower(strings.TrimSpace(keyword))
+			for _, row := range rows {
+				if !enabledByID[row.ID] {
+					continue
+				}
+				if needle != "" &&
+					!strings.Contains(strings.ToLower(row.Name), needle) &&
+					!strings.Contains(strings.ToLower(row.Code), needle) {
+					continue
+				}
+				parent := row.ParentID
+				// Walk up to the nearest enabled ancestor; bounded walk guards
+				// against a corrupted ancestors chain.
+				for step := 0; parent != 0 && !enabledByID[parent] && step < len(rows); step++ {
+					parent = parentByID[parent]
+				}
+				if parent != 0 && !enabledByID[parent] {
+					parent = 0
+				}
 				label := strings.TrimSpace(row.Name)
 				if label == "" {
 					label = strconv.FormatUint(row.ID, 10)
 				}
-				items = append(items, noticeTargetOption{ID: row.ID, Label: label, ParentID: row.ParentID})
+				items = append(items, noticeTargetOption{ID: row.ID, Label: label, ParentID: parent})
 			}
 		case "role":
-			rows, err := ctx.Auth.ListRoles(r.Context(), keyword, nil)
+			rows, err := ctx.Auth.ListRoles(r.Context(), keyword, &enabled)
 			if err != nil {
 				fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_list_failed")
 				return
@@ -371,9 +413,18 @@ func normalizeNoticeType(raw string) string {
 	}
 }
 
-func validateNotice(w http.ResponseWriter, r *http.Request, req saveNoticeRequest) bool {
+// maxRichTextContentBytes caps rich-text bodies at the server edge (AUDIT
+// NOTICE-LEN-001): the column is TEXT and the editor constrains its own UI,
+// but a direct API call could otherwise park arbitrarily large payloads.
+const maxRichTextContentBytes = 1 << 20 // 1 MiB
+
+func validateNotice(ctx *app.Context, w http.ResponseWriter, r *http.Request, req saveNoticeRequest) bool {
 	if strings.TrimSpace(req.Title) == "" || len(req.Title) > 255 || strings.TrimSpace(req.Content) == "" {
 		fail(w, r, http.StatusBadRequest, 40001, "errors.notice_fields_invalid")
+		return false
+	}
+	if len(req.Content) > maxRichTextContentBytes {
+		fail(w, r, http.StatusBadRequest, 40001, "errors.notice_content_too_long")
 		return false
 	}
 	if normalizeNoticeType(req.NoticeType) == "" {
@@ -392,14 +443,52 @@ func validateNotice(w http.ResponseWriter, r *http.Request, req saveNoticeReques
 		fail(w, r, http.StatusBadRequest, 40001, "errors.notice_publish_at_invalid")
 		return false
 	}
-	noticeType := normalizeNoticeType(req.NoticeType)
-	if noticeType == "announcement" {
+	return validateNoticeAudience(ctx, w, r, normalizeNoticeType(req.NoticeType), req.TargetType, req.TargetIDs)
+}
+
+// validateNoticeAudience is shared by save and publish: a draft may outlive the
+// users, departments or roles it addressed. Publishing must re-check the saved
+// ids so the audience cannot shrink silently between the two requests.
+func validateNoticeAudience(
+	ctx *app.Context,
+	w http.ResponseWriter,
+	r *http.Request,
+	noticeType string,
+	targetType string,
+	rawIDs json.RawMessage,
+) bool {
+	if noticeType == "announcement" || targetType == "all" {
 		return true
 	}
-	switch req.TargetType {
+	switch targetType {
 	case "user", "department", "role":
-		if len(req.TargetIDs) == 0 || !json.Valid(req.TargetIDs) || string(req.TargetIDs) == "[]" || string(req.TargetIDs) == "null" {
+		if len(rawIDs) == 0 || !json.Valid(rawIDs) || string(rawIDs) == "[]" || string(rawIDs) == "null" {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.notice_targets_required")
+			return false
+		}
+		var targetIDs []uint64
+		if err := json.Unmarshal(rawIDs, &targetIDs); err != nil {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.notice_targets_invalid")
+			return false
+		}
+		liveIDs := make([]uint64, 0, len(targetIDs))
+		for _, id := range targetIDs {
+			if id > 0 {
+				liveIDs = append(liveIDs, id)
+			}
+		}
+		if len(liveIDs) == 0 {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.notice_targets_required")
+			return false
+		}
+		// A direct API call may name a target the picker no longer offers.
+		// Refuse it here so the saved audience cannot silently shrink later.
+		if err := ctx.Auth.ValidateNoticeTargets(r.Context(), targetType, liveIDs); err != nil {
+			if errors.Is(err, store.ErrNoticeTargetInvalid) {
+				fail(w, r, http.StatusBadRequest, 40001, "errors.notice_targets_invalid")
+				return false
+			}
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_list_failed")
 			return false
 		}
 		return true

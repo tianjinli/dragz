@@ -52,7 +52,7 @@ func auditRoute(ctx *app.Context, route plugin.Route, next http.HandlerFunc) htt
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		startedAt := time.Now()
-		requestID := strings.TrimSpace(r.Header.Get("X-Request-ID"))
+		requestID := sanitizeRequestID(r.Header.Get("X-Request-ID"))
 		if requestID == "" {
 			requestID = uuid.NewString()
 		}
@@ -74,25 +74,69 @@ func auditRoute(ctx *app.Context, route plugin.Route, next http.HandlerFunc) htt
 		// the annotated request, then the middleware writes this same input.
 		request := withAuditInput(r, input)
 		recorder := &auditResponseWriter{ResponseWriter: w}
+		// AUDIT-500R-001: the row is written through ctx.Defer, after the
+		// tenant hook has committed or rolled back the business transaction —
+		// otherwise a commit-stage failure would leave an audit row claiming
+		// success for work that never landed. Defer also covers panic unwinds
+		// (appContext.Close is deferred in main), which previously lost the
+		// row entirely.
+		outcome := ctxkey.TxOutcomeFrom(request.Context())
+		ctx.Defer(func() {
+			auditWrite(ctx, request, input, recorder, startedAt, outcome)
+		})
 		next(recorder, request)
-		status := recorder.status
-		if status == 0 {
-			status = http.StatusOK
-		}
-		errorCode, errorMessage := auditError(recorder.body)
-		input.Success = status < http.StatusBadRequest
-		input.StatusCode = status
-		input.DurationMS = time.Since(startedAt).Milliseconds()
-		input.ErrorCode = errorCode
-		input.ErrorMessage = errorMessage
-		if err := ctx.Auth.InsertOperationLog(request.Context(), *input); err != nil {
-			logx.Errorw("insert operation log failed",
-				logx.Field("requestId", requestID),
-				logx.Field("path", r.URL.Path),
-				logx.Field("error", err.Error()),
-			)
+	}
+}
+
+// auditWrite lands one audit row after the request chain has fully unwound.
+// Success requires BOTH a non-error response and a committed business
+// transaction; a rollback under a 2xx/4xx response is recorded as the
+// anomaly it is instead of a phantom success.
+func auditWrite(ctx *app.Context, r *http.Request, input *store.OperationLogInput, recorder *auditResponseWriter, startedAt time.Time, outcome *ctxkey.TxVerdict) {
+	status := recorder.status
+	if status == 0 {
+		// No response was written (panic unwind): the business transaction
+		// rolled back, so record a server error rather than a phantom 200.
+		status = http.StatusInternalServerError
+	}
+	errorCode, errorMessage := auditError(recorder.body)
+	committed := outcome == nil || outcome.Committed
+	input.Success = status < http.StatusBadRequest && committed
+	input.StatusCode = status
+	input.DurationMS = time.Since(startedAt).Milliseconds()
+	input.ErrorCode = errorCode
+	input.ErrorMessage = errorMessage
+	if !committed && errorCode == "" {
+		input.ErrorCode = "tx_rolled_back"
+	}
+	// The audit row is written on its own short transaction, not the
+	// request transaction: a rolled-back business request (5xx) must not
+	// erase the record of the attempt — failed operations are exactly
+	// what an audit trail exists for.
+	if err := ctx.Auth.InsertOperationLogStandalone(r.Context(), *input); err != nil {
+		logx.Errorw("insert operation log failed",
+			logx.Field("requestId", input.RequestID),
+			logx.Field("path", input.Path),
+			logx.Field("error", err.Error()),
+		)
+	}
+}
+
+// sanitizeRequestID keeps a client-supplied X-Request-ID inside the
+// request_id VARCHAR(64) column and printable ASCII: an overlong or
+// binary-laced header would otherwise fail the audit INSERT and lose the row.
+func sanitizeRequestID(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) > 64 {
+		value = value[:64]
+	}
+	clean := make([]byte, 0, len(value))
+	for i := 0; i < len(value); i++ {
+		if value[i] >= 0x20 && value[i] < 0x7f {
+			clean = append(clean, value[i])
 		}
 	}
+	return string(clean)
 }
 
 type auditInputKey struct{}

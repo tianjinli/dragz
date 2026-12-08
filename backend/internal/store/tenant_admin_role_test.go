@@ -55,6 +55,10 @@ func TestCreateInviteMergesTenantAdminRole(t *testing.T) {
 	mock.ExpectQuery(`SELECT id FROM sys_role`).
 		WithArgs(uint64(3), "tenant_admin").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uint64(88)))
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT status FROM sys_role
+WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`)).
+		WithArgs(uint64(88), uint64(3)).
+		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(int16(1)))
 	mock.ExpectQuery(`INSERT INTO sys_tenant_invite`).
 		WithArgs(uint64(3), "admin@example.com", sql.NullInt64{},
 			pq.Array([]int64{88}), sql.NullInt64{}, pq.Array([]int64{}), true,
@@ -82,6 +86,121 @@ func TestCreateInviteMergesTenantAdminRole(t *testing.T) {
 	}
 	if len(invite.RoleIDs) != 1 || invite.RoleIDs[0] != 88 {
 		t.Fatalf("RoleIDs = %v, want [88]", invite.RoleIDs)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
+	}
+}
+
+func TestCreateInviteRefusesDisabledDepartment(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	deptID := uint64(9)
+	mock.ExpectBegin()
+	expectPlatformSession(mock)
+	mock.ExpectQuery(`SELECT EXISTS`).
+		WithArgs(uint64(3), "new@example.com").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	mock.ExpectExec(`UPDATE sys_tenant_invite SET status = 'revoked'`).
+		WithArgs(uint64(3), "new@example.com", uint64(1)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT status FROM sys_department
+WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`)).
+		WithArgs(deptID, uint64(3)).
+		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(int16(0)))
+	mock.ExpectRollback()
+
+	repo := NewTenantRepository(&DB{DB: db})
+	_, _, err = repo.CreateInvite(context.Background(), InviteInput{
+		TenantID:     3,
+		Email:        "new@example.com",
+		RoleIDs:      []int64{5},
+		DepartmentID: &deptID,
+		InvitedBy:    1,
+	})
+	if !errors.Is(err, ErrDepartmentDisabled) {
+		t.Fatalf("err = %v, want ErrDepartmentDisabled", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
+	}
+}
+
+func TestCreateInviteRefusesDisabledRole(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	mock.ExpectBegin()
+	expectPlatformSession(mock)
+	mock.ExpectQuery(`SELECT EXISTS`).
+		WithArgs(uint64(3), "new@example.com").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	mock.ExpectExec(`UPDATE sys_tenant_invite SET status = 'revoked'`).
+		WithArgs(uint64(3), "new@example.com", uint64(1)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT status FROM sys_role
+WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`)).
+		WithArgs(uint64(5), uint64(3)).
+		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(int16(0)))
+	mock.ExpectRollback()
+
+	repo := NewTenantRepository(&DB{DB: db})
+	_, _, err = repo.CreateInvite(context.Background(), InviteInput{
+		TenantID:  3,
+		Email:     "new@example.com",
+		RoleIDs:   []int64{5},
+		InvitedBy: 1,
+	})
+	if !errors.Is(err, ErrRoleDisabled) {
+		t.Fatalf("err = %v, want ErrRoleDisabled", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
+	}
+}
+
+func TestCreateInviteRefusesDisabledPosition(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	mock.ExpectBegin()
+	expectPlatformSession(mock)
+	mock.ExpectQuery(`SELECT EXISTS`).
+		WithArgs(uint64(3), "new@example.com").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	mock.ExpectExec(`UPDATE sys_tenant_invite SET status = 'revoked'`).
+		WithArgs(uint64(3), "new@example.com", uint64(1)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT status FROM sys_role
+WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`)).
+		WithArgs(uint64(5), uint64(3)).
+		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(int16(1)))
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT status FROM sys_position
+WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`)).
+		WithArgs(uint64(8), uint64(3)).
+		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(int16(0)))
+	mock.ExpectRollback()
+
+	repo := NewTenantRepository(&DB{DB: db})
+	_, _, err = repo.CreateInvite(context.Background(), InviteInput{
+		TenantID:    3,
+		Email:       "new@example.com",
+		RoleIDs:     []int64{5},
+		PositionIDs: []int64{8},
+		InvitedBy:   1,
+	})
+	if !errors.Is(err, ErrPositionDisabled) {
+		t.Fatalf("err = %v, want ErrPositionDisabled", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("sql expectations: %v", err)
@@ -200,9 +319,9 @@ func TestUpdateMemberPromoteEnsuresTenantAdminRole(t *testing.T) {
 	mock.ExpectQuery(`SELECT user_id FROM sys_tenant_member`).
 		WithArgs(uint64(3), uint64(42)).
 		WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow(uint64(42)))
-	mock.ExpectQuery(`SELECT is_tenant_admin FROM sys_tenant_member`).
+	mock.ExpectQuery(`SELECT is_tenant_admin, department_id FROM sys_tenant_member`).
 		WithArgs(uint64(3), uint64(42)).
-		WillReturnRows(sqlmock.NewRows([]string{"is_tenant_admin"}).AddRow(false))
+		WillReturnRows(sqlmock.NewRows([]string{"is_tenant_admin", "department_id"}).AddRow(false, nil))
 	mock.ExpectExec(`UPDATE sys_tenant_member SET is_tenant_admin`).
 		WithArgs(uint64(3), uint64(42), true, uint64(0)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -242,9 +361,9 @@ func TestUpdateMemberDemoteRevokesTenantAdminRole(t *testing.T) {
 	mock.ExpectQuery(`SELECT user_id FROM sys_tenant_member`).
 		WithArgs(uint64(3), uint64(42)).
 		WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow(uint64(42)))
-	mock.ExpectQuery(`SELECT is_tenant_admin FROM sys_tenant_member`).
+	mock.ExpectQuery(`SELECT is_tenant_admin, department_id FROM sys_tenant_member`).
 		WithArgs(uint64(3), uint64(42)).
-		WillReturnRows(sqlmock.NewRows([]string{"is_tenant_admin"}).AddRow(true))
+		WillReturnRows(sqlmock.NewRows([]string{"is_tenant_admin", "department_id"}).AddRow(true, nil))
 	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM sys_tenant_member m`).
 		WithArgs(uint64(3), uint64(42)).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
@@ -289,15 +408,22 @@ func TestUpdateMemberKeepsTenantAdminRoleWhenFlagOn(t *testing.T) {
 	mock.ExpectQuery(`SELECT user_id FROM sys_tenant_member`).
 		WithArgs(uint64(3), uint64(42)).
 		WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow(uint64(42)))
-	mock.ExpectQuery(`SELECT is_tenant_admin FROM sys_tenant_member`).
+	mock.ExpectQuery(`SELECT is_tenant_admin, department_id FROM sys_tenant_member`).
 		WithArgs(uint64(3), uint64(42)).
-		WillReturnRows(sqlmock.NewRows([]string{"is_tenant_admin"}).AddRow(true))
+		WillReturnRows(sqlmock.NewRows([]string{"is_tenant_admin", "department_id"}).AddRow(true, nil))
 	mock.ExpectQuery(`SELECT is_tenant_admin FROM sys_tenant_member`).
 		WithArgs(uint64(3), uint64(42)).
 		WillReturnRows(sqlmock.NewRows([]string{"is_tenant_admin"}).AddRow(true))
 	mock.ExpectQuery(`SELECT id FROM sys_role`).
 		WithArgs(uint64(3), "tenant_admin").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uint64(88)))
+	mock.ExpectQuery(`SELECT role_id FROM sys_user_role`).
+		WithArgs(uint64(3), uint64(42)).
+		WillReturnRows(sqlmock.NewRows([]string{"role_id"}))
+	mock.ExpectQuery(`SELECT status FROM sys_role`).
+		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(int16(1)))
+	mock.ExpectQuery(`SELECT status FROM sys_role`).
+		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(int16(1)))
 	mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM sys_user_role WHERE tenant_id = $1 AND user_id = $2`)).
 		WithArgs(uint64(3), uint64(42)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -350,9 +476,9 @@ func TestUpdateMemberHealsMissingTenantAdminRole(t *testing.T) {
 	mock.ExpectQuery(`SELECT user_id FROM sys_tenant_member`).
 		WithArgs(uint64(3), uint64(42)).
 		WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow(uint64(42)))
-	mock.ExpectQuery(`SELECT is_tenant_admin FROM sys_tenant_member`).
+	mock.ExpectQuery(`SELECT is_tenant_admin, department_id FROM sys_tenant_member`).
 		WithArgs(uint64(3), uint64(42)).
-		WillReturnRows(sqlmock.NewRows([]string{"is_tenant_admin"}).AddRow(false))
+		WillReturnRows(sqlmock.NewRows([]string{"is_tenant_admin", "department_id"}).AddRow(false, nil))
 	mock.ExpectExec(`UPDATE sys_tenant_member SET is_tenant_admin`).
 		WithArgs(uint64(3), uint64(42), true, uint64(0)).
 		WillReturnResult(sqlmock.NewResult(0, 1))

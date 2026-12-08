@@ -27,7 +27,7 @@ type PublicAuthProvider struct {
 type ExternalProfile struct {
 	ExternalUserID string
 	Username       string
-	Nickname    string
+	Nickname       string
 	Email          string
 	Mobile         string
 	Avatar         string

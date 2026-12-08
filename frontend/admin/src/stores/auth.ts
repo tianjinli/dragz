@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { getAccessCodesApi, getMenusApi, getUserInfoApi, loginApi, logoutApi, refreshTokenApi, switchTenantApi, type LoginInput } from '@/api/auth';
+import { acquireAccessToken, postAuthMessage } from '@/utils/auth-sync';
 import { workspaceHomePath } from '@/utils/workspace';
 import { useAccessStore } from './access';
 import { useLockScreenStore } from './lock-screen';
@@ -55,8 +56,13 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     bootstrapPromise = (async () => {
       try {
         if (!useAccessStore.getState().accessToken) {
-          const token = await refreshTokenApi();
-          useAccessStore.getState().setAccessToken(token.accessToken);
+          // Cross-tab: adopt an existing tab's token if there is one, otherwise
+          // take the shared refresh lock. /auth/refresh rotates the cookie
+          // strictly and revokes the family on reuse, so two tabs refreshing at
+          // once would log each other out.
+          const acquired = await acquireAccessToken(async () => (await refreshTokenApi()).accessToken);
+          if (acquired.fromPeer) useAccessStore.getState().adoptAccessToken(acquired.token);
+          else useAccessStore.getState().setAccessToken(acquired.token);
         }
         await get().loadAccess();
         return true;
@@ -106,6 +112,9 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         tenantId: null,
         userInfo: null,
       });
+      // End the session in the other tabs too (the token no longer lives in
+      // localStorage, so there is no storage event to lean on).
+      postAuthMessage({ type: 'logout' });
       useTabsStore.setState({ activeKey: '', tabs: [], visitHistory: [], refreshKeys: {}, maximized: false });
       useLockScreenStore.getState().logoutUnlock();
       useMessagesStore.getState().stopRealtime();

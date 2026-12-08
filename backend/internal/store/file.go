@@ -12,18 +12,21 @@ import (
 
 // File is one sys_file row.
 type File struct {
-	ID             uint64     `json:"id"`
-	StorageID      uint64     `json:"storageId"`
-	StorageName    string     `json:"storageName"`
-	StorageType    string     `json:"storageType,omitempty"`
-	OriginalName   string     `json:"originalName"`
-	ObjectKey      string     `json:"objectKey,omitempty"`
-	Extension      string     `json:"extension"`
-	MimeType       string     `json:"mimeType"`
-	Size           uint64     `json:"size"`
-	SHA256         string     `json:"sha256"`
-	AccessType     string     `json:"accessType"`
-	Status         string     `json:"status"`
+	ID           uint64 `json:"id"`
+	StorageID    uint64 `json:"storageId"`
+	StorageName  string `json:"storageName"`
+	StorageType  string `json:"storageType,omitempty"`
+	OriginalName string `json:"originalName"`
+	ObjectKey    string `json:"objectKey,omitempty"`
+	Extension    string `json:"extension"`
+	MimeType     string `json:"mimeType"`
+	Size         uint64 `json:"size"`
+	SHA256       string `json:"sha256"`
+	AccessType   string `json:"accessType"`
+	Status       string `json:"status"`
+	// QuotaConsumed mirrors sys_file.quota_consumed: the delete path releases
+	// storage_bytes only for files whose bytes were actually charged.
+	QuotaConsumed  bool       `json:"quotaConsumed"`
 	UploaderID     uint64     `json:"uploaderId"`
 	UploaderName   string     `json:"uploaderName"`
 	UploadedAt     *time.Time `json:"uploadedAt"`
@@ -100,6 +103,13 @@ func (r *AuthRepository) CompleteFile(ctx context.Context, fileID uint64, sha256
 // FailFile marks a pending upload as failed. The error is intentionally swallowed: the caller is already handling a failure.
 func (r *AuthRepository) FailFile(ctx context.Context, fileID uint64, reason string) {
 	_ = r.queries.FailFile(ctx, sqlcstore.FailFileParams{PurgeError: reason, ID: int64(fileID)})
+}
+
+// MarkFileQuotaConsumed records that this file's bytes were charged against
+// the tenant's storage quota, so the delete path releases exactly what it
+// consumed instead of blindly returning the size (FILE-QUOTA-001).
+func (r *AuthRepository) MarkFileQuotaConsumed(ctx context.Context, fileID uint64) error {
+	return r.queries.MarkFileQuotaConsumed(ctx, int64(fileID))
 }
 
 func fileKeywordPattern(keyword string) sql.NullString {
@@ -209,9 +219,10 @@ func fileFromRow(row sqlcstore.GetFileByIDRow) File {
 		ID: uint64(row.ID), StorageID: row.StorageID, StorageName: row.StorageName,
 		StorageType: row.StorageType, OriginalName: row.OriginalName, ObjectKey: row.ObjectKey,
 		Extension: row.Extension, MimeType: row.MimeType, Size: row.Size, SHA256: row.Sha256,
-		AccessType: row.AccessType, Status: row.Status, UploaderID: row.UploaderID,
-		UploaderName: row.UploaderName, UploadedAt: nullTimePtr(row.UploadedAt),
-		RecycleAt: nullTimePtr(row.RecycleAt), PurgeAfter: nullTimePtr(row.PurgeAfter),
+		AccessType: row.AccessType, Status: row.Status, QuotaConsumed: row.QuotaConsumed,
+		UploaderID: row.UploaderID, UploaderName: row.UploaderName,
+		UploadedAt: nullTimePtr(row.UploadedAt),
+		RecycleAt:  nullTimePtr(row.RecycleAt), PurgeAfter: nullTimePtr(row.PurgeAfter),
 		ReferenceCount: int64(row.ReferenceCount), CreatedAt: row.CreatedAt, UpdatedAt: &updated,
 	}
 }
@@ -241,7 +252,7 @@ func (r *AuthRepository) PublicFileByID(ctx context.Context, fileID uint64) (Fil
 	if err != nil {
 		return File{}, err
 	}
-	if row.AccessType != "public" || row.Status != "ready" {
+	if row.AccessType != "public" || row.Status != FileStatusReady {
 		return File{}, sql.ErrNoRows
 	}
 	return fileFromRow(row), nil
@@ -260,7 +271,9 @@ func (r *AuthRepository) RenameFile(ctx context.Context, fileID uint64, name str
 	return nil
 }
 
-// PurgeFileRecord deletes the reference rows and then marks the file purged in one transaction.
+// PurgeFileRecord deletes the reference rows, detaches live avatar links and
+// marks the file purged in one transaction, so no business row or profile
+// keeps pointing at a file whose bytes are already gone.
 func (r *AuthRepository) PurgeFileRecord(ctx context.Context, fileID uint64) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -269,6 +282,9 @@ func (r *AuthRepository) PurgeFileRecord(ctx context.Context, fileID uint64) err
 	defer func() { _ = tx.Rollback() }()
 	q := r.qtx(tx)
 	if err := q.DeleteFileReferences(ctx, fileID); err != nil {
+		return err
+	}
+	if err := q.ClearAvatarFileByFileID(ctx, sql.NullInt64{Int64: int64(fileID), Valid: true}); err != nil {
 		return err
 	}
 	affected, err := q.PurgeFileRecord(ctx, int64(fileID))

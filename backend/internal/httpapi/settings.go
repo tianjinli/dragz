@@ -470,6 +470,43 @@ func updateStorageConfigHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
+func updateStorageConfigStatusHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, valid := pathID(r)
+		if !valid {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.storage_id_invalid")
+			return
+		}
+		var req updateStatusRequest
+		if !decode(w, r, &req) || !validStatus(req.Status) {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.storage_status_invalid")
+			return
+		}
+		operatorID, _ := currentUserID(r.Context())
+		if err := ctx.Auth.UpdateStorageConfigStatus(r.Context(), id, int16(req.Status), operatorID); err != nil {
+			writeSettingsError(w, r, err)
+			return
+		}
+		ok(w, r, map[string]bool{"success": true})
+	}
+}
+
+func setDefaultStorageConfigHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, valid := pathID(r)
+		if !valid {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.storage_id_invalid")
+			return
+		}
+		operatorID, _ := currentUserID(r.Context())
+		if err := ctx.Auth.SetDefaultStorageConfig(r.Context(), id, operatorID); err != nil {
+			writeSettingsError(w, r, err)
+			return
+		}
+		ok(w, r, map[string]bool{"success": true})
+	}
+}
+
 func deleteStorageConfigHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, valid := pathID(r)

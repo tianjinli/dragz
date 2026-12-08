@@ -21,6 +21,12 @@ func TestAuditRouteRecordsPasswordActionAnnotation(t *testing.T) {
 		t.Fatalf("sqlmock: %v", err)
 	}
 	mock.MatchExpectationsInOrder(false)
+	// The audit row is written on its own short transaction so it survives a
+	// rolled-back business request; sqlmock therefore sees BEGIN/COMMIT around
+	// the INSERT (plus the set_config calls that install the tenant session).
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT set_config\('app\.tenant_id'`).WithArgs("0").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).WithArgs("true").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("INSERT INTO sys_operation_log").
 		WithArgs(
 			uint64(42), "admin", "auth.password", "change_password", sqlmock.AnyArg(), http.MethodPost,
@@ -28,6 +34,7 @@ func TestAuditRouteRecordsPasswordActionAnnotation(t *testing.T) {
 			int16(1), int32(http.StatusOK), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "", "",
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
 
 	ctx := &app.Context{Auth: store.NewAuthRepository(&store.DB{DB: db})}
 	req := withUserContext(
@@ -43,6 +50,9 @@ func TestAuditRouteRecordsPasswordActionAnnotation(t *testing.T) {
 	})
 	rec := httptest.NewRecorder()
 	handler(rec, req)
+	// AUDIT-500R-001: the insert is deferred to Context.Close so it lands
+	// after the tenant hook records the transaction verdict.
+	ctx.Close()
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())

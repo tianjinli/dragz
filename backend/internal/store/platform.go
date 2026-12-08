@@ -416,8 +416,6 @@ func (r *TenantRepository) UpdatePlatformTenantStatus(ctx context.Context, tenan
 		var pending bool
 		if err := tx.QueryRowContext(ctx, `
 SELECT purge_status = 'pending_delete'
-   AND purge_after IS NOT NULL
-   AND purge_after > NOW()
 FROM sys_tenant
 WHERE id = $1 AND deleted_at IS NULL`, tenantID).Scan(&pending); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -425,19 +423,18 @@ WHERE id = $1 AND deleted_at IS NULL`, tenantID).Scan(&pending); err != nil {
 			}
 			return err
 		}
+		// Enabling always cancels a scheduled purge, even when purge_after has
+		// already passed but tenant.purge_due has not run yet. Otherwise the row
+		// would be enabled and still be destroyed on the next purge tick.
 		result, err := tx.ExecContext(ctx, `
 UPDATE sys_tenant
 SET status = $2::smallint,
     purge_status = CASE
-      WHEN $2::smallint = 1 AND purge_status = 'pending_delete'
-           AND purge_after IS NOT NULL AND purge_after > NOW()
-        THEN ''
+      WHEN $2::smallint = 1 AND purge_status = 'pending_delete' THEN ''
       ELSE purge_status
     END,
     purge_after = CASE
-      WHEN $2::smallint = 1 AND purge_status = 'pending_delete'
-           AND purge_after IS NOT NULL AND purge_after > NOW()
-        THEN NULL
+      WHEN $2::smallint = 1 AND purge_status = 'pending_delete' THEN NULL
       ELSE purge_after
     END,
     updated_at = NOW(),
@@ -585,7 +582,7 @@ RETURNING id`, in.Code, in.Name, remark, status, sort, actorID(ctx)).Scan(&id)
 		}
 		if in.Menus != nil {
 			menus := *in.Menus
-			if err := validatePlanMenus(ctx, tx, menus); err != nil {
+			if err := validatePlanMenus(ctx, tx, menus, nil); err != nil {
 				return err
 			}
 			if err := replacePlanMenus(ctx, tx, id, menus); err != nil {
@@ -643,7 +640,11 @@ WHERE id = $1`, planID, in.Code, in.Name, remark, status, sort, actorID(ctx))
 		}
 		if in.Menus != nil {
 			menus := *in.Menus
-			if err := validatePlanMenus(ctx, tx, menus); err != nil {
+			preserved, err := listPlanMenuIDs(ctx, tx, planID)
+			if err != nil {
+				return err
+			}
+			if err := validatePlanMenus(ctx, tx, menus, preserved); err != nil {
 				return err
 			}
 			if err := replacePlanMenus(ctx, tx, planID, menus); err != nil {
@@ -906,8 +907,42 @@ func scanPlatformTenant(scanner interface{ Scan(...any) error }) (PlatformTenant
 // replaceOpenSubscription points the tenant at planID with an active term that
 // ends at expiresAt. An open row is updated in place; otherwise a new active
 // row is inserted. Quotas are re-applied from the live plan catalogue.
+// requireEnabledPlan refuses a disabled plan for a new subscription. Keeping
+// an existing subscription on a plan that was disabled later is allowed, so
+// callers that may hit that case use requirePlanAssignable instead.
+func requireEnabledPlan(ctx context.Context, tx *Tx, planID uint64) error {
+	var enabled bool
+	if err := tx.QueryRowContext(ctx, `SELECT status = 1 FROM sys_plan WHERE id = $1`, planID).Scan(&enabled); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if !enabled {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// requirePlanAssignable allows a tenant to stay on its current plan even if
+// that plan has since been disabled, but refuses to select a disabled plan
+// when the subscription is new or the plan actually changes.
+func requirePlanAssignable(ctx context.Context, tx *Tx, tenantID, planID uint64) error {
+	open, err := loadOpenSubscription(ctx, tx, tenantID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err == nil && open.PlanID == planID {
+		return nil
+	}
+	return requireEnabledPlan(ctx, tx, planID)
+}
+
 func replaceOpenSubscription(ctx context.Context, tx *Tx, tenantID, planID uint64, expiresAt time.Time) (uint64, error) {
 	if err := requireTenantAndPlan(ctx, tx, tenantID, planID); err != nil {
+		return 0, err
+	}
+	if err := requirePlanAssignable(ctx, tx, tenantID, planID); err != nil {
 		return 0, err
 	}
 	versionID, snapshot, err := planSnapshotFor(ctx, tx, planID)

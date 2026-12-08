@@ -39,6 +39,15 @@ const (
 	writeWait          = 5 * time.Second
 	pongWait           = 60 * time.Second
 	pingPeriod         = 30 * time.Second
+	// maxPeersPerUser bounds the sockets one account holds on one process. The
+	// admin UI keeps one socket per tab, so eight leaves room for a handful of
+	// tabs plus a reconnect overlapping its predecessor, while stopping a
+	// client that opens sockets in a loop.
+	maxPeersPerUser = 8
+	// maxPeersTotal bounds the whole process. Every socket costs a goroutine
+	// and two map entries; without a ceiling a handshake flood from valid
+	// accounts would grow the process until the OOM killer ends it.
+	maxPeersTotal = 4000
 )
 
 // envelope is the Redis message. Payload is the event already encoded for the socket.
@@ -75,6 +84,10 @@ type peer struct {
 	tenantID uint64
 	conn     *websocket.Conn
 	mu       sync.Mutex
+	// removed is guarded by Hub.mu and makes remove idempotent: a delivery
+	// error, a kick and the deferred cleanup in handleHTTP can all reach the
+	// same peer, and the connection counter must only drop once.
+	removed bool
 }
 
 func (p *peer) write(messageType int, data []byte) error {
@@ -93,6 +106,7 @@ type Hub struct {
 	mu       sync.RWMutex
 	conns    map[uint64]map[*peer]struct{}
 	byTenant map[uint64]map[*peer]struct{}
+	peers    int
 	closed   bool
 
 	ctx    context.Context
@@ -319,6 +333,11 @@ func (h *Hub) handleHTTP(w http.ResponseWriter, r *http.Request, tenantID, userI
 	}
 	p := &peer{userID: userID, tenantID: tenantID, conn: conn}
 	if !h.add(p) {
+		// Over budget: tell the client to back off instead of dropping the
+		// socket silently, so the UI can show "try again" rather than a
+		// mysterious disconnect loop.
+		_ = p.write(websocket.CloseMessage,
+			websocket.FormatCloseMessage(websocket.CloseTryAgainLater, "too many connections"))
 		_ = conn.Close()
 		return
 	}
@@ -357,11 +376,13 @@ func (h *Hub) Close() {
 		h.closed = true
 		for _, set := range h.conns {
 			for p := range set {
+				p.removed = true
 				_ = p.conn.Close()
 			}
 		}
 		h.conns = map[uint64]map[*peer]struct{}{}
 		h.byTenant = map[uint64]map[*peer]struct{}{}
+		h.peers = 0
 		client := h.client
 		h.mu.Unlock()
 		if client != nil {
@@ -500,6 +521,9 @@ func (h *Hub) add(p *peer) bool {
 	if h.closed {
 		return false
 	}
+	if h.peers >= maxPeersTotal || len(h.conns[p.userID]) >= maxPeersPerUser {
+		return false
+	}
 	set := h.conns[p.userID]
 	if set == nil {
 		set = map[*peer]struct{}{}
@@ -512,12 +536,19 @@ func (h *Hub) add(p *peer) bool {
 		h.byTenant[p.tenantID] = tenants
 	}
 	tenants[p] = struct{}{}
+	h.peers++
 	return true
 }
 
+// remove drops the peer from both indexes. It is safe to call more than once:
+// the first caller wins and the connection counter only drops once.
 func (h *Hub) remove(p *peer) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if p.removed {
+		return
+	}
+	p.removed = true
 	set := h.conns[p.userID]
 	delete(set, p)
 	if len(set) == 0 {
@@ -527,6 +558,9 @@ func (h *Hub) remove(p *peer) {
 	delete(tenants, p)
 	if len(tenants) == 0 {
 		delete(h.byTenant, p.tenantID)
+	}
+	if h.peers > 0 {
+		h.peers--
 	}
 }
 

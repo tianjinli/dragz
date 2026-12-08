@@ -87,6 +87,10 @@ type PluginStore interface {
 	MarkPluginInstalled(ctx context.Context, pluginID string) (bool, error)
 	SetPluginError(ctx context.Context, pluginID, message string) error
 	AppliedMigrations(ctx context.Context, pluginID string) (map[string]string, error)
+	// AppliedMigrationsAll returns every plugin's applied versions in one
+	// query (AUDIT PLUGIN-CACHE-001) so the plugin-center list does not issue
+	// one query per plugin.
+	AppliedMigrationsAll(ctx context.Context) (map[string]map[string]bool, error)
 	ApplyMigration(ctx context.Context, pluginID, version, name, checksum, script string) error
 	AcquireMigrationLock(ctx context.Context, timeout time.Duration) (func(), error)
 	// UninstallPlugin removes a plugin's tables (dropTables), its menu rows and

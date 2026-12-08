@@ -14,12 +14,12 @@ func publicFileTestRow(accessType, status string) *sqlmock.Rows {
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	return sqlmock.NewRows([]string{
 		"id", "storage_id", "storage_name", "storage_type", "original_name", "object_key",
-		"extension", "mime_type", "size", "sha256", "access_type", "status",
+		"extension", "mime_type", "size", "sha256", "access_type", "status", "quota_consumed",
 		"uploader_id", "uploader_name", "uploaded_at", "recycle_at", "purge_after",
 		"reference_count", "created_at", "updated_at",
 	}).AddRow(
 		int64(7), uint64(1), "local", "local", "avatar.jpg", "t1/avatar.jpg",
-		"jpg", "image/jpeg", uint64(1024), "digest", accessType, status,
+		"jpg", "image/jpeg", uint64(1024), "digest", accessType, status, true,
 		uint64(3), "Admin", nil, nil, nil, uint64(0), now, now,
 	)
 }

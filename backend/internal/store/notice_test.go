@@ -4,10 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+
+	"dragz-admin/backend/internal/pkg/ctxkey"
 )
 
 func TestListDueNoticesForNotifyIncludesTargetType(t *testing.T) {
@@ -90,6 +93,32 @@ func TestPublishNoticeWithOutboxEmitsEvent(t *testing.T) {
 	if err := repo.PublishNoticeWithOutbox(context.Background(), 9, 4, 7, "notice.published", []byte(`{"noticeId":9}`)); err != nil {
 		t.Fatalf("PublishNoticeWithOutbox: %v", err)
 	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
+	}
+}
+
+func TestValidateNoticeTargets(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+	repo := NewAuthRepository(&DB{DB: db})
+	ctx := ctxkey.WithTenantID(context.Background(), 7)
+
+	mock.ExpectQuery(`SELECT COUNT\(\*\)[\s\S]*FROM sys_department`).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
+	if err := repo.ValidateNoticeTargets(ctx, "department", []uint64{3, 4, 3}); err != nil {
+		t.Fatalf("all live targets should pass: %v", err)
+	}
+
+	mock.ExpectQuery(`SELECT COUNT\(\*\)[\s\S]*FROM sys_department`).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+	if err := repo.ValidateNoticeTargets(ctx, "department", []uint64{3, 4}); !errors.Is(err, ErrNoticeTargetInvalid) {
+		t.Fatalf("disabled/foreign target should fail, got %v", err)
+	}
+
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("sql expectations: %v", err)
 	}

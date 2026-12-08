@@ -158,7 +158,11 @@ describe('StorageConfigPage', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '新增' }));
     const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByText('S3 / MinIO').closest('label') as HTMLElement);
+    // `findByText`, not `getByText`: the dialog shell mounts before the form
+    // controls inside it, so a synchronous query flakes when the machine is
+    // loaded (it did, once, in a full-suite run).
+    const s3Option = await within(dialog).findByText('S3 / MinIO');
+    fireEvent.click(s3Option.closest('label') as HTMLElement);
 
     await waitFor(() => {
       const pathStyleItem = within(dialog)

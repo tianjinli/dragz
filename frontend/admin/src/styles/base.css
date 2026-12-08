@@ -753,9 +753,6 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
   justify-content: flex-start;
   min-width: 0;
 }
-.config-form-label-wrap .form-label-with-hint {
-  min-width: 0;
-}
 .config-form-label {
   display: block;
   color: var(--text);
@@ -771,11 +768,14 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
   width: 100%;
   min-width: 0;
 }
-.config-form-extra {
+/* Field help under controls (config pages + Form.Item extra in drawers). */
+.config-form-extra,
+.ant-form-item .ant-form-item-extra {
   margin-top: 4px;
   color: color-mix(in srgb, currentColor 55%, transparent);
   font-size: 12px;
   line-height: 1.5;
+  white-space: pre-line;
 }
 .config-form-error {
   margin-top: 4px;

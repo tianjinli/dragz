@@ -24,6 +24,24 @@
         ]
       }
     },
+    "/api/auth/avatar": {
+      "post": {
+        "operationId": "post_api_auth_avatar",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/auth/captcha": {
       "get": {
         "operationId": "get_api_auth_captcha",
@@ -459,6 +477,24 @@
             "description": "OK"
           }
         },
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/platform/impersonations/:id/revoke": {
+      "post": {
+        "operationId": "post_api_platform_impersonations__id_revoke",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "tags": [
           "system"
         ]
@@ -1506,6 +1542,24 @@
         ]
       }
     },
+    "/api/system/logs/operation/options": {
+      "get": {
+        "operationId": "get_api_system_logs_operation_options",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/system/mail-logs": {
       "get": {
         "operationId": "get_api_system_mail-logs",
@@ -1545,6 +1599,16 @@
     "/api/system/menus": {
       "get": {
         "operationId": "get_api_system_menus",
+        "parameters": [
+          {
+            "name": "assignable",
+            "in": "query",
+            "description": "true 时只返回可授权的菜单：启用状态且所属插件已启用；菜单管理页不传，保持全量以便重新启用。",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK"

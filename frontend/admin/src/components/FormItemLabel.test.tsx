@@ -2,9 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Button, Form, Input, Select } from 'antd';
 import {
-  FORM_FIELD_HINT_TOOLTIP_CLASS,
   formFieldPlaceholder,
-  formFieldTooltip,
   ValidatedFormItem,
 } from './FormItemLabel';
 
@@ -48,64 +46,6 @@ describe('formFieldPlaceholder', () => {
   it('does not invent label-echo resting placeholders', () => {
     expect(formFieldPlaceholder('账号', 'input')).toBeUndefined();
     expect(formFieldPlaceholder('角色', 'select')).toBeUndefined();
-  });
-});
-
-describe('formFieldTooltip', () => {
-  afterEach(cleanup);
-
-  it('uses a native disclosure icon and suppresses the antd wrapper popup', () => {
-    const config = formFieldTooltip('第一行\n第二行');
-    expect(config).toMatchObject({
-      title: '',
-      trigger: [],
-    });
-    expect(config?.icon).toBeTruthy();
-    expect(formFieldTooltip()).toBeUndefined();
-  });
-
-  it('shows the whole hint in a body portal on hover, clear of the form label', async () => {
-    render(
-      <Form>
-        <Form.Item label="路由路径" name="routePath" tooltip={formFieldTooltip('以 https:// 开头\n第二行说明')}>
-          <Input id="routePath" />
-        </Form.Item>
-      </Form>,
-    );
-    const trigger = screen.getByRole('button', { name: '字段说明' });
-    expect(document.querySelector(`.${FORM_FIELD_HINT_TOOLTIP_CLASS}`)).toBeNull();
-    fireEvent.mouseEnter(trigger);
-    await waitFor(() => {
-      const tip = document.querySelector(`.${FORM_FIELD_HINT_TOOLTIP_CLASS}`);
-      expect(tip).not.toBeNull();
-      expect(tip?.parentElement).toBe(document.body);
-      expect(tip).toHaveAttribute('role', 'tooltip');
-      expect(tip?.textContent).toContain('https://');
-      expect(tip?.textContent).toContain('第二行说明');
-    });
-    fireEvent.mouseLeave(trigger);
-    await waitFor(() => {
-      expect(document.querySelector(`.${FORM_FIELD_HINT_TOOLTIP_CLASS}`)).toBeNull();
-    }, { timeout: 1000 });
-  });
-
-  it('toggles the hint on click for touch and keyboard users', async () => {
-    render(
-      <Form>
-        <Form.Item label="路由路径" name="routePath" tooltip={formFieldTooltip('以 https:// 开头')}>
-          <Input id="routePath" />
-        </Form.Item>
-      </Form>,
-    );
-    const trigger = screen.getByRole('button', { name: '字段说明' });
-    fireEvent.click(trigger);
-    await waitFor(() => {
-      expect(document.querySelector(`.${FORM_FIELD_HINT_TOOLTIP_CLASS}`)?.textContent).toContain('https://');
-    });
-    fireEvent.click(trigger);
-    await waitFor(() => {
-      expect(document.querySelector(`.${FORM_FIELD_HINT_TOOLTIP_CLASS}`)).toBeNull();
-    });
   });
 });
 
@@ -162,6 +102,7 @@ describe('ValidatedFormItem', () => {
     render(<AutoDeriveFixture />);
     expect(document.getElementById('nickname')).not.toHaveAttribute('placeholder');
     expect(screen.queryByText('请选择角色')).toBeNull();
+    expect(screen.queryByText('请选择')).toBeNull();
   });
 
   it('keeps both antd store sync and the control onChange when the child has one', async () => {

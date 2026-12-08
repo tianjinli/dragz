@@ -24,7 +24,7 @@ describe('SwitchSettingRow', () => {
     expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
   });
 
-  it('does not show a field hint control when hint is omitted', () => {
+  it('shows the on summary when checked', () => {
     render(
       <SwitchSettingRow
         checked
@@ -34,7 +34,6 @@ describe('SwitchSettingRow', () => {
       />,
     );
 
-    expect(screen.queryByRole('button', { name: '字段说明' })).not.toBeInTheDocument();
     expect(screen.getByText('On summary')).toBeInTheDocument();
   });
 

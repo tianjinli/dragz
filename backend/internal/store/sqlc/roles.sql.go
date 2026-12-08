@@ -171,6 +171,17 @@ func (q *Queries) GetRoleIsSystem(ctx context.Context, id int64) (bool, error) {
 	return is_system, err
 }
 
+const getRoleStatus = `-- name: GetRoleStatus :one
+SELECT status FROM sys_role WHERE id = $1 AND deleted_at IS NULL
+`
+
+func (q *Queries) GetRoleStatus(ctx context.Context, id int64) (int16, error) {
+	row := q.db.QueryRowContext(ctx, getRoleStatus, id)
+	var status int16
+	err := row.Scan(&status)
+	return status, err
+}
+
 const insertRoleDepartment = `-- name: InsertRoleDepartment :exec
 INSERT INTO sys_role_department (role_id, department_id) VALUES ($1, $2)
 `
@@ -197,6 +208,80 @@ type InsertRoleMenuParams struct {
 func (q *Queries) InsertRoleMenu(ctx context.Context, arg InsertRoleMenuParams) error {
 	_, err := q.db.ExecContext(ctx, insertRoleMenu, arg.RoleID, arg.MenuID)
 	return err
+}
+
+const listAssignableMenuResources = `-- name: ListAssignableMenuResources :many
+SELECT m.id, m.parent_id, m.type, m.name, m.code,
+  m.route_path, m.component, m.redirect, m.icon, m.method, m.path, m.managed, m.sort, m.status, m.created_at, m.visible
+FROM sys_menu m
+LEFT JOIN sys_plugin p ON p.plugin_id = m.plugin_id
+WHERE m.deleted_at IS NULL
+  AND m.status = 1
+  AND (m.plugin_id = '' OR COALESCE(p.enabled, FALSE))
+ORDER BY m.sort, m.id
+`
+
+type ListAssignableMenuResourcesRow struct {
+	ID        int64     `json:"id"`
+	ParentID  uint64    `json:"parent_id"`
+	Type      string    `json:"type"`
+	Name      string    `json:"name"`
+	Code      string    `json:"code"`
+	RoutePath string    `json:"route_path"`
+	Component string    `json:"component"`
+	Redirect  string    `json:"redirect"`
+	Icon      string    `json:"icon"`
+	Method    string    `json:"method"`
+	Path      string    `json:"path"`
+	Managed   int16     `json:"managed"`
+	Sort      int32     `json:"sort"`
+	Status    int16     `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
+	Visible   bool      `json:"visible"`
+}
+
+// Menus an operator may bind to a role or plan. Disabled rows and every menu
+// owned by a disabled plugin are excluded; a missing sys_plugin row counts as
+// disabled. Sidebar visibility is irrelevant here: hidden pages still guard
+// endpoints, so they remain grantable.
+func (q *Queries) ListAssignableMenuResources(ctx context.Context) ([]ListAssignableMenuResourcesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAssignableMenuResources)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAssignableMenuResourcesRow{}
+	for rows.Next() {
+		var i ListAssignableMenuResourcesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ParentID,
+			&i.Type,
+			&i.Name,
+			&i.Code,
+			&i.RoutePath,
+			&i.Component,
+			&i.Redirect,
+			&i.Icon,
+			&i.Method,
+			&i.Path,
+			&i.Managed,
+			&i.Sort,
+			&i.Status,
+			&i.CreatedAt,
+			&i.Visible,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listCasbinPolicies = `-- name: ListCasbinPolicies :many

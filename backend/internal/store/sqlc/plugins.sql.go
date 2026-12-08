@@ -104,6 +104,41 @@ func (q *Queries) GetPlugin(ctx context.Context, pluginID string) (GetPluginRow,
 	return i, err
 }
 
+const listAllPluginMigrations = `-- name: ListAllPluginMigrations :many
+SELECT plugin_id, version FROM sys_plugin_migration
+ORDER BY plugin_id, version
+`
+
+type ListAllPluginMigrationsRow struct {
+	PluginID string `json:"plugin_id"`
+	Version  string `json:"version"`
+}
+
+// AUDIT PLUGIN-CACHE-001: one query for every plugin's applied versions, so
+// the plugin-center list stops running PendingMigrations per plugin.
+func (q *Queries) ListAllPluginMigrations(ctx context.Context) ([]ListAllPluginMigrationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAllPluginMigrations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAllPluginMigrationsRow{}
+	for rows.Next() {
+		var i ListAllPluginMigrationsRow
+		if err := rows.Scan(&i.PluginID, &i.Version); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPluginMigrations = `-- name: ListPluginMigrations :many
 SELECT version, checksum FROM sys_plugin_migration
 WHERE plugin_id = $1

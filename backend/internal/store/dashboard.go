@@ -56,11 +56,11 @@ type DashboardAccess struct {
 // greeting meta). It deliberately omits audit-only fields so the dashboard can
 // serve accounts without system:login-log:query.
 type DashboardLogin struct {
-	ID          uint64    `json:"id"`
-	Username    string    `json:"username"`
-	Nickname string    `json:"Nickname"`
-	IP          string    `json:"ip"`
-	CreatedAt   time.Time `json:"createdAt"`
+	ID        uint64    `json:"id"`
+	Username  string    `json:"username"`
+	Nickname  string    `json:"Nickname"`
+	IP        string    `json:"ip"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // One row per account: the newest successful login wins, then order by time.

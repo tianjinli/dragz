@@ -1,8 +1,8 @@
--- 047: S3 path_style + avatar lookup index (2026-11-30).
+-- 087: S3 path_style + avatar lookup index (2026-11-30).
 --
--- Menu structure stays under 系统管理 / 配置管理 (unchanged). This migration only
--- adds storage path_style for MinIO-compatible S3 and indexes avatar_file_id for
--- business-object resolution on the file list.
+-- Formerly 047_file_asset_menu.sql. The number was shared with
+-- 047_drop_generic_dicts.sql; the prefix has to be unique. The change is an
+-- additive column and index, so running it after every earlier file is safe.
 --
 -- Idempotent: existing databases also receive these via bootstrapStatements.
 

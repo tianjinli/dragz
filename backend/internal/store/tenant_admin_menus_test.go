@@ -106,9 +106,10 @@ func TestSyncTenantAdminRoleMenusAllowlistAgainstPostgres(t *testing.T) {
 		   (11, 10, 'page', '用户管理', 'system_user'),
 		   (14, 10, 'page', '角色管理', 'system_role'),
 		   (15, 10, 'page', '菜单管理', 'system_menu'),
+		   (20, 0, 'directory', '系统管理', 'settings'),
 		   (70, 0, 'directory', '平台', 'platform'),
 		   (71, 70, 'page', '租户', 'platform_tenants'),
-		   (73, 70, 'page', '成员管理', 'system_member')`,
+		   (73, 20, 'page', '成员管理', 'system_member')`,
 		`INSERT INTO sys_menu (id, parent_id, type, name, code) VALUES
 		   (160, 73, 'button', '查询成员', 'system:member:query')`,
 		`INSERT INTO sys_role (id, tenant_id, code) VALUES (9, 2, 'tenant_admin')`,
@@ -148,10 +149,14 @@ WHERE rm.role_id = 9 AND m.code = $1`, code).Scan(&n); err != nil {
 	assertGranted("system:member:query", true)
 	assertGranted("system_role", true)
 	assertGranted("organization", true) // ancestor of role/dept pages
-	assertGranted("platform", true)     // ancestor of system_member
+	assertGranted("settings", true)     // ancestor of system_member since migration 069
 	assertGranted("system_user", false)
 	assertGranted("system_menu", false)
 	assertGranted("platform_tenants", false)
+	// The platform console subtree is excluded from every branch, even when a
+	// plan names one of its pages: those routes are Platform-gated and write
+	// tables without tenant_id, so a binding there is a misconfiguration.
+	assertGranted("platform", false)
 
 	if err := grantTenantAdminRoleMenus(ctx, tx, 3, 9, 5); err != nil {
 		t.Fatalf("grant one role: %v", err)

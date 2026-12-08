@@ -17,6 +17,11 @@ import (
 // security bypassed so every tenant is visible. Each row is published on the
 // process bus when one is wired, then marked sent. MarkOutboxSent only updates
 // status 0, so a second worker that loses the race treats the row as sent.
+//
+// A failing event is marked failed (backoff, then dead-letter after 8 tries)
+// and the loop moves on: returning on the first error left the row in
+// "processing" for a full lease, never incremented attempts, and — because the
+// batch is ordered by id — blocked every later event behind one poison row.
 func publishOutbox(ctx context.Context, env HandlerEnv) (string, error) {
 	if env.DB == nil || env.Tenants == nil {
 		return "", errors.New("outbox relay is not configured")
@@ -30,12 +35,39 @@ func publishOutbox(ctx context.Context, env HandlerEnv) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	sent, failed := 0, 0
 	for _, event := range events {
 		if err := deliverOutbox(ctx, env, event); err != nil {
-			return "", fmt.Errorf("publish outbox event %d: %w", event.ID, err)
+			// The marker runs on the tenant's own row-security session, so the
+			// context has to be scoped before the transaction opens: BeginTx
+			// stamps app.tenant_id / app.rls_bypass on the connection.
+			if markErr := markOutboxFailed(tenantCtx(ctx, event.TenantID), env, event, err); markErr != nil {
+				// Losing the failure marker is worse than a stuck row: bail out
+				// so the lease reclaim eventually retries it.
+				return "", fmt.Errorf("mark outbox event %d failed: %w", event.ID, markErr)
+			}
+			failed++
+			continue
 		}
+		sent++
 	}
-	return fmt.Sprintf("published %d outbox event(s)", len(events)), nil
+	return fmt.Sprintf("published %d outbox event(s), failed %d", sent, failed), nil
+}
+
+// markOutboxFailed records the error and schedules the next attempt. The SQL
+// owns the backoff curve and the dead-letter threshold (status 2 after 8 tries).
+// ctx must already be scoped to the event's tenant, exactly like markOutboxSent:
+// the row-security session is fixed when the transaction opens.
+func markOutboxFailed(ctx context.Context, env HandlerEnv, event store.OutboxEvent, cause error) error {
+	tx, err := env.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := env.Tenants.MarkOutboxFailed(ctxkey.WithTx(ctx, tx.Tx), event.ID, cause.Error()); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func listPendingOutbox(ctx context.Context, env HandlerEnv) ([]store.OutboxEvent, error) {

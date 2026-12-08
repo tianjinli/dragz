@@ -160,6 +160,14 @@ func deleteRoleHandler(ctx *app.Context) http.HandlerFunc {
 			writeRBACError(w, r, err, "subjects.role")
 			return
 		}
+		// The role row is soft deleted, but its policies are still in the
+		// enforcer and the affected users still have their role list cached.
+		// Without a reload the grants keep passing AllowAny until the cache
+		// expires, so deleting a role would not revoke anything immediately.
+		if err := logic.NewRBACLogic(logicContext(ctx)).AfterRoleGrantsChanged(r.Context()); err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.internal")
+			return
+		}
 		ok(w, r, map[string]bool{"success": true})
 	}
 }
@@ -254,7 +262,17 @@ func listMenuResourcesHandler(ctx *app.Context) http.HandlerFunc {
 				superAdmin = user.IsSuperAdmin
 			}
 		}
-		items, err := logic.NewRBACLogic(logicContext(ctx)).ListMenuResources(r.Context(), superAdmin)
+		// Pickers pass assignable=true so they never offer a disabled row or
+		// a menu owned by a disabled plugin. The menu manager keeps the full
+		// table so it can still re-enable what it hid.
+		svc := logic.NewRBACLogic(logicContext(ctx))
+		var items []store.MenuResource
+		var err error
+		if r.URL.Query().Get("assignable") == "true" {
+			items, err = svc.ListAssignableMenuResources(r.Context(), superAdmin)
+		} else {
+			items, err = svc.ListMenuResources(r.Context(), superAdmin)
+		}
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.menu_list_failed")
 			return
@@ -333,6 +351,13 @@ func updateMenuHandler(ctx *app.Context) http.HandlerFunc {
 			writeRBACError(w, r, err, "subjects.menu")
 			return
 		}
+		// A hand-made button may change code, and code is the policy subject:
+		// without a reload the enforcer keeps the old code (still granted) and
+		// never learns the new one.
+		if err := logic.NewRBACLogic(logicContext(ctx)).AfterRoleGrantsChanged(r.Context()); err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.internal")
+			return
+		}
 		if err := save.Apply(r.Context()); err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.translation_save_failed")
 			return
@@ -362,6 +387,13 @@ func deleteMenuHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		if err := logic.NewRBACLogic(logicContext(ctx)).DeleteMenu(r.Context(), id); err != nil {
 			writeRBACError(w, r, err, "subjects.menu")
+			return
+		}
+		// DeleteMenu drops the menu's role grants. The enforcer is in memory,
+		// so without this the code keeps passing AllowAny until the next reload
+		// — the same gap that made deleting a role a no-op.
+		if err := logic.NewRBACLogic(logicContext(ctx)).AfterRoleGrantsChanged(r.Context()); err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.internal")
 			return
 		}
 		ok(w, r, map[string]bool{"success": true})

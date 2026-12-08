@@ -919,6 +919,24 @@ func (q *Queries) ListTenantOverridableConfigs(ctx context.Context, tenantID uin
 	return items, nil
 }
 
+const setStorageConfigDefault = `-- name: SetStorageConfigDefault :execrows
+UPDATE sys_storage_config SET is_default = TRUE, updated_by = $2, updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL AND status = 1
+`
+
+type SetStorageConfigDefaultParams struct {
+	ID        int64  `json:"id"`
+	UpdatedBy uint64 `json:"updated_by"`
+}
+
+func (q *Queries) SetStorageConfigDefault(ctx context.Context, arg SetStorageConfigDefaultParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setStorageConfigDefault, arg.ID, arg.UpdatedBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const softDeleteAuthProvider = `-- name: SoftDeleteAuthProvider :execrows
 UPDATE sys_auth_provider SET deleted_at = NOW(), status = 0, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL
@@ -1145,6 +1163,25 @@ func (q *Queries) UpdateStorageConfig(ctx context.Context, arg UpdateStorageConf
 		arg.UpdatedBy,
 		arg.ID,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateStorageConfigStatus = `-- name: UpdateStorageConfigStatus :execrows
+UPDATE sys_storage_config SET status = $2, updated_by = $3, updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
+`
+
+type UpdateStorageConfigStatusParams struct {
+	ID        int64  `json:"id"`
+	Status    int16  `json:"status"`
+	UpdatedBy uint64 `json:"updated_by"`
+}
+
+func (q *Queries) UpdateStorageConfigStatus(ctx context.Context, arg UpdateStorageConfigStatusParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateStorageConfigStatus, arg.ID, arg.Status, arg.UpdatedBy)
 	if err != nil {
 		return 0, err
 	}

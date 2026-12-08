@@ -12,6 +12,12 @@ import (
 	"github.com/sqlc-dev/pqtype"
 )
 
+type SchemaMigration struct {
+	Version   string    `json:"version"`
+	Checksum  string    `json:"checksum"`
+	AppliedAt time.Time `json:"applied_at"`
+}
+
 type SysAuthProvider struct {
 	ID                    int64         `json:"id"`
 	ProviderType          string        `json:"provider_type"`
@@ -120,27 +126,28 @@ type SysDictType struct {
 }
 
 type SysFile struct {
-	ID           int64        `json:"id"`
-	TenantID     uint64       `json:"tenant_id"`
-	StorageID    uint64       `json:"storage_id"`
-	OriginalName string       `json:"original_name"`
-	ObjectKey    string       `json:"object_key"`
-	Extension    string       `json:"extension"`
-	MimeType     string       `json:"mime_type"`
-	Size         uint64       `json:"size"`
-	Sha256       string       `json:"sha256"`
-	AccessType   string       `json:"access_type"`
-	Status       string       `json:"status"`
-	UploaderID   uint64       `json:"uploader_id"`
-	UploadedAt   sql.NullTime `json:"uploaded_at"`
-	RecycleAt    sql.NullTime `json:"recycle_at"`
-	PurgeAfter   sql.NullTime `json:"purge_after"`
-	PurgeError   string       `json:"purge_error"`
-	CreatedAt    time.Time    `json:"created_at"`
-	CreatedBy    uint64       `json:"created_by"`
-	UpdatedAt    time.Time    `json:"updated_at"`
-	UpdatedBy    uint64       `json:"updated_by"`
-	DeletedAt    sql.NullTime `json:"deleted_at"`
+	ID            int64        `json:"id"`
+	TenantID      uint64       `json:"tenant_id"`
+	StorageID     uint64       `json:"storage_id"`
+	OriginalName  string       `json:"original_name"`
+	ObjectKey     string       `json:"object_key"`
+	Extension     string       `json:"extension"`
+	MimeType      string       `json:"mime_type"`
+	Size          uint64       `json:"size"`
+	Sha256        string       `json:"sha256"`
+	AccessType    string       `json:"access_type"`
+	Status        string       `json:"status"`
+	QuotaConsumed bool         `json:"quota_consumed"`
+	UploaderID    uint64       `json:"uploader_id"`
+	UploadedAt    sql.NullTime `json:"uploaded_at"`
+	RecycleAt     sql.NullTime `json:"recycle_at"`
+	PurgeAfter    sql.NullTime `json:"purge_after"`
+	PurgeError    string       `json:"purge_error"`
+	CreatedAt     time.Time    `json:"created_at"`
+	CreatedBy     uint64       `json:"created_by"`
+	UpdatedAt     time.Time    `json:"updated_at"`
+	UpdatedBy     uint64       `json:"updated_by"`
+	DeletedAt     sql.NullTime `json:"deleted_at"`
 }
 
 type SysFileReference struct {

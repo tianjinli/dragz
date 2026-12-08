@@ -5,6 +5,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/rest"
@@ -52,6 +53,7 @@ func RegisterRoutes(server *rest.Server, ctx *app.Context) {
 	watchCtx, stopWatch := context.WithCancel(context.Background())
 	ctx.Defer(stopWatch)
 	go plugins.Watch(watchCtx, plugincenter.DefaultWatchInterval)
+	go watchPermissionEpoch(watchCtx, ctx)
 
 	// The seed may have inserted permissions and grants; make them effective
 	// without requiring a restart.
@@ -65,4 +67,25 @@ func RegisterRoutes(server *rest.Server, ctx *app.Context) {
 // rest.WithNotFoundHandler.
 func NotFoundHandler(ctx *app.Context) http.Handler {
 	return httpapi.NotFoundHandler(ctx)
+}
+
+// watchPermissionEpoch keeps this replica's Casbin policy set converging with
+// the rest of the fleet: any grant, plan, menu or plugin change publishes a new
+// epoch in Redis (see app.ReloadAuthorization), and every replica that observes
+// a foreign epoch rebuilds its enforcer within one tick. Without this, a
+// revocation served by replica A kept working indefinitely on replica B — the
+// 300s permission cache only stores role IDs, the stale enforcer decides.
+func watchPermissionEpoch(ctx context.Context, appCtx *app.Context) {
+	ticker := time.NewTicker(plugincenter.DefaultWatchInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := appCtx.RefreshAuthorizationIfStale(ctx); err != nil {
+				logx.Errorf("refresh authorization epoch: %v", err)
+			}
+		}
+	}
 }

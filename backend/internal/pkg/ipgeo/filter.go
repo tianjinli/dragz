@@ -8,11 +8,11 @@ import (
 type Kind string
 
 const (
-	KindPrivate      Kind = "private"
-	KindLoopback     Kind = "loopback"
-	KindLinkLocal    Kind = "link_local"
-	KindUnspecified  Kind = "unspecified"
-	KindPublic       Kind = "public"
+	KindPrivate     Kind = "private"
+	KindLoopback    Kind = "loopback"
+	KindLinkLocal   Kind = "link_local"
+	KindUnspecified Kind = "unspecified"
+	KindPublic      Kind = "public"
 )
 
 // MatchKinds maps a free-text 归属地 filter onto zero or more Kind values.

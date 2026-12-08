@@ -31,7 +31,8 @@ func TestValidateNoticePublishAt(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			r := httptest.NewRequest(http.MethodPost, "/api/system/notices", nil)
-			if got := validateNotice(w, r, req); got != tc.valid {
+			// Announcements return before target validation, so no store is needed.
+			if got := validateNotice(nil, w, r, req); got != tc.valid {
 				t.Fatalf("validateNotice() = %v, want %v", got, tc.valid)
 			}
 			if tc.valid {

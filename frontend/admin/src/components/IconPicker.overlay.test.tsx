@@ -1,7 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { Form, Input } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FORM_FIELD_HINT_TOOLTIP_CLASS, formFieldTooltip } from './FormItemLabel';
 import { IconPicker } from './IconPicker';
 
 vi.mock('@/router/menu-utils', () => {
@@ -19,7 +17,7 @@ vi.mock('@/router/menu-utils', () => {
 
 afterEach(cleanup);
 
-describe('IconPicker and field-hint overlays', () => {
+describe('IconPicker', () => {
   it('renders an empty trigger without placeholder text or icon glyph', () => {
     render(<IconPicker id="icon" onChange={vi.fn()} />);
     const picker = document.getElementById('icon')?.closest('.icon-picker');
@@ -40,23 +38,5 @@ describe('IconPicker and field-hint overlays', () => {
     });
     fireEvent.click(document.querySelector('.icon-picker-item')!);
     await waitFor(() => expect(onChange).toHaveBeenCalledWith('lucide:shield-check'));
-  });
-
-  it('opens form field hint tooltip on click through a body portal', async () => {
-    render(
-      <Form>
-        <Form.Item label="路由路径" name="routePath" tooltip={formFieldTooltip('以 https:// 开头')}>
-          <Input id="routePath" />
-        </Form.Item>
-      </Form>,
-    );
-    expect(document.querySelector(`.${FORM_FIELD_HINT_TOOLTIP_CLASS}`)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '字段说明' }));
-    await waitFor(() => {
-      const tip = document.querySelector(`.${FORM_FIELD_HINT_TOOLTIP_CLASS}`);
-      expect(tip).not.toBeNull();
-      expect(tip?.parentElement).toBe(document.body);
-      expect(tip?.textContent).toContain('https://');
-    });
   });
 });

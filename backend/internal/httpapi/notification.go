@@ -98,6 +98,10 @@ func testNotificationHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.notification_fields_invalid")
 			return
 		}
+		if len(req.Content) > maxRichTextContentBytes {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.notification_fields_invalid")
+			return
+		}
 		userID := req.UserID
 		if userID == 0 {
 			userID, _ = currentUserID(r.Context())
@@ -144,7 +148,10 @@ func notifyNoticePublished(ctx *app.Context, r *http.Request, noticeID, publishe
 
 // notifyNoticeRevoked sync-deletes a revoked notice from client inboxes. For
 // broadcast notices it pushes a tenant-scoped envelope instead of an audience
-// list, so revoke cost stays O(connected sockets) at large audiences.
+// list, so revoke cost stays O(connected sockets) at large audiences. The
+// targeted branch sends one batched push without per-user unread counts
+// (NOTICE-REV-001): clients already reconcile the badge from the event and
+// their periodic refresh, mirroring the publish path.
 func notifyNoticeRevoked(ctx *app.Context, r *http.Request, noticeID uint64, broadcast bool, audienceIDs []uint64) {
 	if ctx.WS == nil {
 		return
@@ -168,7 +175,6 @@ func notifyNoticeRevoked(ctx *app.Context, r *http.Request, noticeID uint64, bro
 		return
 	}
 	pushEvent(ctx, r, audienceIDs, event)
-	pushUnread(ctx, r, audienceIDs...)
 }
 
 func pushUnread(ctx *app.Context, r *http.Request, userIDs ...uint64) {

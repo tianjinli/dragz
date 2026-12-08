@@ -44,6 +44,9 @@ export const getRoleGrantsApi = (id: number) =>
 export const saveRoleGrantsApi = (id: number, data: unknown) =>
   apiPut<void>(`/system/roles/${id}/grants`, data);
 export const listMenusApi = () => apiGet<ResourceRecord[]>("/system/menus");
+/** Menus a tenant may actually be granted: live rows under enabled plugins. */
+export const listAssignableMenusApi = () =>
+  apiGet<ResourceRecord[]>("/system/menus", { params: { assignable: true } });
 export const listDictionaryTypesApi = (params?: ListQuery) =>
   apiGet<ResourceRecord[]>("/system/dictionaries", { params });
 export const createDictionaryTypeApi = (data: unknown) =>
@@ -157,16 +160,19 @@ export const installPluginApi = (id: string) =>
   apiPost<void>(`/system/plugins/${encodeURIComponent(id)}/install`);
 /**
  * Uninstall drops the plugin's tables and menus. It is only allowed while the
- * plugin is disabled, so the UI must never offer it on an enabled row.
+ * plugin is disabled, and the body must repeat the plugin id verbatim — the
+ * server rejects the call when the typed confirmation does not match.
  */
 export const uninstallPluginApi = (id: string) =>
-  apiDelete<void>(`/system/plugins/${encodeURIComponent(id)}`);
+  apiDelete<void>(`/system/plugins/${encodeURIComponent(id)}`, { data: { confirm: id } });
 export const listAuthProvidersApi = () =>
   apiGet<ResourceRecord[]>("/system/auth-providers");
 export const listStorageConfigsApi = () =>
   apiGet<ResourceRecord[]>("/system/storage-configs");
 export const testStorageConfigApi = (id: number) =>
   apiPost<void>(`/system/storage-configs/${id}/test`);
+export const setDefaultStorageConfigApi = (id: number) =>
+  apiPut<void>(`/system/storage-configs/${id}/default`);
 export const listNoticesApi = (params?: ListQuery) =>
   apiGet<PagedResult<ResourceRecord>>("/system/notices", { params });
 export interface NoticeTargetOption {

@@ -522,7 +522,7 @@ function OperationLogDetailDrawer({
       title={t("system.security.operationDetail")}
     >
       {row ? (
-        <Space direction="vertical" size={16} style={{ width: "100%" }}>
+        <Space orientation="vertical" size={16} style={{ width: "100%" }}>
           <Descriptions column={1} bordered size="small">
             <Descriptions.Item label={t("system.security.operationTime")}>
               {row.createdAt

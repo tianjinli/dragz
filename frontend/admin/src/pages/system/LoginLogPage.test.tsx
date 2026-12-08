@@ -146,7 +146,9 @@ describe('LoginLogPage', () => {
     fireEvent.change(screen.getByPlaceholderText('IP 地址'), { target: { value: '10.' } });
 
     const resultCombobox = screen.getByRole('combobox', { name: '结果' });
-    const dateInputs = screen.getAllByPlaceholderText('登录时间');
+    // The range picker mirrors the field label into both placeholders; the label
+    // is 登录时间段 (it was 登录时间 before the wording was made explicit).
+    const dateInputs = screen.getAllByPlaceholderText('登录时间段');
     expect(dateInputs).toHaveLength(2);
     const startDate = dateInputs[0];
     expect(screen.getByText('结果', { selector: '.ant-select-placeholder' })).toBeInTheDocument();

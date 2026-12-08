@@ -178,3 +178,25 @@ func TestWrapRouteDisabledPluginGatesPublicRoutes(t *testing.T) {
 		t.Fatalf("status = %d, want 404", rec.Code)
 	}
 }
+
+// Every response must carry the API security baseline, including the ones
+// produced by middleware (401/404) rather than the handler. SAMEORIGIN is
+// deliberate: the file preview loads same-origin PDFs in an iframe.
+func TestSecurityHeadersOnAllResponses(t *testing.T) {
+	handler := securityHeaders(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	rec := httptest.NewRecorder()
+	handler(rec, httptest.NewRequest(http.MethodGet, "/api/anything", nil))
+
+	cases := map[string]string{
+		"X-Content-Type-Options": "nosniff",
+		"X-Frame-Options":        "SAMEORIGIN",
+		"Referrer-Policy":        "strict-origin-when-cross-origin",
+	}
+	for name, want := range cases {
+		if got := rec.Header().Get(name); got != want {
+			t.Fatalf("%s = %q, want %q", name, got, want)
+		}
+	}
+}

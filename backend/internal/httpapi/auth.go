@@ -406,7 +406,7 @@ func profileHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		avatar := ""
 		if user.AvatarFileID.Valid {
-			avatar = systemPublicFileURL(r, uint64(user.AvatarFileID.Int64))
+			avatar = systemPublicFileURL(uint64(user.AvatarFileID.Int64))
 		}
 		tenantID, tenants, tenantErr := profileTenants(r, ctx, userID)
 		if tenantErr != nil {
@@ -499,7 +499,7 @@ func updateProfileHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		if req.AvatarFileID != nil {
 			file, fileErr := ctx.Auth.FileByID(r.Context(), *req.AvatarFileID)
-			if fileErr != nil || file.Status != "ready" || file.AccessType != "public" || !strings.HasPrefix(file.MimeType, "image/") {
+			if fileErr != nil || file.Status != store.FileStatusReady || file.AccessType != "public" || !strings.HasPrefix(file.MimeType, "image/") {
 				fail(w, r, http.StatusBadRequest, 40002, "errors.file_not_found")
 				return
 			}
@@ -805,16 +805,32 @@ func currentUserID(ctx context.Context) (uint64, bool) {
 	}
 }
 
+// clientIP resolves the caller address for audit rows, login logs, the PV
+// beacon and anonymous rate limiting. Forwarding headers are client-controlled
+// whenever the TCP peer is not a trusted local proxy, so they are only honored
+// when RemoteAddr is loopback/private (a reverse proxy is actually in front):
+// a direct public connection can put anything in X-Forwarded-For, and honoring
+// it would both poison forensic logs and let attackers rotate the rate-limit
+// key. Behind a trusted proxy the RIGHTMOST XFF entry wins — it is the address
+// our own proxy appended and cannot be spoofed by client-added entries.
 func clientIP(r *http.Request) string {
-	if forwarded := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-For"), ",")[0]); forwarded != "" {
-		return forwarded
-	}
-	if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {
-		return realIP
-	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil {
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if peer := net.ParseIP(host); peer == nil || isPublicIP(peer) {
 		return host
 	}
-	return r.RemoteAddr
+	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+		parts := strings.Split(forwarded, ",")
+		for i := len(parts) - 1; i >= 0; i-- {
+			if ip := net.ParseIP(strings.TrimSpace(parts[i])); ip != nil {
+				return ip.String()
+			}
+		}
+	}
+	if realIP := net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP"))); realIP != nil {
+		return realIP.String()
+	}
+	return host
 }

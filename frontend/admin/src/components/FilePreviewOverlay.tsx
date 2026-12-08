@@ -229,6 +229,10 @@ export function FilePreviewOverlay({
           <iframe
             title={name}
             src={mediaUrl}
+            // Same-origin PDF viewer needs its origin, but scripts stay off:
+            // if this ever renders a non-PDF body inline, it cannot reach the
+            // admin session.
+            sandbox="allow-same-origin"
             style={{
               width: "min(80vw, 900px)",
               height: "76vh",

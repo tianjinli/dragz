@@ -58,10 +58,16 @@ func (r *AuthRepository) ResolveUserDataScope(ctx context.Context, userID uint64
 		case DataScopeSelf:
 			scope.SelfUserID = userID
 		case DataScopeDept:
+			// A department always contains its own members, so "this department"
+			// covers the holder even when the membership row has no department
+			// yet (or the department was disabled). Without this the holder would
+			// see an empty list and be refused on their own detail page.
+			scope.SelfUserID = userID
 			if basics.DepartmentID.Valid {
 				departments[uint64(basics.DepartmentID.Int64)] = struct{}{}
 			}
 		case DataScopeDeptAndChildren:
+			scope.SelfUserID = userID
 			if basics.DepartmentID.Valid {
 				if err := r.addDepartmentAndChildren(ctx, uint64(basics.DepartmentID.Int64), departments); err != nil {
 					return DataScope{}, err

@@ -667,7 +667,7 @@ func (r *AuthRepository) DefaultStorageConfig(ctx context.Context) (StorageConfi
 		row.UseHttps, row.PrivateAccess, row.MaxFileSize, row.AllowedExtensions, row.IsDefault, row.PathStyle, row.Status, row.UpdatedAt), nil
 }
 
-// CreateStorageConfig inserts a backend. Setting it as default clears the flag on every other backend in the same transaction, so exactly one default can exist.
+// CreateStorageConfig inserts a backend. Setting it as default clears the flag on every other backend in the same transaction, so exactly one default can exist. A default backend must be enabled: GetDefaultStorage filters status = 1.
 func (r *AuthRepository) CreateStorageConfig(ctx context.Context, input SaveStorageConfigInput, operatorID uint64) (uint64, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -675,6 +675,9 @@ func (r *AuthRepository) CreateStorageConfig(ctx context.Context, input SaveStor
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := r.qtx(tx)
+	if input.IsDefault && input.Status != 1 {
+		return 0, ErrCannotDisableDefault
+	}
 	if input.IsDefault {
 		if err := q.ClearDefaultStorageConfigs(ctx); err != nil {
 			return 0, err
@@ -710,7 +713,10 @@ func (r *AuthRepository) UpdateStorageConfig(ctx context.Context, storageID uint
 	if err != nil {
 		return err
 	}
-	if current.IsDefault && input.Status != 1 {
+	if input.Status != 1 && (current.IsDefault || input.IsDefault) {
+		// Promoting a disabled backend to default in the same request must not
+		// slip past the guard: GetDefaultStorage only accepts status = 1, so the
+		// tenant would lose its upload target.
 		return ErrCannotDisableDefault
 	}
 	if input.IsDefault {
@@ -761,6 +767,69 @@ func (r *AuthRepository) UpdateStorageConfig(ctx context.Context, storageID uint
 	}
 	if affected != 1 {
 		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
+// UpdateStorageConfigStatus toggles a backend without rewriting its settings.
+// The default backend cannot be disabled: GetDefaultStorage only accepts
+// status = 1, so doing so would leave uploads without a target.
+func (r *AuthRepository) UpdateStorageConfigStatus(ctx context.Context, storageID uint64, status int16, operatorID uint64) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := r.qtx(tx)
+	current, err := q.GetStorageConfigByID(ctx, int64(storageID))
+	if err != nil {
+		return err
+	}
+	if status != 1 && current.IsDefault {
+		return ErrCannotDisableDefault
+	}
+	affected, err := q.UpdateStorageConfigStatus(ctx, sqlcstore.UpdateStorageConfigStatusParams{
+		ID: int64(storageID), Status: status, UpdatedBy: operatorID,
+	})
+	if err != nil {
+		return err
+	}
+	if affected != 1 {
+		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
+// SetDefaultStorageConfig promotes an enabled backend to default and demotes
+// the previous one. A disabled backend is refused because uploads and the
+// public file download path both require status = 1.
+func (r *AuthRepository) SetDefaultStorageConfig(ctx context.Context, storageID uint64, operatorID uint64) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := r.qtx(tx)
+	current, err := q.GetStorageConfigByID(ctx, int64(storageID))
+	if err != nil {
+		return err
+	}
+	if current.Status != 1 {
+		return ErrDefaultStorageDisabled
+	}
+	if !current.IsDefault {
+		if err := q.ClearOtherDefaultStorageConfigs(ctx, int64(storageID)); err != nil {
+			return err
+		}
+		affected, err := q.SetStorageConfigDefault(ctx, sqlcstore.SetStorageConfigDefaultParams{
+			ID: int64(storageID), UpdatedBy: operatorID,
+		})
+		if err != nil {
+			return err
+		}
+		if affected != 1 {
+			return ErrNotFound
+		}
 	}
 	return tx.Commit()
 }

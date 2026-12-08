@@ -125,11 +125,24 @@ func (r *AuthRepository) ListRoles(ctx context.Context, keyword string, status *
 
 func (r *AuthRepository) replaceRoleDepartments(
 	ctx context.Context,
-	q *sqlcstore.Queries,
+	tx *Tx,
 	roleID uint64,
 	dataScope int16,
 	departmentIDs []uint64,
 ) error {
+	q := r.qtx(tx)
+	// Grandfather departments the role already holds: disabling a department
+	// must not force every custom-scope role that names it to be rewritten.
+	// Only ADDED ids must be enabled.
+	preserved, err := q.ListRoleDepartmentIDs(ctx, roleID)
+	if err != nil {
+		return err
+	}
+	if dataScope == DataScopeCustom {
+		if err := assertDepartmentsEnabledDiff(ctx, tx, departmentIDs, preserved); err != nil {
+			return err
+		}
+	}
 	if err := q.DeleteRoleDepartments(ctx, roleID); err != nil {
 		return err
 	}
@@ -163,7 +176,7 @@ func (r *AuthRepository) CreateRole(ctx context.Context, input SaveRoleInput) (u
 		return 0, wrapDuplicate(err)
 	}
 	roleID := uint64(id)
-	if err := r.replaceRoleDepartments(ctx, q, roleID, input.DataScope, input.DepartmentIDs); err != nil {
+	if err := r.replaceRoleDepartments(ctx, tx, roleID, input.DataScope, input.DepartmentIDs); err != nil {
 		return 0, err
 	}
 	return roleID, tx.Commit()
@@ -188,7 +201,7 @@ func (r *AuthRepository) UpdateRole(ctx context.Context, roleID uint64, input Sa
 	if affected != 1 {
 		return ErrRoleProtected
 	}
-	if err := r.replaceRoleDepartments(ctx, q, roleID, input.DataScope, input.DepartmentIDs); err != nil {
+	if err := r.replaceRoleDepartments(ctx, tx, roleID, input.DataScope, input.DepartmentIDs); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -252,6 +265,62 @@ func (r *AuthRepository) GetRoleGrants(ctx context.Context, roleID uint64) (Role
 // while the sidebar query — which aggregates parents from granted non-button
 // rows — would never show the page. Unknown or deleted ids are dropped
 // silently; a dirty parent_id cycle is cut by the granted set.
+// assignableGrantRows adapts the assignable query rows to the resolver input.
+// Only id and parent_id drive the ancestor walk, but the generated row types
+// differ, so the fields are copied explicitly.
+func assignableGrantRows(rows []sqlcstore.ListAssignableMenuResourcesRow) []sqlcstore.ListMenuResourcesRow {
+	out := make([]sqlcstore.ListMenuResourcesRow, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, sqlcstore.ListMenuResourcesRow{
+			ID: row.ID, ParentID: row.ParentID, Type: row.Type, Name: row.Name, Code: row.Code,
+			RoutePath: row.RoutePath, Component: row.Component, Redirect: row.Redirect,
+			Icon: row.Icon, Method: row.Method, Path: row.Path, Managed: row.Managed,
+			Sort: row.Sort, Status: row.Status, CreatedAt: row.CreatedAt, Visible: row.Visible,
+		})
+	}
+	return out
+}
+
+// staleRoleMenuIDs returns grants that still point at a live menu but can no
+// longer be picked: the menu was disabled, or its plugin was turned off. Status
+// is a display flag, not a revocation, so an unrelated role save must keep
+// these rows. Soft-deleted menus are excluded — DeleteMenu already removes
+// their grants, and reviving a deleted page should not silently restore them.
+func staleRoleMenuIDs(
+	ctx context.Context,
+	q *sqlcstore.Queries,
+	roleID uint64,
+	assignable []sqlcstore.ListAssignableMenuResourcesRow,
+) ([]uint64, error) {
+	existing, err := q.ListRoleMenuIDs(ctx, roleID)
+	if err != nil {
+		return nil, err
+	}
+	liveRows, err := q.ListMenuResources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	live := make(map[uint64]struct{}, len(liveRows))
+	for _, row := range liveRows {
+		live[uint64(row.ID)] = struct{}{}
+	}
+	selectable := make(map[uint64]struct{}, len(assignable))
+	for _, row := range assignable {
+		selectable[uint64(row.ID)] = struct{}{}
+	}
+	stale := make([]uint64, 0, len(existing))
+	for _, id := range existing {
+		if _, ok := live[id]; !ok {
+			continue
+		}
+		if _, ok := selectable[id]; ok {
+			continue
+		}
+		stale = append(stale, id)
+	}
+	return distinctIDs(stale), nil
+}
+
 func resolveGrantMenuIDs(menus []sqlcstore.ListMenuResourcesRow, requested []uint64) []uint64 {
 	parentByID := make(map[uint64]uint64, len(menus))
 	for _, menu := range menus {
@@ -287,6 +356,176 @@ func resolveGrantMenuIDs(menus []sqlcstore.ListMenuResourcesRow, requested []uin
 	return ids
 }
 
+// grantAuthority is the ceiling a role grant is measured against: the caller's
+// own data scope and permission codes. A super administrator is unrestricted.
+type grantAuthority struct {
+	unrestricted bool
+	scope        DataScope
+	codes        map[string]struct{}
+}
+
+// resolveGrantAuthority reads what the acting user holds. Delegation must stop
+// at that line: without it, anyone allowed to edit a role could grant the whole
+// tenant's authority to a role they hold, which is the same escalation as
+// editing the role's data scope.
+func (r *AuthRepository) resolveGrantAuthority(ctx context.Context) (grantAuthority, error) {
+	actor := actorID(ctx)
+	if actor == 0 {
+		// No acting user on the context (bootstrap / internal maintenance).
+		// No request can reach this path, so there is nothing to compare to.
+		return grantAuthority{unrestricted: true}, nil
+	}
+	user, err := r.queries.GetUserScopeBasics(ctx, sqlcstore.GetUserScopeBasicsParams{
+		UserID: int64(actor), TenantID: tenantFilter(ctx),
+	})
+	if err != nil {
+		return grantAuthority{}, err
+	}
+	if user.IsSuperAdmin {
+		return grantAuthority{unrestricted: true}, nil
+	}
+	scope, err := r.ResolveUserDataScope(ctx, actor)
+	if err != nil {
+		return grantAuthority{}, err
+	}
+	codes, err := r.PermissionCodes(ctx, actor, false)
+	if err != nil {
+		return grantAuthority{}, err
+	}
+	set := make(map[string]struct{}, len(codes))
+	for _, code := range codes {
+		set[code] = struct{}{}
+	}
+	return grantAuthority{scope: scope, codes: set}, nil
+}
+
+// checkDataScope refuses a scope wider than the caller's own.
+//
+// ALL needs the caller to already hold ALL. CUSTOM needs every named department
+// to be inside the caller's scope. SELF / DEPT / DEPT_AND_CHILDREN resolve
+// against the *holder* of the role, so they cannot reach past the caller's own
+// boundary and are left alone.
+func (authority grantAuthority) checkDataScope(grants RoleGrants) error {
+	if authority.unrestricted {
+		return nil
+	}
+	switch grants.DataScope {
+	case DataScopeAll:
+		return fmt.Errorf("%w: data scope ALL", ErrScopeEscalation)
+	case DataScopeCustom:
+		for _, departmentID := range distinctIDs(grants.DepartmentIDs) {
+			if !authority.scope.AllowsDepartment(departmentID) {
+				return fmt.Errorf("%w: department %d", ErrScopeEscalation, departmentID)
+			}
+		}
+	}
+	return nil
+}
+
+// AssertRolesAssignable refuses a role set that contains a role with the ALL
+// data scope when the caller's own scope is narrower. Handing out such a role
+// is how a narrow administrator would otherwise promote a colleague — or itself
+// — past its own boundary.
+//
+// The caller passes the scope it already resolved for the request, so the check
+// costs one lookup per role rather than a second scope resolution.
+//
+// `preserved` holds roles the target already had before the request. They are
+// grandfathered: disabling a role or holding an ALL scope does not make an
+// existing reference invalid, and an unrelated member edit must not silently
+// drop it. New ids are still checked even when a preserved id looks similar.
+func (r *AuthRepository) AssertRolesAssignable(
+	ctx context.Context,
+	scope DataScope,
+	roleIDs []uint64,
+	preserved ...[]uint64,
+) error {
+	keep := make(map[uint64]struct{})
+	for _, group := range preserved {
+		for _, id := range group {
+			keep[id] = struct{}{}
+		}
+	}
+	for _, roleID := range distinctIDs(roleIDs) {
+		if _, ok := keep[roleID]; ok {
+			continue
+		}
+		// A disabled role is never newly assignable, not even by a platform or
+		// tenant administrator: the UI no longer offers it.
+		status, err := r.queries.GetRoleStatus(ctx, int64(roleID))
+		if errors.Is(err, sql.ErrNoRows) {
+			continue // the write below reports the missing role
+		}
+		if err != nil {
+			return err
+		}
+		if status != 1 {
+			return fmt.Errorf("%w: role %d", ErrRoleDisabled, roleID)
+		}
+		if scope.All {
+			continue
+		}
+		dataScope, err := r.queries.GetRoleDataScope(ctx, int64(roleID))
+		if errors.Is(err, sql.ErrNoRows) {
+			// The role is gone or invisible: the write below reports it.
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if dataScope == DataScopeAll {
+			return fmt.Errorf("%w: role %d has data scope ALL", ErrScopeEscalation, roleID)
+		}
+	}
+	return nil
+}
+
+// AssertRolesInScope is the escalation half of AssertRolesAssignable only: it
+// refuses ALL-scope roles a narrower caller does not hold, and leaves status
+// checking to the write path — which diffs against the stored references, so a
+// kept disabled role passes while a newly added one is refused.
+func (r *AuthRepository) AssertRolesInScope(ctx context.Context, scope DataScope, roleIDs []uint64) error {
+	if scope.All {
+		return nil
+	}
+	for _, roleID := range distinctIDs(roleIDs) {
+		dataScope, err := r.queries.GetRoleDataScope(ctx, int64(roleID))
+		if errors.Is(err, sql.ErrNoRows) {
+			continue // the write below reports the missing role
+		}
+		if err != nil {
+			return err
+		}
+		if dataScope == DataScopeAll {
+			return fmt.Errorf("%w: role %d has data scope ALL", ErrScopeEscalation, roleID)
+		}
+	}
+	return nil
+}
+
+// AssertPositionsAssignable refuses a position set containing a disabled
+// position, mirroring the disabled-role half of AssertRolesAssignable: the UI
+// greys a disabled position out, so the API must refuse it too. Unknown ids
+// are skipped here and reported by the write below, matching the role path.
+func (r *AuthRepository) AssertPositionsAssignable(ctx context.Context, positionIDs []uint64) error {
+	for _, positionID := range distinctIDs(positionIDs) {
+		var status int16
+		err := r.db.QueryRowContext(ctx, `
+SELECT status FROM sys_position
+WHERE id = $1 AND deleted_at IS NULL`, int64(positionID)).Scan(&status)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if status != 1 {
+			return fmt.Errorf("%w: position %d", ErrPositionDisabled, positionID)
+		}
+	}
+	return nil
+}
+
 // SaveRoleGrants replaces the whole grant set in one transaction. The built-in super administrator is refused with ErrProtected.
 func (r *AuthRepository) SaveRoleGrants(ctx context.Context, grants RoleGrants) error {
 	isSystem, err := r.queries.GetRoleIsSystem(ctx, int64(grants.RoleID))
@@ -295,6 +534,13 @@ func (r *AuthRepository) SaveRoleGrants(ctx context.Context, grants RoleGrants) 
 	}
 	if isSystem {
 		return ErrProtected
+	}
+	authority, err := r.resolveGrantAuthority(ctx)
+	if err != nil {
+		return err
+	}
+	if err := authority.checkDataScope(grants); err != nil {
+		return err
 	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -307,17 +553,27 @@ func (r *AuthRepository) SaveRoleGrants(ctx context.Context, grants RoleGrants) 
 	}); err != nil {
 		return err
 	}
-	if err := q.DeleteRoleMenus(ctx, grants.RoleID); err != nil {
-		return err
-	}
-	menus, err := q.ListMenuResources(ctx)
+	// Only live menus under enabled plugins can be newly granted. A stale id
+	// in the request is dropped here instead of silently re-appearing as a
+	// grant; stale rows already in the database are preserved below.
+	assignable, err := q.ListAssignableMenuResources(ctx)
 	if err != nil {
 		return err
 	}
-	granted := resolveGrantMenuIDs(menus, grants.MenuIDs)
+	stale, err := staleRoleMenuIDs(ctx, q, grants.RoleID, assignable)
+	if err != nil {
+		return err
+	}
+	if err := q.DeleteRoleMenus(ctx, grants.RoleID); err != nil {
+		return err
+	}
+	selected := resolveGrantMenuIDs(assignableGrantRows(assignable), grants.MenuIDs)
+	granted := distinctIDs(append(append([]uint64(nil), selected...), stale...))
+	sort.Slice(granted, func(i, j int) bool { return granted[i] < granted[j] })
 	// The plan bound is the tenant's ceiling. Refuse rather than trim: a
 	// silently smaller grant set makes the caller believe it saved more than
-	// it did, and the next screen shows a different answer.
+	// it did, and the next screen shows a different answer. Preserved rows are
+	// checked too — a plan change already reclaims anything outside the bound.
 	bound, err := r.requestMenuBound(ctx)
 	if err != nil {
 		return err
@@ -329,18 +585,34 @@ func (r *AuthRepository) SaveRoleGrants(ctx context.Context, grants RoleGrants) 
 			}
 		}
 	}
+	// Same rule for the button codes: a newly granted set may not exceed what
+	// the caller holds. Preserved rows are grandfathered — refusing to edit a
+	// role because it already holds a code the caller lacks would be a dead
+	// end, not an escalation.
+	if !authority.unrestricted {
+		requested := make(map[uint64]struct{}, len(selected))
+		for _, menuID := range selected {
+			requested[menuID] = struct{}{}
+		}
+		codes, err := boundPermissionCodes(ctx, tx, requested)
+		if err != nil {
+			return err
+		}
+		for code := range codes {
+			if _, ok := authority.codes[code]; !ok {
+				return fmt.Errorf("%w: permission %s", ErrScopeEscalation, code)
+			}
+		}
+	}
 	for _, menuID := range granted {
 		if err := q.InsertRoleMenu(ctx, sqlcstore.InsertRoleMenuParams{RoleID: grants.RoleID, MenuID: menuID}); err != nil {
 			return err
 		}
 	}
-	if err := q.DeleteRoleDepartments(ctx, grants.RoleID); err != nil {
+	// Same status convention as replaceRoleDepartments: keep already-granted
+	// disabled departments, refuse newly added disabled ones.
+	if err := r.replaceRoleDepartments(ctx, tx, grants.RoleID, grants.DataScope, grants.DepartmentIDs); err != nil {
 		return err
-	}
-	for _, departmentID := range distinctIDs(grants.DepartmentIDs) {
-		if err := q.InsertRoleDepartment(ctx, sqlcstore.InsertRoleDepartmentParams{RoleID: grants.RoleID, DepartmentID: departmentID}); err != nil {
-			return err
-		}
 	}
 	return tx.Commit()
 }
@@ -352,6 +624,40 @@ func (r *AuthRepository) SaveRoleGrants(ctx context.Context, grants RoleGrants) 
 // table, because the menu manager has to be able to edit platform pages.
 func (r *AuthRepository) ListMenuResources(ctx context.Context, superAdmin bool) ([]MenuResource, error) {
 	rows, err := r.queries.ListMenuResources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var bound map[uint64]struct{}
+	if !superAdmin {
+		bound, err = r.requestMenuBound(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	items := make([]MenuResource, 0, len(rows))
+	for _, row := range rows {
+		if bound != nil {
+			if _, ok := bound[uint64(row.ID)]; !ok {
+				continue
+			}
+		}
+		items = append(items, MenuResource{
+			ID: uint64(row.ID), ParentID: row.ParentID, Type: row.Type, Name: row.Name, Code: row.Code,
+			RoutePath: row.RoutePath, Component: row.Component, Redirect: row.Redirect,
+			Icon: row.Icon, Sort: int(row.Sort), Status: int8(row.Status), Visible: row.Visible,
+			Method: row.Method, Path: row.Path,
+			Managed: smallIntBool(row.Managed), CreatedAt: row.CreatedAt,
+		})
+	}
+	return items, nil
+}
+
+// ListAssignableMenuResources returns the menus an operator may bind to a role
+// or a plan: live rows whose owning plugin is enabled. Disabled menus and menus
+// left behind by a disabled plugin are never offered to a picker. Plan bounds
+// still apply to tenant callers, exactly as in ListMenuResources.
+func (r *AuthRepository) ListAssignableMenuResources(ctx context.Context, superAdmin bool) ([]MenuResource, error) {
+	rows, err := r.queries.ListAssignableMenuResources(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -437,6 +743,32 @@ func (r *AuthRepository) lockManagedMenuFields(ctx context.Context, menuID uint6
 	}, nil
 }
 
+// assertMenuParentAssignable refuses a NEW parent that is soft-deleted,
+// disabled, or owned by a disabled plugin. An unchanged parent is grandfathered
+// by the caller: status is a display flag, so disabling a page must not force
+// every child to be re-parented before the child can be edited.
+func (r *AuthRepository) assertMenuParentAssignable(ctx context.Context, parentID uint64) error {
+	if parentID == 0 {
+		return nil
+	}
+	var assignable bool
+	err := r.db.QueryRowContext(ctx, `
+SELECT m.status = 1 AND (m.plugin_id = '' OR COALESCE(p.enabled, FALSE))
+FROM sys_menu m
+LEFT JOIN sys_plugin p ON p.plugin_id = m.plugin_id
+WHERE m.id = $1 AND m.deleted_at IS NULL`, int64(parentID)).Scan(&assignable)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrMenuParentInvalid
+	}
+	if err != nil {
+		return err
+	}
+	if !assignable {
+		return ErrMenuParentInvalid
+	}
+	return nil
+}
+
 // validateButtonParent keeps a permission button under a real directory or
 // page. A button may never own another button, and a root-level or dangling
 // parent is refused too — the admin UI only offers valid parents, so this
@@ -479,6 +811,9 @@ func (r *AuthRepository) CreateMenu(ctx context.Context, input SaveMenuInput) (u
 	if err := r.validateButtonParent(ctx, input); err != nil {
 		return 0, err
 	}
+	if err := r.assertMenuParentAssignable(ctx, input.ParentID); err != nil {
+		return 0, err
+	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -503,6 +838,12 @@ func (r *AuthRepository) CreateMenu(ctx context.Context, input SaveMenuInput) (u
 
 // UpdateMenu rewrites a menu row after pinning the fields the sync owns and rejecting a move below itself.
 func (r *AuthRepository) UpdateMenu(ctx context.Context, menuID uint64, input SaveMenuInput) error {
+	var currentParentID uint64
+	if err := r.db.QueryRowContext(ctx, `
+SELECT parent_id FROM sys_menu
+WHERE id = $1 AND deleted_at IS NULL`, int64(menuID)).Scan(&currentParentID); err != nil {
+		return err
+	}
 	input, err := r.lockManagedMenuFields(ctx, menuID, input)
 	if err != nil {
 		return err
@@ -514,6 +855,11 @@ func (r *AuthRepository) UpdateMenu(ctx context.Context, menuID uint64, input Sa
 	input = dropNonPageComponent(input)
 	if err := r.validateButtonParent(ctx, input); err != nil {
 		return err
+	}
+	if currentParentID != input.ParentID {
+		if err := r.assertMenuParentAssignable(ctx, input.ParentID); err != nil {
+			return err
+		}
 	}
 	if menuID == input.ParentID {
 		return ErrMenuCycle

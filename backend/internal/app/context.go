@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/zeromicro/go-zero/core/logx"
@@ -45,7 +46,7 @@ type Context struct {
 	Tenants    *store.TenantRepository
 	Tokens     *security.TokenManager
 	Secrets    *security.SecretBox
-	Cache *redisstore.Redis
+	Cache      *redisstore.Redis
 	// Mailer is the system-level SMTP sender (platform/mailer). It never
 	// depends on a plugin: NewContext wires the config reader and it returns
 	// mailer.ErrUnconfigured when mail.* is unset.
@@ -73,6 +74,12 @@ type Context struct {
 	// WS fans notification and notice events out to connected browsers.
 	// Nil in tests that never publish; handlers skip the push in that case.
 	WS *ws.Hub
+
+	// authzEpoch is the policy generation this replica's enforcer was built
+	// from; the watcher compares it against the Redis epoch. epochStoreOverride
+	// lets tests inject a fake cache; production uses Cache.
+	authzEpoch         atomic.Value // string
+	epochStoreOverride epochStore
 
 	// closers holds the cleanups registered through Defer, run by Close.
 	closers []func()
@@ -227,8 +234,8 @@ func NewContext(c config.Config) (*Context, error) {
 		Tokens:          security.NewTokenManager(c.Auth.AccessSecret, c.Auth.Issuer, c.Auth.AccessExpire, c.Auth.RefreshExpire),
 		Secrets:         secretBox,
 		Cache:           cache,
-		RateLimit: ratelimit.New(cache),
-		Metrics:   metricsFor(c),
+		RateLimit:       ratelimit.New(cache),
+		Metrics:         metricsFor(c),
 		Mailer:          NewConfigMailer(authRepo, secretBox),
 		Jobs:            jobService,
 		Translator:      translator,

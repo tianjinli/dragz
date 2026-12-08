@@ -206,8 +206,11 @@ describe('PluginPage', () => {
     await screen.findByText('示例插件');
 
     fireEvent.click(screen.getByRole('button', { name: '卸载' }));
+    // The modal arms only after the plugin id is typed verbatim.
+    const confirmInput = await screen.findByPlaceholderText('demo');
+    fireEvent.change(confirmInput, { target: { value: 'demo' } });
     // Ant Design inserts a space between two CJK characters in buttons.
-    fireEvent.click(await screen.findByRole('button', { name: /确\s*定/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /确\s*认\s*卸\s*载/ }));
 
     await waitFor(() => {
       expect(apiMocks.uninstallPluginApi).toHaveBeenCalledWith('demo');

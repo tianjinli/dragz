@@ -38,7 +38,11 @@ func listDepartmentsHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.dept_status_invalid")
 			return
 		}
-		items, err := ctx.Auth.ListDepartments(r.Context(), r.URL.Query().Get("keyword"), status)
+		scope, scopeValid := requestUserDataScope(ctx, w, r)
+		if !scopeValid {
+			return
+		}
+		items, err := ctx.Auth.ListDepartments(r.Context(), r.URL.Query().Get("keyword"), status, &scope)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.dept_list_failed")
 			return
@@ -58,6 +62,12 @@ func createDepartmentHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req saveDepartmentRequest
 		if !decode(w, r, &req) || !validateDepartment(w, r, req) {
+			return
+		}
+		// The new department hangs under ParentID; a caller scoped to a subtree
+		// may only add to that subtree. ParentID 0 is the tenant root, which no
+		// limited scope covers.
+		if !requireDepartmentScope(ctx, w, r, req.ParentID) {
 			return
 		}
 		input := departmentInput(req)
@@ -90,6 +100,11 @@ func updateDepartmentHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		var req saveDepartmentRequest
 		if !decode(w, r, &req) || !validateDepartment(w, r, req) {
+			return
+		}
+		// Both ends of a move must stay inside the caller's scope: the target
+		// department itself and the parent it is being attached to.
+		if !requireDepartmentScope(ctx, w, r, id, req.ParentID) {
 			return
 		}
 		input := departmentInput(req)
@@ -128,6 +143,9 @@ func deleteDepartmentHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.dept_id_invalid")
 			return
 		}
+		if !requireDepartmentScope(ctx, w, r, id) {
+			return
+		}
 		if err := ctx.Auth.DeleteDepartment(r.Context(), id); err != nil {
 			writeOrganizationError(w, r, err, "subjects.department")
 			return
@@ -146,6 +164,9 @@ func updateDepartmentStatusHandler(ctx *app.Context) http.HandlerFunc {
 		var req updateStatusRequest
 		if !decode(w, r, &req) || !validStatus(req.Status) {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.dept_status_enum")
+			return
+		}
+		if !requireDepartmentScope(ctx, w, r, id) {
 			return
 		}
 		if err := ctx.Auth.UpdateDepartmentStatus(r.Context(), id, req.Status); err != nil {
@@ -316,6 +337,27 @@ func positionInput(req savePositionRequest) store.SavePositionInput {
 	}
 }
 
+// requireDepartmentScope resolves the caller's data scope and refuses any
+// department it does not cover. Zero stands for the tenant root, which no
+// limited scope can cover: creating a root department or re-parenting one to
+// the root is an administrator operation, not a subtree operation.
+func requireDepartmentScope(ctx *app.Context, w http.ResponseWriter, r *http.Request, departmentIDs ...uint64) bool {
+	scope, valid := requestUserDataScope(ctx, w, r)
+	if !valid {
+		return false
+	}
+	if scope.All {
+		return true
+	}
+	for _, id := range departmentIDs {
+		if id == 0 || !scope.AllowsDepartment(id) {
+			fail(w, r, http.StatusForbidden, 40302, "errors.department_out_of_scope")
+			return false
+		}
+	}
+	return true
+}
+
 func optionalStatus(value string) (*int8, bool) {
 	if strings.TrimSpace(value) == "" {
 		return nil, true
@@ -346,6 +388,7 @@ func writeOrganizationError(w http.ResponseWriter, r *http.Request, err error, s
 	case errors.Is(err, store.ErrDepartmentProtected),
 		errors.Is(err, store.ErrDepartmentCycle),
 		errors.Is(err, store.ErrDepartmentParentDisabled),
+		errors.Is(err, store.ErrDepartmentLeaderInvalid),
 		errors.Is(err, store.ErrHasDescendant),
 		errors.Is(err, store.ErrProtected):
 		fail(w, r, http.StatusConflict, 40905, "errors.org.invalid_relation", data)

@@ -40,6 +40,9 @@ type Store interface {
 	// AppliedMigrations returns version → checksum for everything already
 	// committed for the plugin.
 	AppliedMigrations(ctx context.Context, pluginID string) (map[string]string, error)
+	// AppliedMigrationsAll returns, for every plugin, which versions are
+	// committed. One query instead of one per plugin (AUDIT PLUGIN-CACHE-001).
+	AppliedMigrationsAll(ctx context.Context) (map[string]map[string]bool, error)
 	// ApplyMigration executes the script and records it atomically.
 	ApplyMigration(ctx context.Context, pluginID, version, name, checksum, script string) error
 }
@@ -100,6 +103,32 @@ func (e *Engine) Pending(ctx context.Context, src Source) (int, error) {
 		if _, ok := applied[file.Version]; !ok {
 			pending++
 		}
+	}
+	return pending, nil
+}
+
+// PendingAll counts pending migrations for every source with one applied-
+// versions query (AUDIT PLUGIN-CACHE-001). Plugins without a source are
+// simply absent from the result.
+func (e *Engine) PendingAll(ctx context.Context, srcs []Source) (map[string]int, error) {
+	appliedAll, err := e.Store.AppliedMigrationsAll(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load applied migrations: %w", err)
+	}
+	pending := make(map[string]int, len(srcs))
+	for _, src := range srcs {
+		files, err := sortedFiles(src)
+		if err != nil {
+			return nil, err
+		}
+		applied := appliedAll[src.PluginID]
+		count := 0
+		for _, file := range files {
+			if !applied[file.Version] {
+				count++
+			}
+		}
+		pending[src.PluginID] = count
 	}
 	return pending, nil
 }

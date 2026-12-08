@@ -30,6 +30,7 @@ import { effectiveDark, usePreferencesStore } from '@/stores/preferences';
 import { getCopyrightInfo, useSystemConfigStore } from '@/stores/system-config';
 import { syncTabsPersistence, useTabsStore } from '@/stores/tabs';
 import type { ApiEnvelope, MenuRoute } from '@/types';
+import { answerTokenRequests, subscribeAuthMessages } from '@/utils/auth-sync';
 import { confirmLogout } from '@/utils/confirm-logout';
 import { CachedViews } from './CachedViews';
 import { HeaderWidgets, shouldShowPreferencesFloat } from './HeaderWidgets';
@@ -639,11 +640,16 @@ export function AdminLayout() {
   }, [navigate, prefs.app.enablePreferences]);
 
   useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (!event.key?.includes('-access')) return;
-      if (!useAccessStore.getState().accessToken && event.newValue) return;
-      const next = event.newValue ? (JSON.parse(event.newValue) as { state?: { accessToken?: string | null } }) : null;
-      if (!next?.state?.accessToken && useAccessStore.getState().accessToken) {
+    // Cross-tab session sync travels over BroadcastChannel: the access token is
+    // no longer persisted, so a storage event can no longer signal logout.
+    const stopAnswering = answerTokenRequests(() => useAccessStore.getState().accessToken);
+    const unsubscribe = subscribeAuthMessages((message) => {
+      if (message.type === 'token' && message.token) {
+        // Adopt without re-broadcasting, or two tabs would ping-pong the token.
+        useAccessStore.getState().adoptAccessToken(message.token);
+        return;
+      }
+      if (message.type === 'logout' && useAccessStore.getState().accessToken) {
         sessionStorage.setItem(LOGOUT_REDIRECT_FLAG, '1');
         useAccessStore.setState({
           accessCodes: [],
@@ -655,9 +661,11 @@ export function AdminLayout() {
         useTabsStore.setState({ activeKey: '', tabs: [], visitHistory: [], refreshKeys: {}, maximized: false });
         navigate('/auth/login', { replace: true });
       }
+    });
+    return () => {
+      unsubscribe();
+      stopAnswering();
     };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
   }, [navigate]);
 
   const selectedKeys = useMemo(() => [location.pathname], [location.pathname]);

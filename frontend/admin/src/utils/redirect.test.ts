@@ -15,6 +15,12 @@ describe('safeRedirectPath', () => {
     expect(safeRedirectPath(null, '/home')).toBe('/home');
   });
 
+  it('rejects backslash variants that the URL parser normalizes to //host', () => {
+    expect(safeRedirectPath('/\\evil.com', '/home')).toBe('/home');
+    expect(safeRedirectPath('/\\/evil.com', '/home')).toBe('/home');
+    expect(safeRedirectPath('/a\\b', '/home')).toBe('/home');
+  });
+
   it('sends an empty or root redirect to the workbench fallback', () => {
     expect(safeRedirectPath('', '/analytics')).toBe('/analytics');
     expect(safeRedirectPath('/', '/analytics')).toBe('/analytics');

@@ -71,7 +71,7 @@ func TestListLoginLogsHandlerPassesFiltersAndReturnsDisplayFields(t *testing.T) 
 	var envelope struct {
 		Data struct {
 			Items []struct {
-				Nickname   string `json:"Nickname"`
+				Nickname      string `json:"Nickname"`
 				FailureReason string `json:"failureReason"`
 				Location      string `json:"location"`
 			} `json:"items"`

@@ -322,6 +322,32 @@ func (q *Queries) HasActiveImpersonation(ctx context.Context, arg HasActiveImper
 	return column_1, err
 }
 
+const impersonationGrantActive = `-- name: ImpersonationGrantActive :one
+SELECT EXISTS (
+  SELECT 1 FROM sys_tenant_impersonation
+  WHERE id = $1
+    AND actor_user_id = $2
+    AND tenant_id = $3
+    AND ended_at IS NULL
+    AND expires_at > NOW()
+)::bool
+`
+
+type ImpersonationGrantActiveParams struct {
+	ImpersonationID int64  `json:"impersonation_id"`
+	ActorUserID     uint64 `json:"actor_user_id"`
+	TenantID        uint64 `json:"tenant_id"`
+}
+
+// AUDIT-TENANT-004: per-request re-check for tokens bound to a specific row
+// (imp claim). Revoking the row cuts those tokens off immediately.
+func (q *Queries) ImpersonationGrantActive(ctx context.Context, arg ImpersonationGrantActiveParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, impersonationGrantActive, arg.ImpersonationID, arg.ActorUserID, arg.TenantID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const insertOutboxEvent = `-- name: InsertOutboxEvent :one
 INSERT INTO sys_outbox (tenant_id, event_type, payload)
 VALUES ($1, $2, $3::jsonb)
@@ -549,6 +575,23 @@ type ReleaseQuotaParams struct {
 func (q *Queries) ReleaseQuota(ctx context.Context, arg ReleaseQuotaParams) error {
 	_, err := q.db.ExecContext(ctx, releaseQuota, arg.Amount, arg.TenantID, arg.QuotaKey)
 	return err
+}
+
+const revokeImpersonation = `-- name: RevokeImpersonation :execrows
+UPDATE sys_tenant_impersonation
+SET ended_at = NOW()
+WHERE id = $1
+  AND ended_at IS NULL
+`
+
+// AUDIT-TENANT-004: revoke an open impersonation grant. Tokens carrying the
+// imp claim lose tenant access on their next request.
+func (q *Queries) RevokeImpersonation(ctx context.Context, impersonationID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, revokeImpersonation, impersonationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setTenantMemberStatus = `-- name: SetTenantMemberStatus :execrows

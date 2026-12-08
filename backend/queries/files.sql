@@ -16,6 +16,7 @@ WHERE id = $2 AND status = 'pending';
 -- name: GetFileByID :one
 SELECT f.id, f.storage_id, s.name AS storage_name, s.storage_type,
   f.original_name, f.object_key, f.extension, f.mime_type, f.size, f.sha256, f.access_type, f.status,
+  f.quota_consumed,
   f.uploader_id, COALESCE(u.nickname, '') AS uploader_name, f.uploaded_at, f.recycle_at, f.purge_after,
   ((SELECT COUNT(*) FROM sys_file_reference fr WHERE fr.file_id = f.id)
     + (SELECT COUNT(*) FROM sys_user au WHERE au.avatar_file_id = f.id AND au.deleted_at IS NULL))::bigint AS reference_count,
@@ -24,6 +25,11 @@ FROM sys_file f
 INNER JOIN sys_storage_config s ON s.id = f.storage_id
 LEFT JOIN sys_user u ON u.id = f.uploader_id
 WHERE f.id = $1 AND f.deleted_at IS NULL;
+
+-- name: MarkFileQuotaConsumed :exec
+-- Flags that this file's bytes were charged against the tenant's storage
+-- quota, so the delete path releases exactly what it consumed (089).
+UPDATE sys_file SET quota_consumed = TRUE WHERE id = $1;
 
 -- name: DeleteFileReferences :exec
 DELETE FROM sys_file_reference WHERE file_id = $1;
@@ -64,6 +70,11 @@ SELECT u.id AS user_id, COALESCE(u.nickname, u.username) AS nickname
 FROM sys_user u
 WHERE u.avatar_file_id = $1 AND u.deleted_at IS NULL
 ORDER BY u.id;
+
+-- name: ClearAvatarFileByFileID :exec
+-- Detaches profiles pointing at a purged file so no user row keeps a dead
+-- avatar reference after deletion (runs inside PurgeFileRecord's tx).
+UPDATE sys_user SET avatar_file_id = NULL WHERE avatar_file_id = $1;
 
 -- name: ListFileBusinessTypes :many
 SELECT DISTINCT business_type

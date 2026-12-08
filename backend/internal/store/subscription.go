@@ -74,6 +74,18 @@ func (r *TenantRepository) ReplaceTenantSubscription(ctx context.Context, tenant
 		if err := requireTenantAndPlan(ctx, tx, tenantID, planID); err != nil {
 			return err
 		}
+		if err := requireEnabledPlan(ctx, tx, planID); err != nil {
+			return err
+		}
+		// Every path below ends here: the tenant's grants are trimmed to the new
+		// plan's menu bound before the quotas are recomputed, so a downgrade
+		// revokes the API surface as well as the sidebar entries.
+		settle := func() error {
+			if err := pruneTenantGrantsOutsideBound(ctx, tx, tenantID, planID); err != nil {
+				return err
+			}
+			return applyPlanQuotas(ctx, sqlcstore.New(tx), tenantID, planID)
+		}
 		versionID, snapshot, err := planSnapshotFor(ctx, tx, planID)
 		if err != nil {
 			return err
@@ -98,7 +110,7 @@ RETURNING id`, tenantID, planID, status, versionID, string(snapshot), actorID(ct
 			}
 			// Quotas follow the live catalogue: a plan edit is meant to reach
 			// its tenants, so there is nothing to protect behind a snapshot.
-			return applyPlanQuotas(ctx, sqlcstore.New(tx), tenantID, planID)
+			return settle()
 		}
 		if err != nil {
 			return err
@@ -116,13 +128,13 @@ RETURNING id`, tenantID, planID, status, versionID, string(snapshot), actorID(ct
 				return err
 			}
 			id = open.ID
-			return applyPlanQuotas(ctx, sqlcstore.New(tx), tenantID, planID)
+			return settle()
 		}
 		if err := updateSubscriptionRowWithPlan(ctx, tx, open.ID, planID, status, versionID, snapshot); err != nil {
 			return err
 		}
 		id = open.ID
-		return applyPlanQuotas(ctx, sqlcstore.New(tx), tenantID, planID)
+		return settle()
 	})
 	return id, err
 }

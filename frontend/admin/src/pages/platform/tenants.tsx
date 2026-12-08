@@ -38,7 +38,7 @@ import { InviteIssuedModal } from "@/components/InviteIssuedModal";
 import { ListPagePanel } from "@/components/ListPagePanel";
 import { NameTags } from "@/components/NameTags";
 import { Page } from "@/components/Page";
-import { STATUS_OPTIONS } from "@/components/ResourceCrudPage";
+import { STATUS_OPTIONS, selectableRows } from "@/components/ResourceCrudPage";
 import { TableActionGroup, actionColumnWidth } from "@/components/TableActionGroup";
 import { TablePanel } from "@/components/TablePanel";
 import { useAccessStore } from "@/stores/access";
@@ -262,14 +262,19 @@ function TenantConsole() {
     [plans],
   );
 
+  // Create offers only live plans. Edit keeps the tenant's current plan even
+  // if it was disabled since, flagged so the operator can see why it cannot be
+  // re-picked and can switch to a live one.
   const planOptions = useMemo(
     () =>
-      (editing ? plans : assignablePlans).map((plan) => ({
-        label: `${plan.name} (${plan.code})`,
-        value: plan.id,
-        disabled: plan.status !== 1,
-      })),
-    [assignablePlans, editing, plans],
+      selectableRows(plans, editing ? [editing.planId ?? 0] : []).map(
+        ({ row: plan, disabled }) => ({
+          label: `${plan.name} (${plan.code})${disabled ? ` · ${t("common.disabledOption")}` : ""}`,
+          value: plan.id,
+          disabled,
+        }),
+      ),
+    [editing, plans, t],
   );
 
   const applySearch = () => {

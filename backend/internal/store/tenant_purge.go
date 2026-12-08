@@ -23,7 +23,7 @@ func TenantPurgeAllowed(tenantID uint64) bool {
 type TenantMemberSnapshot struct {
 	UserID        uint64  `json:"userId"`
 	Username      string  `json:"username"`
-	Nickname   string  `json:"Nickname"`
+	Nickname      string  `json:"Nickname"`
 	DepartmentID  *uint64 `json:"departmentId,omitempty"`
 	IsTenantAdmin bool    `json:"isTenantAdmin"`
 	Status        int16   `json:"status"`
@@ -300,11 +300,20 @@ ORDER BY id`)
 // purgeTenantStatements remove one tenant's rows. Tables with deleted_at are
 // soft-deleted so a later row can reuse the code. Junction and billing rows
 // are removed. sys_user is intentionally absent.
+//
+// AUDIT-TENANT-002: logs, invitations, tokens, usage counters, impersonation
+// grants and the remaining junction rows are deleted too — a purged tenant
+// must not leave rows that only a platform view (rls_bypass) can ever reach.
 var purgeTenantStatements = []string{
 	`UPDATE sys_department SET deleted_at = NOW(), updated_at = NOW() WHERE tenant_id = $1 AND deleted_at IS NULL`,
 	`UPDATE sys_role SET deleted_at = NOW(), updated_at = NOW() WHERE tenant_id = $1 AND deleted_at IS NULL`,
+	`UPDATE sys_position SET deleted_at = NOW(), updated_at = NOW() WHERE tenant_id = $1 AND deleted_at IS NULL`,
 	`DELETE FROM sys_user_role WHERE tenant_id = $1`,
 	`DELETE FROM sys_role_menu WHERE tenant_id = $1`,
+	`DELETE FROM sys_role_department WHERE tenant_id = $1`,
+	`DELETE FROM sys_user_position WHERE tenant_id = $1`,
+	`DELETE FROM sys_notice_read WHERE tenant_id = $1`,
+	`DELETE FROM sys_file_reference WHERE tenant_id = $1`,
 	`UPDATE sys_notice SET deleted_at = NOW(), updated_at = NOW() WHERE tenant_id = $1 AND deleted_at IS NULL`,
 	`UPDATE sys_file SET deleted_at = NOW(), updated_at = NOW(), status = 'purged' WHERE tenant_id = $1 AND deleted_at IS NULL`,
 	`DELETE FROM sys_notification WHERE tenant_id = $1`,
@@ -314,6 +323,21 @@ var purgeTenantStatements = []string{
 	`DELETE FROM sys_tenant_quota WHERE tenant_id = $1`,
 	`DELETE FROM sys_tenant_domain WHERE tenant_id = $1`,
 	`DELETE FROM sys_tenant_config WHERE tenant_id = $1`,
+	// AUDIT-TENANT-002 leftovers: audit/ops logs, invitations, tokens, usage
+	// counters and impersonation grants. All hard deletes: they are append-only
+	// or session state, and a purged tenant id can never come back.
+	`DELETE FROM sys_login_log WHERE tenant_id = $1`,
+	`DELETE FROM sys_operation_log WHERE tenant_id = $1`,
+	`DELETE FROM sys_config_log WHERE tenant_id = $1`,
+	`DELETE FROM sys_mail_log WHERE tenant_id = $1`,
+	`DELETE FROM sys_page_view WHERE tenant_id = $1`,
+	`DELETE FROM sys_tenant_invite WHERE tenant_id = $1`,
+	`DELETE FROM sys_refresh_token WHERE tenant_id = $1`,
+	`DELETE FROM sys_usage_counter WHERE tenant_id = $1`,
+	`DELETE FROM sys_tenant_impersonation WHERE tenant_id = $1`,
+	// Builtin plugin tables (sys_example_item) always exist: builtin plugins
+	// cannot be uninstalled, so no to_regclass guard is needed.
+	`DELETE FROM sys_example_item WHERE tenant_id = $1`,
 }
 
 func purgeTenantData(ctx context.Context, tx *Tx, tenantID uint64) error {

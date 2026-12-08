@@ -167,7 +167,7 @@ const canCreate = hasAccessByCodes(['system:user:create']);
 
 `src/api/request.ts` handles it all:
 
-- the envelope `{ code, message, data }`; `code === 0 || code === 200` counts as success, anything else throws;
+- the envelope `{ code, message, data }`; `code === 0` counts as success (the backend `CodeOK`), anything else throws;
 - on 401 it automatically calls `/auth/refresh` for token refresh, and concurrent requests queue behind the same refresh (`refreshTokenQueue`);
 - only when the refresh fails and the endpoint is not a public one such as login/refresh does it show a global error toast and log out;
 - business code uses only `apiGet/apiPost/apiPut/apiDelete`; never use the axios instance directly.
@@ -183,7 +183,6 @@ const canCreate = hasAccessByCodes(['system:user:create']);
 
 - **No code splitting**: the single `index--*.js` bundle is about 840 kB (244 kB gzip) and the build warns. To optimize, start from
   `manualChunks`; don't change `chunkSizeWarningLimit` just to silence the warning.
-- **No eslint/prettier config files**: formatting consistency relies on oxlint + human review; don't add a set of
-  formatting config that conflicts with the existing code style.
+- **No eslint/prettier config files**: oxlint is the lint gate (`pnpm lint`, failed by CI). Don't add a formatter that rewrites the tree.
 - **The menu component is a string contract**: keys in the frontend `page-map.tsx` must match the database
   `sys_menu.component` character for character; rename both sides together.

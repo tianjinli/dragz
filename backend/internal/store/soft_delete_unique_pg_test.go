@@ -29,6 +29,7 @@ var softDeleteKeyCases = []softDeleteKeyCase{
 		table: "sys_department",
 		legacyDDL: `CREATE TABLE sys_department (
 		   id BIGSERIAL PRIMARY KEY,
+		   tenant_id BIGINT NOT NULL DEFAULT 0,
 		   code VARCHAR(64) NOT NULL,
 		   deleted_at TIMESTAMPTZ NULL,
 		   CONSTRAINT uk_department_code UNIQUE (code)
@@ -40,6 +41,7 @@ var softDeleteKeyCases = []softDeleteKeyCase{
 		table: "sys_position",
 		legacyDDL: `CREATE TABLE sys_position (
 		   id BIGSERIAL PRIMARY KEY,
+		   tenant_id BIGINT NOT NULL DEFAULT 0,
 		   code VARCHAR(64) NOT NULL,
 		   deleted_at TIMESTAMPTZ NULL,
 		   CONSTRAINT uk_position_code UNIQUE (code)
@@ -49,9 +51,15 @@ var softDeleteKeyCases = []softDeleteKeyCase{
 	},
 	{
 		table: "sys_user",
+		// email/mobile arrived after the first migration; their partial unique
+		// indexes are part of the same upgrade family, so the legacy fixture
+		// has to carry the columns.
 		legacyDDL: `CREATE TABLE sys_user (
 		   id BIGSERIAL PRIMARY KEY,
+		   tenant_id BIGINT NOT NULL DEFAULT 0,
 		   username VARCHAR(64) NOT NULL,
+		   email VARCHAR(128) NOT NULL DEFAULT '',
+		   mobile VARCHAR(32) NOT NULL DEFAULT '',
 		   deleted_at TIMESTAMPTZ NULL,
 		   CONSTRAINT uk_user_username UNIQUE (username)
 		 )`,
@@ -62,6 +70,7 @@ var softDeleteKeyCases = []softDeleteKeyCase{
 		table: "sys_role",
 		legacyDDL: `CREATE TABLE sys_role (
 		   id BIGSERIAL PRIMARY KEY,
+		   tenant_id BIGINT NOT NULL DEFAULT 0,
 		   code VARCHAR(64) NOT NULL,
 		   deleted_at TIMESTAMPTZ NULL,
 		   CONSTRAINT uk_role_code UNIQUE (code)
@@ -73,6 +82,7 @@ var softDeleteKeyCases = []softDeleteKeyCase{
 		table: "sys_menu",
 		legacyDDL: `CREATE TABLE sys_menu (
 		   id BIGSERIAL PRIMARY KEY,
+		   tenant_id BIGINT NOT NULL DEFAULT 0,
 		   code VARCHAR(128) NOT NULL,
 		   deleted_at TIMESTAMPTZ NULL,
 		   CONSTRAINT uk_menu_code UNIQUE (code)
@@ -84,6 +94,7 @@ var softDeleteKeyCases = []softDeleteKeyCase{
 		table: "sys_dict_type",
 		legacyDDL: `CREATE TABLE sys_dict_type (
 		   id BIGSERIAL PRIMARY KEY,
+		   tenant_id BIGINT NOT NULL DEFAULT 0,
 		   code VARCHAR(128) NOT NULL,
 		   deleted_at TIMESTAMPTZ NULL,
 		   CONSTRAINT uk_dict_type_code UNIQUE (code)
@@ -93,10 +104,15 @@ var softDeleteKeyCases = []softDeleteKeyCase{
 	},
 	{
 		table: "sys_dict_item",
+		// is_default arrived after the first migration; the partial index that
+		// keeps "one default per dictionary" references it, so the legacy
+		// fixture has to carry the column too.
 		legacyDDL: `CREATE TABLE sys_dict_item (
 		   id BIGSERIAL PRIMARY KEY,
+		   tenant_id BIGINT NOT NULL DEFAULT 0,
 		   dict_type_id BIGINT NOT NULL,
 		   value VARCHAR(255) NOT NULL,
+		   is_default BOOLEAN NOT NULL DEFAULT FALSE,
 		   deleted_at TIMESTAMPTZ NULL,
 		   CONSTRAINT uk_dict_item_value UNIQUE (dict_type_id, value)
 		 )`,

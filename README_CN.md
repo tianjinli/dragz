@@ -96,8 +96,9 @@ pnpm dev                                 # 5279，/api 代理到 127.0.0.1:5280
 ```bash
 cd backend
 go build ./... && go vet ./... && go test ./...
-gofmt -l .                               # 必须为空
+gofmt -l .                               # 必须为空；CI 不通过则失败
 bash scripts/check-imports.sh            # 三层依赖方向
+bash scripts/check-migrations.sh         # 迁移文件 NNN_ 前缀唯一
 bash scripts/check_fail_i18n.sh          # 文案 key 中英对齐
 go run ./cmd/gen-api                     # 路由变了要同步 openapi.json
 

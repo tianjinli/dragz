@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"dragz-admin/backend/internal/pkg/ctxkey"
 	"dragz-admin/backend/internal/pkg/ipgeo"
 	sqlcstore "dragz-admin/backend/internal/store/sqlc"
 )
@@ -487,9 +488,10 @@ func (r *AuthRepository) ListOperationLogs(ctx context.Context, filter Operation
 	return items, total, nil
 }
 
-// InsertOperationLog appends one audited request.
-func (r *AuthRepository) InsertOperationLog(ctx context.Context, input OperationLogInput) error {
-	return r.queries.InsertOperationLog(ctx, sqlcstore.InsertOperationLogParams{
+// insertOperationLogParams assembles the sqlc parameter set shared by both
+// write paths below.
+func insertOperationLogParams(input OperationLogInput) sqlcstore.InsertOperationLogParams {
+	return sqlcstore.InsertOperationLogParams{
 		UserID: input.UserID, Username: input.Username, Module: input.Module, Action: input.Action,
 		Permission: input.Permission, Method: input.Method, Path: input.Path, TargetType: input.TargetType,
 		TargetID: input.TargetID, TargetName: input.TargetName, RequestID: input.RequestID,
@@ -497,5 +499,37 @@ func (r *AuthRepository) InsertOperationLog(ctx context.Context, input Operation
 		Success: boolSmallInt16(input.Success), StatusCode: int32(input.StatusCode),
 		DurationMs: uint64(input.DurationMS), BeforeJson: jsonNullRaw(input.BeforeJSON),
 		AfterJson: jsonNullRaw(input.AfterJSON), ErrorCode: input.ErrorCode, ErrorMessage: input.ErrorMessage,
-	})
+	}
+}
+
+// InsertOperationLog appends one audited request on the caller's current
+// connection (transaction when the ctx carries one).
+func (r *AuthRepository) InsertOperationLog(ctx context.Context, input OperationLogInput) error {
+	return r.queries.InsertOperationLog(ctx, insertOperationLogParams(input))
+}
+
+// InsertOperationLogStandalone appends the audit row on its own short
+// transaction instead of the caller's business transaction: a rolled-back
+// request (5xx) must not erase the record of the attempt — failed operations
+// are exactly what an audit trail exists for. The tenant session is rebuilt
+// from ctx so the RLS WITH CHECK and tenant-fill trigger still hold.
+func (r *AuthRepository) InsertOperationLogStandalone(ctx context.Context, input OperationLogInput) error {
+	tenantID, _ := ctxkey.TenantIDFrom(ctx)
+	logCtx := ctxkey.WithTenantID(context.Background(), tenantID)
+	if tenantID == 0 {
+		// Platform-view caller with no resolved tenant: the row lands in the
+		// historical bucket (default 1) and RLS must not reject it.
+		logCtx = ctxkey.WithRLSBypass(logCtx, true)
+	}
+	logCtx, cancel := context.WithTimeout(logCtx, 5*time.Second)
+	defer cancel()
+	tx, err := r.db.BeginTx(logCtx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := r.qtx(tx).InsertOperationLog(logCtx, insertOperationLogParams(input)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

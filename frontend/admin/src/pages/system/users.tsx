@@ -27,6 +27,7 @@ import {
 import {
   getRoleGrantsApi,
   getUserApi,
+  listAssignableMenusApi,
   listDepartmentsApi,
   listMenusApi,
   resetUserPasswordApi,
@@ -46,6 +47,8 @@ import { UserAvatarCell } from "@/components/UserAvatar";
 import {
   ResourceCrudPage,
   normalizeTreeSelectIds,
+  reparentOrphanRows,
+  selectableTreeRows,
   type ColumnConfig,
   type FieldConfig,
   type RowAction,
@@ -80,10 +83,6 @@ function statusField(labelKey = "common.status"): FieldConfig {
     numeric: true,
     type: "switch",
   };
-}
-
-function isEnabledStatus(status?: number) {
-  return Number(status ?? 1) === 1;
 }
 
 /** Created-at columns use the configured `system.dateTimeFormat`. */
@@ -508,26 +507,79 @@ export function UserPage() {
 
 function treeOptions(
   items: ResourceRecord[],
-  parentId = 0,
+  currentIds: Iterable<number> = [],
 ): Array<{
   children?: ReturnType<typeof treeOptions>;
+  disabled?: boolean;
   label: string;
   value: number;
 }> {
-  return items
-    .filter((item) => Number(item.parentId || 0) === parentId)
-    .map((item) => {
-      const children = treeOptions(items, item.id);
-      return {
-        label: String(item.name),
-        value: item.id,
-        ...(children.length ? { children } : {}),
-      };
-    });
+  const rows = selectableTreeRows(items, currentIds);
+  const build = (parentId: number): ReturnType<typeof treeOptions> =>
+    rows
+      .filter(({ row }) => Number(row.parentId || 0) === parentId)
+      .map(({ row: item, disabled }) => {
+        const children = build(Number(item.id));
+        return {
+          label: `${String(item.name)}${disabled ? ` · ${i18n.t("common.disabledOption")}` : ""}`,
+          value: Number(item.id),
+          ...(disabled ? { disabled: true } : {}),
+          ...(children.length ? { children } : {}),
+        };
+      });
+  return build(0);
 }
 
-function menuGrantTreeOptions(items: ResourceRecord[]): MenuTreeNode[] {
-  return buildMenuTree(items, {
+/** Keep assignable + already-granted menus and the ancestors that give them shape. */
+function menuGrantPickerMenus(
+  menus: ResourceRecord[],
+  assignableIds: Set<number>,
+  currentIds: Iterable<number>,
+): ResourceRecord[] {
+  const byId = new Map(menus.map((menu) => [Number(menu.id), menu]));
+  const keep = new Set<number>();
+  for (const id of [...assignableIds, ...currentIds]) {
+    let cursor = Number(id);
+    const seen = new Set<number>();
+    while (cursor > 0 && byId.has(cursor) && !seen.has(cursor)) {
+      seen.add(cursor);
+      keep.add(cursor);
+      cursor = Number(byId.get(cursor)?.parentId || 0);
+    }
+  }
+  return menus.filter((menu) => keep.has(Number(menu.id)));
+}
+
+function menuGrantTreeOptions(
+  items: ResourceRecord[],
+  currentIds: Iterable<number> = [],
+  assignableIds?: Set<number>,
+): MenuTreeNode[] {
+  // Keep already-granted rows even when the menu or its plugin was disabled;
+  // status is a display flag, not a revocation. Their ancestors stay in the
+  // tree so the enabled children remain reachable. assignableIds mirrors the
+  // plan picker: only live rows under enabled plugins can be newly checked.
+  type GrantMenu = ResourceRecord & { disabled?: boolean };
+  const current = [...currentIds]
+    .map(Number)
+    .filter((id) => Number.isFinite(id) && id > 0);
+  const pickerMenus = assignableIds
+    ? menuGrantPickerMenus(items, assignableIds, current)
+    : items;
+  const rows: GrantMenu[] = selectableTreeRows(pickerMenus, current).map(
+    ({ row, disabled }) => {
+      const id = Number(row.id);
+      const notAssignable = !!assignableIds && !assignableIds.has(id);
+      return {
+        ...row,
+        disabled: disabled || notAssignable,
+      };
+    },
+  );
+  return buildMenuTree(reparentOrphanRows(rows), {
+    // disableCheckbox (not disabled) keeps grandfathered checks visible while
+    // blocking new picks — same pattern as the plan menu ceiling tree.
+    disableCheckbox: (item) => !!item.disabled,
     title: (item) => {
       const icon = String(item.icon || "");
       const isButton = item.type === "button";
@@ -535,6 +587,11 @@ function menuGrantTreeOptions(items: ResourceRecord[]): MenuTreeNode[] {
         <span className="role-grant-tree-title">
           {icon ? iconNode(icon) : null}
           <span>{String(item.name)}</span>
+          {item.disabled ? (
+            <span className="role-grant-tree-disabled">
+              {i18n.t("common.disabledOption")}
+            </span>
+          ) : null}
           {isButton ? (
             <Tag className="role-grant-tree-button">
               {i18n.t("system.users.button")}
@@ -606,8 +663,19 @@ function RoleGrantTree({
   );
   const expanded = expandedKeys ?? expandableKeys;
   const allKeys = useMemo(() => menuTreeNumericKeys(treeData), [treeData]);
+  // Select-all only toggles checkable nodes so grandfathered/disabled rows are
+  // neither force-checked nor wiped when the operator clears the tree.
+  const checkableKeys = useMemo(() => {
+    const collect = (nodes: MenuTreeNode[]): number[] =>
+      nodes.flatMap((node) => [
+        ...(node.disableCheckbox || node.disabled ? [] : [node.key]),
+        ...(node.children ? collect(node.children) : []),
+      ]);
+    return collect(treeData);
+  }, [treeData]);
   const allSelected =
-    allKeys.length > 0 && allKeys.every((key) => value.includes(key));
+    checkableKeys.length > 0 &&
+    checkableKeys.every((key) => value.includes(key));
   const allExpanded =
     expandableKeys.length > 0 &&
     expandableKeys.every((key) => expanded.includes(key));
@@ -616,7 +684,18 @@ function RoleGrantTree({
       <Space className="role-grant-tree-actions" size={16}>
         <Checkbox
           checked={allSelected}
-          onChange={(event) => onChange?.(event.target.checked ? allKeys : [])}
+          onChange={(event) => {
+            if (event.target.checked) {
+              onChange?.(
+                Array.from(new Set([...value.map(Number), ...checkableKeys])),
+              );
+              return;
+            }
+            const drop = new Set(checkableKeys);
+            onChange?.(
+              value.map(Number).filter((key) => !drop.has(key)),
+            );
+          }}
         >
           {t("system.users.selectAll")}
         </Checkbox>
@@ -699,6 +778,10 @@ function roleFields(): FieldConfig[] {
     {
       key: "dataScope",
       label: i18n.t("system.users.dataScope"),
+      // SCOPE-008: audit logs and online sessions stay tenant-wide on purpose;
+      // the note makes that boundary explicit so a scoped operator does not
+      // assume the log pages are filtered too.
+      extra: i18n.t("system.users.dataScopeBoundaryNote"),
       type: "select",
       required: true,
       options: dataScopeOptions(),
@@ -721,14 +804,14 @@ function roleFields(): FieldConfig[] {
             .map(Number)
             .filter((id) => Number.isFinite(id) && id > 0),
         );
-        return (await listDepartmentsApi()).map((item) => ({
-          label: String(item.name),
-          parentId: Number(item.parentId || 0),
-          value: item.id,
-          disabled:
-            !isEnabledStatus(Number(item.status ?? 1)) &&
-            !keep.has(Number(item.id)),
-        }));
+        return selectableTreeRows(await listDepartmentsApi(), keep).map(
+          ({ row: item, disabled }) => ({
+            label: `${String(item.name)}${disabled ? ` · ${i18n.t("common.disabledOption")}` : ""}`,
+            parentId: Number(item.parentId || 0),
+            value: item.id,
+            disabled,
+          }),
+        );
       },
       rules: ({ getFieldValue }) => [
         {
@@ -770,17 +853,26 @@ export function RolePage() {
   >([]);
 
   const openGrant = async (row: ResourceRecord) => {
-    const [value, menus, depts] = await Promise.all([
+    // Full catalog keeps disabled ancestors for tree shape; assignable decides
+    // which nodes can be newly bound — same split as the plan menu picker.
+    const [value, menus, assignable, depts] = await Promise.all([
       getRoleGrantsApi(row.id),
       listMenusApi(),
+      listAssignableMenusApi(),
       listDepartmentsApi(),
     ]);
+    const currentMenuIds = Array.isArray(value?.menuIds)
+      ? value.menuIds.map((id) => Number(id))
+      : [];
+    const assignableIds = new Set(
+      assignable.map((menu) => Number(menu.id)),
+    );
     setGrant(row);
     setGrantValues(value);
     grantForm.setFieldsValue(value);
     setMenuResources(menus);
-    setMenuTree(menuGrantTreeOptions(menus));
-    setDepartments(treeOptions(depts));
+    setMenuTree(menuGrantTreeOptions(menus, currentMenuIds, assignableIds));
+    setDepartments(treeOptions(depts, normalizeTreeSelectIds(value?.departmentIds)));
   };
 
   const saveGrant = async () => {

@@ -4,16 +4,49 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/zeromicro/go-zero/core/logx"
 
 	"dragz-admin/backend/internal/pkg/casbinx"
 	"dragz-admin/backend/internal/pkg/ctxkey"
 )
 
-const permissionCachePrefix = "cache:perm:user:"
+const (
+	permissionCachePrefix = "cache:perm:user:"
+
+	// permissionEpochKey tracks the enforcer's policy generation. Every
+	// ReloadAuthorization publishes a new epoch; each replica polls it on the
+	// plugin watch tick and rebuilds its enforcer when it moved, so a grant,
+	// plan or plugin change served by one replica converges everywhere within
+	// one interval instead of living forever on the replicas that never serve
+	// a mutation themselves.
+	permissionEpochKey = "cache:perm:epoch"
+)
+
+// epochStore is the cache surface the permission epoch needs. *redisstore.Redis
+// satisfies it; tests inject a fake through Context.epochStoreOverride.
+type epochStore interface {
+	Get(key string) (string, error)
+	Set(key, value string) error
+}
 
 // ReloadAuthorization rebuilds the Casbin policy set from the database. It must run after the plugin startup DDL, because the policy query joins sys_plugin.
 // The reload always bypasses row-level security and ignores any request transaction, so one tenant's session cannot replace the enforcer with a partial policy set.
 func (c *Context) ReloadAuthorization(ctx context.Context) error {
+	if err := c.reloadPolicies(ctx); err != nil {
+		return err
+	}
+	c.publishPermissionEpoch()
+	return nil
+}
+
+// reloadPolicies rebuilds the in-memory Casbin policy set from the database
+// without publishing an epoch. The reload always bypasses row-level security
+// and ignores any request transaction, so one tenant's session cannot replace
+// the enforcer with a partial policy set.
+func (c *Context) reloadPolicies(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -35,6 +68,51 @@ func (c *Context) ReloadAuthorization(ctx context.Context) error {
 		})
 	}
 	return c.Casbin.ReplacePolicies(casbinPolicies)
+}
+
+// publishPermissionEpoch stamps a new policy generation locally and (best
+// effort) into Redis, where the other replicas' watchers pick it up.
+func (c *Context) publishPermissionEpoch() {
+	epoch := strconv.FormatInt(time.Now().UnixNano(), 10)
+	if store := c.epochStore(); store != nil {
+		if err := store.Set(permissionEpochKey, epoch); err != nil {
+			logx.Errorf("publish permission epoch: %v", err)
+		}
+	}
+	c.authzEpoch.Store(epoch)
+}
+
+// epochStore resolves the cache used for the epoch: tests may inject a fake
+// through epochStoreOverride; production falls back to the shared Redis.
+func (c *Context) epochStore() epochStore {
+	if c.epochStoreOverride != nil {
+		return c.epochStoreOverride
+	}
+	return c.Cache
+}
+
+// RefreshAuthorizationIfStale rebuilds the enforcer when another replica has
+// published a newer policy epoch. It runs on the plugin watch tick; a
+// transient cache error or an absent key keeps the current policy set. The
+// observed epoch is stored WITHOUT re-publishing, so replicas converge instead
+// of ping-ponging reloads at each other.
+func (c *Context) RefreshAuthorizationIfStale(ctx context.Context) error {
+	store := c.epochStore()
+	if store == nil {
+		return nil
+	}
+	epoch, err := store.Get(permissionEpochKey)
+	if err != nil || epoch == "" {
+		return nil
+	}
+	if current, ok := c.authzEpoch.Load().(string); ok && current == epoch {
+		return nil
+	}
+	if err := c.reloadPolicies(ctx); err != nil {
+		return err
+	}
+	c.authzEpoch.Store(epoch)
+	return nil
 }
 
 // UserRoleIDs returns the enabled roles of a user inside the tenant on ctx,

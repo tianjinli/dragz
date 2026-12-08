@@ -1,184 +1,12 @@
 import {
   cloneElement,
   isValidElement,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
   type ReactElement,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
 import { Form, type FormItemProps } from "antd";
 import type { NamePath } from "antd/es/form/interface";
-import { CircleHelp } from "lucide-react";
-import i18n from "@/i18n";
 import { hasRichTextContent } from "@/utils/rich-text";
-
-export const FORM_FIELD_HINT_TOOLTIP_CLASS = "form-field-hint-tooltip";
-
-const HINT_GAP = 8;
-const HINT_EDGE = 12;
-
-type HintPlacement = { top: number; left: number; side: "top" | "bottom" };
-
-/**
- * Position the popup in viewport coordinates. It is portaled to <body>, so
- * fixed positioning is safe and independent of any ancestor's overflow or
- * stacking context. Flip above the trigger when there is not enough room
- * below, and clamp horizontally so long hints never leave the viewport.
- */
-function placeHint(anchor: DOMRect, popup: DOMRect): HintPlacement {
-  const viewW = window.innerWidth;
-  const viewH = window.innerHeight;
-  const width = popup.width;
-  const height = popup.height;
-  const left = Math.max(
-    HINT_EDGE,
-    Math.min(anchor.left + anchor.width / 2 - width / 2, viewW - width - HINT_EDGE),
-  );
-  const below = anchor.bottom + HINT_GAP;
-  const above = anchor.top - HINT_GAP - height;
-  let side: HintPlacement["side"] = "bottom";
-  let top = below;
-  if (below + height > viewH - HINT_EDGE) {
-    if (above >= HINT_EDGE) {
-      side = "top";
-      top = above;
-    } else {
-      top = Math.max(HINT_EDGE, viewH - height - HINT_EDGE);
-    }
-  }
-  return { top, left, side };
-}
-
-/**
- * Field hint rendered as a hover/focus/click disclosure. The popup goes to
- * <body> through a portal: form labels are `nowrap; overflow:hidden` and live
- * inside drawers/modals, so an inline absolutely-positioned bubble used to be
- * clipped or covered by neighbouring controls.
- */
-export function FormFieldHintDisclosure({ hint }: { hint: string }) {
-  const [open, setOpen] = useState(false);
-  const [placement, setPlacement] = useState<HintPlacement | null>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const popupRef = useRef<HTMLDivElement>(null);
-  const closeTimer = useRef<number | undefined>(undefined);
-
-  const cancelClose = useCallback(() => {
-    if (closeTimer.current !== undefined) {
-      window.clearTimeout(closeTimer.current);
-      closeTimer.current = undefined;
-    }
-  }, []);
-
-  // Small grace period keeps the popup alive while the pointer travels from
-  // the icon to the popup itself.
-  const scheduleClose = useCallback(() => {
-    cancelClose();
-    closeTimer.current = window.setTimeout(() => setOpen(false), 140);
-  }, [cancelClose]);
-
-  useEffect(() => cancelClose, [cancelClose]);
-
-  useLayoutEffect(() => {
-    if (!open) {
-      setPlacement(null);
-      return;
-    }
-    const update = () => {
-      const trigger = triggerRef.current;
-      const popup = popupRef.current;
-      if (trigger && popup) {
-        setPlacement(placeHint(trigger.getBoundingClientRect(), popup.getBoundingClientRect()));
-      }
-    };
-    update();
-    window.addEventListener("resize", update);
-    window.addEventListener("scroll", update, true);
-    return () => {
-      window.removeEventListener("resize", update);
-      window.removeEventListener("scroll", update, true);
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open]);
-
-  const popup =
-    open && typeof document !== "undefined"
-      ? createPortal(
-          <div
-            className={FORM_FIELD_HINT_TOOLTIP_CLASS}
-            data-placement={placement?.side ?? "bottom"}
-            onMouseEnter={cancelClose}
-            onMouseLeave={scheduleClose}
-            ref={popupRef}
-            role="tooltip"
-            style={{
-              left: placement?.left ?? 0,
-              position: "fixed",
-              top: placement?.top ?? 0,
-              visibility: placement ? "visible" : "hidden",
-            }}
-          >
-            {hint}
-          </div>,
-          document.body,
-        )
-      : null;
-
-  return (
-    <>
-      <button
-        aria-label={i18n.t("crud.fieldHint")}
-        className="form-label-hint"
-        onClick={(event) => {
-          // The icon sits inside the field label; don't let it focus the input.
-          event.preventDefault();
-          event.stopPropagation();
-          cancelClose();
-          setOpen((current) => !current);
-        }}
-        onBlur={scheduleClose}
-        onFocus={() => {
-          cancelClose();
-          setOpen(true);
-        }}
-        onMouseEnter={() => {
-          cancelClose();
-          setOpen(true);
-        }}
-        onMouseLeave={scheduleClose}
-        ref={triggerRef}
-        type="button"
-      >
-        <CircleHelp aria-hidden className="form-label-hint-icon" size={14} />
-      </button>
-      {popup}
-    </>
-  );
-}
-
-/** Ant Design Form.Item tooltip config for field validation / format hints. */
-export function formFieldTooltip(
-  hint?: string,
-): FormItemProps["tooltip"] {
-  if (!hint) return undefined;
-  return {
-    // Real UX lives in the disclosure icon; suppress antd's wrapper popup.
-    title: "",
-    icon: <FormFieldHintDisclosure hint={hint} />,
-    trigger: [],
-  };
-}
 
 export function formFieldValueEmpty(
   value: unknown,
@@ -198,6 +26,7 @@ export type FormFieldPlaceholderKind = "input" | "select";
  * ("请输入名称" / "请选择角色") are intentionally not generated.
  * Pass an explicit example or keep the control empty; validation errors
  * appear under the control via Ant Design's Form.Item explain row.
+ * Field help uses Form.Item `extra` (same style as `.config-form-extra`).
  */
 export function formFieldPlaceholder(
   _label?: ReactNode,
@@ -307,7 +136,10 @@ function ValidatedControl({
   const existing = (children as ReactElement<{ placeholder?: string }>).props
     .placeholder;
   const resting = resolveRestingPlaceholder(defaultPlaceholder, existing);
-  const placeholder = resting;
+  // Select-like controls fall back to antd locale copy ("请选择") when
+  // placeholder is left unset — force an empty string so the control stays blank.
+  const placeholder =
+    resting ?? existing ?? (meta.kind === "select" ? "" : undefined);
 
   // Form.Item injects its store-writing handler into this wrapper (its direct
   // child), and we forward it through `fieldProps`. A linked control (e.g. the
@@ -326,7 +158,7 @@ function ValidatedControl({
   const mergedProps: Record<string, unknown> = {
     ...controlProps,
     ...(children as ReactElement<{ placeholder?: string }>).props,
-    placeholder: placeholder ?? existing,
+    placeholder,
   };
   if (childOnChange && storeOnChange) {
     mergedProps.onChange = (...args: unknown[]) => {
@@ -341,6 +173,7 @@ function ValidatedControl({
  * Form field with validation rules. Resting placeholders are only those set
  * explicitly on the control (examples, keep-unchanged hints); label-echo copy
  * is not invented. Validation messages render in the Form.Item explain row.
+ * Field descriptions use `extra` (always visible under the control).
  */
 export function ValidatedFormItem({
   children,

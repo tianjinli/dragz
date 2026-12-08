@@ -95,9 +95,17 @@ func installPluginHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
+// pluginUninstallRequest repeats the plugin id as a typed confirmation
+// (PLUGIN-DROP-001): uninstall drops the plugin's tables with no backup.
+type pluginUninstallRequest struct {
+	Confirm string `json:"confirm"`
+}
+
 // uninstallPluginHandler drops a disabled plugin's tables, menus and catalog
 // row. The service refuses an enabled plugin, so the destructive path is always
-// two deliberate steps: disable, then uninstall.
+// two deliberate steps: disable, then uninstall. The request body must repeat
+// the plugin id verbatim (PLUGIN-DROP-001): data recovery relies on the
+// operator meaning it, so a stray double-click is not enough.
 func uninstallPluginHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if ctx.Plugins == nil {
@@ -108,6 +116,15 @@ func uninstallPluginHandler(ctx *app.Context) http.HandlerFunc {
 		pluginID := strings.TrimSpace(pathvarValue(r, "id"))
 		if !plugin.ValidID(pluginID) {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.plugin.invalid_id")
+			return
+		}
+
+		var req pluginUninstallRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		if strings.TrimSpace(req.Confirm) != pluginID {
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.plugin.confirm_mismatch")
 			return
 		}
 

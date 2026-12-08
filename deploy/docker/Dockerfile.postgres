@@ -13,9 +13,9 @@
 FROM postgres:16-alpine
 
 # Every numbered migration, run in lexical order by initdb as the bootstrap
-# superuser. 001 creates the baseline schema; 003.. evolve it. The application
-# has no core-migration runner, so a fresh database MUST get the full set —
-# the app's bootstrap DDL only patches plugin/seed state on top of it.
+# superuser. 001 creates the baseline schema; later files evolve it. admin-api
+# records the same files in schema_migration and applies only ones that are not
+# yet recorded, so a fresh volume still has to receive the full set here.
 COPY backend/migrations/*.sql /docker-entrypoint-initdb.d/
 
 # Three runtime identities (dragz_app / dragz_migrate / dragz_platform), then

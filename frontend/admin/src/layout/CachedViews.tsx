@@ -5,7 +5,7 @@ import { dropPendingGetDedupes } from '@/api/request';
 import { ForbiddenPage, NotFoundPage, UnknownComponentPage } from '@/pages/fallback/FallbackPages';
 import { pageMap } from '@/router/page-map';
 import { findMenu, isFixedAppRoute, menuTitlesByPath } from '@/router/menu-utils';
-import { useAccessStore } from '@/stores/access';
+import { hasAccessByCodes, useAccessStore } from '@/stores/access';
 import { useAuthStore } from '@/stores/auth';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useTabsStore } from '@/stores/tabs';
@@ -24,6 +24,16 @@ function componentFor(path: string, menus: MenuRoute[]) {
   return menu?.component ? pageMap[menu.component] : undefined;
 }
 
+/**
+ * Fixed app routes skip the menu tree, so they also skip its permission
+ * implication. The job runtime log page is a platform console page whose API
+ * requires system:job:manage (Platform:true), so the shell must ask for the
+ * same code instead of rendering for every signed-in account.
+ */
+function isDeniedFixedRoute(pathname: string): boolean {
+  return pathname === '/operations/job-logs' && !hasAccessByCodes(['system:job:manage']);
+}
+
 function PageNode({
   menus,
   refreshKey,
@@ -38,6 +48,7 @@ function PageNode({
   const pathname = tab.path.split('?')[0]!;
   const Component = componentFor(tab.path, menus);
   const menu = findMenu(menus, pathname);
+  const denied = isDeniedFixedRoute(pathname);
 
   return (
     <div className={transition.enable ? `transition-${transition.name}` : undefined} key={refreshKey}>
@@ -51,7 +62,9 @@ function PageNode({
           ) : null
         }
       >
-        {Component ? (
+        {denied ? (
+          <ForbiddenPage />
+        ) : Component ? (
           <Component />
         ) : menu ? (
           <UnknownComponentPage component={menu.component} />

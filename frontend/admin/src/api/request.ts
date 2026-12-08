@@ -5,6 +5,7 @@ import { useAccessStore } from '@/stores/access';
 import { useLocaleStore } from '@/stores/locale';
 import { usePreferencesStore } from '@/stores/preferences';
 import type { ApiEnvelope } from '@/types';
+import { acquireAccessToken } from '@/utils/auth-sync';
 
 const baseURL = import.meta.env.VITE_GLOB_API_URL || '/api';
 /** Business code for "initial password must be changed" (backend CodePasswordChangeRequired). */
@@ -38,7 +39,7 @@ const recentErrorKeys = new Map<string, number>();
 const pendingGetRequests = new Map<string, Promise<unknown>>();
 
 function isSuccess(code: number) {
-  return code === 0 || code === 200;
+  return code === 0;
 }
 
 function isPublicAuthEndpoint(url?: string) {
@@ -108,10 +109,15 @@ function dispatchLoginExpiredOnce() {
 
 async function refreshAccessToken(): Promise<string | null> {
   try {
-    const response = await rawClient.post<ApiEnvelope<{ accessToken: string }>>('/auth/refresh');
-    const token = response.data.data.accessToken;
-    useAccessStore.getState().setAccessToken(token);
-    return token;
+    // Share the refresh across tabs: /auth/refresh rotates the cookie strictly
+    // and revokes the family on reuse, so concurrent calls log users out.
+    const acquired = await acquireAccessToken(async () => {
+      const response = await rawClient.post<ApiEnvelope<{ accessToken: string }>>('/auth/refresh');
+      return response.data.data.accessToken;
+    });
+    if (acquired.fromPeer) useAccessStore.getState().adoptAccessToken(acquired.token);
+    else useAccessStore.getState().setAccessToken(acquired.token);
+    return acquired.token;
   } catch {
     const mode = usePreferencesStore.getState().preferences.app.loginExpiredMode;
     // Modal mode keeps the session so the inline re-login can succeed; page mode clears immediately.

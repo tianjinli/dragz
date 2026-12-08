@@ -29,6 +29,11 @@ WHERE n.deleted_at IS NULL
        OR n.title LIKE sqlc.narg('keyword_pattern')
        OR n.content LIKE sqlc.narg('keyword_pattern'))
   AND (sqlc.narg('status')::text IS NULL OR n.status = sqlc.narg('status'))
+  AND (sqlc.narg('scheduled')::boolean IS NULL
+       OR (sqlc.narg('scheduled')::boolean IS TRUE
+           AND n.status = 'published' AND n.publish_at > NOW())
+       OR (sqlc.narg('scheduled')::boolean IS FALSE
+           AND NOT (n.status = 'published' AND n.publish_at > NOW())))
   AND (sqlc.narg('notice_type')::text IS NULL
        OR n.notice_type = sqlc.narg('notice_type')
        OR (sqlc.narg('notice_type') = 'announcement' AND n.notice_type = 'notice'))
@@ -117,6 +122,11 @@ WHERE n.deleted_at IS NULL
        OR n.title LIKE sqlc.narg('keyword_pattern')
        OR n.content LIKE sqlc.narg('keyword_pattern'))
   AND (sqlc.narg('status')::text IS NULL OR n.status = sqlc.narg('status'))
+  AND (sqlc.narg('scheduled')::boolean IS NULL
+       OR (sqlc.narg('scheduled')::boolean IS TRUE
+           AND n.status = 'published' AND n.publish_at > NOW())
+       OR (sqlc.narg('scheduled')::boolean IS FALSE
+           AND NOT (n.status = 'published' AND n.publish_at > NOW())))
   AND (sqlc.narg('notice_type')::text IS NULL
        OR n.notice_type = sqlc.narg('notice_type')
        OR (sqlc.narg('notice_type') = 'announcement' AND n.notice_type = 'notice'))

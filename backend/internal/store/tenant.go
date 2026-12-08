@@ -144,6 +144,36 @@ func (r *TenantRepository) HasActiveImpersonation(ctx context.Context, tenantID,
 	return ok, err
 }
 
+// ImpersonationGrantActive re-checks the specific row a token was minted
+// against (AUDIT-TENANT-004). Called once per request for impersonation
+// tokens, so revoking the row cuts them off immediately.
+func (r *TenantRepository) ImpersonationGrantActive(ctx context.Context, impersonationID, actorUserID, tenantID uint64) (bool, error) {
+	var ok bool
+	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
+		var err error
+		ok, err = sqlcstore.New(tx).ImpersonationGrantActive(ctx, sqlcstore.ImpersonationGrantActiveParams{
+			ImpersonationID: int64(impersonationID), ActorUserID: actorUserID, TenantID: tenantID,
+		})
+		return err
+	})
+	return ok, err
+}
+
+// RevokeImpersonation ends an open impersonation grant. ErrNotFound means the
+// row does not exist or was already ended.
+func (r *TenantRepository) RevokeImpersonation(ctx context.Context, impersonationID uint64) error {
+	return r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
+		rows, err := sqlcstore.New(tx).RevokeImpersonation(ctx, int64(impersonationID))
+		if err != nil {
+			return err
+		}
+		if rows == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
+}
+
 // TryConsumeQuota adds amount to the used counter when the tenant still has
 // room. ErrQuotaExceeded means the quota row is missing or the increment
 // would pass the limit.

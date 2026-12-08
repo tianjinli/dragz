@@ -27,7 +27,7 @@ These are not solved by "switching a driver name"; ordered from largest to small
 | Blocker | Location | Notes |
 |--------|------|------|
 | Placeholder dialect | `queries/*.sql` | All use the `$1` form. MySQL needs `?`, which means a dialect version of every query file; sqlc does not convert automatically |
-| Migration engine SQL | `plugins/*/migrations/*.sql`, `migrations/001_init.sql` | `BIGSERIAL`, `TIMESTAMPTZ`, `JSONB`, `ON CONFLICT` are all PG-specific |
+| Migration engine SQL | `plugins/*/migrations/*.sql`, `migrations/001_system_init.sql` | `BIGSERIAL`, `TIMESTAMPTZ`, `JSONB`, `ON CONFLICT` are all PG-specific |
 | Migration serialization | `store.AcquireMigrationLock` | Uses `pg_advisory_lock`. MySQL requires `GET_LOCK()`, and the semantics (timeout, connection binding, release with the connection) are not fully equivalent |
 | Nullable JSON columns | `nullRawArray`, `pqtype.NullRawMessage` in `store/sqlc_helpers.go` | Bound to `database/sql` pq types; the MySQL side needs `sql.NullString` |
 | Menu cycle detection | `menu_parent_is_descendant` (schema function + recursive CTE) | The sqlc analyzer does not support recursive CTEs, and MySQL 8 CTE syntax differs; must be rewritten at the application layer or reimplemented |
@@ -41,7 +41,7 @@ until there is a real need, and block misconfiguration at startup with the `Data
 | Item | Status |
 |----|------|
 | Removed old `job-worker` / `jobworker`; unified as `cmd/jobs-runner` + `internal/jobs/runner` | Done |
-| Docker Compose mounts only `001_init.sql` (including `token_version`); existing volumes missing the column need a one-time ALTER or rebuild | Done |
+| Postgres image bakes every `migrations/*.sql`; `admin-api` records them in `schema_migration` and applies only files not yet recorded. An existing database is baselined, not replayed | Done |
 | `token_version` (JWT invalidation), `GET /api/ready`, secret validation / `admin-api.example.yaml` | Done |
 | `Database.Driver` (defaults to postgres) | Done |
 | i18n: all httpapi `fail`/`failData`/`HTTPError.Message` converted to keys; zh/en locale files aligned; auth/lockout/feature + remaining handlers | Done |
@@ -50,9 +50,9 @@ until there is a real need, and block misconfiguration at startup with the `Data
 
 ### sqlc Migration Progress
 
-- **Schema**: `schema/tables.sql` is synced from the `migrations/001_init.sql` DDL (including `token_version`, `menu_parent_is_descendant`).
+- **Schema**: `schema/tables.sql` is the sqlc snapshot of the schema after `migrations/` (including `token_version`, `menu_parent_is_descendant`).
 - **Migrated to sqlc**: users / refresh_tokens / auth_rbac / jobs / settings / oauth / dictionaries / roles·menus·menu_buttons / organizations·positions / notices / files / audit (including list filtering) / data_scope. Optional filters uniformly use `sqlc.narg` (see the `ListRolesFiltered` pattern).
-- **Menu cycle detection**: the sqlc analyzer does not support recursive CTEs, so the schema function `menu_parent_is_descendant` is used (only in `001_init.sql` / `schema/tables.sql`); query `MenuParentIsDescendant`.
+- **Menu cycle detection**: the sqlc analyzer does not support recursive CTEs, so the schema function `menu_parent_is_descendant` is used (in `001_system_init.sql` / `schema/tables.sql`); query `MenuParentIsDescendant`.
 - **Boundaries**: httpapi does **not** import `internal/store/sqlc`; `repos.go` extends `AuthStore` / `UserStore` / `JobStore` / `SettingsStore`. Business SQL lives only in `queries/`.
 
 ## Secrets
