@@ -71,7 +71,7 @@ FROM (
   FROM sys_login_log l
   LEFT JOIN sys_user u ON u.deleted_at IS NULL
     AND (u.id = l.user_id OR (l.user_id IS NULL AND u.username = l.username))
-  WHERE l.success = 1
+  WHERE l.success = TRUE
   ORDER BY lower(l.username), l.created_at DESC, l.id DESC
 ) latest
 ORDER BY created_at DESC, id DESC
@@ -80,7 +80,7 @@ LIMIT $1`
 const dashboardLastLoginSQL = `SELECT l.id, l.username, COALESCE(u.nickname, '') AS nickname, l.ip, l.created_at
 FROM sys_login_log l
 LEFT JOIN sys_user u ON u.deleted_at IS NULL AND u.id = l.user_id
-WHERE l.user_id = $1 AND l.success = 1
+WHERE l.user_id = $1 AND l.success = TRUE
 ORDER BY l.created_at DESC, l.id DESC
 LIMIT 1`
 
