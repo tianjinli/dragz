@@ -79,6 +79,10 @@ type updateEnabledRequest struct {
 	Enabled bool `json:"enabled"`
 }
 
+type updateVisibleRequest struct {
+	Visible bool `json:"visible"`
+}
+
 // parseEnabledFilter reads ?enabled=true|false. Unlike queryInt (meant for
 // page/pageSize), only explicit boolean strings apply a filter; anything else
 // means no filter.

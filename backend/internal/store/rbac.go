@@ -912,13 +912,28 @@ func (r *AuthRepository) menuOwnedBySync(ctx context.Context, menuID uint64) (bo
 	return owned.Managed, nil
 }
 
-// UpdateMenuStatus enables or disables a menu. status is a display flag: it
+// UpdateMenuStatus enables or disables a menu. enabled is a display flag: it
 // hides a node from the sidebar tree and never revokes a permission, so every
 // live row may be toggled — a sync-owned button included. Revocation is
 // expressed through role grants, not here.
 func (r *AuthRepository) UpdateMenuStatus(ctx context.Context, menuID uint64, enabled bool) error {
 	affected, err := r.queries.UpdateMenuStatus(ctx, sqlcstore.UpdateMenuStatusParams{
 		Enabled: enabled, ID: int64(menuID), UpdatedBy: actorID(ctx),
+	})
+	if err != nil {
+		return err
+	}
+	if affected != 1 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// UpdateMenuVisible toggles whether a menu appears in the sidebar. Like
+// enabled, this is display-only and never revokes a permission grant.
+func (r *AuthRepository) UpdateMenuVisible(ctx context.Context, menuID uint64, visible bool) error {
+	affected, err := r.queries.UpdateMenuVisible(ctx, sqlcstore.UpdateMenuVisibleParams{
+		Visible: visible, ID: int64(menuID), UpdatedBy: actorID(ctx),
 	})
 	if err != nil {
 		return err

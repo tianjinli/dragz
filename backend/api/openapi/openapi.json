@@ -1682,6 +1682,24 @@
         ]
       }
     },
+    "/api/system/menus/:id/visible": {
+      "put": {
+        "operationId": "put_api_system_menus__id_visible",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/system/my-notices": {
       "get": {
         "operationId": "get_api_system_my-notices",

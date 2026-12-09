@@ -365,15 +365,6 @@ export function NoticePage() {
             ],
           },
           {
-            key: "status",
-            label: t("common.status"),
-            placeholder: t("system.content.allStatuses"),
-            options: Object.entries(statusLabels).map(([value, label]) => ({
-              label,
-              value,
-            })),
-          },
-          {
             key: "createdAt",
             label: t("common.createdAt"),
             type: "dateRange",

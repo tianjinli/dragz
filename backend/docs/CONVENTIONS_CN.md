@@ -157,13 +157,13 @@ NOTHING`）。翻译管理页通过 `v_preset_entity` 的一个 UNION 分支展�
   启动同步（`store.SyncPermissionMenus`，由 `internal/menuperm` 驱动）在所有插件
   迁移跑完后，为每个码 upsert 一个按钮。所以新增一条路由，权限就可以被授予，不需要改 seed。
 - **归属与可编辑。** `parent_id`、`method`、`path`、`plugin_id` 和 `code`
-  归同步所有。管理员可以改 `name`、`sort` 和 `status`；
+  归同步所有。管理员可以改 `name`、`sort` 和 `enabled`；
   `store.lockManagedMenuFields` 会覆盖其余字段，`DeleteMenu` 直接拒绝这些行。
-  `status` 是启停开关：列表开关对所有存活行都可切换，它只把节点从侧边栏树里隐藏，
+  `enabled` 是启停开关：列表开关对所有存活行都可切换，它只把节点从侧边栏树里隐藏，
   永远不会吊销权限。`visible` 是独立的“侧边栏显示”开关（执行日志等隐藏页依赖它），
-  侧栏查询要求 `status = 1 AND visible = TRUE`，两者任一关闭都只影响展示，不影响权限。
-  `status` 开关不联动 `visible`：重新启用一个曾随停用被隐藏的菜单时要把 `visible` 一并打开
-  （092 已修复历史数据）。
+  侧栏查询要求 `enabled = TRUE AND visible = TRUE`，两者任一关闭都只影响展示，不影响权限。
+  `enabled` 开关不联动 `visible`：重新启用一个曾随停用被隐藏的菜单时要把 `visible` 一并打开
+  （092 已修复历史数据）。分别通过 `PUT …/enabled` 与 `PUT …/visible` 切换。
 - **`sys_menu.managed` 是归属标记。** 路由表声明的每个码，同步都写 `1`；
   管理后台写入 `0`（列默认值）。只有 `managed = 1` 的行会被锁定，也只有它们会被退役，
   这正是管理员手工建一个权限按钮、下次启动不会被删掉的原因。手工按钮的码后来出现在
@@ -177,11 +177,11 @@ NOTHING`）。翻译管理页通过 `v_preset_entity` 的一个 UNION 分支展�
 - **授权跟着码走。** `/api/auth/codes` 和 Casbin 策略查询都读
   `sys_role_menu JOIN sys_menu WHERE type = 'button'`，并按
   `(plugin_id = '' OR 插件已启用)` 过滤，和菜单树完全一致。这个过滤条件里
-  故意不含 `status` —— 它只负责把节点从侧边栏隐藏，撤销权限要通过删除授权来表达。
+  故意不含 `enabled` —— 它只负责把节点从侧边栏隐藏，撤销权限要通过删除授权来表达。
   停用插件的码随页面一起消失。
 - **退役是软删除。** 同步所有的按钮，路由消失时会被软删除并停用，但它的
   `sys_role_menu` 行保留：加回路由就能恢复授权。upsert 总会清掉 `deleted_at`，
-  但只有墓碑会以启用状态复活 —— 存活行保留管理员设置的状态，因为 status 只是显示偏好，
+  但只有墓碑会以启用状态复活 —— 存活行保留管理员设置的 enabled，因为启停只是显示偏好，
   权限查询已经不再读它。
 - **历史升级。** `store.migrateLegacyAPIPermissions` 把 `sys_api_permission`
   拷成按钮、把 `sys_role_api_permission` 拷进 `sys_role_menu`，然后在一个事务里
@@ -200,23 +200,23 @@ NOTHING`）。翻译管理页通过 `v_preset_entity` 的一个 UNION 分支展�
 |---|---|---|
 | 启停开关（`enabled` 布尔） | user、role、department、position、menu、dict_type、dict_item、storage_config、tenant、tenant_member、plan、scheduled_job、auth_provider | `FALSE` 停用 / `TRUE` 启用。HTTP API 用 JSON 字段 `enabled` 与 `PUT …/enabled`；列表筛选用 `?enabled=true|false`。job 与 auth_provider 默认停用，其余默认启用 |
 | 生命周期（字符串） | file（pending/ready/failed/recycled/purged）、notice（draft/published/revoked）、tenant_invite（pending/accepted/revoked/expired）、mail_log（sent/failed/skipped）、subscription（trial/active/overdue/cancelled） | 092/055 的 CHECK 兜底，禁止写入未知值 |
-| 生命周期（数字） | outbox（0 pending / 1 sent / 2 dead / 3 processing） | 这里的 0 是“待投递”，不是“停用”，不要套用启停逻辑 |
+| 生命周期（字符串） | outbox（pending / sent / dead / processing） | 093 后为投递状态；pending 是“待投递”，不是“停用” |
 | 辅助状态 | tenant.purge_status（''/pending_delete/purged） | 与 tenant.enabled 正交：启用租户会取消待清理 |
 
 同一个“停用”的效力并不相同，必须按实体理解：
 
-- 菜单：只隐藏侧栏，不回收权限；权限码查询刻意不过滤 `status`。
+- 菜单：只隐藏侧栏，不回收权限；权限码查询刻意不过滤 `enabled`。
 - 角色：立即从权限码查询中消失，等同于收回该角色。
 - 字典项：被业务数据引用时禁止停用；字典类型停用同样会校验其所有在用值。
 - 字典类型：停用后消费者拿不到任何选项。
 - 定时任务：只停止定时触发，手动执行仍然允许。
 - 存储配置：默认后端不能停用，停用的后端也不能被设为默认；切换默认与启停是独立接口。
-- 存储配置：默认后端不能停用，停用的后端也不能被设为默认；切换默认与启停是独立接口。
-- 租户：`status=0` 后成员无法进入；启用会同时取消待清理计划。
-- 用户管理 vs 成员管理：租户视图的用户列表只列“活跃成员”（`sys_tenant_member.status = 1`），
-  禁用成员请在成员管理里查看和恢复；账号级的 `sys_user.status` 是全局状态，不能用来代替成员状态。
+- 租户：`enabled = FALSE` 后成员无法进入；启用会同时取消待清理计划。
+  订阅进入 `cancelled` 会挂起租户；回到 `active`/`trial` 会恢复 `enabled = TRUE`。
+- 用户管理 vs 成员管理：租户视图的用户列表只列“活跃成员”（`sys_tenant_member.enabled = TRUE`），
+  禁用成员请在成员管理里查看和恢复；账号级的 `sys_user.enabled` 是全局状态，不能用来代替成员启停。
 
-`status` 不是安全边界。需要真正阻断接口访问时，删除角色授权或删除用户/成员，而不是只关菜单。
+菜单 `enabled` 不是安全边界。需要真正阻断接口访问时，删除角色授权或删除用户/成员，而不是只关菜单。
 
 ## 接口契约
 

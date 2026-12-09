@@ -306,7 +306,7 @@ func (r *AuthRepository) BackfillLegacyNoticeNotified(ctx context.Context) error
 	})
 }
 
-// RevokeNotice moves a published notice back to draft.
+// RevokeNotice moves a published notice to revoked.
 func (r *AuthRepository) RevokeNotice(ctx context.Context, noticeID uint64) error {
 	affected, err := r.queries.RevokeNotice(ctx, sqlcstore.RevokeNoticeParams{
 		ID: int64(noticeID), RevokedBy: actorID(ctx),

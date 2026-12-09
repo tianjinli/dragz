@@ -543,7 +543,7 @@ func (q *Queries) InsertLoginLogFailure(ctx context.Context, arg InsertLoginLogF
 
 const insertLoginLogOAuth = `-- name: InsertLoginLogOAuth :exec
 INSERT INTO sys_login_log (tenant_id, user_id, username, login_method, success, ip, user_agent, created_by)
-VALUES ($1, $2, $3, $4, 1, $5, $6, $2)
+VALUES ($1, $2, $3, $4, TRUE, $5, $6, $2)
 `
 
 type InsertLoginLogOAuthParams struct {
@@ -649,7 +649,7 @@ type ListActiveAdminTenantsRow struct {
 	Name string `json:"name"`
 }
 
-// Tenants where the account is an active administrator (status=1 on both the
+// Tenants where the account is an active administrator (enabled on both the
 // membership and — enforced by callers — the account). Read-only preview for
 // the disable confirmation; the enforcing check lives in guardLastTenantAdmin.
 func (q *Queries) ListActiveAdminTenants(ctx context.Context, userID uint64) ([]ListActiveAdminTenantsRow, error) {

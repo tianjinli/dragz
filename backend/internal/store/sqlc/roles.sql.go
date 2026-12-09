@@ -48,7 +48,7 @@ type CreateMenuParams struct {
 }
 
 // managed is hardcoded: anything the admin UI creates is a normal row. Only the
-// startup sync sets managed = 1, and only for codes the route table declares.
+// startup sync sets managed = TRUE, and only for codes the route table declares.
 func (q *Queries) CreateMenu(ctx context.Context, arg CreateMenuParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, createMenu,
 		arg.ParentID,
@@ -633,6 +633,25 @@ type UpdateMenuStatusParams struct {
 
 func (q *Queries) UpdateMenuStatus(ctx context.Context, arg UpdateMenuStatusParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateMenuStatus, arg.Enabled, arg.ID, arg.UpdatedBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateMenuVisible = `-- name: UpdateMenuVisible :execrows
+UPDATE sys_menu SET visible = $1, updated_by = $3
+WHERE id = $2 AND deleted_at IS NULL
+`
+
+type UpdateMenuVisibleParams struct {
+	Visible   bool   `json:"visible"`
+	ID        int64  `json:"id"`
+	UpdatedBy uint64 `json:"updated_by"`
+}
+
+func (q *Queries) UpdateMenuVisible(ctx context.Context, arg UpdateMenuVisibleParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateMenuVisible, arg.Visible, arg.ID, arg.UpdatedBy)
 	if err != nil {
 		return 0, err
 	}

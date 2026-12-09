@@ -26,6 +26,7 @@ vi.mock('@/api/system', () => ({
   updateResourceApi: vi.fn(),
   updateResourceStatusApi: resourceEnabledApi,
   updateResourceEnabledApi: resourceEnabledApi,
+  updateResourceVisibleApi: vi.fn(),
   listDepartmentsApi: apiMocks.listDepartmentsApi,
   listMenusApi: apiMocks.listMenusApi,
   listAssignableMenusApi: apiMocks.listMenusApi,

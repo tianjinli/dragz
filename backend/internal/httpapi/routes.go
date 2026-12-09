@@ -102,6 +102,7 @@ func Routes() []plugin.Route {
 		{Method: http.MethodPost, Path: "/api/system/menus", Platform: true, Permission: "system:menu:manage", Handler: createMenuHandler},
 		{Method: http.MethodPut, Path: "/api/system/menus/:id", Platform: true, Permission: "system:menu:manage", Handler: updateMenuHandler},
 		{Method: http.MethodPut, Path: "/api/system/menus/:id/enabled", Platform: true, Permission: "system:menu:manage", Handler: updateMenuStatusHandler},
+		{Method: http.MethodPut, Path: "/api/system/menus/:id/visible", Platform: true, Permission: "system:menu:manage", Handler: updateMenuVisibleHandler},
 		{Method: http.MethodDelete, Path: "/api/system/menus/:id", Platform: true, Permission: "system:menu:manage", Handler: deleteMenuHandler},
 
 		// ---- translations (preset-data localization) ----

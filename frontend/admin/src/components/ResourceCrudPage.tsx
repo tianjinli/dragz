@@ -59,6 +59,7 @@ import {
   listResourceApi,
   updateResourceApi,
   updateResourceEnabledApi,
+  updateResourceVisibleApi,
   type ResourceRecord,
 } from "@/api/system";
 import { hasAccessByCodes } from "@/stores/access";
@@ -1493,6 +1494,14 @@ export function ResourceCrudPage({
               cascadeEnabled,
               rowKey,
             ),
+          );
+          return;
+        }
+        if (field.key === "visible") {
+          await updateResourceVisibleApi(endpoint, id, checked);
+          void message.success(t("common.saveSuccess"));
+          setItems((previous) =>
+            mapRecordInPlace(previous, id, { visible: checked }, rowKey),
           );
           return;
         }

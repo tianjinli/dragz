@@ -420,6 +420,26 @@ func updateMenuStatusHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
+func updateMenuVisibleHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, valid := pathID(r)
+		if !valid {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.menu_id_invalid")
+			return
+		}
+		var req updateVisibleRequest
+		if !decode(w, r, &req) {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.menu_status_invalid")
+			return
+		}
+		if err := logic.NewRBACLogic(logicContext(ctx)).UpdateMenuVisible(r.Context(), id, req.Visible); err != nil {
+			writeRBACError(w, r, err, "subjects.menu")
+			return
+		}
+		ok(w, r, map[string]bool{"success": true})
+	}
+}
+
 func validateRole(w http.ResponseWriter, r *http.Request, req saveRoleRequest) bool {
 	if strings.TrimSpace(req.Code) == "" || strings.TrimSpace(req.Name) == "" ||
 		req.DataScope == nil || !validDataScope(*req.DataScope) {

@@ -62,6 +62,29 @@ func TestUpdateMenuStatusMissingRowIsNotFound(t *testing.T) {
 	}
 }
 
+func TestUpdateMenuVisibleTogglesAnyLiveRow(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	mock.ExpectClose()
+	mock.MatchExpectationsInOrder(false)
+	mock.ExpectExec("UPDATE sys_menu SET visible").
+		WithArgs(false, int64(5), sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	repo := NewAuthRepository(&DB{DB: db})
+	if err := repo.UpdateMenuVisible(context.Background(), 5, false); err != nil {
+		t.Fatalf("UpdateMenuVisible: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
+	}
+}
+
 // The edit drawer still may not change a sync-owned button's status: the list
 // switch is that row's only entry point, so the server keeps its own copy.
 func TestLockManagedMenuFieldsKeepsStatusForSyncedButton(t *testing.T) {

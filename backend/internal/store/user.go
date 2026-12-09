@@ -369,13 +369,15 @@ func (r *AuthRepository) CreateUser(ctx context.Context, input SaveUserInput) (u
 // addTenantMember links a global account to one tenant. It is idempotent so a
 // retried create cannot fail on the (tenant_id, user_id) primary key.
 func addTenantMember(ctx context.Context, tx *Tx, tenantID, userID uint64, departmentID *uint64) error {
+	// ON CONFLICT must not flip enabled: a retried create (or linking an
+	// existing account) would otherwise silently re-enable a membership an
+	// administrator had disabled on the member page.
 	_, err := tx.ExecContext(ctx, `
 INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, enabled,
   created_by, updated_by)
 VALUES ($1, $2, $3, FALSE, TRUE, $4, $4)
 ON CONFLICT (tenant_id, user_id) DO UPDATE
 SET department_id = EXCLUDED.department_id,
-    enabled = TRUE,
     updated_at = NOW(),
     updated_by = EXCLUDED.updated_by`,
 		tenantID, userID, ptrUint64Null(departmentID), actorID(ctx))

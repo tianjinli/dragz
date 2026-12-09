@@ -17,6 +17,7 @@ vi.mock('@/api/system', () => ({
   updateResourceApi: apiMocks.updateResourceApi,
   updateResourceStatusApi: apiMocks.updateResourceStatusApi,
   updateResourceEnabledApi: apiMocks.updateResourceStatusApi,
+  updateResourceVisibleApi: vi.fn(),
 }));
 vi.mock('@/stores/access', () => ({ hasAccessByCodes: () => true }));
 vi.mock('@/stores/preferences', () => ({

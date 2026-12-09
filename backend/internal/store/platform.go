@@ -178,8 +178,8 @@ LEFT JOIN sys_plan p ON p.id = sub.plan_id
 LEFT JOIN sys_tenant_quota q ON q.tenant_id = t.id AND q.quota_key = 'seats'`
 
 // ListPlatformTenants returns one page of live tenants, oldest id first.
-// keyword matches code or name; empty means no filter. statusFilter nil means
-// any status; 0 or 1 filters sys_tenant.status.
+// keyword matches code or name; empty means no filter. enabledFilter nil means
+// any enabled state; true/false filters sys_tenant.enabled.
 func (r *TenantRepository) ListPlatformTenants(ctx context.Context, keyword string, enabledFilter *bool, page, pageSize int) (PlatformTenantPage, error) {
 	page, pageSize = normalizePage(page, pageSize)
 	keyword = strings.TrimSpace(keyword)
@@ -401,7 +401,7 @@ WHERE id = $1 AND deleted_at IS NULL`,
 	return item, err
 }
 
-// UpdatePlatformTenantStatus sets status on a live tenant. Enabling the tenant
+// UpdatePlatformTenantStatus sets enabled on a live tenant. Enabling the tenant
 // clears a future pending purge so "turn back on" means "stop the deletion".
 // A missing row is ErrNotFound. purgeCancelled is true when a pending purge was
 // cleared by this enable.

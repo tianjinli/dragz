@@ -32,6 +32,11 @@ export const updateResourceEnabledApi = (
 ) => apiPut<void>(`${path}/${id}/enabled`, { enabled });
 /** @deprecated Use `updateResourceEnabledApi`. */
 export const updateResourceStatusApi = updateResourceEnabledApi;
+export const updateResourceVisibleApi = (
+  path: string,
+  id: string | number,
+  visible: boolean,
+) => apiPut<void>(`${path}/${id}/visible`, { visible });
 export const deleteResourceApi = (path: string, id: string | number) =>
   apiDelete<void>(`${path}/${id}`);
 

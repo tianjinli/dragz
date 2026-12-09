@@ -344,7 +344,7 @@ export function MemberPage() {
         const haystack = `${row.username} ${row.mobile} ${row.email}`.toLowerCase();
         if (!haystack.includes(keyword)) return false;
       }
-      if (filters.enabled !== undefined && row.enabled !== filters.enabled) return false;
+      if (filters.enabled !== undefined && isEnabled(row.enabled) !== filters.enabled) return false;
       if (departmentIds && !departmentIds.has(Number(row.departmentId))) return false;
       if (filters.joinedFrom && new Date(row.createdAt) < new Date(filters.joinedFrom)) return false;
       if (filters.joinedTo && new Date(row.createdAt) > new Date(filters.joinedTo)) return false;
@@ -634,7 +634,7 @@ export function MemberPage() {
                 width: 100,
                 render: (value: boolean, row: Member) => (
                   <Switch
-                    checked={value}
+                    checked={isEnabled(value)}
                     checkedChildren={t('common.enabled')}
                     disabled={row.userId === currentUserId}
                     unCheckedChildren={t('common.disabled')}

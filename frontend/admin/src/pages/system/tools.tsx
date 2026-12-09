@@ -34,6 +34,7 @@ import {
   type DataTableQuery,
 } from "@/components/DataTablePage";
 import { FormDrawer } from "@/components/FormDrawer";
+import { isEnabled } from "@/components/ResourceCrudPage";
 import { SCROLL_TO_FIRST_ERROR } from "@/constants/forms";
 
 const JOB_LOG_PATH = "/operations/job-logs";
@@ -532,9 +533,9 @@ export function JobPage() {
       ) {
         return false;
       }
-      if (enabled !== undefined && enabled !== null && enabled !== "" &&
-        String(row.enabled) !== String(enabled)) {
-        return false;
+      if (enabled !== undefined && enabled !== null && enabled !== "") {
+        const want = enabled === true || enabled === "true";
+        if (isEnabled(row.enabled) !== want) return false;
       }
       if (handler !== undefined && handler !== null && handler !== "" &&
         String(row.handler) !== String(handler)) {

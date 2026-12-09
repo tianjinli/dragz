@@ -87,6 +87,7 @@ vi.mock('@/api/system', () => ({
   updateResourceApi: apiMocks.updateResourceApi,
   updateResourceStatusApi: apiMocks.updateResourceStatusApi,
   updateResourceEnabledApi: apiMocks.updateResourceStatusApi,
+  updateResourceVisibleApi: vi.fn(),
 }));
 
 // Grant drawer renders menu icons via iconNode; stub the Lucide catalog like menu.test.

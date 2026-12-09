@@ -84,6 +84,11 @@ func (l *RBACLogic) UpdateMenuStatus(ctx context.Context, menuID uint64, enabled
 	return l.svcCtx.Auth.UpdateMenuStatus(ctx, menuID, enabled)
 }
 
+// UpdateMenuVisible toggles sidebar visibility for a menu node.
+func (l *RBACLogic) UpdateMenuVisible(ctx context.Context, menuID uint64, visible bool) error {
+	return l.svcCtx.Auth.UpdateMenuVisible(ctx, menuID, visible)
+}
+
 // DeleteMenu removes a menu node and its grants.
 func (l *RBACLogic) DeleteMenu(ctx context.Context, menuID uint64) error {
 	return l.svcCtx.Auth.DeleteMenu(ctx, menuID)

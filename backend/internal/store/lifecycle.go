@@ -1518,8 +1518,8 @@ WHERE m.tenant_id = $1 AND m.user_id <> $2 AND m.enabled = TRUE AND m.is_tenant_
 }
 
 // guardLastTenantAdmin applies the last-administrator rule to global account
-// changes made from the users page (disable). sys_user.status=0 takes effect
-// in every tenant at once, so the floor is checked across ALL of the
+// changes made from the users page (disable). sys_user.enabled = FALSE takes
+// effect in every tenant at once, so the floor is checked across ALL of the
 // account's administrator memberships, not just the caller's tenant:
 // disabling a shared account must never leave any tenant without an active
 // is_tenant_admin. The platform view (tenant 0) uses the same floor: a super

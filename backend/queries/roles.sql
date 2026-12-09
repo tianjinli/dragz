@@ -110,6 +110,10 @@ WHERE id = $14 AND deleted_at IS NULL;
 UPDATE sys_menu SET enabled = $1, updated_by = $3
 WHERE id = $2 AND deleted_at IS NULL;
 
+-- name: UpdateMenuVisible :execrows
+UPDATE sys_menu SET visible = $1, updated_by = $3
+WHERE id = $2 AND deleted_at IS NULL;
+
 -- name: CountMenuChildren :one
 SELECT COUNT(*) FROM sys_menu WHERE parent_id = $1 AND deleted_at IS NULL;
 

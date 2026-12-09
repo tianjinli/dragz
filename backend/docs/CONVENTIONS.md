@@ -180,16 +180,17 @@ separate permission table and no second grant tree.
   migration has run. Adding a route therefore makes a permission grantable with
   no seed change.
 - **Owned vs editable.** `parent_id`, `method`, `path`, `plugin_id` and `code`
-  belong to the sync. An administrator may change `name`, `sort` and `status`;
+  belong to the sync. An administrator may change `name`, `sort` and `enabled`;
   `store.lockManagedMenuFields` overwrites everything else, and `DeleteMenu`
-  rejects those rows outright. `status` is the enabled/disabled switch: the
+  rejects those rows outright. `enabled` is the enabled/disabled switch: the
   list switch toggles it on every live row, it hides a node from the sidebar
   tree, and it never revokes a permission. `visible` is a separate "show in the
   sidebar" switch used by hidden pages (for example the job log page); the
-  sidebar requires `status = 1 AND visible = TRUE`. Neither flag affects API
-  access, and the `status` switch does not touch `visible`: re-enabling a menu
+  sidebar requires `enabled = TRUE AND visible = TRUE`. Neither flag affects API
+  access, and the `enabled` switch does not touch `visible`: re-enabling a menu
   that was hidden together with its old disabled state needs both switches on
-  (092 repaired the historical rows).
+  (092 repaired the historical rows). Toggle via `PUT …/enabled` and
+  `PUT …/visible`.
 - **`sys_menu.managed` is the ownership flag.** The sync writes `1` for every
   code the route table declares; the admin UI writes `0` (the column default).
   Only `managed = 1` rows are locked and only they are retired, which is what
@@ -207,15 +208,15 @@ separate permission table and no second grant tree.
   migration creates the page (enabling re-runs the sync).
 - **Grants follow the code.** `/api/auth/codes` and the Casbin policy query both
   read `sys_role_menu JOIN sys_menu WHERE type = 'button'`, filtered by
-  `(plugin_id = '' OR plugin enabled)` exactly like the menu tree. `status` is
+  `(plugin_id = '' OR plugin enabled)` exactly like the menu tree. `enabled` is
   deliberately absent from that filter — it only hides a node from the sidebar,
   so revocation is expressed by deleting the grant. A disabled plugin's codes
   disappear with its pages.
 - **Retirement is soft.** A sync-owned button whose route disappears is soft
   deleted and disabled, but its `sys_role_menu` rows stay: re-adding the route
   restores the grants. The upsert always clears `deleted_at`, but only a
-  tombstone comes back enabled — a live row keeps whatever status the
-  administrator chose, because status is a display preference the permission
+  tombstone comes back enabled — a live row keeps whatever enabled flag the
+  administrator chose, because enablement is a display preference the permission
   queries no longer read.
 - **Legacy upgrade.** `store.migrateLegacyAPIPermissions` copies
   `sys_api_permission` into buttons, `sys_role_api_permission` into
@@ -238,7 +239,7 @@ writing code:
 |---|---|---|
 | Enable/disable (`enabled` bool) | user, role, department, position, menu, dict_type, dict_item, storage_config, tenant, tenant_member, plan, scheduled_job, auth_provider | `FALSE` disabled / `TRUE` enabled. HTTP APIs use `enabled` in JSON and `PUT …/enabled`; list filters use `?enabled=true|false`. Jobs and auth providers default to disabled and must be enabled explicitly |
 | Lifecycle (string) | file (pending/ready/failed/recycled/purged), notice (draft/published/revoked), tenant_invite (pending/accepted/revoked/expired), mail_log (sent/failed/skipped), subscription (trial/active/overdue/cancelled) | Enforced by 092/055 CHECKs; never write an unknown value |
-| Lifecycle (number) | outbox (0 pending / 1 sent / 2 dead / 3 processing) | 0 means "waiting", not "disabled" |
+| Lifecycle (string) | outbox (pending / sent / dead / processing) | Delivery state after 093; "pending" means waiting, not disabled |
 | Auxiliary | tenant.purge_status ('', pending_delete, purged) | Orthogonal to tenant.enabled: enabling a tenant cancels a pending purge |
 
 "Disable" does not mean the same thing everywhere:
@@ -250,18 +251,17 @@ writing code:
 - Dictionary type: consumers receive no options at all.
 - Scheduled job: stops the schedule only; manual runs remain available.
 - Storage config: the default backend cannot be disabled and a disabled backend
-  cannot become default; toggling status and switching default are separate
-  endpoints.
-- Storage config: the default backend cannot be disabled and a disabled backend
-  cannot become default; toggling status and switching default are separate
+  cannot become default; toggling enabled and switching default are separate
   endpoints.
 - Tenant: members lose access; enabling also cancels a scheduled purge.
+  Subscription `cancelled` suspends the tenant (`enabled = FALSE`); moving back
+  to `active`/`trial` restores `enabled = TRUE`.
 - Users vs members: the tenant-scoped user list shows active members only
-  (`sys_tenant_member.status = 1`). Disabled members are inspected and restored
-  on the member page; the global `sys_user.status` is not a substitute for the
-  membership status.
+  (`sys_tenant_member.enabled = TRUE`). Disabled members are inspected and restored
+  on the member page; the global `sys_user.enabled` is not a substitute for the
+  membership enabled flag.
 
-`status` is not a security boundary. Revoke the role grant or remove the
+Menu `enabled` is not a security boundary. Revoke the role grant or remove the
 membership when access must actually be blocked.
 
 ## API contract

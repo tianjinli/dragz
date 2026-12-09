@@ -108,6 +108,9 @@ INSERT INTO sys_tenant_subscription (
 RETURNING id`, tenantID, planID, status, versionID, string(snapshot), actorID(ctx)).Scan(&id); err != nil {
 				return err
 			}
+			if err := syncTenantGateFromSubscription(ctx, tx, tenantID, status); err != nil {
+				return err
+			}
 			// Quotas follow the live catalogue: a plan edit is meant to reach
 			// its tenants, so there is nothing to protect behind a snapshot.
 			return settle()
@@ -128,12 +131,18 @@ RETURNING id`, tenantID, planID, status, versionID, string(snapshot), actorID(ct
 				return err
 			}
 			id = open.ID
+			if err := syncTenantGateFromSubscription(ctx, tx, tenantID, status); err != nil {
+				return err
+			}
 			return settle()
 		}
 		if err := updateSubscriptionRowWithPlan(ctx, tx, open.ID, planID, status, versionID, snapshot); err != nil {
 			return err
 		}
 		id = open.ID
+		if err := syncTenantGateFromSubscription(ctx, tx, tenantID, status); err != nil {
+			return err
+		}
 		return settle()
 	})
 	return id, err
@@ -164,10 +173,33 @@ func (r *TenantRepository) TransitionSubscription(ctx context.Context, tenantID 
 		if err := updateSubscriptionRow(ctx, tx, open.ID, open.PlanID, status); err != nil {
 			return err
 		}
+		if err := syncTenantGateFromSubscription(ctx, tx, tenantID, status); err != nil {
+			return err
+		}
 		id = open.ID
 		return nil
 	})
 	return id, err
+}
+
+// syncTenantGateFromSubscription mirrors subscription lifecycle onto
+// tenant.enabled: cancelled suspends the workspace; active/trial restores
+// access after a cancel (including a new row after cancelled). overdue leaves
+// the gate alone so grace-period tenants stay usable.
+func syncTenantGateFromSubscription(ctx context.Context, tx *Tx, tenantID uint64, status string) error {
+	var enabled bool
+	switch status {
+	case SubscriptionCancelled:
+		enabled = false
+	case SubscriptionActive, SubscriptionTrial:
+		enabled = true
+	default:
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `
+UPDATE sys_tenant SET enabled = $2, updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL`, tenantID, enabled)
+	return err
 }
 
 type openSubscription struct {

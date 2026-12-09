@@ -78,7 +78,7 @@ VALUES ($1, $2, $3, 'password', TRUE, $4, $5, $2);
 
 -- name: InsertLoginLogOAuth :exec
 INSERT INTO sys_login_log (tenant_id, user_id, username, login_method, success, ip, user_agent, created_by)
-VALUES ($1, $2, $3, $4, 1, $5, $6, $2);
+VALUES ($1, $2, $3, $4, TRUE, $5, $6, $2);
 
 -- name: GetUserDetail :one
 -- sys_user is global, so the tenant boundary is membership. A non-null

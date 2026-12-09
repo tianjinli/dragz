@@ -13,6 +13,8 @@ vi.mock('@/api/system', () => ({
   deleteResourceApi: vi.fn(),
   listResourceApi: apiMocks.listResourceApi,
   updateResourceApi: vi.fn(),
+  updateResourceEnabledApi: vi.fn(),
+  updateResourceVisibleApi: vi.fn(),
   listDepartmentsApi: apiMocks.listDepartmentsApi,
   listUsersApi: apiMocks.listUsersApi,
   listMenusApi: async () => [],

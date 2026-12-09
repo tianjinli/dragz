@@ -37,6 +37,7 @@ import { NumberStepper } from "@/components/NumberStepper";
 import { Page } from "@/components/Page";
 import {
   ENABLED_OPTIONS,
+  isEnabled,
   reparentOrphanRows,
 } from "@/components/ResourceCrudPage";
 import { TableActionGroup, actionColumnWidth } from "@/components/TableActionGroup";
@@ -271,7 +272,7 @@ function PlanCatalog() {
     () =>
       items.filter((item) => {
         if (enabledFilter === true || enabledFilter === false) {
-          return item.enabled === enabledFilter;
+          return isEnabled(item.enabled) === enabledFilter;
         }
         return true;
       }),
