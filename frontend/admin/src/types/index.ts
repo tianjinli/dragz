@@ -28,8 +28,8 @@ export interface AdminUserInfo {
   /** YYYY-MM-DD when set. */
   birthday?: string | null;
   bio?: string;
-  /** 1 = active, 0 = disabled. */
-  status?: number;
+  /** Account enabled in the current workspace. */
+  enabled?: boolean;
   createdAt?: string | null;
   updatedAt?: string | null;
   lastLoginAt?: string | null;

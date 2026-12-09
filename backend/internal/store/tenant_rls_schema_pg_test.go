@@ -133,17 +133,17 @@ func seedTenantFixtures(t *testing.T, ctx context.Context, db *DB, tenantA, tena
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO sys_tenant (id, code, name, status) VALUES ($1, $2, $3, 1) ON CONFLICT (id) DO NOTHING`,
+		{`INSERT INTO sys_tenant (id, code, name, enabled) VALUES ($1, $2, $3, TRUE) ON CONFLICT (id) DO NOTHING`,
 			[]any{tenantA, "rls-probe-a", "RLS probe A"}},
-		{`INSERT INTO sys_tenant (id, code, name, status) VALUES ($1, $2, $3, 1) ON CONFLICT (id) DO NOTHING`,
+		{`INSERT INTO sys_tenant (id, code, name, enabled) VALUES ($1, $2, $3, TRUE) ON CONFLICT (id) DO NOTHING`,
 			[]any{tenantB, "rls-probe-b", "RLS probe B"}},
-		{`INSERT INTO sys_user (id, username, password_hash, nickname, status) VALUES ($1, $2, 'x', 'probe a', 1)
+		{`INSERT INTO sys_user (id, username, password_hash, nickname, enabled) VALUES ($1, $2, 'x', 'probe a', TRUE)
 		  ON CONFLICT (id) DO NOTHING`, []any{userA, "rls-probe-a"}},
-		{`INSERT INTO sys_user (id, username, password_hash, nickname, status) VALUES ($1, $2, 'x', 'probe b', 1)
+		{`INSERT INTO sys_user (id, username, password_hash, nickname, enabled) VALUES ($1, $2, 'x', 'probe b', TRUE)
 		  ON CONFLICT (id) DO NOTHING`, []any{userB, "rls-probe-b"}},
-		{`INSERT INTO sys_tenant_member (tenant_id, user_id, status) VALUES ($1, $2, 1)
+		{`INSERT INTO sys_tenant_member (tenant_id, user_id, enabled) VALUES ($1, $2, TRUE)
 		  ON CONFLICT (tenant_id, user_id) DO NOTHING`, []any{tenantA, userA}},
-		{`INSERT INTO sys_tenant_member (tenant_id, user_id, status) VALUES ($1, $2, 1)
+		{`INSERT INTO sys_tenant_member (tenant_id, user_id, enabled) VALUES ($1, $2, TRUE)
 		  ON CONFLICT (tenant_id, user_id) DO NOTHING`, []any{tenantB, userB}},
 		{`INSERT INTO sys_notice (tenant_id, title, content, notice_type, status, created_by)
 		  VALUES ($1, 'probe a', 'body', 'notice', 'draft', $2)`, []any{tenantA, userA}},
@@ -202,13 +202,13 @@ func TestDepartmentChildUsesSessionTenant(t *testing.T) {
 	childCode := fmt.Sprintf("dept-child-%d", stamp)
 	var parentID uint64
 	if err := tx.QueryRowContext(txCtx, `
-INSERT INTO sys_department (parent_id, ancestors, code, name, status)
-VALUES (0, '0', $1, $1, 1) RETURNING id`, parentCode).Scan(&parentID); err != nil {
+INSERT INTO sys_department (parent_id, ancestors, code, name, enabled)
+VALUES (0, '0', $1, $1, TRUE) RETURNING id`, parentCode).Scan(&parentID); err != nil {
 		t.Fatalf("insert parent department: %v", err)
 	}
 	if _, err := tx.ExecContext(txCtx, `
-INSERT INTO sys_department (parent_id, ancestors, code, name, status)
-VALUES ($1::bigint, '0,' || $1::text, $2, $2, 1)`, parentID, childCode); err != nil {
+INSERT INTO sys_department (parent_id, ancestors, code, name, enabled)
+VALUES ($1::bigint, '0,' || $1::text, $2, $2, TRUE)`, parentID, childCode); err != nil {
 		t.Fatalf("insert child department: %v", err)
 	}
 }

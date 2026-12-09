@@ -52,7 +52,7 @@ type User struct {
 	Gender             int8
 	Birthday           sql.NullTime
 	Bio                string
-	Status             int8
+	Enabled            bool
 	IsSuperAdmin       bool
 	MustChangePassword bool
 	FailedLoginCount   int
@@ -140,7 +140,7 @@ func (r *AuthRepository) CreateBootstrapAdmin(username, passwordHash string) err
 	// The bootstrap administrator administers that tenant, which is what the
 	// default deployment is.
 	if err := q.UpsertTenantMember(ctx, sqlcstore.UpsertTenantMemberParams{
-		TenantID: 1, UserID: uint64(userID), IsTenantAdmin: true, Status: 1,
+		TenantID: 1, UserID: uint64(userID), IsTenantAdmin: true, Enabled: true,
 		// Bootstrap runs before any request exists, so there is no actor.
 		Actor: ActorUnknown,
 	}); err != nil {
@@ -638,7 +638,7 @@ SELECT id, parent_id, type, name, code, route_path, component, redirect, icon, s
 FROM sys_menu
 WHERE code = 'dashboard'
   AND deleted_at IS NULL
-  AND status = 1
+  AND enabled = TRUE
   AND visible = TRUE
   AND type <> 'button'
 LIMIT 1`

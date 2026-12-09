@@ -21,7 +21,7 @@ import {
   createPlan,
   listPlans,
   updatePlan,
-  updatePlanStatus,
+  updatePlanEnabled,
   type PlanEntitlement,
   type PlanWrite,
   type PlatformPlan,
@@ -36,7 +36,7 @@ import { ListPagePanel } from "@/components/ListPagePanel";
 import { NumberStepper } from "@/components/NumberStepper";
 import { Page } from "@/components/Page";
 import {
-  STATUS_OPTIONS,
+  ENABLED_OPTIONS,
   reparentOrphanRows,
 } from "@/components/ResourceCrudPage";
 import { TableActionGroup, actionColumnWidth } from "@/components/TableActionGroup";
@@ -56,7 +56,7 @@ interface PlanFormValues extends Record<string, unknown> {
   code: string;
   name: string;
   remark?: string;
-  status: number;
+  enabled: boolean;
   sort: number;
   /** 0 means the plan does not cap seats. */
   seats: number;
@@ -142,9 +142,9 @@ function PlanCatalog() {
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<PlatformPlan>();
   const [keywordDraft, setKeywordDraft] = useState("");
-  const [statusDraft, setStatusDraft] = useState<number>();
+  const [enabledDraft, setEnabledDraft] = useState<boolean>();
   const [keywordFilter, setKeywordFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState<number>();
+  const [enabledFilter, setEnabledFilter] = useState<boolean>();
   const [createForm] = Form.useForm<PlanFormValues>();
   const [editForm] = Form.useForm<PlanFormValues>();
 
@@ -270,31 +270,31 @@ function PlanCatalog() {
   const filteredItems = useMemo(
     () =>
       items.filter((item) => {
-        if (statusFilter === 0 || statusFilter === 1) {
-          return item.status === statusFilter;
+        if (enabledFilter === true || enabledFilter === false) {
+          return item.enabled === enabledFilter;
         }
         return true;
       }),
-    [items, statusFilter],
+    [items, enabledFilter],
   );
 
   const applySearch = () => {
     setKeywordFilter(keywordDraft.trim());
-    setStatusFilter(statusDraft);
+    setEnabledFilter(enabledDraft);
   };
 
   const resetSearch = () => {
     setKeywordDraft("");
-    setStatusDraft(undefined);
+    setEnabledDraft(undefined);
     setKeywordFilter("");
-    setStatusFilter(undefined);
+    setEnabledFilter(undefined);
   };
 
   const toggleStatus = async (row: PlatformPlan, next: boolean) => {
-    const key = `${row.id}:status`;
+    const key = `${row.id}:enabled`;
     setPending(key);
     try {
-      await updatePlanStatus(row.id, next ? 1 : 0);
+      await updatePlanEnabled(row.id, next);
       void message.success(t("platform.statusUpdated"));
       await load();
     } catch {
@@ -403,11 +403,11 @@ function PlanCatalog() {
                 />
                 <Select
                   allowClear
-                  options={STATUS_OPTIONS()}
+                  options={ENABLED_OPTIONS()}
                   placeholder={t("common.status")}
                   style={{ width: 120 }}
-                  value={statusDraft}
-                  onChange={(value) => setStatusDraft(value)}
+                  value={enabledDraft}
+                  onChange={(value) => setEnabledDraft(value)}
                 />
                 <Tooltip title={t("crud.query")}>
                   <Button
@@ -457,15 +457,15 @@ function PlanCatalog() {
               { title: t("platform.sort"), dataIndex: "sort", width: 90 },
               {
                 title: t("common.status"),
-                dataIndex: "status",
+                dataIndex: "enabled",
                 width: 120,
                 ellipsis: false,
-                render: (value: number, row: PlatformPlan) => (
+                render: (value: boolean, row: PlatformPlan) => (
                   <Switch
-                    checked={value === 1}
+                    checked={value}
                     checkedChildren={t("common.enabled")}
-                    loading={pending === `${row.id}:status`}
-                    disabled={pending === `${row.id}:status`}
+                    loading={pending === `${row.id}:enabled`}
+                    disabled={pending === `${row.id}:enabled`}
                     unCheckedChildren={t("common.disabled")}
                     onChange={(next) => void toggleStatus(row, next)}
                   />
@@ -477,7 +477,7 @@ function PlanCatalog() {
                 dataIndex: "createdAt",
                 width: 180,
                 render: (value: string | undefined) =>
-                  value ? formatDateTime(value) : null,
+                  value ? formatDateTime(value) : "—",
               },
               {
                 title: t("common.actions"),
@@ -562,7 +562,7 @@ const EMPTY_PLAN_VALUES: PlanFormValues = {
   code: "",
   name: "",
   remark: "",
-  status: 1,
+  enabled: true,
   sort: 0,
   seats: 0,
   storageGb: 0,
@@ -575,7 +575,7 @@ function planFormValues(plan: PlatformPlan): PlanFormValues {
     code: plan.code,
     name: plan.name,
     remark: plan.remark ?? "",
-    status: plan.status ?? 1,
+    enabled: plan.enabled !== false,
     sort: plan.sort ?? 0,
     seats: plan.seats ?? 0,
     storageGb: plan.storageBytes ? Number((plan.storageBytes / GIB).toFixed(2)) : 0,
@@ -603,7 +603,7 @@ function toPlanWrite(
     code,
     name: values.name.trim(),
     remark: values.remark?.trim() ?? "",
-    status: values.status,
+    enabled: values.enabled !== false,
     sort: values.sort,
     seats: Math.max(0, Math.round(values.seats ?? 0)),
     storageBytes: Math.max(0, Math.round((values.storageGb ?? 0) * GIB)),

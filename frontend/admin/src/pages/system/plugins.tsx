@@ -11,7 +11,7 @@ import {
   installPluginApi,
   listPluginsApi,
   uninstallPluginApi,
-  updatePluginStatusApi,
+  updatePluginEnabledApi,
   type PluginRecord,
 } from "@/api/system";
 import { useAuthStore } from "@/stores/auth";
@@ -57,7 +57,7 @@ export function PluginPage() {
   const toggle = async (row: PluginRecord, next: boolean) => {
     setPending(row.id);
     try {
-      await updatePluginStatusApi(row.id, next ? 1 : 0);
+      await updatePluginEnabledApi(row.id, next);
       void message.success(
         next ? t("system.plugins.pluginEnabled") : t("system.plugins.pluginDisabled"),
       );
@@ -131,7 +131,7 @@ export function PluginPage() {
                 dataIndex: "dependsOn",
                 width: 140,
                 render: (value: string[]) =>
-                  value && value.length ? value.join(", ") : null,
+                  value && value.length ? value.join(", ") : "—",
               },
               {
                 title: t("system.plugins.pendingMigrations"),

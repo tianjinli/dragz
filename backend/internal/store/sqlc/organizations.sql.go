@@ -15,7 +15,7 @@ const countDepartmentChildrenAndUsers = `-- name: CountDepartmentChildrenAndUser
 SELECT
   (SELECT COUNT(*) FROM sys_department WHERE parent_id = $1 AND deleted_at IS NULL) AS child_count,
   (SELECT COUNT(*) FROM sys_tenant_member m
-   WHERE m.department_id = $2 AND m.status = 1) AS user_count
+   WHERE m.department_id = $2 AND m.enabled = TRUE) AS user_count
 `
 
 type CountDepartmentChildrenAndUsersParams struct {
@@ -52,16 +52,16 @@ const countPositionsFiltered = `-- name: CountPositionsFiltered :one
 SELECT COUNT(*) FROM sys_position p
 WHERE p.deleted_at IS NULL
   AND ($1::text IS NULL OR (p.name LIKE $1 OR p.code LIKE $1))
-  AND ($2::smallint IS NULL OR p.status = $2)
+  AND ($2::boolean IS NULL OR p.enabled = $2)
 `
 
 type CountPositionsFilteredParams struct {
 	KeywordPattern sql.NullString `json:"keyword_pattern"`
-	Status         sql.NullInt16  `json:"status"`
+	Enabled        sql.NullBool   `json:"enabled"`
 }
 
 func (q *Queries) CountPositionsFiltered(ctx context.Context, arg CountPositionsFilteredParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countPositionsFiltered, arg.KeywordPattern, arg.Status)
+	row := q.db.QueryRowContext(ctx, countPositionsFiltered, arg.KeywordPattern, arg.Enabled)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -69,7 +69,7 @@ func (q *Queries) CountPositionsFiltered(ctx context.Context, arg CountPositions
 
 const createDepartment = `-- name: CreateDepartment :one
 INSERT INTO sys_department
-  (parent_id, ancestors, code, name, remark, leader_user_id, sort, status, created_by, updated_by)
+  (parent_id, ancestors, code, name, remark, leader_user_id, sort, enabled, created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
 RETURNING id
 `
@@ -82,7 +82,7 @@ type CreateDepartmentParams struct {
 	Remark       string        `json:"remark"`
 	LeaderUserID sql.NullInt64 `json:"leader_user_id"`
 	Sort         int32         `json:"sort"`
-	Status       int16         `json:"status"`
+	Enabled      bool          `json:"enabled"`
 	CreatedBy    uint64        `json:"created_by"`
 }
 
@@ -95,7 +95,7 @@ func (q *Queries) CreateDepartment(ctx context.Context, arg CreateDepartmentPara
 		arg.Remark,
 		arg.LeaderUserID,
 		arg.Sort,
-		arg.Status,
+		arg.Enabled,
 		arg.CreatedBy,
 	)
 	var id int64
@@ -104,7 +104,7 @@ func (q *Queries) CreateDepartment(ctx context.Context, arg CreateDepartmentPara
 }
 
 const createPosition = `-- name: CreatePosition :one
-INSERT INTO sys_position (code, name, sort, status, remark, created_by, updated_by)
+INSERT INTO sys_position (code, name, sort, enabled, remark, created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5, $6, $6)
 RETURNING id
 `
@@ -113,7 +113,7 @@ type CreatePositionParams struct {
 	Code      string `json:"code"`
 	Name      string `json:"name"`
 	Sort      int32  `json:"sort"`
-	Status    int16  `json:"status"`
+	Enabled   bool   `json:"enabled"`
 	Remark    string `json:"remark"`
 	CreatedBy uint64 `json:"created_by"`
 }
@@ -123,7 +123,7 @@ func (q *Queries) CreatePosition(ctx context.Context, arg CreatePositionParams) 
 		arg.Code,
 		arg.Name,
 		arg.Sort,
-		arg.Status,
+		arg.Enabled,
 		arg.Remark,
 		arg.CreatedBy,
 	)
@@ -133,7 +133,7 @@ func (q *Queries) CreatePosition(ctx context.Context, arg CreatePositionParams) 
 }
 
 const disableDepartmentDescendants = `-- name: DisableDepartmentDescendants :exec
-UPDATE sys_department SET status = 0, updated_by = $3
+UPDATE sys_department SET enabled = FALSE, updated_by = $3
 WHERE deleted_at IS NULL AND (ancestors = $1 OR ancestors LIKE CONCAT($2::text, ',%'))
 `
 
@@ -149,19 +149,19 @@ func (q *Queries) DisableDepartmentDescendants(ctx context.Context, arg DisableD
 }
 
 const getDepartmentAncestorsStatus = `-- name: GetDepartmentAncestorsStatus :one
-SELECT ancestors, status FROM sys_department
+SELECT ancestors, enabled FROM sys_department
 WHERE id = $1 AND deleted_at IS NULL
 `
 
 type GetDepartmentAncestorsStatusRow struct {
 	Ancestors string `json:"ancestors"`
-	Status    int16  `json:"status"`
+	Enabled   bool   `json:"enabled"`
 }
 
 func (q *Queries) GetDepartmentAncestorsStatus(ctx context.Context, id int64) (GetDepartmentAncestorsStatusRow, error) {
 	row := q.db.QueryRowContext(ctx, getDepartmentAncestorsStatus, id)
 	var i GetDepartmentAncestorsStatusRow
-	err := row.Scan(&i.Ancestors, &i.Status)
+	err := row.Scan(&i.Ancestors, &i.Enabled)
 	return i, err
 }
 
@@ -216,18 +216,18 @@ func (q *Queries) ListDepartmentNames(ctx context.Context) ([]ListDepartmentName
 
 const listDepartmentsFiltered = `-- name: ListDepartmentsFiltered :many
 SELECT d.id, d.parent_id, d.ancestors, d.code, d.name, d.remark,
-  d.leader_user_id, COALESCE(u.nickname, '') AS leader_name, d.sort, d.status, d.created_at
+  d.leader_user_id, COALESCE(u.nickname, '') AS leader_name, d.sort, d.enabled, d.created_at
 FROM sys_department d
 LEFT JOIN sys_user u ON u.id = d.leader_user_id AND u.deleted_at IS NULL
 WHERE d.deleted_at IS NULL
   AND ($1::text IS NULL OR (d.name LIKE $1 OR d.code LIKE $1))
-  AND ($2::smallint IS NULL OR d.status = $2)
+  AND ($2::boolean IS NULL OR d.enabled = $2)
 ORDER BY d.ancestors, d.sort, d.id
 `
 
 type ListDepartmentsFilteredParams struct {
 	KeywordPattern sql.NullString `json:"keyword_pattern"`
-	Status         sql.NullInt16  `json:"status"`
+	Enabled        sql.NullBool   `json:"enabled"`
 }
 
 type ListDepartmentsFilteredRow struct {
@@ -240,12 +240,12 @@ type ListDepartmentsFilteredRow struct {
 	LeaderUserID sql.NullInt64 `json:"leader_user_id"`
 	LeaderName   string        `json:"leader_name"`
 	Sort         int32         `json:"sort"`
-	Status       int16         `json:"status"`
+	Enabled      bool          `json:"enabled"`
 	CreatedAt    time.Time     `json:"created_at"`
 }
 
 func (q *Queries) ListDepartmentsFiltered(ctx context.Context, arg ListDepartmentsFilteredParams) ([]ListDepartmentsFilteredRow, error) {
-	rows, err := q.db.QueryContext(ctx, listDepartmentsFiltered, arg.KeywordPattern, arg.Status)
+	rows, err := q.db.QueryContext(ctx, listDepartmentsFiltered, arg.KeywordPattern, arg.Enabled)
 	if err != nil {
 		return nil, err
 	}
@@ -263,7 +263,7 @@ func (q *Queries) ListDepartmentsFiltered(ctx context.Context, arg ListDepartmen
 			&i.LeaderUserID,
 			&i.LeaderName,
 			&i.Sort,
-			&i.Status,
+			&i.Enabled,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -280,14 +280,14 @@ func (q *Queries) ListDepartmentsFiltered(ctx context.Context, arg ListDepartmen
 }
 
 const listPositionsFiltered = `-- name: ListPositionsFiltered :many
-SELECT p.id, p.code, p.name, p.sort, p.status, p.remark,
+SELECT p.id, p.code, p.name, p.sort, p.enabled, p.remark,
   (SELECT COUNT(*) FROM sys_user_position up INNER JOIN sys_user u ON u.id = up.user_id
    WHERE up.position_id = p.id AND u.deleted_at IS NULL) AS user_count,
   p.created_at
 FROM sys_position p
 WHERE p.deleted_at IS NULL
   AND ($3::text IS NULL OR (p.name LIKE $3 OR p.code LIKE $3))
-  AND ($4::smallint IS NULL OR p.status = $4)
+  AND ($4::boolean IS NULL OR p.enabled = $4)
 ORDER BY p.sort, p.id
 LIMIT $1 OFFSET $2
 `
@@ -296,7 +296,7 @@ type ListPositionsFilteredParams struct {
 	Limit          int32          `json:"limit"`
 	Offset         int32          `json:"offset"`
 	KeywordPattern sql.NullString `json:"keyword_pattern"`
-	Status         sql.NullInt16  `json:"status"`
+	Enabled        sql.NullBool   `json:"enabled"`
 }
 
 type ListPositionsFilteredRow struct {
@@ -304,7 +304,7 @@ type ListPositionsFilteredRow struct {
 	Code      string    `json:"code"`
 	Name      string    `json:"name"`
 	Sort      int32     `json:"sort"`
-	Status    int16     `json:"status"`
+	Enabled   bool      `json:"enabled"`
 	Remark    string    `json:"remark"`
 	UserCount int64     `json:"user_count"`
 	CreatedAt time.Time `json:"created_at"`
@@ -315,7 +315,7 @@ func (q *Queries) ListPositionsFiltered(ctx context.Context, arg ListPositionsFi
 		arg.Limit,
 		arg.Offset,
 		arg.KeywordPattern,
-		arg.Status,
+		arg.Enabled,
 	)
 	if err != nil {
 		return nil, err
@@ -329,7 +329,7 @@ func (q *Queries) ListPositionsFiltered(ctx context.Context, arg ListPositionsFi
 			&i.Code,
 			&i.Name,
 			&i.Sort,
-			&i.Status,
+			&i.Enabled,
 			&i.Remark,
 			&i.UserCount,
 			&i.CreatedAt,
@@ -376,7 +376,7 @@ func (q *Queries) RewriteDepartmentAncestorsPrefix(ctx context.Context, arg Rewr
 }
 
 const softDeleteDepartment = `-- name: SoftDeleteDepartment :execrows
-UPDATE sys_department SET deleted_at = NOW(), status = 0, updated_by = $2
+UPDATE sys_department SET deleted_at = NOW(), enabled = FALSE, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL
 `
 
@@ -394,7 +394,7 @@ func (q *Queries) SoftDeleteDepartment(ctx context.Context, arg SoftDeleteDepart
 }
 
 const softDeletePosition = `-- name: SoftDeletePosition :execrows
-UPDATE sys_position SET deleted_at = NOW(), status = 0, updated_by = $2
+UPDATE sys_position SET deleted_at = NOW(), enabled = FALSE, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL
 `
 
@@ -414,7 +414,7 @@ func (q *Queries) SoftDeletePosition(ctx context.Context, arg SoftDeletePosition
 const updateDepartment = `-- name: UpdateDepartment :execrows
 UPDATE sys_department SET parent_id = $1, ancestors = $2, code = $3,
   name = $4, remark = $5, leader_user_id = $6, sort = $7,
-  status = $8, updated_by = $9
+  enabled = $8, updated_by = $9
 WHERE id = $10 AND deleted_at IS NULL
 `
 
@@ -426,7 +426,7 @@ type UpdateDepartmentParams struct {
 	Remark       string        `json:"remark"`
 	LeaderUserID sql.NullInt64 `json:"leader_user_id"`
 	Sort         int32         `json:"sort"`
-	Status       int16         `json:"status"`
+	Enabled      bool          `json:"enabled"`
 	UpdatedBy    uint64        `json:"updated_by"`
 	ID           int64         `json:"id"`
 }
@@ -440,7 +440,7 @@ func (q *Queries) UpdateDepartment(ctx context.Context, arg UpdateDepartmentPara
 		arg.Remark,
 		arg.LeaderUserID,
 		arg.Sort,
-		arg.Status,
+		arg.Enabled,
 		arg.UpdatedBy,
 		arg.ID,
 	)
@@ -451,18 +451,18 @@ func (q *Queries) UpdateDepartment(ctx context.Context, arg UpdateDepartmentPara
 }
 
 const updateDepartmentStatus = `-- name: UpdateDepartmentStatus :execrows
-UPDATE sys_department SET status = $1, updated_by = $3
+UPDATE sys_department SET enabled = $1, updated_by = $3
 WHERE id = $2 AND deleted_at IS NULL
 `
 
 type UpdateDepartmentStatusParams struct {
-	Status    int16  `json:"status"`
+	Enabled   bool   `json:"enabled"`
 	ID        int64  `json:"id"`
 	UpdatedBy uint64 `json:"updated_by"`
 }
 
 func (q *Queries) UpdateDepartmentStatus(ctx context.Context, arg UpdateDepartmentStatusParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateDepartmentStatus, arg.Status, arg.ID, arg.UpdatedBy)
+	result, err := q.db.ExecContext(ctx, updateDepartmentStatus, arg.Enabled, arg.ID, arg.UpdatedBy)
 	if err != nil {
 		return 0, err
 	}
@@ -471,7 +471,7 @@ func (q *Queries) UpdateDepartmentStatus(ctx context.Context, arg UpdateDepartme
 
 const updatePosition = `-- name: UpdatePosition :execrows
 UPDATE sys_position SET code = $1, name = $2, sort = $3,
-  status = $4, remark = $5, updated_by = $6
+  enabled = $4, remark = $5, updated_by = $6
 WHERE id = $7 AND deleted_at IS NULL
 `
 
@@ -479,7 +479,7 @@ type UpdatePositionParams struct {
 	Code      string `json:"code"`
 	Name      string `json:"name"`
 	Sort      int32  `json:"sort"`
-	Status    int16  `json:"status"`
+	Enabled   bool   `json:"enabled"`
 	Remark    string `json:"remark"`
 	UpdatedBy uint64 `json:"updated_by"`
 	ID        int64  `json:"id"`
@@ -490,7 +490,7 @@ func (q *Queries) UpdatePosition(ctx context.Context, arg UpdatePositionParams) 
 		arg.Code,
 		arg.Name,
 		arg.Sort,
-		arg.Status,
+		arg.Enabled,
 		arg.Remark,
 		arg.UpdatedBy,
 		arg.ID,
@@ -502,18 +502,18 @@ func (q *Queries) UpdatePosition(ctx context.Context, arg UpdatePositionParams) 
 }
 
 const updatePositionStatus = `-- name: UpdatePositionStatus :execrows
-UPDATE sys_position SET status = $1, updated_by = $3
+UPDATE sys_position SET enabled = $1, updated_by = $3
 WHERE id = $2 AND deleted_at IS NULL
 `
 
 type UpdatePositionStatusParams struct {
-	Status    int16  `json:"status"`
+	Enabled   bool   `json:"enabled"`
 	ID        int64  `json:"id"`
 	UpdatedBy uint64 `json:"updated_by"`
 }
 
 func (q *Queries) UpdatePositionStatus(ctx context.Context, arg UpdatePositionStatusParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updatePositionStatus, arg.Status, arg.ID, arg.UpdatedBy)
+	result, err := q.db.ExecContext(ctx, updatePositionStatus, arg.Enabled, arg.ID, arg.UpdatedBy)
 	if err != nil {
 		return 0, err
 	}

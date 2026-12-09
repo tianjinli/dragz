@@ -21,13 +21,13 @@ SELECT
     WHERE u.deleted_at IS NULL
       AND (sqlc.narg('tenant_id')::bigint IS NULL OR EXISTS (
         SELECT 1 FROM sys_tenant_member m
-        WHERE m.user_id = u.id AND m.tenant_id = sqlc.narg('tenant_id') AND m.status = 1
+        WHERE m.user_id = u.id AND m.tenant_id = sqlc.narg('tenant_id') AND m.enabled = TRUE
       ))) AS users,
   (SELECT COUNT(*) FROM sys_user u
-    WHERE u.deleted_at IS NULL AND u.status = 1
+    WHERE u.deleted_at IS NULL AND u.enabled = TRUE
       AND (sqlc.narg('tenant_id')::bigint IS NULL OR EXISTS (
         SELECT 1 FROM sys_tenant_member m
-        WHERE m.user_id = u.id AND m.tenant_id = sqlc.narg('tenant_id') AND m.status = 1
+        WHERE m.user_id = u.id AND m.tenant_id = sqlc.narg('tenant_id') AND m.enabled = TRUE
       ))) AS enabled_users,
   (SELECT COUNT(*) FROM sys_refresh_token rt
     WHERE rt.revoked_at IS NULL AND rt.expires_at > NOW()
@@ -40,8 +40,8 @@ SELECT
     AND (n.publish_at IS NULL OR n.publish_at <= NOW())
     AND NOT EXISTS (SELECT 1 FROM sys_notice_read nr WHERE nr.notice_id = n.id AND nr.user_id = sqlc.arg('user_id'))) AS unread_notices,
   (SELECT COUNT(*) FROM sys_notification nt WHERE nt.user_id = sqlc.arg('user_id') AND nt.read_at IS NULL) AS unread_notifications,
-  (SELECT COUNT(*) FROM sys_login_log WHERE success = 1 AND created_at >= CURRENT_DATE) AS today_logins,
-  (SELECT COUNT(*) FROM sys_login_log WHERE success = 0 AND created_at >= CURRENT_DATE) AS today_failures;
+  (SELECT COUNT(*) FROM sys_login_log WHERE success = TRUE AND created_at >= CURRENT_DATE) AS today_logins,
+  (SELECT COUNT(*) FROM sys_login_log WHERE success = FALSE AND created_at >= CURRENT_DATE) AS today_failures;
 
 -- name: ListLoginTrendLast7Days :many
 SELECT TO_CHAR(created_at::date, 'YYYY-MM-DD') AS date, success, COUNT(*) AS count
@@ -191,7 +191,7 @@ WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
     l.username LIKE sqlc.narg('keyword_pattern')
     OR l.ip LIKE sqlc.narg('keyword_pattern')
     OR l.failure_reason LIKE sqlc.narg('keyword_pattern')))
-  AND (sqlc.narg('success')::smallint IS NULL OR l.success = sqlc.narg('success'))
+  AND (sqlc.narg('success')::boolean IS NULL OR l.success = sqlc.narg('success'))
   AND (sqlc.narg('username_pattern')::text IS NULL OR l.username LIKE sqlc.narg('username_pattern'))
   AND (sqlc.narg('ip_pattern')::text IS NULL OR l.ip LIKE sqlc.narg('ip_pattern'))
   AND (sqlc.narg('created_from')::timestamptz IS NULL OR l.created_at >= sqlc.narg('created_from'))
@@ -208,7 +208,7 @@ WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
     l.username LIKE sqlc.narg('keyword_pattern')
     OR l.ip LIKE sqlc.narg('keyword_pattern')
     OR l.failure_reason LIKE sqlc.narg('keyword_pattern')))
-  AND (sqlc.narg('success')::smallint IS NULL OR l.success = sqlc.narg('success'))
+  AND (sqlc.narg('success')::boolean IS NULL OR l.success = sqlc.narg('success'))
   AND (sqlc.narg('username_pattern')::text IS NULL OR l.username LIKE sqlc.narg('username_pattern'))
   AND (sqlc.narg('ip_pattern')::text IS NULL OR l.ip LIKE sqlc.narg('ip_pattern'))
   AND (sqlc.narg('created_from')::timestamptz IS NULL OR l.created_at >= sqlc.narg('created_from'))
@@ -225,7 +225,7 @@ WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
     OR request_id LIKE sqlc.narg('keyword_pattern')))
   AND (sqlc.narg('module')::text IS NULL OR module = sqlc.narg('module'))
   AND (sqlc.narg('action')::text IS NULL OR action = sqlc.narg('action'))
-  AND (sqlc.narg('success')::smallint IS NULL OR success = sqlc.narg('success'))
+  AND (sqlc.narg('success')::boolean IS NULL OR success = sqlc.narg('success'))
   AND (sqlc.narg('username_pattern')::text IS NULL OR username LIKE sqlc.narg('username_pattern'))
   AND (sqlc.narg('ip_pattern')::text IS NULL OR ip LIKE sqlc.narg('ip_pattern'))
   AND (sqlc.narg('permissions')::text[] IS NULL OR permission = ANY(sqlc.narg('permissions')::text[]))
@@ -247,7 +247,7 @@ WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
     OR request_id LIKE sqlc.narg('keyword_pattern')))
   AND (sqlc.narg('module')::text IS NULL OR module = sqlc.narg('module'))
   AND (sqlc.narg('action')::text IS NULL OR action = sqlc.narg('action'))
-  AND (sqlc.narg('success')::smallint IS NULL OR success = sqlc.narg('success'))
+  AND (sqlc.narg('success')::boolean IS NULL OR success = sqlc.narg('success'))
   AND (sqlc.narg('username_pattern')::text IS NULL OR username LIKE sqlc.narg('username_pattern'))
   AND (sqlc.narg('ip_pattern')::text IS NULL OR ip LIKE sqlc.narg('ip_pattern'))
   AND (sqlc.narg('permissions')::text[] IS NULL OR permission = ANY(sqlc.narg('permissions')::text[]))

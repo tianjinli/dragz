@@ -19,7 +19,7 @@ type PlatformTenant struct {
 	ID     uint64 `json:"id"`
 	Code   string `json:"code"`
 	Name   string `json:"name"`
-	Status int16  `json:"status"`
+	Enabled bool `json:"enabled"`
 	Remark string `json:"remark"`
 	Slug   string `json:"slug"`
 	// Domains is every custom host bound to the tenant, oldest first. slug is
@@ -67,7 +67,7 @@ type PlatformPlan struct {
 	Code         string            `json:"code"`
 	Name         string            `json:"name"`
 	Remark       string            `json:"remark"`
-	Status       int16             `json:"status"`
+	Enabled      bool              `json:"enabled"`
 	Sort         int               `json:"sort"`
 	CreatedAt    time.Time         `json:"createdAt"`
 	Entitlements []PlanEntitlement `json:"entitlements"`
@@ -162,7 +162,7 @@ SELECT EXISTS (
 // subscription and the seat quota. LATERAL keeps it to one row per tenant even
 // though history holds many subscriptions.
 const platformTenantSelect = `
-SELECT t.id, t.code, t.name, t.status, t.remark, t.created_at, t.purge_after, t.purge_status, t.slug,
+SELECT t.id, t.code, t.name, t.enabled, t.remark, t.created_at, t.purge_after, t.purge_status, t.slug,
        COALESCE(sub.plan_id, 0), COALESCE(p.name, ''), COALESCE(sub.status, ''),
        COALESCE(sub.ended_at, sub.trial_ends_at), sub.trial_ends_at,
        COALESCE(q.used_value, 0), COALESCE(q.limit_value, 0)
@@ -180,33 +180,33 @@ LEFT JOIN sys_tenant_quota q ON q.tenant_id = t.id AND q.quota_key = 'seats'`
 // ListPlatformTenants returns one page of live tenants, oldest id first.
 // keyword matches code or name; empty means no filter. statusFilter nil means
 // any status; 0 or 1 filters sys_tenant.status.
-func (r *TenantRepository) ListPlatformTenants(ctx context.Context, keyword string, statusFilter *int16, page, pageSize int) (PlatformTenantPage, error) {
+func (r *TenantRepository) ListPlatformTenants(ctx context.Context, keyword string, enabledFilter *bool, page, pageSize int) (PlatformTenantPage, error) {
 	page, pageSize = normalizePage(page, pageSize)
 	keyword = strings.TrimSpace(keyword)
 	pattern := "%" + keyword + "%"
 	out := PlatformTenantPage{Items: []PlatformTenant{}, Page: page, PageSize: pageSize}
-	var statusValue int16
-	var statusSet bool
-	if statusFilter != nil && (*statusFilter == 0 || *statusFilter == 1) {
-		statusValue = *statusFilter
-		statusSet = true
+	var enabledValue bool
+	var enabledSet bool
+	if enabledFilter != nil {
+		enabledValue = *enabledFilter
+		enabledSet = true
 	}
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		if err := tx.QueryRowContext(ctx, `
 SELECT COUNT(*) FROM sys_tenant
 WHERE deleted_at IS NULL
   AND ($1 = '' OR code ILIKE $2 OR name ILIKE $2)
-  AND (NOT $3::boolean OR status = $4)`,
-			keyword, pattern, statusSet, statusValue).Scan(&out.Total); err != nil {
+  AND (NOT $3::boolean OR enabled = $4)`,
+			keyword, pattern, enabledSet, enabledValue).Scan(&out.Total); err != nil {
 			return err
 		}
 		rows, err := tx.QueryContext(ctx, platformTenantSelect+`
 WHERE t.deleted_at IS NULL
   AND ($1 = '' OR t.code ILIKE $2 OR t.name ILIKE $2)
-  AND (NOT $3::boolean OR t.status = $4)
+  AND (NOT $3::boolean OR t.enabled = $4)
 ORDER BY t.id
 LIMIT $5 OFFSET $6`,
-			keyword, pattern, statusSet, statusValue, pageSize, (page-1)*pageSize)
+			keyword, pattern, enabledSet, enabledValue, pageSize, (page-1)*pageSize)
 		if err != nil {
 			return err
 		}
@@ -280,7 +280,7 @@ type CreatePlatformTenantInput struct {
 	Remark     string
 	PlanID     uint64
 	ExpiresAt  time.Time
-	Status     int16
+	Enabled    bool
 	AdminEmail string
 	InvitedBy  uint64
 }
@@ -303,7 +303,7 @@ type UpdatePlatformTenantInput struct {
 	Remark    string
 	PlanID    uint64
 	ExpiresAt time.Time
-	Status    int16
+	Enabled   bool
 }
 
 // CreatePlatformTenant inserts a tenant, provisions it, and issues the initial
@@ -315,10 +315,7 @@ func (r *TenantRepository) CreatePlatformTenant(ctx context.Context, in CreatePl
 	if in.AdminEmail == "" {
 		return CreatePlatformTenantResult{}, ErrInviteEmailRequired
 	}
-	status := in.Status
-	if status != 0 && status != 1 {
-		status = 1
-	}
+	enabled := in.Enabled
 	var out CreatePlatformTenantResult
 	invitedBy := in.InvitedBy
 	if invitedBy == 0 {
@@ -327,9 +324,9 @@ func (r *TenantRepository) CreatePlatformTenant(ctx context.Context, in CreatePl
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		var id uint64
 		err := tx.QueryRowContext(ctx, `
-INSERT INTO sys_tenant (code, name, status, slug, remark, created_by, updated_by)
+INSERT INTO sys_tenant (code, name, enabled, slug, remark, created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5, $6, $6)
-RETURNING id`, in.Code, in.Name, status, in.Slug, in.Remark, actorID(ctx)).Scan(&id)
+RETURNING id`, in.Code, in.Name, enabled, in.Slug, in.Remark, actorID(ctx)).Scan(&id)
 		if err != nil {
 			return wrapDuplicate(err)
 		}
@@ -358,10 +355,7 @@ RETURNING id`, in.Code, in.Name, status, in.Slug, in.Remark, actorID(ctx)).Scan(
 // (status=1) also clears a future pending purge. A missing row is ErrNotFound;
 // a missing or disabled plan is ErrNotFound.
 func (r *TenantRepository) UpdatePlatformTenant(ctx context.Context, tenantID uint64, in UpdatePlatformTenantInput) (PlatformTenant, error) {
-	status := in.Status
-	if status != 0 && status != 1 {
-		status = 1
-	}
+	enabled := in.Enabled
 	var item PlatformTenant
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		result, err := tx.ExecContext(ctx, `
@@ -369,15 +363,15 @@ UPDATE sys_tenant
 SET name = $2,
     remark = $3,
     slug = $4,
-    status = $5::smallint,
+    enabled = $5::boolean,
     purge_status = CASE
-      WHEN $5::smallint = 1 AND purge_status = 'pending_delete'
+      WHEN $5::boolean = TRUE AND purge_status = 'pending_delete'
            AND purge_after IS NOT NULL AND purge_after > NOW()
         THEN ''
       ELSE purge_status
     END,
     purge_after = CASE
-      WHEN $5::smallint = 1 AND purge_status = 'pending_delete'
+      WHEN $5::boolean = TRUE AND purge_status = 'pending_delete'
            AND purge_after IS NOT NULL AND purge_after > NOW()
         THEN NULL
       ELSE purge_after
@@ -385,7 +379,7 @@ SET name = $2,
     updated_at = NOW(),
     updated_by = $6
 WHERE id = $1 AND deleted_at IS NULL`,
-			tenantID, in.Name, in.Remark, in.Slug, status, actorID(ctx))
+			tenantID, in.Name, in.Remark, in.Slug, enabled, actorID(ctx))
 		if err != nil {
 			return wrapDuplicate(err)
 		}
@@ -411,7 +405,7 @@ WHERE id = $1 AND deleted_at IS NULL`,
 // clears a future pending purge so "turn back on" means "stop the deletion".
 // A missing row is ErrNotFound. purgeCancelled is true when a pending purge was
 // cleared by this enable.
-func (r *TenantRepository) UpdatePlatformTenantStatus(ctx context.Context, tenantID uint64, status int16) (purgeCancelled bool, err error) {
+func (r *TenantRepository) UpdatePlatformTenantStatus(ctx context.Context, tenantID uint64, enabled bool) (purgeCancelled bool, err error) {
 	err = r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		var pending bool
 		if err := tx.QueryRowContext(ctx, `
@@ -428,18 +422,18 @@ WHERE id = $1 AND deleted_at IS NULL`, tenantID).Scan(&pending); err != nil {
 		// would be enabled and still be destroyed on the next purge tick.
 		result, err := tx.ExecContext(ctx, `
 UPDATE sys_tenant
-SET status = $2::smallint,
+SET enabled = $2::boolean,
     purge_status = CASE
-      WHEN $2::smallint = 1 AND purge_status = 'pending_delete' THEN ''
+      WHEN $2::boolean = TRUE AND purge_status = 'pending_delete' THEN ''
       ELSE purge_status
     END,
     purge_after = CASE
-      WHEN $2::smallint = 1 AND purge_status = 'pending_delete' THEN NULL
+      WHEN $2::boolean = TRUE AND purge_status = 'pending_delete' THEN NULL
       ELSE purge_after
     END,
     updated_at = NOW(),
     updated_by = $3
-WHERE id = $1 AND deleted_at IS NULL`, tenantID, status, actorID(ctx))
+WHERE id = $1 AND deleted_at IS NULL`, tenantID, enabled, actorID(ctx))
 		if err != nil {
 			return err
 		}
@@ -450,7 +444,7 @@ WHERE id = $1 AND deleted_at IS NULL`, tenantID, status, actorID(ctx))
 		if affected != 1 {
 			return ErrNotFound
 		}
-		purgeCancelled = pending && status == 1
+		purgeCancelled = pending && enabled
 		return nil
 	})
 	return purgeCancelled, err
@@ -464,7 +458,7 @@ func (r *TenantRepository) ListPlatformPlans(ctx context.Context, keyword string
 	var items []PlatformPlan
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		rows, err := tx.QueryContext(ctx, `
-SELECT p.id, p.code, p.name, p.remark, p.status, p.sort, p.created_at,
+SELECT p.id, p.code, p.name, p.remark, p.enabled, p.sort, p.created_at,
        COALESCE(e.entitlement_key, ''), COALESCE(e.entitlement_value, '')
 FROM sys_plan p
 LEFT JOIN sys_plan_entitlement e ON e.plan_id = p.id
@@ -482,20 +476,20 @@ ORDER BY p.sort, p.id, e.entitlement_key`, keyword, pattern)
 				code      string
 				name      string
 				remark    string
-				status    int16
+				enabled   bool
 				sort      int
 				createdAt time.Time
 				key       string
 				value     string
 			)
-			if err := rows.Scan(&id, &code, &name, &remark, &status, &sort, &createdAt, &key, &value); err != nil {
+			if err := rows.Scan(&id, &code, &name, &remark, &enabled, &sort, &createdAt, &key, &value); err != nil {
 				return err
 			}
 			at, ok := index[id]
 			if !ok {
 				items = append(items, PlatformPlan{
 					ID: id, Code: code, Name: name, Remark: remark,
-					Status: status, Sort: sort, CreatedAt: createdAt,
+					Enabled: enabled, Sort: sort, CreatedAt: createdAt,
 					Entitlements: []PlanEntitlement{},
 				})
 				at = len(items) - 1
@@ -545,7 +539,7 @@ type PlanWrite struct {
 	Code                string
 	Name                string
 	Remark              *string
-	Status              *int16
+	Enabled             *bool
 	Sort                *int
 	Entitlements        []PlanEntitlement
 	ReplaceEntitlements bool
@@ -559,9 +553,9 @@ func (r *TenantRepository) CreatePlatformPlan(ctx context.Context, in PlanWrite)
 	if in.Remark != nil {
 		remark = *in.Remark
 	}
-	status := int16(1)
-	if in.Status != nil {
-		status = *in.Status
+	enabled := true
+	if in.Enabled != nil {
+		enabled = *in.Enabled
 	}
 	sort := 0
 	if in.Sort != nil {
@@ -571,9 +565,9 @@ func (r *TenantRepository) CreatePlatformPlan(ctx context.Context, in PlanWrite)
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		var id uint64
 		err := tx.QueryRowContext(ctx, `
-INSERT INTO sys_plan (code, name, remark, status, sort, created_by, updated_by)
+INSERT INTO sys_plan (code, name, remark, enabled, sort, created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5, $6, $6)
-RETURNING id`, in.Code, in.Name, remark, status, sort, actorID(ctx)).Scan(&id)
+RETURNING id`, in.Code, in.Name, remark, enabled, sort, actorID(ctx)).Scan(&id)
 		if err != nil {
 			return wrapDuplicate(err)
 		}
@@ -603,9 +597,9 @@ func (r *TenantRepository) UpdatePlatformPlan(ctx context.Context, planID uint64
 	if in.Remark != nil {
 		remark = sql.NullString{String: *in.Remark, Valid: true}
 	}
-	var status sql.NullInt16
-	if in.Status != nil {
-		status = sql.NullInt16{Int16: *in.Status, Valid: true}
+	var enabled sql.NullBool
+	if in.Enabled != nil {
+		enabled = sql.NullBool{Bool: *in.Enabled, Valid: true}
 	}
 	var sort sql.NullInt32
 	if in.Sort != nil {
@@ -618,11 +612,11 @@ UPDATE sys_plan
 SET code = $2,
     name = $3,
     remark = COALESCE($4::varchar, remark),
-    status = COALESCE($5::smallint, status),
+    enabled = COALESCE($5::boolean, enabled),
     sort = COALESCE($6::int, sort),
     updated_at = NOW(),
     updated_by = $7
-WHERE id = $1`, planID, in.Code, in.Name, remark, status, sort, actorID(ctx))
+WHERE id = $1`, planID, in.Code, in.Name, remark, enabled, sort, actorID(ctx))
 		if err != nil {
 			return wrapDuplicate(err)
 		}
@@ -773,12 +767,12 @@ ON CONFLICT (plan_id, version) DO NOTHING`, planID, version, string(snapshot), a
 }
 
 // UpdatePlatformPlanStatus sets status on one plan. A missing plan is ErrNotFound.
-func (r *TenantRepository) UpdatePlatformPlanStatus(ctx context.Context, planID uint64, status int16) error {
+func (r *TenantRepository) UpdatePlatformPlanStatus(ctx context.Context, planID uint64, enabled bool) error {
 	var affected int64
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		result, err := tx.ExecContext(ctx, `
-UPDATE sys_plan SET status = $2, updated_at = NOW(), updated_by = $3
-WHERE id = $1`, planID, status, actorID(ctx))
+UPDATE sys_plan SET enabled = $2, updated_at = NOW(), updated_by = $3
+WHERE id = $1`, planID, enabled, actorID(ctx))
 		if err != nil {
 			return err
 		}
@@ -825,7 +819,7 @@ SET entitlement_value = EXCLUDED.entitlement_value, updated_at = NOW(),
 
 func loadPlatformPlan(ctx context.Context, tx *Tx, planID uint64) (PlatformPlan, error) {
 	rows, err := tx.QueryContext(ctx, `
-SELECT p.id, p.code, p.name, p.remark, p.status, p.sort, p.created_at,
+SELECT p.id, p.code, p.name, p.remark, p.enabled, p.sort, p.created_at,
        COALESCE(e.entitlement_key, ''), COALESCE(e.entitlement_value, '')
 FROM sys_plan p
 LEFT JOIN sys_plan_entitlement e ON e.plan_id = p.id
@@ -841,7 +835,7 @@ ORDER BY e.entitlement_key`, planID)
 	)
 	for rows.Next() {
 		var key, value string
-		if err := rows.Scan(&item.ID, &item.Code, &item.Name, &item.Remark, &item.Status, &item.Sort, &item.CreatedAt, &key, &value); err != nil {
+		if err := rows.Scan(&item.ID, &item.Code, &item.Name, &item.Remark, &item.Enabled, &item.Sort, &item.CreatedAt, &key, &value); err != nil {
 			return PlatformPlan{}, err
 		}
 		if !found {
@@ -890,7 +884,7 @@ func scanPlatformTenant(scanner interface{ Scan(...any) error }) (PlatformTenant
 		trialEnds  sql.NullTime
 	)
 	err := scanner.Scan(
-		&item.ID, &item.Code, &item.Name, &item.Status, &item.Remark, &item.CreatedAt,
+		&item.ID, &item.Code, &item.Name, &item.Enabled, &item.Remark, &item.CreatedAt,
 		&purgeAfter, &item.PurgeStatus, &item.Slug,
 		&item.PlanID, &item.PlanName, &item.SubscriptionStatus, &expiresAt, &trialEnds,
 		&item.SeatsUsed, &item.SeatsLimit,
@@ -912,7 +906,7 @@ func scanPlatformTenant(scanner interface{ Scan(...any) error }) (PlatformTenant
 // callers that may hit that case use requirePlanAssignable instead.
 func requireEnabledPlan(ctx context.Context, tx *Tx, planID uint64) error {
 	var enabled bool
-	if err := tx.QueryRowContext(ctx, `SELECT status = 1 FROM sys_plan WHERE id = $1`, planID).Scan(&enabled); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT enabled FROM sys_plan WHERE id = $1`, planID).Scan(&enabled); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}

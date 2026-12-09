@@ -51,7 +51,7 @@
 # 列: METHOD|PATH|AUTH|AUDIT|SCOPE
 #   AUTH    = 鉴权要求（platform / requirePermission / AnyOf[0]；- = 仅需登录）
 #   AUDIT   = 审计归属码（旧 routePermissionIndex；- = 现状无归属）
-# AUDIT 列为目标态：8 条 /status PUT 在旧 routePermissionIndex 中无归属，
+# AUDIT 列为目标态：启停 PUT 现为 /enabled（旧 /status）；历史无归属项已收敛，
 #       注册表落地后由 AuditPermission 回退到 Permission 补上（预期修复，已写入本文件）。
 # 2026-11-23: 外部通知通道插件（notify）。通道/模板 CRUD + 测试/日志/发送共 13 条，均受保护；
 #            权限码挂 notify_page（插件页），按钮由 startup sync 生成。
@@ -87,31 +87,31 @@ GET|/api/system/users|platform|-|protected
 GET|/api/system/users/:id|platform|-|protected
 POST|/api/system/users|platform|system:user:create|protected
 PUT|/api/system/users/:id|platform|system:user:update|protected
-PUT|/api/system/users/:id/status|platform|system:user:update|protected
+PUT|/api/system/users/:id/enabled|platform|system:user:update|protected
 DELETE|/api/system/users/:id|platform|system:user:delete|protected
 POST|/api/system/users/:id/reset-password|platform|system:user:reset-password|protected
 POST|/api/system/users/:id/logout|platform|system:user:force-logout|protected
 GET|/api/system/departments|system:department:query|-|protected
 POST|/api/system/departments|system:department:create|system:department:create|protected
 PUT|/api/system/departments/:id|system:department:update|system:department:update|protected
-PUT|/api/system/departments/:id/status|system:department:update|system:department:update|protected
+PUT|/api/system/departments/:id/enabled|system:department:update|system:department:update|protected
 DELETE|/api/system/departments/:id|system:department:delete|system:department:delete|protected
 GET|/api/system/positions|system:position:query|-|protected
 POST|/api/system/positions|system:position:create|system:position:create|protected
 PUT|/api/system/positions/:id|system:position:update|system:position:update|protected
-PUT|/api/system/positions/:id/status|system:position:update|system:position:update|protected
+PUT|/api/system/positions/:id/enabled|system:position:update|system:position:update|protected
 DELETE|/api/system/positions/:id|system:position:delete|system:position:delete|protected
 GET|/api/system/roles|system:role:query|-|protected
 POST|/api/system/roles|system:role:create|system:role:create|protected
 PUT|/api/system/roles/:id|system:role:update|system:role:update|protected
-PUT|/api/system/roles/:id/status|system:role:update|system:role:update|protected
+PUT|/api/system/roles/:id/enabled|system:role:update|system:role:update|protected
 DELETE|/api/system/roles/:id|system:role:delete|system:role:delete|protected
 GET|/api/system/roles/:id/grants|system:role:query|-|protected
 PUT|/api/system/roles/:id/grants|system:role:grant|system:role:grant|protected
 GET|/api/system/menus|system:menu:query|-|protected
 POST|/api/system/menus|platform|system:menu:manage|protected
 PUT|/api/system/menus/:id|platform|system:menu:manage|protected
-PUT|/api/system/menus/:id/status|platform|system:menu:manage|protected
+PUT|/api/system/menus/:id/enabled|platform|system:menu:manage|protected
 DELETE|/api/system/menus/:id|platform|system:menu:manage|protected
 GET|/api/system/translations|platform|-|protected
 GET|/api/system/translations/candidates|platform|-|protected
@@ -129,12 +129,12 @@ PUT|/api/system/configs/:key|platform|system:config:update|protected
 GET|/api/system/auth-providers|platform|-|protected
 POST|/api/system/auth-providers|platform|system:config:auth-provider|protected
 PUT|/api/system/auth-providers/:id|platform|system:config:auth-provider|protected
-PUT|/api/system/auth-providers/:id/status|platform|system:config:auth-provider|protected
+PUT|/api/system/auth-providers/:id/enabled|platform|system:config:auth-provider|protected
 DELETE|/api/system/auth-providers/:id|platform|system:config:auth-provider|protected
 GET|/api/system/storage-configs|platform|-|protected
 POST|/api/system/storage-configs|platform|system:config:storage|protected
 PUT|/api/system/storage-configs/:id|platform|system:config:storage|protected
-PUT|/api/system/storage-configs/:id/status|platform|system:config:storage|protected
+PUT|/api/system/storage-configs/:id/enabled|platform|system:config:storage|protected
 PUT|/api/system/storage-configs/:id/default|platform|system:config:storage|protected
 DELETE|/api/system/storage-configs/:id|platform|system:config:storage|protected
 POST|/api/system/storage-configs/:id/test|platform|system:config:storage|protected
@@ -182,7 +182,7 @@ DELETE|/api/system/jobs/:id|platform|system:job:manage|protected
 POST|/api/system/jobs/:id/run|platform|system:job:manage|protected
 GET|/api/system/jobs/:id/logs|platform|-|protected
 GET|/api/system/plugins|platform|-|protected
-PUT|/api/system/plugins/:id/status|platform|system:plugin:manage|protected
+PUT|/api/system/plugins/:id/enabled|platform|system:plugin:manage|protected
 DELETE|/api/system/plugins/:id|platform|system:plugin:manage|protected
 POST|/api/system/plugins/:id/install|platform|system:plugin:manage|protected
 GET|/api/system/my-notifications|-|-|protected
@@ -193,7 +193,7 @@ GET|/api/ws|-|-|public
 POST|/api/auth/switch-tenant|-|-|protected
 GET|/api/platform/tenants|platform|-|protected
 POST|/api/platform/tenants|platform|platform|protected
-PUT|/api/platform/tenants/:id/status|platform|platform|protected
+PUT|/api/platform/tenants/:id/enabled|platform|platform|protected
 GET|/api/platform/plans|platform|-|protected
 PUT|/api/platform/tenants/:id/subscription|platform|platform|protected
 POST|/api/platform/tenants/:id/impersonate|platform|platform|protected
@@ -203,7 +203,7 @@ POST|/api/platform/tenants/:id/schedule-purge|platform|platform|protected
 POST|/api/platform/tenants/:id/cancel-purge|platform|platform|protected
 POST|/api/platform/plans|platform|platform|protected
 PUT|/api/platform/plans/:id|platform|platform|protected
-PUT|/api/platform/plans/:id/status|platform|platform|protected
+PUT|/api/platform/plans/:id/enabled|platform|platform|protected
 GET|/api/auth/tenant-context|-|-|public
 PUT|/api/platform/tenants/:id/slug|platform|platform|protected
 GET|/api/platform/tenants/:id/domains|platform|-|protected

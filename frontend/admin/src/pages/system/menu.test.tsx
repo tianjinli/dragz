@@ -17,12 +17,15 @@ vi.mock('antd', async (importOriginal) => {
   };
 });
 
+const resourceEnabledApi = vi.hoisted(() => vi.fn());
+
 vi.mock('@/api/system', () => ({
   createResourceApi: vi.fn(),
   deleteResourceApi: vi.fn(),
   listResourceApi: apiMocks.listResourceApi,
   updateResourceApi: vi.fn(),
-  updateResourceStatusApi: vi.fn(),
+  updateResourceStatusApi: resourceEnabledApi,
+  updateResourceEnabledApi: resourceEnabledApi,
   listDepartmentsApi: apiMocks.listDepartmentsApi,
   listMenusApi: apiMocks.listMenusApi,
   listAssignableMenusApi: apiMocks.listMenusApi,
@@ -73,15 +76,15 @@ afterEach(async () => {
 });
 
 const menus = [
-  { id: 1, parentId: 0, type: 'directory', name: '组织权限', code: 'organization', icon: 'lucide:shield-check', routePath: '/organization', sort: 1, status: 1 },
-  { id: 2, parentId: 1, type: 'page', name: '用户管理', code: 'system_user', icon: 'lucide:users', routePath: '/organization/users', sort: 1, status: 1 },
-  // managed: 1 = the route table owns it (declared permission code).
-  { id: 3, parentId: 2, type: 'button', name: '新增用户', code: 'system:user:create', icon: '', routePath: '', method: 'POST', path: '/api/system/users', sort: 1, status: 1, managed: 1 },
-  { id: 4, parentId: 0, type: 'page', name: '工作台', code: 'dashboard', icon: 'lucide:layout-dashboard', routePath: '/analytics', component: '/dashboard/analytics/index', sort: 0, status: 1 },
-  // managed: 0 = created by an administrator, fully editable.
-  { id: 5, parentId: 2, type: 'button', name: '导出用户', code: 'system:user:export', icon: '', routePath: '', method: 'GET', path: '/api/system/users/export', sort: 2, status: 1, managed: 0 },
+  { id: 1, parentId: 0, type: 'directory', name: '组织权限', code: 'organization', icon: 'lucide:shield-check', routePath: '/organization', sort: 1, enabled: true },
+  { id: 2, parentId: 1, type: 'page', name: '用户管理', code: 'system_user', icon: 'lucide:users', routePath: '/organization/users', sort: 1, enabled: true },
+  // managed: true = the route table owns it (declared permission code).
+  { id: 3, parentId: 2, type: 'button', name: '新增用户', code: 'system:user:create', icon: '', routePath: '', method: 'POST', path: '/api/system/users', sort: 1, enabled: true, managed: true },
+  { id: 4, parentId: 0, type: 'page', name: '工作台', code: 'dashboard', icon: 'lucide:layout-dashboard', routePath: '/analytics', component: '/dashboard/analytics/index', sort: 0, enabled: true },
+  // managed: false = created by an administrator, fully editable.
+  { id: 5, parentId: 2, type: 'button', name: '导出用户', code: 'system:user:export', icon: '', routePath: '', method: 'GET', path: '/api/system/users/export', sort: 2, enabled: true, managed: false },
   // An off-site target (status 0, so the status filter has something to keep).
-  { id: 6, parentId: 0, type: 'page', name: '外部文档', code: 'docs', icon: 'lucide:book', routePath: 'https://example.com/docs', sort: 9, status: 0 },
+  { id: 6, parentId: 0, type: 'page', name: '外部文档', code: 'docs', icon: 'lucide:book', routePath: 'https://example.com/docs', sort: 9, enabled: false },
 ];
 
 function mockMenus() {
@@ -402,7 +405,7 @@ describe('MenuPage status and component field', () => {
     fireEvent.click(toggle!);
 
     await waitFor(() =>
-      expect(statusMock).toHaveBeenCalledWith('/system/menus', 3, 0),
+      expect(statusMock).toHaveBeenCalledWith('/system/menus', 3, false),
     );
     expect(updateMock).not.toHaveBeenCalled();
   }, 120000);

@@ -154,14 +154,14 @@ export function MailLogPage() {
                 title: t('system.mailLog.content'),
                 dataIndex: 'content',
                 ellipsis: true,
-                render: (value: string) => value || null,
+                render: (value: string) => value || '—',
               },
               {
                 title: t('system.mailLog.source'),
                 dataIndex: 'source',
                 width: 120,
                 render: (value: string) => {
-                  if (!value) return null;
+                  if (!value) return '—';
                   const label = sourceLabels[value] ?? t(`system.mailLog.sources.${value}`, { defaultValue: value });
                   return <Tag>{label}</Tag>;
                 },
@@ -193,7 +193,7 @@ export function MailLogPage() {
                 title: t('common.createdAt'),
                 dataIndex: 'createdAt',
                 width: 180,
-                render: (value: string) => (value ? formatDateTime(value) : null),
+                render: (value: string) => (value ? formatDateTime(value) : '—'),
               },
             ])}
             dataSource={items}

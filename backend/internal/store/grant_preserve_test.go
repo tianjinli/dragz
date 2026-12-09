@@ -26,12 +26,12 @@ func TestStaleRoleMenuIDsKeepsLiveUnpickableGrants(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"menu_id"}).AddRow(uint64(1)).AddRow(uint64(2)).AddRow(uint64(3)))
 	columns := []string{
 		"id", "parent_id", "type", "name", "code", "route_path", "component", "redirect",
-		"icon", "method", "path", "managed", "sort", "status", "created_at", "visible",
+		"icon", "method", "path", "managed", "sort", "enabled", "created_at", "visible",
 	}
 	mock.ExpectQuery("SELECT id, parent_id, type, name, code").WillReturnRows(
 		sqlmock.NewRows(columns).
-			AddRow(int64(1), uint64(0), "page", "A", "a", "", "", "", "", "", "", int16(0), int32(1), int16(1), time.Now(), true).
-			AddRow(int64(2), uint64(0), "page", "B", "b", "", "", "", "", "", "", int16(0), int32(2), int16(0), time.Now(), true),
+			AddRow(int64(1), uint64(0), "page", "A", "a", "", "", "", "", "", "", false, int32(1), true, time.Now(), true).
+			AddRow(int64(2), uint64(0), "page", "B", "b", "", "", "", "", "", "", false, int32(2), false, time.Now(), true),
 	)
 
 	assignable := []sqlcstore.ListAssignableMenuResourcesRow{{ID: 1}}

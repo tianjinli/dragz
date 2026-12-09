@@ -26,7 +26,7 @@ type TenantMemberSnapshot struct {
 	Nickname      string  `json:"Nickname"`
 	DepartmentID  *uint64 `json:"departmentId,omitempty"`
 	IsTenantAdmin bool    `json:"isTenantAdmin"`
-	Status        int16   `json:"status"`
+	Enabled       bool    `json:"enabled"`
 }
 
 // TenantDepartmentSnapshot is one live department in an export.
@@ -35,7 +35,7 @@ type TenantDepartmentSnapshot struct {
 	Code     string `json:"code"`
 	Name     string `json:"name"`
 	ParentID uint64 `json:"parentId"`
-	Status   int16  `json:"status"`
+	Enabled  bool   `json:"enabled"`
 }
 
 // TenantRoleSnapshot is one live role in an export.
@@ -43,7 +43,7 @@ type TenantRoleSnapshot struct {
 	ID     uint64 `json:"id"`
 	Code   string `json:"code"`
 	Name   string `json:"name"`
-	Status int16  `json:"status"`
+	Enabled bool `json:"enabled"`
 }
 
 // TenantSubscriptionSnapshot is the latest subscription row, including a
@@ -79,7 +79,7 @@ func (r *TenantRepository) ExportTenant(ctx context.Context, tenantID uint64) (T
 		snap.Tenant = tenant
 		members, err := tx.QueryContext(ctx, `
 SELECT m.user_id, COALESCE(u.username, ''), COALESCE(u.nickname, ''),
-       m.department_id, m.is_tenant_admin, m.status
+       m.department_id, m.is_tenant_admin, m.enabled
 FROM sys_tenant_member m
 LEFT JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
 WHERE m.tenant_id = $1
@@ -95,7 +95,7 @@ LIMIT $2`, tenantID, tenantExportLimit)
 				item TenantMemberSnapshot
 				dept sql.NullInt64
 			)
-			if err := members.Scan(&item.UserID, &item.Username, &item.Nickname, &dept, &item.IsTenantAdmin, &item.Status); err != nil {
+			if err := members.Scan(&item.UserID, &item.Username, &item.Nickname, &dept, &item.IsTenantAdmin, &item.Enabled); err != nil {
 				return err
 			}
 			if dept.Valid && dept.Int64 > 0 {
@@ -108,7 +108,7 @@ LIMIT $2`, tenantID, tenantExportLimit)
 			return err
 		}
 		departments, err := tx.QueryContext(ctx, `
-SELECT id, code, name, parent_id, status
+SELECT id, code, name, parent_id, enabled
 FROM sys_department
 WHERE tenant_id = $1 AND deleted_at IS NULL
 ORDER BY id
@@ -120,7 +120,7 @@ LIMIT $2`, tenantID, tenantExportLimit)
 		snap.Departments = make([]TenantDepartmentSnapshot, 0)
 		for departments.Next() {
 			var item TenantDepartmentSnapshot
-			if err := departments.Scan(&item.ID, &item.Code, &item.Name, &item.ParentID, &item.Status); err != nil {
+			if err := departments.Scan(&item.ID, &item.Code, &item.Name, &item.ParentID, &item.Enabled); err != nil {
 				return err
 			}
 			snap.Departments = append(snap.Departments, item)
@@ -129,7 +129,7 @@ LIMIT $2`, tenantID, tenantExportLimit)
 			return err
 		}
 		roles, err := tx.QueryContext(ctx, `
-SELECT id, code, name, status
+SELECT id, code, name, enabled
 FROM sys_role
 WHERE tenant_id = $1 AND deleted_at IS NULL
 ORDER BY id
@@ -141,7 +141,7 @@ LIMIT $2`, tenantID, tenantExportLimit)
 		snap.Roles = make([]TenantRoleSnapshot, 0)
 		for roles.Next() {
 			var item TenantRoleSnapshot
-			if err := roles.Scan(&item.ID, &item.Code, &item.Name, &item.Status); err != nil {
+			if err := roles.Scan(&item.ID, &item.Code, &item.Name, &item.Enabled); err != nil {
 				return err
 			}
 			snap.Roles = append(snap.Roles, item)
@@ -195,7 +195,7 @@ func (r *TenantRepository) ScheduleTenantPurge(ctx context.Context, tenantID uin
 UPDATE sys_tenant
 SET purge_status = 'pending_delete',
     purge_after = NOW() + make_interval(days => $2),
-    status = 0,
+    enabled = FALSE,
     updated_at = NOW(),
     updated_by = $3
 WHERE id = $1 AND deleted_at IS NULL AND purge_status <> 'purged'`, tenantID, days, actorID(ctx))
@@ -351,7 +351,7 @@ func purgeTenantData(ctx context.Context, tx *Tx, tenantID uint64) error {
 	}
 	result, err := tx.ExecContext(ctx, `
 UPDATE sys_tenant
-SET deleted_at = NOW(), purge_status = 'purged', status = 0, updated_at = NOW()
+SET deleted_at = NOW(), purge_status = 'purged', enabled = FALSE, updated_at = NOW()
 WHERE id = $1 AND id <> 1 AND deleted_at IS NULL`, tenantID)
 	if err != nil {
 		return err

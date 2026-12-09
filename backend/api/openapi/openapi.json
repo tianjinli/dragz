@@ -552,9 +552,9 @@
         ]
       }
     },
-    "/api/platform/plans/:id/status": {
+    "/api/platform/plans/:id/enabled": {
       "put": {
-        "operationId": "put_api_platform_plans__id_status",
+        "operationId": "put_api_platform_plans__id_enabled",
         "responses": {
           "200": {
             "description": "OK"
@@ -710,6 +710,24 @@
         ]
       }
     },
+    "/api/platform/tenants/:id/enabled": {
+      "put": {
+        "operationId": "put_api_platform_tenants__id_enabled",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/platform/tenants/:id/export": {
       "post": {
         "operationId": "post_api_platform_tenants__id_export",
@@ -767,24 +785,6 @@
     "/api/platform/tenants/:id/slug": {
       "put": {
         "operationId": "put_api_platform_tenants__id_slug",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/api/platform/tenants/:id/status": {
-      "put": {
-        "operationId": "put_api_platform_tenants__id_status",
         "responses": {
           "200": {
             "description": "OK"
@@ -899,9 +899,9 @@
         ]
       }
     },
-    "/api/system/auth-providers/:id/status": {
+    "/api/system/auth-providers/:id/enabled": {
       "put": {
-        "operationId": "put_api_system_auth-providers__id_status",
+        "operationId": "put_api_system_auth-providers__id_enabled",
         "responses": {
           "200": {
             "description": "OK"
@@ -1039,9 +1039,9 @@
         ]
       }
     },
-    "/api/system/departments/:id/status": {
+    "/api/system/departments/:id/enabled": {
       "put": {
-        "operationId": "put_api_system_departments__id_status",
+        "operationId": "put_api_system_departments__id_enabled",
         "responses": {
           "200": {
             "description": "OK"
@@ -1599,16 +1599,6 @@
     "/api/system/menus": {
       "get": {
         "operationId": "get_api_system_menus",
-        "parameters": [
-          {
-            "name": "assignable",
-            "in": "query",
-            "description": "true 时只返回可授权的菜单：启用状态且所属插件已启用；菜单管理页不传，保持全量以便重新启用。",
-            "schema": {
-              "type": "boolean"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "OK"
@@ -1674,9 +1664,9 @@
         ]
       }
     },
-    "/api/system/menus/:id/status": {
+    "/api/system/menus/:id/enabled": {
       "put": {
-        "operationId": "put_api_system_menus__id_status",
+        "operationId": "put_api_system_menus__id_enabled",
         "responses": {
           "200": {
             "description": "OK"
@@ -1992,9 +1982,9 @@
         ]
       }
     },
-    "/api/system/plugins/:id/install": {
-      "post": {
-        "operationId": "post_api_system_plugins__id_install",
+    "/api/system/plugins/:id/enabled": {
+      "put": {
+        "operationId": "put_api_system_plugins__id_enabled",
         "responses": {
           "200": {
             "description": "OK"
@@ -2010,9 +2000,9 @@
         ]
       }
     },
-    "/api/system/plugins/:id/status": {
-      "put": {
-        "operationId": "put_api_system_plugins__id_status",
+    "/api/system/plugins/:id/install": {
+      "post": {
+        "operationId": "post_api_system_plugins__id_install",
         "responses": {
           "200": {
             "description": "OK"
@@ -2096,9 +2086,9 @@
         ]
       }
     },
-    "/api/system/positions/:id/status": {
+    "/api/system/positions/:id/enabled": {
       "put": {
-        "operationId": "put_api_system_positions__id_status",
+        "operationId": "put_api_system_positions__id_enabled",
         "responses": {
           "200": {
             "description": "OK"
@@ -2182,6 +2172,24 @@
         ]
       }
     },
+    "/api/system/roles/:id/enabled": {
+      "put": {
+        "operationId": "put_api_system_roles__id_enabled",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/system/roles/:id/grants": {
       "get": {
         "operationId": "get_api_system_roles__id_grants",
@@ -2201,24 +2209,6 @@
       },
       "put": {
         "operationId": "put_api_system_roles__id_grants",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/api/system/roles/:id/status": {
-      "put": {
-        "operationId": "put_api_system_roles__id_status",
         "responses": {
           "200": {
             "description": "OK"
@@ -2359,6 +2349,42 @@
       },
       "put": {
         "operationId": "put_api_system_storage-configs__id",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/storage-configs/:id/default": {
+      "put": {
+        "operationId": "put_api_system_storage-configs__id_default",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/storage-configs/:id/enabled": {
+      "put": {
+        "operationId": "put_api_system_storage-configs__id_enabled",
         "responses": {
           "200": {
             "description": "OK"
@@ -2722,6 +2748,24 @@
         ]
       }
     },
+    "/api/system/users/:id/enabled": {
+      "put": {
+        "operationId": "put_api_system_users__id_enabled",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/system/users/:id/logout": {
       "post": {
         "operationId": "post_api_system_users__id_logout",
@@ -2743,24 +2787,6 @@
     "/api/system/users/:id/reset-password": {
       "post": {
         "operationId": "post_api_system_users__id_reset-password",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/api/system/users/:id/status": {
-      "put": {
-        "operationId": "put_api_system_users__id_status",
         "responses": {
           "200": {
             "description": "OK"

@@ -46,7 +46,7 @@ import {
   validateConfigFieldValue,
 } from "@/utils/config-form-validation";
 import { NumberStepper } from "@/components/NumberStepper";
-import { ResourceCrudPage } from "@/components/ResourceCrudPage";
+import { ResourceCrudPage, isEnabled } from "@/components/ResourceCrudPage";
 import { SCROLL_TO_FIRST_ERROR } from "@/constants/forms";
 import { normalizeListColumns } from "@/utils/table-columns";
 import {
@@ -340,9 +340,7 @@ export function DictionaryPage() {
   const filteredTypes = types.filter((row) =>
     `${row.name ?? ""} ${row.code ?? ""}`.toLowerCase().includes(keyword),
   );
-  const enabledPreviewItems = previewItems.filter(
-    (row) => Number(row.status ?? 1) === 1,
-  );
+  const enabledPreviewItems = previewItems.filter((row) => isEnabled(row.enabled));
 
   const openTypeEditor = (row: ResourceRecord | null) => {
     setEditingType(row);
@@ -363,7 +361,7 @@ export function DictionaryPage() {
     const payload = {
       ...values,
       displayType: values.displayType ?? "segmented",
-      status: editingType ? Number(editingType.status ?? 1) : 1,
+      enabled: editingType ? isEnabled(editingType.enabled) : true,
     };
     setTypeSaving(true);
     try {
@@ -387,7 +385,7 @@ export function DictionaryPage() {
       ...values,
       color: dictionaryColor(values.color).value,
       sort: Number(values.sort ?? 0),
-      status: editingItem ? Number(editingItem.status ?? 1) : 1,
+      enabled: editingItem ? isEnabled(editingItem.enabled) : true,
       isDefault: editingItem ? !!editingItem.isDefault : false,
     };
     if (!selected) return;
@@ -420,7 +418,7 @@ export function DictionaryPage() {
         color: dictionaryColor(row.color).value,
         cssClass: row.cssClass ?? "",
         sort: Number(row.sort ?? 0),
-        status: Number(row.status ?? 1),
+        enabled: isEnabled(row.enabled),
         isDefault: true,
         remark: row.remark ?? "",
       });
@@ -438,7 +436,6 @@ export function DictionaryPage() {
     }
   };
   const changeItemStatus = async (row: ResourceRecord, checked: boolean) => {
-    const next = checked ? 1 : 0;
     setStatusUpdatingId(Number(row.id));
     try {
       await updateDictionaryItemApi(row.id, {
@@ -447,12 +444,12 @@ export function DictionaryPage() {
         color: dictionaryColor(row.color).value,
         cssClass: row.cssClass ?? "",
         sort: Number(row.sort ?? 0),
-        status: next,
+        enabled: checked,
         isDefault: !!row.isDefault,
         remark: row.remark ?? "",
       });
       setItems((current) =>
-        current.map((item) => (item.id === row.id ? { ...item, status: next } : item)),
+        current.map((item) => (item.id === row.id ? { ...item, enabled: checked } : item)),
       );
       void message.success(t(checked ? "crud.enabledStatus" : "crud.disabledStatus"));
     } catch {
@@ -695,12 +692,12 @@ export function DictionaryPage() {
                 },
                 {
                   title: t("common.status"),
-                  dataIndex: "status",
+                  dataIndex: "enabled",
                   width: 100,
                   render: (value, row) => (
                     <Switch
                       aria-label={t("common.status")}
-                      checked={Number(value) === 1}
+                      checked={isEnabled(value)}
                       checkedChildren={t("common.enabled")}
                       loading={statusUpdatingId === Number(row.id)}
                       unCheckedChildren={t("common.disabled")}
@@ -1321,7 +1318,7 @@ export const AuthProviderPage = () => {
           title: t("system.settings.authProvider.clientId"),
           dataIndex: "clientId",
         },
-        { title: t("common.status"), dataIndex: "status" },
+        { title: t("common.status"), dataIndex: "enabled" },
       ]}
       fields={[
         { key: "name", label: t("common.name"), required: true },
@@ -1348,10 +1345,9 @@ export const AuthProviderPage = () => {
         },
         { key: "scopes", label: t("system.security.scopesLabel") },
         {
-          key: "status",
+          key: "enabled",
           label: t("common.enabled"),
           type: "switch",
-          numeric: true,
         },
       ]}
     />
@@ -1422,7 +1418,7 @@ export function StorageConfigPage({
         maxFileSize: 100,
         allowedExtensions: "",
         isDefault: false,
-        status: 1,
+        enabled: true,
       }}
       columns={[
         {
@@ -1470,7 +1466,7 @@ export function StorageConfigPage({
               "—"
             ),
         },
-        { title: t("common.status"), dataIndex: "status", width: 100 },
+        { title: t("common.status"), dataIndex: "enabled", width: 100 },
       ]}
       fields={[
         { key: "name", label: t("common.name"), required: true },
@@ -1606,10 +1602,9 @@ export function StorageConfigPage({
           type: "switch",
         },
         {
-          key: "status",
+          key: "enabled",
           label: t("common.status"),
           listOnly: true,
-          numeric: true,
           type: "switch",
         },
       ]}
@@ -1618,7 +1613,7 @@ export function StorageConfigPage({
           icon: <Star size={16} />,
           label: t("system.settings.storage.setDefault"),
           hidden: (row) => row.isDefault === true,
-          disabled: (row) => Number(row.status) !== 1,
+          disabled: (row) => !isEnabled(row.enabled),
           onClick: async (row) => {
             await setDefaultStorageConfigApi(Number(row.id));
           },

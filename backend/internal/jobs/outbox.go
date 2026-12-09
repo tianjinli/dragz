@@ -55,7 +55,7 @@ func publishOutbox(ctx context.Context, env HandlerEnv) (string, error) {
 }
 
 // markOutboxFailed records the error and schedules the next attempt. The SQL
-// owns the backoff curve and the dead-letter threshold (status 2 after 8 tries).
+// owns the backoff curve and the dead-letter threshold (store.OutboxDead after 8 tries).
 // ctx must already be scoped to the event's tenant, exactly like markOutboxSent:
 // the row-security session is fixed when the transaction opens.
 func markOutboxFailed(ctx context.Context, env HandlerEnv, event store.OutboxEvent, cause error) error {

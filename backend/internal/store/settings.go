@@ -66,7 +66,7 @@ type AuthProvider struct {
 	AutoRegister     bool      `json:"autoRegister"`
 	DefaultRoleID    *uint64   `json:"defaultRoleId"`
 	BindingRule      string    `json:"bindingRule"`
-	Status           int8      `json:"status"`
+	Enabled          bool      `json:"enabled"`
 	Sort             int       `json:"sort"`
 	UpdatedAt        time.Time `json:"updatedAt"`
 }
@@ -87,7 +87,7 @@ type SaveAuthProviderInput struct {
 	AutoRegister          bool
 	DefaultRoleID         *uint64
 	BindingRule           string
-	Status                int8
+	Enabled               bool
 	Sort                  int
 }
 
@@ -109,7 +109,7 @@ type StorageConfig struct {
 	AllowedExtensions string    `json:"allowedExtensions"`
 	IsDefault         bool      `json:"isDefault"`
 	PathStyle         bool      `json:"pathStyle"`
-	Status            int8      `json:"status"`
+	Enabled           bool      `json:"enabled"`
 	UpdatedAt         time.Time `json:"updatedAt"`
 }
 
@@ -130,7 +130,7 @@ type SaveStorageConfigInput struct {
 	AllowedExtensions  string
 	IsDefault          bool
 	PathStyle          bool
-	Status             int8
+	Enabled            bool
 }
 
 // LoginSecuritySettings is the resolved login policy: the security.* config keys with their defaults applied.
@@ -492,12 +492,12 @@ func (r *AuthRepository) ResetTenantOverride(ctx context.Context, key string, op
 	return tx.Commit()
 }
 
-func mapAuthProviderRow(id int64, providerType, name, icon, clientID, secret, authURL, tokenURL, userInfoURL, issuerURL, callbackURL, scopes string, autoRegister int16, roleID sql.NullInt64, bindingRule string, status int16, sort int32, updatedAt time.Time) AuthProvider {
+func mapAuthProviderRow(id int64, providerType, name, icon, clientID, secret, authURL, tokenURL, userInfoURL, issuerURL, callbackURL, scopes string, autoRegister bool, roleID sql.NullInt64, bindingRule string, enabled bool, sort int32, updatedAt time.Time) AuthProvider {
 	item := AuthProvider{
 		ID: uint64(id), ProviderType: providerType, Name: name, Icon: icon, ClientID: clientID,
 		ClientSecret: secret, AuthorizationURL: authURL, TokenURL: tokenURL, UserInfoURL: userInfoURL,
-		IssuerURL: issuerURL, CallbackURL: callbackURL, Scopes: scopes, AutoRegister: smallIntBool(autoRegister),
-		DefaultRoleID: nullInt64Ptr(roleID), BindingRule: bindingRule, Status: int8(status), Sort: int(sort), UpdatedAt: updatedAt,
+		IssuerURL: issuerURL, CallbackURL: callbackURL, Scopes: scopes, AutoRegister: autoRegister,
+		DefaultRoleID: nullInt64Ptr(roleID), BindingRule: bindingRule, Enabled: enabled, Sort: int(sort), UpdatedAt: updatedAt,
 	}
 	return item
 }
@@ -512,7 +512,7 @@ func (r *AuthRepository) ListAuthProviders(ctx context.Context) ([]AuthProvider,
 	for _, row := range rows {
 		item := mapAuthProviderRow(row.ID, row.ProviderType, row.Name, row.Icon, row.ClientID, row.ClientSecretEncrypted,
 			row.AuthorizationUrl, row.TokenUrl, row.UserInfoUrl, row.IssuerUrl, row.CallbackUrl, row.Scopes,
-			row.AutoRegister, row.DefaultRoleID, row.BindingRule, row.Status, row.Sort, row.UpdatedAt)
+			row.AutoRegister, row.DefaultRoleID, row.BindingRule, row.Enabled, row.Sort, row.UpdatedAt)
 		if item.ClientSecret != "" {
 			item.ClientSecret = "********"
 		}
@@ -532,9 +532,9 @@ func (r *AuthRepository) CreateAuthProvider(ctx context.Context, input SaveAuthP
 		ProviderType: input.ProviderType, Name: input.Name, Icon: input.Icon, ClientID: input.ClientID,
 		ClientSecretEncrypted: input.ClientSecretEncrypted, AuthorizationUrl: input.AuthorizationURL,
 		TokenUrl: input.TokenURL, UserInfoUrl: input.UserInfoURL, IssuerUrl: input.IssuerURL,
-		CallbackUrl: input.CallbackURL, Scopes: input.Scopes, AutoRegister: boolSmallInt16(input.AutoRegister),
+		CallbackUrl: input.CallbackURL, Scopes: input.Scopes, AutoRegister: input.AutoRegister,
 		DefaultRoleID: ptrUint64Null(input.DefaultRoleID), BindingRule: input.BindingRule,
-		Status: int16(input.Status), Sort: int32(input.Sort),
+		Enabled: input.Enabled, Sort: int32(input.Sort),
 		CreatedBy: operatorID,
 	})
 	return uint64(id), err
@@ -548,8 +548,8 @@ func (r *AuthRepository) UpdateAuthProvider(ctx context.Context, providerID uint
 		ProviderType: input.ProviderType, Name: input.Name, Icon: input.Icon, ClientID: input.ClientID,
 		AuthorizationUrl: input.AuthorizationURL, TokenUrl: input.TokenURL, UserInfoUrl: input.UserInfoURL,
 		IssuerUrl: input.IssuerURL, CallbackUrl: input.CallbackURL, Scopes: input.Scopes,
-		AutoRegister: boolSmallInt16(input.AutoRegister), DefaultRoleID: ptrUint64Null(input.DefaultRoleID),
-		BindingRule: input.BindingRule, Status: int16(input.Status), Sort: int32(input.Sort), ID: int64(providerID),
+		AutoRegister: input.AutoRegister, DefaultRoleID: ptrUint64Null(input.DefaultRoleID),
+		BindingRule: input.BindingRule, Enabled: input.Enabled, Sort: int32(input.Sort), ID: int64(providerID),
 		UpdatedBy: operatorID,
 	}
 	if keepSecret {
@@ -560,7 +560,7 @@ func (r *AuthRepository) UpdateAuthProvider(ctx context.Context, providerID uint
 			AuthorizationUrl: base.AuthorizationUrl, TokenUrl: base.TokenUrl, UserInfoUrl: base.UserInfoUrl,
 			IssuerUrl: base.IssuerUrl, CallbackUrl: base.CallbackUrl, Scopes: base.Scopes,
 			AutoRegister: base.AutoRegister, DefaultRoleID: base.DefaultRoleID, BindingRule: base.BindingRule,
-			Status: base.Status, Sort: base.Sort, ClientSecretEncrypted: input.ClientSecretEncrypted, ID: base.ID,
+			Enabled: base.Enabled, Sort: base.Sort, ClientSecretEncrypted: input.ClientSecretEncrypted, ID: base.ID,
 			UpdatedBy: operatorID,
 		})
 	}
@@ -574,9 +574,9 @@ func (r *AuthRepository) UpdateAuthProvider(ctx context.Context, providerID uint
 }
 
 // UpdateAuthProviderStatus enables or disables a provider.
-func (r *AuthRepository) UpdateAuthProviderStatus(ctx context.Context, providerID uint64, status int8) error {
+func (r *AuthRepository) UpdateAuthProviderStatus(ctx context.Context, providerID uint64, enabled bool) error {
 	affected, err := r.queries.UpdateAuthProviderStatus(ctx, sqlcstore.UpdateAuthProviderStatusParams{
-		Status: int16(status), ID: int64(providerID), UpdatedBy: actorID(ctx),
+		Enabled: enabled, ID: int64(providerID), UpdatedBy: actorID(ctx),
 	})
 	if err != nil {
 		return err
@@ -608,12 +608,12 @@ func (r *AuthRepository) DeleteAuthProvider(ctx context.Context, providerID uint
 	return nil
 }
 
-func mapStorageRow(id int64, name, storageType, endpoint, bucket, region, accessKey, secretKey, basePath, publicBaseURL string, useHTTPS, privateAccess int16, maxFileSize uint64, allowedExtensions string, isDefault, pathStyle bool, status int16, updatedAt time.Time) StorageConfig {
+func mapStorageRow(id int64, name, storageType, endpoint, bucket, region, accessKey, secretKey, basePath, publicBaseURL string, useHTTPS, privateAccess bool, maxFileSize uint64, allowedExtensions string, isDefault, pathStyle bool, enabled bool, updatedAt time.Time) StorageConfig {
 	return StorageConfig{
 		ID: uint64(id), Name: name, StorageType: storageType, Endpoint: endpoint, Bucket: bucket, Region: region,
 		AccessKey: accessKey, SecretKey: secretKey, BasePath: basePath, PublicBaseURL: publicBaseURL,
-		UseHTTPS: smallIntBool(useHTTPS), PrivateAccess: smallIntBool(privateAccess), MaxFileSize: maxFileSize,
-		AllowedExtensions: allowedExtensions, IsDefault: isDefault, PathStyle: pathStyle, Status: int8(status), UpdatedAt: updatedAt,
+		UseHTTPS: useHTTPS, PrivateAccess: privateAccess, MaxFileSize: maxFileSize,
+		AllowedExtensions: allowedExtensions, IsDefault: isDefault, PathStyle: pathStyle, Enabled: enabled, UpdatedAt: updatedAt,
 	}
 }
 
@@ -627,7 +627,7 @@ func (r *AuthRepository) ListStorageConfigs(ctx context.Context) ([]StorageConfi
 	for _, row := range rows {
 		item := mapStorageRow(row.ID, row.Name, row.StorageType, row.Endpoint, row.Bucket, row.Region,
 			row.AccessKeyEncrypted, row.SecretKeyEncrypted, row.BasePath, row.PublicBaseUrl,
-			row.UseHttps, row.PrivateAccess, row.MaxFileSize, row.AllowedExtensions, row.IsDefault, row.PathStyle, row.Status, row.UpdatedAt)
+			row.UseHttps, row.PrivateAccess, row.MaxFileSize, row.AllowedExtensions, row.IsDefault, row.PathStyle, row.Enabled, row.UpdatedAt)
 		if item.AccessKey != "" {
 			item.AccessKey = "********"
 		}
@@ -653,7 +653,7 @@ func (r *AuthRepository) StorageConfigByID(ctx context.Context, storageID uint64
 	}
 	return mapStorageRow(row.ID, row.Name, row.StorageType, row.Endpoint, row.Bucket, row.Region,
 		row.AccessKeyEncrypted, row.SecretKeyEncrypted, row.BasePath, row.PublicBaseUrl,
-		row.UseHttps, row.PrivateAccess, row.MaxFileSize, row.AllowedExtensions, row.IsDefault, row.PathStyle, row.Status, row.UpdatedAt), nil
+		row.UseHttps, row.PrivateAccess, row.MaxFileSize, row.AllowedExtensions, row.IsDefault, row.PathStyle, row.Enabled, row.UpdatedAt), nil
 }
 
 // DefaultStorageConfig loads the backend new uploads go to.
@@ -664,10 +664,10 @@ func (r *AuthRepository) DefaultStorageConfig(ctx context.Context) (StorageConfi
 	}
 	return mapStorageRow(row.ID, row.Name, row.StorageType, row.Endpoint, row.Bucket, row.Region,
 		row.AccessKeyEncrypted, row.SecretKeyEncrypted, row.BasePath, row.PublicBaseUrl,
-		row.UseHttps, row.PrivateAccess, row.MaxFileSize, row.AllowedExtensions, row.IsDefault, row.PathStyle, row.Status, row.UpdatedAt), nil
+		row.UseHttps, row.PrivateAccess, row.MaxFileSize, row.AllowedExtensions, row.IsDefault, row.PathStyle, row.Enabled, row.UpdatedAt), nil
 }
 
-// CreateStorageConfig inserts a backend. Setting it as default clears the flag on every other backend in the same transaction, so exactly one default can exist. A default backend must be enabled: GetDefaultStorage filters status = 1.
+// CreateStorageConfig inserts a backend. Setting it as default clears the flag on every other backend in the same transaction, so exactly one default can exist. A default backend must be enabled: GetDefaultStorage filters enabled = TRUE.
 func (r *AuthRepository) CreateStorageConfig(ctx context.Context, input SaveStorageConfigInput, operatorID uint64) (uint64, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -675,7 +675,7 @@ func (r *AuthRepository) CreateStorageConfig(ctx context.Context, input SaveStor
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := r.qtx(tx)
-	if input.IsDefault && input.Status != 1 {
+	if input.IsDefault && !input.Enabled {
 		return 0, ErrCannotDisableDefault
 	}
 	if input.IsDefault {
@@ -687,10 +687,10 @@ func (r *AuthRepository) CreateStorageConfig(ctx context.Context, input SaveStor
 		Name: input.Name, StorageType: input.StorageType, Endpoint: input.Endpoint, Bucket: input.Bucket,
 		Region: input.Region, AccessKeyEncrypted: optionalString(input.AccessKeyEncrypted),
 		SecretKeyEncrypted: optionalString(input.SecretKeyEncrypted), BasePath: input.BasePath,
-		PublicBaseUrl: input.PublicBaseURL, UseHttps: boolSmallInt16(input.UseHTTPS),
-		PrivateAccess: boolSmallInt16(input.PrivateAccess), MaxFileSize: input.MaxFileSize,
+		PublicBaseUrl: input.PublicBaseURL, UseHttps: input.UseHTTPS,
+		PrivateAccess: input.PrivateAccess, MaxFileSize: input.MaxFileSize,
 		AllowedExtensions: optionalString(input.AllowedExtensions), IsDefault: input.IsDefault,
-		PathStyle: input.PathStyle, Status: int16(input.Status), CreatedBy: operatorID,
+		PathStyle: input.PathStyle, Enabled: input.Enabled, CreatedBy: operatorID,
 	})
 	if err != nil {
 		return 0, err
@@ -713,9 +713,9 @@ func (r *AuthRepository) UpdateStorageConfig(ctx context.Context, storageID uint
 	if err != nil {
 		return err
 	}
-	if input.Status != 1 && (current.IsDefault || input.IsDefault) {
+	if !input.Enabled && (current.IsDefault || input.IsDefault) {
 		// Promoting a disabled backend to default in the same request must not
-		// slip past the guard: GetDefaultStorage only accepts status = 1, so the
+		// slip past the guard: GetDefaultStorage only accepts enabled = TRUE, so the
 		// tenant would lose its upload target.
 		return ErrCannotDisableDefault
 	}
@@ -728,9 +728,9 @@ func (r *AuthRepository) UpdateStorageConfig(ctx context.Context, storageID uint
 	base := sqlcstore.UpdateStorageConfigParams{
 		Name: input.Name, StorageType: input.StorageType, Endpoint: input.Endpoint, Bucket: input.Bucket,
 		Region: input.Region, BasePath: input.BasePath, PublicBaseUrl: input.PublicBaseURL,
-		UseHttps: boolSmallInt16(input.UseHTTPS), PrivateAccess: boolSmallInt16(input.PrivateAccess),
+		UseHttps: input.UseHTTPS, PrivateAccess: input.PrivateAccess,
 		MaxFileSize: input.MaxFileSize, AllowedExtensions: optionalString(input.AllowedExtensions),
-		IsDefault: input.IsDefault, PathStyle: input.PathStyle, Status: int16(input.Status), ID: int64(storageID),
+		IsDefault: input.IsDefault, PathStyle: input.PathStyle, Enabled: input.Enabled, ID: int64(storageID),
 		UpdatedBy: operatorID,
 	}
 	switch {
@@ -740,7 +740,7 @@ func (r *AuthRepository) UpdateStorageConfig(ctx context.Context, storageID uint
 			Region: base.Region, BasePath: base.BasePath, PublicBaseUrl: base.PublicBaseUrl,
 			UseHttps: base.UseHttps, PrivateAccess: base.PrivateAccess, MaxFileSize: base.MaxFileSize,
 			AllowedExtensions: base.AllowedExtensions, IsDefault: base.IsDefault, PathStyle: base.PathStyle,
-			Status: base.Status, AccessKeyEncrypted: optionalString(input.AccessKeyEncrypted),
+			Enabled: base.Enabled, AccessKeyEncrypted: optionalString(input.AccessKeyEncrypted),
 			SecretKeyEncrypted: optionalString(input.SecretKeyEncrypted), ID: base.ID, UpdatedBy: operatorID,
 		})
 	case !keepAccessKey:
@@ -749,7 +749,7 @@ func (r *AuthRepository) UpdateStorageConfig(ctx context.Context, storageID uint
 			Region: base.Region, BasePath: base.BasePath, PublicBaseUrl: base.PublicBaseUrl,
 			UseHttps: base.UseHttps, PrivateAccess: base.PrivateAccess, MaxFileSize: base.MaxFileSize,
 			AllowedExtensions: base.AllowedExtensions, IsDefault: base.IsDefault, PathStyle: base.PathStyle,
-			Status: base.Status, AccessKeyEncrypted: optionalString(input.AccessKeyEncrypted), ID: base.ID, UpdatedBy: operatorID,
+			Enabled: base.Enabled, AccessKeyEncrypted: optionalString(input.AccessKeyEncrypted), ID: base.ID, UpdatedBy: operatorID,
 		})
 	case !keepSecretKey:
 		affected, err = q.UpdateStorageConfigWithSecretKey(ctx, sqlcstore.UpdateStorageConfigWithSecretKeyParams{
@@ -757,7 +757,7 @@ func (r *AuthRepository) UpdateStorageConfig(ctx context.Context, storageID uint
 			Region: base.Region, BasePath: base.BasePath, PublicBaseUrl: base.PublicBaseUrl,
 			UseHttps: base.UseHttps, PrivateAccess: base.PrivateAccess, MaxFileSize: base.MaxFileSize,
 			AllowedExtensions: base.AllowedExtensions, IsDefault: base.IsDefault, PathStyle: base.PathStyle,
-			Status: base.Status, SecretKeyEncrypted: optionalString(input.SecretKeyEncrypted), ID: base.ID, UpdatedBy: operatorID,
+			Enabled: base.Enabled, SecretKeyEncrypted: optionalString(input.SecretKeyEncrypted), ID: base.ID, UpdatedBy: operatorID,
 		})
 	default:
 		affected, err = q.UpdateStorageConfig(ctx, base)
@@ -773,8 +773,8 @@ func (r *AuthRepository) UpdateStorageConfig(ctx context.Context, storageID uint
 
 // UpdateStorageConfigStatus toggles a backend without rewriting its settings.
 // The default backend cannot be disabled: GetDefaultStorage only accepts
-// status = 1, so doing so would leave uploads without a target.
-func (r *AuthRepository) UpdateStorageConfigStatus(ctx context.Context, storageID uint64, status int16, operatorID uint64) error {
+// enabled = TRUE, so doing so would leave uploads without a target.
+func (r *AuthRepository) UpdateStorageConfigStatus(ctx context.Context, storageID uint64, enabled bool, operatorID uint64) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -785,11 +785,11 @@ func (r *AuthRepository) UpdateStorageConfigStatus(ctx context.Context, storageI
 	if err != nil {
 		return err
 	}
-	if status != 1 && current.IsDefault {
+	if !enabled && current.IsDefault {
 		return ErrCannotDisableDefault
 	}
 	affected, err := q.UpdateStorageConfigStatus(ctx, sqlcstore.UpdateStorageConfigStatusParams{
-		ID: int64(storageID), Status: status, UpdatedBy: operatorID,
+		ID: int64(storageID), Enabled: enabled, UpdatedBy: operatorID,
 	})
 	if err != nil {
 		return err
@@ -802,7 +802,7 @@ func (r *AuthRepository) UpdateStorageConfigStatus(ctx context.Context, storageI
 
 // SetDefaultStorageConfig promotes an enabled backend to default and demotes
 // the previous one. A disabled backend is refused because uploads and the
-// public file download path both require status = 1.
+// public file download path both require enabled = TRUE.
 func (r *AuthRepository) SetDefaultStorageConfig(ctx context.Context, storageID uint64, operatorID uint64) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -814,7 +814,7 @@ func (r *AuthRepository) SetDefaultStorageConfig(ctx context.Context, storageID 
 	if err != nil {
 		return err
 	}
-	if current.Status != 1 {
+	if !current.Enabled {
 		return ErrDefaultStorageDisabled
 	}
 	if !current.IsDefault {

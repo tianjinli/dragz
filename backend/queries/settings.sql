@@ -93,7 +93,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $4);
 -- name: ListAuthProviders :many
 SELECT id, provider_type, name, icon, client_id,
   client_secret_encrypted, authorization_url, token_url, user_info_url, issuer_url,
-  callback_url, scopes, auto_register, default_role_id, binding_rule, status, sort, updated_at
+  callback_url, scopes, auto_register, default_role_id, binding_rule, enabled, sort, updated_at
 FROM sys_auth_provider
 WHERE deleted_at IS NULL
 ORDER BY sort, id;
@@ -106,25 +106,25 @@ WHERE id = $1 AND deleted_at IS NULL;
 INSERT INTO sys_auth_provider
   (provider_type, name, icon, client_id, client_secret_encrypted, authorization_url,
    token_url, user_info_url, issuer_url, callback_url, scopes, auto_register,
-   default_role_id, binding_rule, status, sort, created_by, updated_by)
+   default_role_id, binding_rule, enabled, sort, created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)
 RETURNING id;
 
 -- name: UpdateAuthProviderStatus :execrows
-UPDATE sys_auth_provider SET status = $1, updated_by = $3
+UPDATE sys_auth_provider SET enabled = $1, updated_by = $3
 WHERE id = $2 AND deleted_at IS NULL;
 
 -- name: UpdateAuthProvider :execrows
 UPDATE sys_auth_provider SET provider_type = $1, name = $2, icon = $3, client_id = $4,
   authorization_url = $5, token_url = $6, user_info_url = $7, issuer_url = $8, callback_url = $9,
-  scopes = $10, auto_register = $11, default_role_id = $12, binding_rule = $13, status = $14, sort = $15,
+  scopes = $10, auto_register = $11, default_role_id = $12, binding_rule = $13, enabled = $14, sort = $15,
   updated_by = $16
 WHERE id = $17 AND deleted_at IS NULL;
 
 -- name: UpdateAuthProviderWithSecret :execrows
 UPDATE sys_auth_provider SET provider_type = $1, name = $2, icon = $3, client_id = $4,
   authorization_url = $5, token_url = $6, user_info_url = $7, issuer_url = $8, callback_url = $9,
-  scopes = $10, auto_register = $11, default_role_id = $12, binding_rule = $13, status = $14, sort = $15,
+  scopes = $10, auto_register = $11, default_role_id = $12, binding_rule = $13, enabled = $14, sort = $15,
   client_secret_encrypted = $16, updated_by = $17
 WHERE id = $18 AND deleted_at IS NULL;
 
@@ -132,7 +132,7 @@ WHERE id = $18 AND deleted_at IS NULL;
 SELECT COUNT(*) FROM sys_user_identity WHERE provider_id = $1;
 
 -- name: SoftDeleteAuthProvider :execrows
-UPDATE sys_auth_provider SET deleted_at = NOW(), status = 0, updated_by = $2
+UPDATE sys_auth_provider SET deleted_at = NOW(), enabled = FALSE, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ListStorageConfigs :many
@@ -141,7 +141,7 @@ SELECT id, name, storage_type, endpoint, bucket, region,
   COALESCE(secret_key_encrypted, '') AS secret_key_encrypted, base_path,
   public_base_url, use_https, private_access, max_file_size,
   COALESCE(allowed_extensions, '') AS allowed_extensions,
-  is_default, path_style, status, updated_at
+  is_default, path_style, enabled, updated_at
 FROM sys_storage_config
 WHERE deleted_at IS NULL
 ORDER BY is_default DESC, id;
@@ -156,7 +156,7 @@ SELECT id, name, storage_type, endpoint, bucket, region,
   COALESCE(secret_key_encrypted, '') AS secret_key_encrypted, base_path,
   public_base_url, use_https, private_access, max_file_size,
   COALESCE(allowed_extensions, '') AS allowed_extensions,
-  is_default, path_style, status, updated_at
+  is_default, path_style, enabled, updated_at
 FROM sys_storage_config
 WHERE id = $1 AND deleted_at IS NULL;
 
@@ -166,9 +166,9 @@ SELECT id, name, storage_type, endpoint, bucket, region,
   COALESCE(secret_key_encrypted, '') AS secret_key_encrypted, base_path,
   public_base_url, use_https, private_access, max_file_size,
   COALESCE(allowed_extensions, '') AS allowed_extensions,
-  is_default, path_style, status, updated_at
+  is_default, path_style, enabled, updated_at
 FROM sys_storage_config
-WHERE is_default = TRUE AND status = 1 AND deleted_at IS NULL
+WHERE is_default = TRUE AND enabled = TRUE AND deleted_at IS NULL
 LIMIT 1;
 
 -- name: ClearDefaultStorageConfigs :exec
@@ -178,46 +178,46 @@ UPDATE sys_storage_config SET is_default = FALSE WHERE deleted_at IS NULL;
 UPDATE sys_storage_config SET is_default = FALSE WHERE id <> $1 AND deleted_at IS NULL;
 
 -- name: UpdateStorageConfigStatus :execrows
-UPDATE sys_storage_config SET status = $2, updated_by = $3, updated_at = NOW()
+UPDATE sys_storage_config SET enabled = $2, updated_by = $3, updated_at = NOW()
 WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: SetStorageConfigDefault :execrows
 UPDATE sys_storage_config SET is_default = TRUE, updated_by = $2, updated_at = NOW()
-WHERE id = $1 AND deleted_at IS NULL AND status = 1;
+WHERE id = $1 AND deleted_at IS NULL AND enabled = TRUE;
 
 -- name: CreateStorageConfig :one
 INSERT INTO sys_storage_config
   (name, storage_type, endpoint, bucket, region, access_key_encrypted, secret_key_encrypted,
    base_path, public_base_url, use_https, private_access, max_file_size,
-   allowed_extensions, is_default, path_style, status, created_by, updated_by)
+   allowed_extensions, is_default, path_style, enabled, created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)
 RETURNING id;
 
 -- name: UpdateStorageConfig :execrows
 UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
   region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, status = $14,
+  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, enabled = $14,
   updated_by = $15
 WHERE id = $16 AND deleted_at IS NULL;
 
 -- name: UpdateStorageConfigWithAccessKey :execrows
 UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
   region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, status = $14,
+  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, enabled = $14,
   access_key_encrypted = $15, updated_by = $16
 WHERE id = $17 AND deleted_at IS NULL;
 
 -- name: UpdateStorageConfigWithSecretKey :execrows
 UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
   region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, status = $14,
+  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, enabled = $14,
   secret_key_encrypted = $15, updated_by = $16
 WHERE id = $17 AND deleted_at IS NULL;
 
 -- name: UpdateStorageConfigWithBothKeys :execrows
 UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
   region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, status = $14,
+  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, enabled = $14,
   access_key_encrypted = $15, secret_key_encrypted = $16, updated_by = $17
 WHERE id = $18 AND deleted_at IS NULL;
 
@@ -228,5 +228,5 @@ FROM sys_storage_config s
 WHERE s.id = $1 AND s.deleted_at IS NULL;
 
 -- name: SoftDeleteStorageConfig :execrows
-UPDATE sys_storage_config SET deleted_at = NOW(), status = 0, updated_by = $2
+UPDATE sys_storage_config SET deleted_at = NOW(), enabled = FALSE, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL;

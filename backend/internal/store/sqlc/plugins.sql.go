@@ -276,11 +276,11 @@ const seedPluginMenu = `-- name: SeedPluginMenu :exec
 
 INSERT INTO sys_menu
   (id, parent_id, type, name, code, route_path, component, redirect, icon,
-   sort, status)
+   sort, enabled)
 VALUES
   (87, COALESCE((SELECT id FROM sys_menu WHERE code = 'platform' AND deleted_at IS NULL LIMIT 1), 0),
    'page', '插件管理', 'system_plugin', '/platform/plugins',
-   '/system/plugin/index', '', 'lucide:puzzle', 78, 1)
+   '/system/plugin/index', '', 'lucide:puzzle', 78, TRUE)
 ON CONFLICT DO NOTHING
 `
 

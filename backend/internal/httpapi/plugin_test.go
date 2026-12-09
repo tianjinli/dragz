@@ -82,12 +82,12 @@ func newTestContext(t *testing.T, runtime pluginstate.Runtime) *app.Context {
 	return &app.Context{Auth: store.NewAuthRepository(&store.DB{DB: db}), Plugins: runtime}
 }
 
-func statusRequest(t *testing.T, pluginID string, status int8) *http.Request {
+func statusRequest(t *testing.T, pluginID string, enabled bool) *http.Request {
 	t.Helper()
-	body := strings.NewReader(fmt.Sprintf(`{"status":%d}`, status))
+	body := strings.NewReader(fmt.Sprintf(`{"enabled":%v}`, enabled))
 	// The URL is fixed: the plugin ID reaches the handler through pathvar, and
 	// an invalid ID must not be able to break URL parsing.
-	request := httptest.NewRequest(http.MethodPut, "/api/system/plugins/x/status", body)
+	request := httptest.NewRequest(http.MethodPut, "/api/system/plugins/x/enabled", body)
 	request.Header.Set("Content-Type", "application/json")
 	return pathvar.WithVars(request, map[string]string{"id": pluginID})
 }
@@ -142,7 +142,7 @@ func TestUpdatePluginStatusEnables(t *testing.T) {
 	ctx := newTestContext(t, runtime)
 
 	rec := httptest.NewRecorder()
-	updatePluginStatusHandler(ctx)(rec, statusRequest(t, "demo", 1))
+	updatePluginStatusHandler(ctx)(rec, statusRequest(t, "demo", true))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
@@ -160,7 +160,7 @@ func TestUpdatePluginStatusDisables(t *testing.T) {
 	ctx := newTestContext(t, runtime)
 
 	rec := httptest.NewRecorder()
-	updatePluginStatusHandler(ctx)(rec, statusRequest(t, "demo", 0))
+	updatePluginStatusHandler(ctx)(rec, statusRequest(t, "demo", false))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -192,7 +192,7 @@ func TestUpdatePluginStatusMapsSentinelErrors(t *testing.T) {
 			ctx := newTestContext(t, runtime)
 
 			rec := httptest.NewRecorder()
-			updatePluginStatusHandler(ctx)(rec, statusRequest(t, "demo", 1))
+			updatePluginStatusHandler(ctx)(rec, statusRequest(t, "demo", true))
 
 			if rec.Code != testCase.wantStatus {
 				t.Fatalf("status = %d, want %d", rec.Code, testCase.wantStatus)
@@ -209,7 +209,7 @@ func TestUpdatePluginStatusRejectsInvalidID(t *testing.T) {
 	ctx := newTestContext(t, runtime)
 
 	rec := httptest.NewRecorder()
-	updatePluginStatusHandler(ctx)(rec, statusRequest(t, "BAD ID", 1))
+	updatePluginStatusHandler(ctx)(rec, statusRequest(t, "BAD ID", true))
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", rec.Code)

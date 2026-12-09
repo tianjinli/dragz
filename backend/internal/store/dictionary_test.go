@@ -22,13 +22,13 @@ func TestDeleteDictionaryItemProtectsSystemTypes(t *testing.T) {
 		WithArgs(int64(10)).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "dict_type_id", "label", "value", "color", "css_class",
-			"sort", "status", "is_default", "remark",
-		}).AddRow(int64(10), int64(1), "男", "1", "blue", "", int32(0), int16(1), true, ""))
+			"sort", "enabled", "is_default", "remark",
+		}).AddRow(int64(10), int64(1), "男", "1", "blue", "", int32(0), true, true, ""))
 	mock.ExpectQuery(`FROM sys_dict_type`).
 		WithArgs(int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "code", "name", "display_type", "status", "is_system", "remark",
-		}).AddRow(int64(1), "gender", "性别", "segmented", int16(1), true, "内置字典"))
+			"id", "code", "name", "display_type", "enabled", "is_system", "remark",
+		}).AddRow(int64(1), "gender", "性别", "segmented", true, true, "内置字典"))
 
 	repo := NewAuthRepository(&DB{DB: db})
 	err = repo.DeleteDictionaryItem(context.Background(), 10)
@@ -57,8 +57,8 @@ func TestDictionaryItemsByCodeCacheIsGlobal(t *testing.T) {
 		WithArgs(int64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "dict_type_id", "label", "value", "color", "css_class",
-			"sort", "status", "is_default", "remark", "created_at",
-		}).AddRow(int64(10), int64(7), "男", "male", "blue", "", int32(1), int16(1), true, "", time.Now()))
+			"sort", "enabled", "is_default", "remark", "created_at",
+		}).AddRow(int64(10), int64(7), "男", "male", "blue", "", int32(1), true, true, "", time.Now()))
 
 	repo := NewAuthRepository(&DB{DB: db})
 	first, err := repo.DictionaryItemsByCode(ctxkey.WithTenantID(context.Background(), 1), "gender")

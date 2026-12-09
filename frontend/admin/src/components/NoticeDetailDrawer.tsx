@@ -70,7 +70,7 @@ export function NoticeDetailTable({
     targetNames.length > 0 ? targetNames.join("、") : "";
 
   const rows: NoticeDetailCell[][] = [
-    [{ label: t("system.content.title"), value: String(detail.title ?? "") }],
+    [{ label: t("system.content.title"), value: String(detail.title ?? "") || "—" }],
     [
       {
         label: t("common.type"),

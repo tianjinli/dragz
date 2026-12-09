@@ -333,7 +333,7 @@ export function InvitePage() {
                       { validator: formValidator(usernameError) },
                     ]}
                   >
-                    <Input autoComplete="username" maxLength={64} placeholder={t('auth.usernamePlaceholder')} size="large" />
+                    <Input autoComplete="username" maxLength={64} placeholder={t('auth.username')} size="large" />
                   </ValidatedFormItem>
                   <ValidatedFormItem
                     getValueFromEvent={asciiCredentialFromInput}
@@ -350,7 +350,7 @@ export function InvitePage() {
                     <Input.Password
                       autoComplete="new-password"
                       maxLength={64}
-                      placeholder={t('auth.passwordPlaceholder')}
+                      placeholder={t('auth.password')}
                       size="large"
                     />
                   </ValidatedFormItem>
@@ -371,6 +371,7 @@ export function InvitePage() {
                     <Input.Password
                       autoComplete="new-password"
                       maxLength={64}
+                      placeholder={t('signup.confirmPassword')}
                       size="large"
                     />
                   </ValidatedFormItem>

@@ -1,7 +1,7 @@
 -- name: ListPublicAuthProviders :many
 SELECT id, provider_type, name, icon, sort
 FROM sys_auth_provider
-WHERE status = 1
+WHERE enabled = TRUE
   AND deleted_at IS NULL
   AND NULLIF(TRIM(client_id), '') IS NOT NULL
   AND NULLIF(TRIM(client_secret_encrypted), '') IS NOT NULL
@@ -12,9 +12,9 @@ ORDER BY sort, id;
 -- name: GetActiveAuthProvider :one
 SELECT id, provider_type, name, icon, client_id,
   client_secret_encrypted, authorization_url, token_url, user_info_url, issuer_url,
-  callback_url, scopes, auto_register, default_role_id, binding_rule, status, sort, updated_at
+  callback_url, scopes, auto_register, default_role_id, binding_rule, enabled, sort, updated_at
 FROM sys_auth_provider
-WHERE id = $1 AND status = 1 AND deleted_at IS NULL;
+WHERE id = $1 AND enabled = TRUE AND deleted_at IS NULL;
 
 -- name: GetUserIdentityUserID :one
 SELECT user_id FROM sys_user_identity

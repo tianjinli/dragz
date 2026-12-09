@@ -36,7 +36,7 @@ func TestIsValidMenuRoutePath(t *testing.T) {
 
 func TestValidateMenuDerivesCodeFromRoutePath(t *testing.T) {
 	req := saveMenuRequest{
-		Type: "page", Name: "Config", RoutePath: "/system/config", Status: 1,
+		Type: "page", Name: "Config", RoutePath: "/system/config", Enabled: true,
 	}
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "/api/system/menus", nil)
@@ -51,7 +51,7 @@ func TestValidateMenuDerivesCodeFromRoutePath(t *testing.T) {
 
 func TestValidateMenuRoutePath(t *testing.T) {
 	validDirectory := saveMenuRequest{
-		Type: "directory", Name: "Org", RoutePath: "/organization", Status: 1,
+		Type: "directory", Name: "Org", RoutePath: "/organization", Enabled: true,
 	}
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "/api/system/menus", nil)
@@ -59,7 +59,7 @@ func TestValidateMenuRoutePath(t *testing.T) {
 		t.Fatal("expected directory with route path to pass")
 	}
 
-	missingRoute := saveMenuRequest{Type: "page", Name: "Users", Status: 1}
+	missingRoute := saveMenuRequest{Type: "page", Name: "Users", Enabled: true}
 	w = httptest.NewRecorder()
 	if validateMenu(w, r, missingRoute) {
 		t.Fatal("expected missing route path to fail")
@@ -67,7 +67,7 @@ func TestValidateMenuRoutePath(t *testing.T) {
 	assertMenuError(t, w, "errors.menu_route_path_required")
 
 	invalidRoute := saveMenuRequest{
-		Type: "page", Name: "Users", RoutePath: "organization/users", Status: 1,
+		Type: "page", Name: "Users", RoutePath: "organization/users", Enabled: true,
 	}
 	w = httptest.NewRecorder()
 	if validateMenu(w, r, invalidRoute) {
@@ -76,7 +76,7 @@ func TestValidateMenuRoutePath(t *testing.T) {
 	assertMenuError(t, w, "errors.menu_route_path_invalid")
 
 	validButton := saveMenuRequest{
-		Type: "button", Name: "Create", Code: "system:user:create", Status: 1,
+		Type: "button", Name: "Create", Code: "system:user:create", Enabled: true,
 	}
 	w = httptest.NewRecorder()
 	if !validateMenu(w, r, validButton) {

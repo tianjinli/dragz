@@ -79,7 +79,7 @@ describe('normalizeListColumns', () => {
 
   it('does not ellipsize status columns that already have a render (Switch/Tag)', () => {
     const columns = normalizeListColumns([
-      { title: '状态', dataIndex: 'status', width: 80, render: () => null },
+      { title: '状态', dataIndex: 'enabled', width: 80, render: () => null },
     ]);
     expect(columns[0]).toMatchObject({ align: 'center', width: 80 });
     expect(columns[0].ellipsis).toBeUndefined();
@@ -94,7 +94,7 @@ describe('normalizeListColumns', () => {
 
   it('lets width-constrained controls opt out of ellipsis', () => {
     const columns = normalizeListColumns([
-      { title: '状态', dataIndex: 'status', width: 60, ellipsis: false, render: () => null },
+      { title: '状态', dataIndex: 'enabled', width: 60, ellipsis: false, render: () => null },
     ]);
     expect(columns[0]).toMatchObject({ width: 60, ellipsis: false });
   });
@@ -103,18 +103,44 @@ describe('normalizeListColumns', () => {
     const columns = normalizeListColumns([{ title: '时间', dataIndex: 'createdAt' }]);
     const render = columns[0].render as (value: unknown) => string;
     expect(render('2026-09-01T10:00:00+08:00')).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
-    expect(render(null)).toBe('');
+    expect(render(null)).toBe('—');
   });
 
-  it('leaves non-timestamp columns without a default render', () => {
+  it('shows an em dash for empty non-timestamp cells', () => {
     const columns = normalizeListColumns([{ title: '名称', dataIndex: 'name' }]);
-    expect(columns[0].render).toBeUndefined();
+    const render = columns[0].render as (value: unknown) => string;
+    expect(render(null)).toBe('—');
+    expect(render('')).toBe('—');
+    expect(render('Acme')).toBe('Acme');
   });
 
   it('keeps an explicit render on timestamp columns', () => {
     const render = () => 'custom';
     const columns = normalizeListColumns([{ title: '时间', dataIndex: 'createdAt', render }]);
-    expect(columns[0].render).toBe(render);
+    const normalized = columns[0].render as (value: unknown) => unknown;
+    expect(normalized('2026-09-01T10:00:00+08:00')).toBe('custom');
+  });
+
+  it('shows an em dash when a custom render yields nothing', () => {
+    const columns = normalizeListColumns([
+      { title: '部门', dataIndex: 'departmentName', render: (_: unknown, row: Record<string, unknown>) => row.departmentName || null },
+      { title: '编码', dataIndex: 'code', render: (value: unknown) => String(value ?? '') },
+      { title: '备注', dataIndex: 'remark', render: (value: unknown) => value },
+    ]);
+    const department = columns[0].render as (value: unknown, row: unknown) => unknown;
+    const code = columns[1].render as (value: unknown) => unknown;
+    const remark = columns[2].render as (value: unknown) => unknown;
+    expect(department(undefined, { departmentName: '' })).toBe('—');
+    expect(code('')).toBe('—');
+    expect(remark(null)).toBe('—');
+  });
+
+  it('leaves a non-empty custom render untouched', () => {
+    const columns = normalizeListColumns([
+      { title: '状态', dataIndex: 'state', render: (value: unknown) => `[${String(value)}]` },
+    ]);
+    const render = columns[0].render as (value: unknown) => unknown;
+    expect(render('on')).toBe('[on]');
   });
 });
 

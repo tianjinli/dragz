@@ -35,7 +35,7 @@ WITH RECURSIVE visible_menu AS (
   FROM sys_menu m
   LEFT JOIN sys_plugin p ON p.plugin_id = m.plugin_id
   WHERE m.parent_id = 0
-    AND m.status = 1
+    AND m.enabled = TRUE
     AND m.visible = TRUE
     AND m.deleted_at IS NULL
     AND m.type <> 'button'
@@ -45,7 +45,7 @@ WITH RECURSIVE visible_menu AS (
   FROM sys_menu c
   INNER JOIN visible_menu v ON c.parent_id = v.id
   LEFT JOIN sys_plugin p ON p.plugin_id = c.plugin_id
-  WHERE c.status = 1
+  WHERE c.enabled = TRUE
     AND c.visible = TRUE
     AND c.deleted_at IS NULL
     AND c.type <> 'button'
@@ -114,7 +114,7 @@ func (q *Queries) ListAllVisibleMenus(ctx context.Context) ([]ListAllVisibleMenu
 const listCustomRoleDepartmentIDs = `-- name: ListCustomRoleDepartmentIDs :many
 SELECT rd.department_id FROM sys_role_department rd
 INNER JOIN sys_department d ON d.id = rd.department_id
-WHERE rd.role_id = $1 AND d.status = 1 AND d.deleted_at IS NULL
+WHERE rd.role_id = $1 AND d.enabled = TRUE AND d.deleted_at IS NULL
 `
 
 func (q *Queries) ListCustomRoleDepartmentIDs(ctx context.Context, roleID uint64) ([]uint64, error) {
@@ -142,7 +142,7 @@ func (q *Queries) ListCustomRoleDepartmentIDs(ctx context.Context, roleID uint64
 
 const listDepartmentAndChildrenIDs = `-- name: ListDepartmentAndChildrenIDs :many
 SELECT id FROM sys_department
-WHERE deleted_at IS NULL AND status = 1
+WHERE deleted_at IS NULL AND enabled = TRUE
   AND (id = $1 OR (',' || ancestors || ',') LIKE ('%,' || $1::text || ',%'))
 `
 
@@ -179,7 +179,7 @@ LEFT JOIN sys_plugin p ON p.plugin_id = m.plugin_id
 WHERE ur.user_id = $1
   AND m.type = 'button'
   AND m.deleted_at IS NULL
-  AND r.status = 1
+  AND r.enabled = TRUE
   AND r.deleted_at IS NULL
   AND (m.plugin_id = '' OR COALESCE(p.enabled, FALSE))
   AND (r.tenant_id = $2 OR ur.tenant_id = $2)
@@ -225,7 +225,7 @@ const listUserPositions = `-- name: ListUserPositions :many
 SELECT p.code, p.name FROM sys_position p
 INNER JOIN sys_user_position up ON up.position_id = p.id
 WHERE up.user_id = $1
-  AND p.status = 1
+  AND p.enabled = TRUE
   AND p.deleted_at IS NULL
   AND (p.tenant_id = $2 OR up.tenant_id = $2)
 ORDER BY p.sort, p.id
@@ -270,7 +270,7 @@ const listUserRoleDataScopes = `-- name: ListUserRoleDataScopes :many
 SELECT r.id, r.data_scope FROM sys_user_role ur
 INNER JOIN sys_role r ON r.id = ur.role_id
 WHERE ur.user_id = $1
-  AND r.status = 1
+  AND r.enabled = TRUE
   AND r.deleted_at IS NULL
   AND (r.tenant_id = $2 OR ur.tenant_id = $2)
 `
@@ -312,7 +312,7 @@ const listUserRoleIDsActive = `-- name: ListUserRoleIDsActive :many
 SELECT ur.role_id FROM sys_user_role ur
 INNER JOIN sys_role r ON r.id = ur.role_id
 WHERE ur.user_id = $1
-  AND r.status = 1
+  AND r.enabled = TRUE
   AND r.deleted_at IS NULL
   AND (r.tenant_id = $2 OR ur.tenant_id = $2)
 ORDER BY ur.role_id
@@ -350,7 +350,7 @@ const listUserRoles = `-- name: ListUserRoles :many
 SELECT r.code, r.name FROM sys_role r
 INNER JOIN sys_user_role ur ON ur.role_id = r.id
 WHERE ur.user_id = $1
-  AND r.status = 1
+  AND r.enabled = TRUE
   AND r.deleted_at IS NULL
   AND (r.tenant_id = $2 OR ur.tenant_id = $2)
 ORDER BY r.sort, r.id
@@ -401,11 +401,11 @@ WITH RECURSIVE granted_menus AS (
   INNER JOIN sys_role r ON r.id = ur.role_id
   LEFT JOIN sys_plugin p ON p.plugin_id = m.plugin_id
   WHERE ur.user_id = $1
-    AND m.status = 1
+    AND m.enabled = TRUE
     AND m.visible = TRUE
     AND m.deleted_at IS NULL
     AND m.type <> 'button'
-    AND r.status = 1
+    AND r.enabled = TRUE
     AND r.deleted_at IS NULL
     AND (m.plugin_id = '' OR COALESCE(p.enabled, FALSE))
     AND (r.tenant_id = $2 OR ur.tenant_id = $2)
@@ -414,7 +414,7 @@ WITH RECURSIVE granted_menus AS (
   FROM sys_menu parent
   INNER JOIN granted_menus child ON child.parent_id = parent.id
   LEFT JOIN sys_plugin p ON p.plugin_id = parent.plugin_id
-  WHERE parent.status = 1
+  WHERE parent.enabled = TRUE
     AND parent.visible = TRUE
     AND parent.deleted_at IS NULL
     AND parent.type <> 'button'
@@ -425,7 +425,7 @@ visible_menu AS (
   FROM sys_menu m
   LEFT JOIN sys_plugin p ON p.plugin_id = m.plugin_id
   WHERE m.parent_id = 0
-    AND m.status = 1
+    AND m.enabled = TRUE
     AND m.visible = TRUE
     AND m.deleted_at IS NULL
     AND m.type <> 'button'
@@ -435,7 +435,7 @@ visible_menu AS (
   FROM sys_menu c
   INNER JOIN visible_menu v ON c.parent_id = v.id
   LEFT JOIN sys_plugin p ON p.plugin_id = c.plugin_id
-  WHERE c.status = 1
+  WHERE c.enabled = TRUE
     AND c.visible = TRUE
     AND c.deleted_at IS NULL
     AND c.type <> 'button'

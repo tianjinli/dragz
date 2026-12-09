@@ -21,7 +21,7 @@ type ScheduledJob struct {
 	Payload        json.RawMessage `json:"payload"`
 	TimeoutSeconds int             `json:"timeoutSeconds"`
 	MaxRetries     int             `json:"maxRetries"`
-	Status         int8            `json:"status"`
+	Enabled        bool            `json:"enabled"`
 	LastRunAt      *time.Time      `json:"lastRunAt"`
 	NextRunAt      *time.Time      `json:"nextRunAt"`
 	CreatedAt      time.Time       `json:"createdAt"`
@@ -36,7 +36,7 @@ type SaveJobInput struct {
 	Payload        json.RawMessage
 	TimeoutSeconds int
 	MaxRetries     int
-	Status         int8
+	Enabled        bool
 	NextRunAt      *time.Time
 }
 
@@ -67,7 +67,7 @@ func mapJobFromList(row sqlcstore.ListJobsRow) ScheduledJob {
 		ID: uint64(row.ID), Name: row.Name, Handler: row.Handler,
 		CronExpression: row.CronExpression, Payload: rawFromNull(row.Payload),
 		TimeoutSeconds: int(row.TimeoutSeconds), MaxRetries: int(row.MaxRetries),
-		Status: int8(row.Status), LastRunAt: nullTimePtr(row.LastRunAt), NextRunAt: nullTimePtr(row.NextRunAt),
+		Enabled: row.Enabled, LastRunAt: nullTimePtr(row.LastRunAt), NextRunAt: nullTimePtr(row.NextRunAt),
 		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}
 }
@@ -77,7 +77,7 @@ func mapJobFromEnabled(row sqlcstore.ListEnabledJobsRow) ScheduledJob {
 		ID: uint64(row.ID), Name: row.Name, Handler: row.Handler,
 		CronExpression: row.CronExpression, Payload: rawFromNull(row.Payload),
 		TimeoutSeconds: int(row.TimeoutSeconds), MaxRetries: int(row.MaxRetries),
-		Status: int8(row.Status), LastRunAt: nullTimePtr(row.LastRunAt), NextRunAt: nullTimePtr(row.NextRunAt),
+		Enabled: row.Enabled, LastRunAt: nullTimePtr(row.LastRunAt), NextRunAt: nullTimePtr(row.NextRunAt),
 		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}
 }
@@ -87,7 +87,7 @@ func mapJobFromGet(row sqlcstore.GetJobByIDRow) ScheduledJob {
 		ID: uint64(row.ID), Name: row.Name, Handler: row.Handler,
 		CronExpression: row.CronExpression, Payload: rawFromNull(row.Payload),
 		TimeoutSeconds: int(row.TimeoutSeconds), MaxRetries: int(row.MaxRetries),
-		Status: int8(row.Status), LastRunAt: nullTimePtr(row.LastRunAt), NextRunAt: nullTimePtr(row.NextRunAt),
+		Enabled: row.Enabled, LastRunAt: nullTimePtr(row.LastRunAt), NextRunAt: nullTimePtr(row.NextRunAt),
 		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}
 }
@@ -144,7 +144,7 @@ func (r *AuthRepository) CreateJob(ctx context.Context, input SaveJobInput) (uin
 	id, err := r.queries.CreateJob(ctx, sqlcstore.CreateJobParams{
 		Name: input.Name, Handler: input.Handler, CronExpression: input.CronExpression,
 		Payload: jobPayload(input.Payload), TimeoutSeconds: int32(input.TimeoutSeconds),
-		MaxRetries: int32(input.MaxRetries), Status: int16(input.Status), NextRunAt: nullTimeFromPtr(input.NextRunAt),
+		MaxRetries: int32(input.MaxRetries), Enabled: input.Enabled, NextRunAt: nullTimeFromPtr(input.NextRunAt),
 		CreatedBy: actorID(ctx),
 	})
 	return uint64(id), err
@@ -155,7 +155,7 @@ func (r *AuthRepository) UpdateJob(ctx context.Context, jobID uint64, input Save
 	affected, err := r.queries.UpdateJob(ctx, sqlcstore.UpdateJobParams{
 		Name: input.Name, Handler: input.Handler, CronExpression: input.CronExpression,
 		Payload: jobPayload(input.Payload), TimeoutSeconds: int32(input.TimeoutSeconds),
-		MaxRetries: int32(input.MaxRetries), Status: int16(input.Status),
+		MaxRetries: int32(input.MaxRetries), Enabled: input.Enabled,
 		NextRunAt: nullTimeFromPtr(input.NextRunAt), ID: int64(jobID), UpdatedBy: actorID(ctx),
 	})
 	if err != nil {
@@ -207,14 +207,14 @@ func (r *AuthRepository) UpdateJobNextRunAt(ctx context.Context, jobID uint64, n
 	})
 }
 
-func mapJobLog(id int64, jobID uint64, triggerType string, startedAt time.Time, finishedAt sql.NullTime, success sql.NullInt16, attempt int32, output, errMsg string, createdAt time.Time) JobLog {
+func mapJobLog(id int64, jobID uint64, triggerType string, startedAt time.Time, finishedAt sql.NullTime, success sql.NullBool, attempt int32, output, errMsg string, createdAt time.Time) JobLog {
 	item := JobLog{
 		ID: uint64(id), JobID: jobID, TriggerType: triggerType, StartedAt: startedAt,
 		Attempt: int(attempt), Output: output, ErrorMessage: errMsg, CreatedAt: createdAt,
 		FinishedAt: nullTimePtr(finishedAt),
 	}
 	if success.Valid {
-		v := success.Int16 != 0
+		v := success.Bool
 		item.Success = &v
 	}
 	return item
@@ -248,7 +248,7 @@ func (r *AuthRepository) StartJobLog(ctx context.Context, jobID uint64, triggerT
 func (r *AuthRepository) FinishJobLog(ctx context.Context, jobID, logID uint64, success bool, output, errorMessage string) error {
 	return r.withSession(ctx, func(q *sqlcstore.Queries) error {
 		err := q.FinishJobLog(ctx, sqlcstore.FinishJobLogParams{
-			Success:      nullBoolSmallInt(success),
+			Success:      sql.NullBool{Bool: success, Valid: true},
 			Output:       sql.NullString{String: output, Valid: true},
 			ErrorMessage: sql.NullString{String: errorMessage, Valid: true},
 			ID:           int64(logID), JobID: jobID,

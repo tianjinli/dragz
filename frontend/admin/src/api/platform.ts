@@ -4,7 +4,7 @@ export interface PlatformTenant {
   id: number;
   code: string;
   name: string;
-  status: number;
+  enabled: boolean;
   remark?: string;
   slug?: string;
   /** Every custom host bound to the tenant; the primary slug is separate. */
@@ -33,7 +33,7 @@ export interface PlatformTenantPage {
 
 export interface TenantListQuery {
   keyword?: string;
-  status?: number;
+  enabled?: boolean;
   page?: number;
   pageSize?: number;
 }
@@ -56,7 +56,7 @@ export interface PlatformPlan {
   code: string;
   name: string;
   remark: string;
-  status: number;
+  enabled: boolean;
   sort: number;
   createdAt?: string;
   entitlements: PlanEntitlement[];
@@ -93,7 +93,7 @@ export const createTenant = (data: {
   remark?: string;
   planId: number;
   expiresAt: string;
-  status?: number;
+  enabled?: boolean;
   adminEmail: string;
 }) => apiPost<CreateTenantResult>("/platform/tenants", data);
 
@@ -105,15 +105,17 @@ export const updateTenant = (
     slug?: string;
     planId: number;
     expiresAt: string;
-    status?: number;
+    enabled?: boolean;
   },
 ) => apiPut<PlatformTenant>(`/platform/tenants/${id}`, data);
 
-export const updateTenantStatus = (id: number, status: number) =>
+export const updateTenantEnabled = (id: number, enabled: boolean) =>
   apiPut<{ success: boolean; purgeCancelled?: boolean }>(
-    `/platform/tenants/${id}/status`,
-    { status },
+    `/platform/tenants/${id}/enabled`,
+    { enabled },
   );
+/** @deprecated Use `updateTenantEnabled`. */
+export const updateTenantStatus = updateTenantEnabled;
 
 export const listPlans = (params?: { keyword?: string }) =>
   apiGet<PlatformPlan[]>("/platform/plans", { params });
@@ -122,7 +124,7 @@ export interface PlanWrite {
   code: string;
   name: string;
   remark?: string;
-  status?: number;
+  enabled?: boolean;
   sort?: number;
   seats?: number;
   storageBytes?: number;
@@ -136,8 +138,10 @@ export const createPlan = (data: PlanWrite) => apiPost<PlatformPlan>("/platform/
 export const updatePlan = (id: number, data: PlanWrite) =>
   apiPut<PlatformPlan>(`/platform/plans/${id}`, data);
 
-export const updatePlanStatus = (id: number, status: number) =>
-  apiPut<{ success: boolean }>(`/platform/plans/${id}/status`, { status });
+export const updatePlanEnabled = (id: number, enabled: boolean) =>
+  apiPut<{ success: boolean }>(`/platform/plans/${id}/enabled`, { enabled });
+/** @deprecated Use `updatePlanEnabled`. */
+export const updatePlanStatus = updatePlanEnabled;
 
 export const updateTenantSubscription = (
   id: number,

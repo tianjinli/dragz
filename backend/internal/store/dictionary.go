@@ -14,7 +14,7 @@ type DictionaryType struct {
 	Code        string    `json:"code"`
 	Name        string    `json:"name"`
 	DisplayType string    `json:"displayType"`
-	Status      int8      `json:"status"`
+	Enabled     bool      `json:"enabled"`
 	IsSystem    bool      `json:"isSystem"`
 	Remark      string    `json:"remark"`
 	ItemCount   int64     `json:"itemCount"`
@@ -30,7 +30,7 @@ type DictionaryItem struct {
 	Color      string    `json:"color"`
 	CSSClass   string    `json:"cssClass"`
 	Sort       int       `json:"sort"`
-	Status     int8      `json:"status"`
+	Enabled    bool      `json:"enabled"`
 	IsDefault  bool      `json:"isDefault"`
 	Remark     string    `json:"remark"`
 	CreatedAt  time.Time `json:"createdAt"`
@@ -41,7 +41,7 @@ type SaveDictionaryTypeInput struct {
 	Code        string
 	Name        string
 	DisplayType string
-	Status      int8
+	Enabled     bool
 	Remark      string
 }
 
@@ -52,7 +52,7 @@ type SaveDictionaryItemInput struct {
 	Color     string
 	CSSClass  string
 	Sort      int
-	Status    int8
+	Enabled   bool
 	IsDefault bool
 	Remark    string
 }
@@ -95,10 +95,10 @@ func (c *dictCache) clear() {
 }
 
 // ListDictionaryTypes returns dictionary types filtered by keyword and status. A nil status means "any status".
-func (r *AuthRepository) ListDictionaryTypes(ctx context.Context, keyword string, status *int8) ([]DictionaryType, error) {
+func (r *AuthRepository) ListDictionaryTypes(ctx context.Context, keyword string, enabled *bool) ([]DictionaryType, error) {
 	rows, err := r.queries.ListDictionaryTypesFiltered(ctx, sqlcstore.ListDictionaryTypesFilteredParams{
 		KeywordPattern: optionalPattern(keyword),
-		Status:         optionalInt16(status),
+		Enabled:        optionalBool(enabled),
 	})
 	if err != nil {
 		return nil, err
@@ -106,7 +106,7 @@ func (r *AuthRepository) ListDictionaryTypes(ctx context.Context, keyword string
 	items := make([]DictionaryType, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, DictionaryType{
-			ID: uint64(row.ID), Code: row.Code, Name: row.Name, DisplayType: row.DisplayType, Status: int8(row.Status),
+			ID: uint64(row.ID), Code: row.Code, Name: row.Name, DisplayType: row.DisplayType, Enabled: row.Enabled,
 			IsSystem: row.IsSystem, Remark: row.Remark, ItemCount: row.ItemCount, CreatedAt: row.CreatedAt,
 		})
 	}
@@ -123,7 +123,7 @@ func (r *AuthRepository) DictionaryTypeByID(ctx context.Context, dictTypeID uint
 	}
 	return DictionaryType{
 		ID: uint64(row.ID), Code: row.Code, Name: row.Name, DisplayType: row.DisplayType,
-		Status: int8(row.Status), IsSystem: row.IsSystem, Remark: row.Remark,
+		Enabled: row.Enabled, IsSystem: row.IsSystem, Remark: row.Remark,
 	}, nil
 }
 
@@ -137,14 +137,14 @@ func (r *AuthRepository) DictionaryTypeByCode(ctx context.Context, code string) 
 	}
 	return DictionaryType{
 		ID: uint64(row.ID), Code: row.Code, Name: row.Name, DisplayType: row.DisplayType,
-		Status: int8(row.Status), IsSystem: row.IsSystem, Remark: row.Remark,
+		Enabled: row.Enabled, IsSystem: row.IsSystem, Remark: row.Remark,
 	}, nil
 }
 
 // CreateDictionaryType inserts a type and reports a code clash as ErrDuplicateEntry.
 func (r *AuthRepository) CreateDictionaryType(ctx context.Context, input SaveDictionaryTypeInput) (uint64, error) {
 	id, err := r.queries.CreateDictionaryType(ctx, sqlcstore.CreateDictionaryTypeParams{
-		Code: input.Code, Name: input.Name, DisplayType: input.DisplayType, Status: int16(input.Status), Remark: input.Remark,
+		Code: input.Code, Name: input.Name, DisplayType: input.DisplayType, Enabled: input.Enabled, Remark: input.Remark,
 		CreatedBy: actorID(ctx),
 	})
 	r.invalidateDictCache()
@@ -169,7 +169,7 @@ func (r *AuthRepository) UpdateDictionaryType(ctx context.Context, dictTypeID ui
 	// Disabling a whole type hides every value from consumers just like
 	// disabling a single item hides one. Apply the same reference guard so a
 	// dictionary a business table still stores cannot silently disappear.
-	if current.Status == 1 && input.Status == 0 {
+	if current.Enabled && !input.Enabled {
 		items, err := r.ListDictionaryItems(ctx, dictTypeID, false)
 		if err != nil {
 			return err
@@ -185,7 +185,7 @@ func (r *AuthRepository) UpdateDictionaryType(ctx context.Context, dictTypeID ui
 		}
 	}
 	affected, err := r.queries.UpdateDictionaryType(ctx, sqlcstore.UpdateDictionaryTypeParams{
-		Code: input.Code, Name: input.Name, DisplayType: input.DisplayType, Status: int16(input.Status), Remark: input.Remark, ID: int64(dictTypeID),
+		Code: input.Code, Name: input.Name, DisplayType: input.DisplayType, Enabled: input.Enabled, Remark: input.Remark, ID: int64(dictTypeID),
 		UpdatedBy: actorID(ctx),
 	})
 	if err != nil {
@@ -256,7 +256,7 @@ func mapDictItems(rows []sqlcstore.ListDictionaryItemsRow) []DictionaryItem {
 	for _, row := range rows {
 		items = append(items, DictionaryItem{
 			ID: uint64(row.ID), DictTypeID: row.DictTypeID, Label: row.Label, Value: row.Value,
-			Color: row.Color, CSSClass: row.CssClass, Sort: int(row.Sort), Status: int8(row.Status),
+			Color: row.Color, CSSClass: row.CssClass, Sort: int(row.Sort), Enabled: row.Enabled,
 			IsDefault: row.IsDefault, Remark: row.Remark, CreatedAt: row.CreatedAt,
 		})
 	}
@@ -268,7 +268,7 @@ func mapDictItemsEnabled(rows []sqlcstore.ListEnabledDictionaryItemsRow) []Dicti
 	for _, row := range rows {
 		items = append(items, DictionaryItem{
 			ID: uint64(row.ID), DictTypeID: row.DictTypeID, Label: row.Label, Value: row.Value,
-			Color: row.Color, CSSClass: row.CssClass, Sort: int(row.Sort), Status: int8(row.Status),
+			Color: row.Color, CSSClass: row.CssClass, Sort: int(row.Sort), Enabled: row.Enabled,
 			IsDefault: row.IsDefault, Remark: row.Remark, CreatedAt: row.CreatedAt,
 		})
 	}
@@ -315,7 +315,7 @@ func (r *AuthRepository) CreateDictionaryItem(ctx context.Context, dictTypeID ui
 	if !input.IsDefault {
 		id, err := r.queries.CreateDictionaryItem(ctx, sqlcstore.CreateDictionaryItemParams{
 			DictTypeID: dictTypeID, Label: input.Label, Value: input.Value, Color: input.Color,
-			CssClass: input.CSSClass, Sort: int32(input.Sort), Status: int16(input.Status),
+			CssClass: input.CSSClass, Sort: int32(input.Sort), Enabled: input.Enabled,
 			IsDefault: input.IsDefault, Remark: input.Remark,
 			CreatedBy: actorID(ctx),
 		})
@@ -333,7 +333,7 @@ func (r *AuthRepository) CreateDictionaryItem(ctx context.Context, dictTypeID ui
 	}
 	id, err := q.CreateDictionaryItem(ctx, sqlcstore.CreateDictionaryItemParams{
 		DictTypeID: dictTypeID, Label: input.Label, Value: input.Value, Color: input.Color,
-		CssClass: input.CSSClass, Sort: int32(input.Sort), Status: int16(input.Status),
+		CssClass: input.CSSClass, Sort: int32(input.Sort), Enabled: input.Enabled,
 		IsDefault: input.IsDefault, Remark: input.Remark,
 		CreatedBy: actorID(ctx),
 	})
@@ -364,7 +364,7 @@ func (r *AuthRepository) UpdateDictionaryItem(ctx context.Context, itemID uint64
 		return err
 	}
 	valueChanged := current.Value != input.Value
-	disabled := current.Status == 1 && input.Status == 0
+	disabled := current.Enabled && !input.Enabled
 	if (valueChanged || disabled) && dictType.Code != "" {
 		inUse, err := r.dictItemInUse(ctx, dictType.Code, current.Value)
 		if err != nil {
@@ -383,7 +383,7 @@ func (r *AuthRepository) UpdateDictionaryItem(ctx context.Context, itemID uint64
 	update := func(q *sqlcstore.Queries) error {
 		affected, err := q.UpdateDictionaryItem(ctx, sqlcstore.UpdateDictionaryItemParams{
 			Label: input.Label, Value: input.Value, Color: input.Color, CssClass: input.CSSClass,
-			Sort: int32(input.Sort), Status: int16(input.Status), IsDefault: input.IsDefault,
+			Sort: int32(input.Sort), Enabled: input.Enabled, IsDefault: input.IsDefault,
 			Remark: input.Remark, ID: int64(itemID), UpdatedBy: actorID(ctx),
 		})
 		if err != nil {
@@ -432,7 +432,7 @@ func (r *AuthRepository) DictionaryItemByID(ctx context.Context, itemID uint64) 
 	}
 	return DictionaryItem{
 		ID: uint64(row.ID), DictTypeID: row.DictTypeID, Label: row.Label, Value: row.Value,
-		Color: row.Color, CSSClass: row.CssClass, Sort: int(row.Sort), Status: int8(row.Status),
+		Color: row.Color, CSSClass: row.CssClass, Sort: int(row.Sort), Enabled: row.Enabled,
 		IsDefault: row.IsDefault, Remark: row.Remark,
 	}, nil
 }

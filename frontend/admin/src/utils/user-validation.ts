@@ -2,7 +2,7 @@ import i18n from '@/i18n';
 
 const mobilePattern = /^1[3-9]\d{9}$/;
 const emailPattern = /^[^\s@<>()[\],:;\\"]+@[^\s@<>()[\],:;\\"]+\.[^\s@<>()[\],:;\\"]+$/;
-const usernamePattern = /^[A-Za-z][A-Za-z0-9_]{3,63}$/;
+const usernameFormatPattern = /^[A-Za-z][A-Za-z0-9_]*$/;
 /** Printable ASCII except space — letters, digits, common punctuation (login/signup credentials). */
 const asciiCredentialPattern = /^[\x21-\x7E]*$/;
 
@@ -25,7 +25,11 @@ export function asciiCredentialError(value?: string): string | undefined {
 }
 
 export function usernameError(value?: string): string | undefined {
-  return !value || usernamePattern.test(value) ? undefined : i18n.t('validation.username');
+  if (!value) return undefined;
+  const length = Array.from(value).length;
+  if (length < 4 || length > 64) return i18n.t('validation.usernameLength');
+  if (!usernameFormatPattern.test(value)) return i18n.t('validation.usernameFormat');
+  return undefined;
 }
 
 export function passwordError(value: string, minLength: number, _username?: string): string | undefined {

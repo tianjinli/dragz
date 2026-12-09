@@ -41,7 +41,7 @@ func TestListLoginLogsHandlerPassesFiltersAndReturnsDisplayFields(t *testing.T) 
 	createdAt := time.Date(2026, 11, 29, 8, 30, 0, 0, time.UTC)
 	username := sql.NullString{String: "%admin%", Valid: true}
 	ip := sql.NullString{String: "%10.%", Valid: true}
-	success := sql.NullInt16{Int16: 0, Valid: true}
+	success := sql.NullBool{Bool: false, Valid: true}
 	from := sql.NullTime{Time: createdFrom, Valid: true}
 	to := sql.NullTime{Time: createdTo, Valid: true}
 
@@ -54,7 +54,7 @@ func TestListLoginLogsHandlerPassesFiltersAndReturnsDisplayFields(t *testing.T) 
 			"id", "user_id", "username", "login_method", "success", "failure_reason",
 			"ip", "location", "user_agent", "is_suspicious", "created_at", "nickname",
 		}).AddRow(
-			11, sql.NullInt64{Int64: 7, Valid: true}, "admin", "password", int16(0),
+			11, sql.NullInt64{Int64: 7, Valid: true}, "admin", "password", false,
 			"Invalid credentials", "10.0.0.8", "", "Mozilla/5.0", false, createdAt, "管理员",
 		))
 

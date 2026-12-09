@@ -27,10 +27,10 @@ type saveUserRequest struct {
 	Email        string  `json:"email"`
 	Mobile       string  `json:"mobile"`
 	Gender       int8    `json:"gender"`
-	// Pointer so "field omitted" is distinguishable from status 0. A plain int8
-	// would decode a partial update as "disable the account", which silently
-	// locks the user out and revokes their sessions.
-	Status             *int8    `json:"status"`
+	// Pointer so "field omitted" is distinguishable from enabled false. A plain
+	// bool would decode a partial update as "disable the account", which
+	// silently locks the user out and revokes their sessions.
+	Enabled            *bool    `json:"enabled"`
 	MustChangePassword bool     `json:"mustChangePassword"`
 	Remark             string   `json:"remark"`
 	RoleIDs            []uint64 `json:"roleIds"`
@@ -117,15 +117,10 @@ func listUsersHandler(ctx *app.Context) http.HandlerFunc {
 		page := queryInt(query.Get("page"), 1)
 		pageSize := queryInt(query.Get("pageSize"), 20)
 		departmentID := queryUint64(query.Get("departmentId"))
-		var status *int8
-		if value := strings.TrimSpace(query.Get("status")); value != "" {
-			parsed, err := strconv.ParseInt(value, 10, 8)
-			if err != nil {
-				fail(w, r, http.StatusBadRequest, 40001, "errors.user_status_invalid")
-				return
-			}
-			converted := int8(parsed)
-			status = &converted
+		enabled, enabledOK := optionalEnabled(query.Get("enabled"))
+		if !enabledOK {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.user_status_invalid")
+			return
 		}
 		var createdFrom, createdTo *time.Time
 		if value := strings.TrimSpace(query.Get("createdFrom")); value != "" {
@@ -149,7 +144,7 @@ func listUsersHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		items, total, err := logic.NewUserLogic(logicContext(ctx)).ListUsers(r.Context(), store.UserListFilter{
-			Keyword: query.Get("keyword"), DepartmentID: departmentID, Status: status,
+			Keyword: query.Get("keyword"), DepartmentID: departmentID, Enabled: enabled,
 			CreatedFrom: createdFrom, CreatedTo: createdTo,
 			Page: page, PageSize: pageSize, Scope: &scope,
 			// Platform user console asks for every global account. Both the
@@ -251,13 +246,13 @@ func createUserHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		userID, err := logic.NewUserLogic(logicContext(ctx)).CreateUser(r.Context(),
-			saveUserInput(req, string(passwordHash), statusOrDefault(req.Status, 1)))
+			saveUserInput(req, string(passwordHash), enabledOrDefault(req.Enabled, true)))
 		if err != nil {
 			writeSaveUserError(w, r, err)
 			return
 		}
 		annotateAuditChange(r, "create", "user", strconv.FormatUint(userID, 10), req.Username,
-			nil, userAuditFromRequest(req, statusOrDefault(req.Status, 1)))
+			nil, userAuditFromRequest(req, enabledOrDefault(req.Enabled, true)))
 		ok(w, r, map[string]uint64{"id": userID})
 	}
 }
@@ -312,13 +307,13 @@ func updateUserHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.internal")
 			return
 		}
-		nextStatus := statusOrDefault(req.Status, detail.Status)
+		nextEnabled := enabledOrDefault(req.Enabled, detail.Enabled)
 		nextEmail := strings.TrimSpace(req.Email)
 		nextMobile := strings.TrimSpace(req.Mobile)
 		emailChanged := !strings.EqualFold(detail.Email, nextEmail)
 		mobileChanged := detail.Mobile != nextMobile
 		before := userAuditFromDetail(detail)
-		after := userAuditFromRequest(req, nextStatus)
+		after := userAuditFromRequest(req, nextEnabled)
 		switch {
 		case emailChanged && mobileChanged && !userAuditFieldsChanged(before, after, "email", "mobile"):
 			annotateAuditChange(r, "change_contact", "user", strconv.FormatUint(userID, 10), detail.Username,
@@ -338,16 +333,16 @@ func updateUserHandler(ctx *app.Context) http.HandlerFunc {
 		default:
 			annotateAuditChange(r, "update", "user", strconv.FormatUint(userID, 10), detail.Username, before, after)
 		}
-		nextStatus = statusOrDefault(req.Status, detail.Status)
+		nextEnabled = enabledOrDefault(req.Enabled, detail.Enabled)
 		if err := logic.NewUserLogic(logicContext(ctx)).UpdateUser(r.Context(), userID,
-			saveUserInput(req, "", nextStatus)); err != nil {
+			saveUserInput(req, "", nextEnabled)); err != nil {
 			writeSaveUserError(w, r, err)
 			return
 		}
 		// UpdateUser always rewrites role assignments; drop the cached role
 		// list so the next request sees the new set immediately.
 		ctx.InvalidateUserPermissionCache(userID)
-		if nextStatus != 1 {
+		if !nextEnabled {
 			// Disabling the global account revokes its sessions; close live
 			// sockets in every tenant too.
 			_ = ctx.WS.KickUserEverywhere(userID)
@@ -366,14 +361,14 @@ func updateUserStatusHandler(ctx *app.Context) http.HandlerFunc {
 		if !requestCanAccessUser(ctx, w, r, userID) {
 			return
 		}
-		var req updateStatusRequest
-		if !decode(w, r, &req) || !validStatus(req.Status) {
+		var req updateEnabledRequest
+		if !decode(w, r, &req) {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.user_status_enum")
 			return
 		}
 		// Match the members page: an administrator must not disable themselves,
 		// even when another admin could rescue them. Re-enabling is harmless.
-		if currentID, ok := currentUserID(r.Context()); ok && currentID == userID && req.Status != 1 {
+		if currentID, ok := currentUserID(r.Context()); ok && currentID == userID && !req.Enabled {
 			fail(w, r, http.StatusConflict, 40901, "errors.user_disable_self")
 			return
 		}
@@ -383,14 +378,14 @@ func updateUserStatusHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		annotateAuditChange(r, "update", "user", strconv.FormatUint(userID, 10), current.Username,
-			map[string]any{"status": current.Status},
-			map[string]any{"status": req.Status},
+			map[string]any{"enabled": current.Enabled},
+			map[string]any{"enabled": req.Enabled},
 		)
-		if err := logic.NewUserLogic(logicContext(ctx)).UpdateUserStatus(r.Context(), userID, req.Status); err != nil {
+		if err := logic.NewUserLogic(logicContext(ctx)).UpdateUserStatus(r.Context(), userID, req.Enabled); err != nil {
 			writeSaveUserError(w, r, err)
 			return
 		}
-		if req.Status != 1 {
+		if !req.Enabled {
 			_ = ctx.WS.KickUserEverywhere(userID)
 		}
 		ok(w, r, map[string]bool{"success": true})
@@ -564,27 +559,23 @@ func validateSaveUser(w http.ResponseWriter, r *http.Request, req saveUserReques
 		fail(w, r, http.StatusBadRequest, 40001, "errors.mobile_invalid")
 		return false
 	}
-	if req.Status != nil && *req.Status != 0 && *req.Status != 1 {
-		fail(w, r, http.StatusBadRequest, 40001, "errors.user_status_enum")
-		return false
-	}
 	return true
 }
 
-// statusOrDefault resolves the account status for a save: an omitted field
-// keeps the current value on update and defaults to enabled on create.
-func statusOrDefault(status *int8, fallback int8) int8 {
-	if status == nil {
+// enabledOrDefault resolves the account enabled flag for a save: an omitted
+// field keeps the current value on update and defaults to enabled on create.
+func enabledOrDefault(enabled *bool, fallback bool) bool {
+	if enabled == nil {
 		return fallback
 	}
-	return *status
+	return *enabled
 }
 
-func saveUserInput(req saveUserRequest, passwordHash string, status int8) store.SaveUserInput {
+func saveUserInput(req saveUserRequest, passwordHash string, enabled bool) store.SaveUserInput {
 	return store.SaveUserInput{
 		DepartmentID: req.DepartmentID, Username: strings.TrimSpace(req.Username), PasswordHash: passwordHash,
 		Nickname: strings.TrimSpace(req.Nickname), Email: strings.TrimSpace(req.Email),
-		Mobile: strings.TrimSpace(req.Mobile), Gender: req.Gender, Status: status,
+		Mobile: strings.TrimSpace(req.Mobile), Gender: req.Gender, Enabled: enabled,
 		MustChangePassword: req.MustChangePassword, Remark: strings.TrimSpace(req.Remark),
 		RoleIDs: req.RoleIDs, PositionIDs: req.PositionIDs,
 	}
@@ -620,7 +611,7 @@ func userAuditFromDetail(detail store.UserDetail) map[string]any {
 		"email":              detail.Email,
 		"mobile":             detail.Mobile,
 		"gender":             detail.Gender,
-		"status":             detail.Status,
+		"enabled":            detail.Enabled,
 		"mustChangePassword": detail.MustChangePassword,
 		"remark":             detail.Remark,
 		"departmentId":       detail.DepartmentID,
@@ -629,14 +620,14 @@ func userAuditFromDetail(detail store.UserDetail) map[string]any {
 	}
 }
 
-func userAuditFromRequest(req saveUserRequest, status int8) map[string]any {
+func userAuditFromRequest(req saveUserRequest, enabled bool) map[string]any {
 	return map[string]any{
 		"username":           strings.TrimSpace(req.Username),
 		"nickname":           strings.TrimSpace(req.Nickname),
 		"email":              strings.TrimSpace(req.Email),
 		"mobile":             strings.TrimSpace(req.Mobile),
 		"gender":             req.Gender,
-		"status":             status,
+		"enabled":            enabled,
 		"mustChangePassword": req.MustChangePassword,
 		"remark":             strings.TrimSpace(req.Remark),
 		"departmentId":       req.DepartmentID,

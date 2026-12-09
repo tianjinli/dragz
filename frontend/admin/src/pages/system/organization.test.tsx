@@ -46,8 +46,8 @@ import { useSystemConfigStore } from '@/stores/system-config';
 import { DepartmentPage, MenuPage, PositionPage } from './organization';
 
 const departments = [
-  { id: 1, parentId: 0, name: '总公司', code: 'HQ', ancestors: '', remark: '集团总部', leaderUserId: 11, leaderName: '张三', sort: 0, status: 1, createdAt: '2026-11-19T18:19:01.2+08:00' },
-  { id: 2, parentId: 1, name: '研发部', code: 'RD', ancestors: '1', remark: '负责产品研发', leaderUserId: 12, leaderName: '李四', sort: 1, status: 0, createdAt: '2026-11-20T09:05:00+08:00' },
+  { id: 1, parentId: 0, name: '总公司', code: 'HQ', ancestors: '', remark: '集团总部', leaderUserId: 11, leaderName: '张三', sort: 0, enabled: true, createdAt: '2026-11-19T18:19:01.2+08:00' },
+  { id: 2, parentId: 1, name: '研发部', code: 'RD', ancestors: '1', remark: '负责产品研发', leaderUserId: 12, leaderName: '李四', sort: 1, enabled: false, createdAt: '2026-11-20T09:05:00+08:00' },
 ];
 
 describe('DepartmentPage edit drawer', () => {
@@ -79,11 +79,11 @@ describe('DepartmentPage edit drawer', () => {
       expect(document.getElementById('leaderUserId')?.closest('.ant-select')?.textContent).toContain('张三');
     });
     expect(document.getElementById('sort')).toHaveValue(0);
-    // status is a list-operable switch (key "status" + numeric), so the drawer
-    // deliberately omits it and the list column owns the toggle. Asserting the
-    // omission keeps the two behaviours in step: if the field ever comes back
-    // into the drawer, this line fails and the list column must be revisited.
-    expect(document.getElementById('status')).toBeNull();
+    // enabled is a list-operable switch, so the drawer deliberately omits it and
+    // the list column owns the toggle. Asserting the omission keeps the two
+    // behaviours in step: if the field ever comes back into the drawer, this
+    // line fails and the list column must be revisited.
+    expect(document.getElementById('enabled')).toBeNull();
   });
 
   it('places the expand toggle left of the department name inside the name cell', async () => {
@@ -161,7 +161,7 @@ describe('DepartmentPage edit drawer', () => {
     fireEvent.change(nameInput, { target: { value: '集团总部' } });
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
 
-    await waitFor(() => expect(updateResourceApi).toHaveBeenCalledWith('/system/departments', 1, expect.objectContaining({ name: '集团总部', status: 1 })));
+    await waitFor(() => expect(updateResourceApi).toHaveBeenCalledWith('/system/departments', 1, expect.objectContaining({ name: '集团总部', enabled: true })));
   });
 
   it('treats a root department parentId 0 as no parent in the edit dialog', async () => {
@@ -243,7 +243,7 @@ describe('PositionPage search', () => {
   afterEach(cleanup);
 
   it('renders positions as table rows', async () => {
-    apiMocks.listResourceApi.mockResolvedValue({ items: [{ id: 1, name: '工程师', code: 'ENG', userCount: 3, sort: 1, status: 1, remark: '研发' }], total: 1 });
+    apiMocks.listResourceApi.mockResolvedValue({ items: [{ id: 1, name: '工程师', code: 'ENG', userCount: 3, sort: 1, enabled: true, remark: '研发' }], total: 1 });
 
     const { container } = render(<StrictMode><PositionPage /></StrictMode>);
 

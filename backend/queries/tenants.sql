@@ -4,8 +4,8 @@ FROM sys_tenant_member m
 INNER JOIN sys_tenant t ON t.id = m.tenant_id
 WHERE m.user_id = sqlc.arg(user_id)
   AND m.tenant_id = sqlc.arg(tenant_id)
-  AND m.status = 1
-  AND t.status = 1
+  AND m.enabled = TRUE
+  AND t.enabled = TRUE
   AND t.deleted_at IS NULL;
 
 -- name: TenantMemberExists :one
@@ -21,11 +21,11 @@ SELECT EXISTS (
 
 -- name: CountTenantMembers :one
 SELECT COUNT(*) FROM sys_tenant_member
-WHERE tenant_id = sqlc.arg(tenant_id) AND status = 1;
+WHERE tenant_id = sqlc.arg(tenant_id) AND enabled = TRUE;
 
 -- name: ListTenantMembers :many
 SELECT m.user_id, m.department_id, m.is_tenant_admin,
-       m.status, m.created_at, u.username, u.nickname, u.email, u.mobile
+       m.enabled, m.created_at, u.username, u.nickname, u.email, u.mobile
 FROM sys_tenant_member m
 INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
 WHERE m.tenant_id = sqlc.arg(tenant_id)
@@ -33,26 +33,26 @@ ORDER BY m.created_at, m.user_id;
 
 -- name: GetTenantMember :one
 SELECT m.user_id, m.department_id, m.is_tenant_admin,
-       m.status, m.created_at, u.username, u.nickname, u.email, u.mobile
+       m.enabled, m.created_at, u.username, u.nickname, u.email, u.mobile
 FROM sys_tenant_member m
 INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
 WHERE m.tenant_id = sqlc.arg(tenant_id) AND m.user_id = sqlc.arg(user_id);
 
 -- name: UpsertTenantMember :exec
-INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, status,
+INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, enabled,
   created_by, updated_by)
 VALUES (sqlc.arg(tenant_id), sqlc.arg(user_id), sqlc.narg(department_id), sqlc.arg(is_tenant_admin),
-  sqlc.arg(status), sqlc.arg(actor), sqlc.arg(actor))
+  sqlc.arg(enabled), sqlc.arg(actor), sqlc.arg(actor))
 ON CONFLICT (tenant_id, user_id) DO UPDATE
 SET department_id = EXCLUDED.department_id,
     is_tenant_admin = EXCLUDED.is_tenant_admin,
-    status = EXCLUDED.status,
+    enabled = EXCLUDED.enabled,
     updated_at = NOW(),
     -- created_by keeps the first writer: an upsert is an edit, not a creation.
     updated_by = EXCLUDED.updated_by;
 
 -- name: SetTenantMemberStatus :execrows
-UPDATE sys_tenant_member SET status = sqlc.arg(status), updated_at = NOW(),
+UPDATE sys_tenant_member SET enabled = sqlc.arg(enabled), updated_at = NOW(),
   updated_by = sqlc.arg(actor)
 WHERE tenant_id = sqlc.arg(tenant_id) AND user_id = sqlc.arg(user_id);
 
@@ -81,7 +81,7 @@ WHERE tenant_id = sqlc.arg(tenant_id) AND user_id = sqlc.arg(user_id);
 
 -- name: CountTenantAdmins :one
 SELECT COUNT(*) FROM sys_tenant_member
-WHERE tenant_id = sqlc.arg(tenant_id) AND status = 1 AND is_tenant_admin = TRUE;
+WHERE tenant_id = sqlc.arg(tenant_id) AND enabled = TRUE AND is_tenant_admin = TRUE;
 
 -- name: ListTenantsForUser :many
 -- Stable UI order (tenant id). Login default uses FirstTenantForUser instead.
@@ -89,8 +89,8 @@ SELECT t.id, t.code, t.name
 FROM sys_tenant_member m
 INNER JOIN sys_tenant t ON t.id = m.tenant_id
 WHERE m.user_id = $1
-  AND m.status = 1
-  AND t.status = 1
+  AND m.enabled = TRUE
+  AND t.enabled = TRUE
   AND t.deleted_at IS NULL
 ORDER BY t.id;
 
@@ -102,8 +102,8 @@ SELECT t.id, t.code, t.name
 FROM sys_tenant_member m
 INNER JOIN sys_tenant t ON t.id = m.tenant_id
 WHERE m.user_id = $1
-  AND m.status = 1
-  AND t.status = 1
+  AND m.enabled = TRUE
+  AND t.enabled = TRUE
   AND t.deleted_at IS NULL
 ORDER BY m.last_used_at DESC NULLS LAST, t.id
 LIMIT 1;
@@ -198,13 +198,13 @@ RETURNING id;
 -- status 3 inside the same statement, so a concurrent worker skips it instead
 -- of blocking on it.
 --
--- status 3 = processing. A worker that dies mid-delivery leaves its row there;
+-- status 'processing'. A worker that dies mid-delivery leaves its row there;
 -- ReclaimStaleOutbox puts it back after the lease expires.
 UPDATE sys_outbox
-SET status = 3, claimed_at = NOW(), claimed_by = sqlc.arg(worker_id)
+SET status = 'processing', claimed_at = NOW(), claimed_by = sqlc.arg(worker_id)
 WHERE id IN (
   SELECT id FROM sys_outbox
-  WHERE status = 0 AND available_at <= NOW()
+  WHERE status = 'pending' AND available_at <= NOW()
   ORDER BY id
   LIMIT sqlc.arg(batch_size)
   FOR UPDATE SKIP LOCKED
@@ -215,28 +215,28 @@ RETURNING id, tenant_id, event_type, payload, created_at;
 -- Returns rows whose worker never reported back. The lease is generous enough
 -- for a worker to publish and mark the event before it is reclaimed.
 UPDATE sys_outbox
-SET status = 0, claimed_at = NULL, claimed_by = ''
-WHERE status = 3
+SET status = 'pending', claimed_at = NULL, claimed_by = ''
+WHERE status = 'processing'
   AND claimed_at < NOW() - make_interval(secs => sqlc.arg(lease_seconds)::int);
 
 -- name: MarkOutboxSent :execrows
--- status 3 is accepted because the sender is the worker that claimed the row.
--- A row already marked sent (status 1) is left alone, which is what makes a
+-- status 'processing' is accepted because the sender is the worker that claimed the row.
+-- A row already marked sent (status 'sent') is left alone, which is what makes a
 -- duplicate call harmless.
 UPDATE sys_outbox
-SET status = 1, sent_at = NOW(), claimed_at = NULL, claimed_by = ''
-WHERE id = sqlc.arg(id) AND status IN (0, 3);
+SET status = 'sent', sent_at = NOW(), claimed_at = NULL, claimed_by = ''
+WHERE id = sqlc.arg(id) AND status IN ('pending', 'processing');
 
 -- name: MarkOutboxFailed :exec
 -- attempts is the pre-update value. The next try waits min(attempts+1, 30)
--- minutes. The eighth failure (attempts+1 >= 8) dead-letters the row (status 2).
+-- minutes. The eighth failure (attempts+1 >= 8) dead-letters the row (status 'dead').
 -- The claim is released in both cases so the row is immediately eligible once
 -- its backoff elapses.
 UPDATE sys_outbox SET
   attempts = attempts + 1,
   last_error = sqlc.arg(last_error),
   available_at = NOW() + make_interval(mins => LEAST(attempts + 1, 30)),
-  status = CASE WHEN attempts + 1 >= 8 THEN 2 ELSE 0 END,
+  status = CASE WHEN attempts + 1 >= 8 THEN 'dead' ELSE 'pending' END,
   claimed_at = NULL,
   claimed_by = ''
-WHERE id = sqlc.arg(id) AND status IN (0, 3);
+WHERE id = sqlc.arg(id) AND status IN ('pending', 'processing');

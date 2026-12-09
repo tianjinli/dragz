@@ -11,9 +11,9 @@ WHERE deleted_at IS NULL AND type <> 'button';
 
 -- name: ListButtonMenuCodes :many
 -- Only rows the sync owns. A button an administrator created by hand
--- (managed = 0) must never be retired just because no route declares it.
+-- (managed = FALSE) must never be retired just because no route declares it.
 SELECT code FROM sys_menu
-WHERE type = 'button' AND deleted_at IS NULL AND managed = 1;
+WHERE type = 'button' AND deleted_at IS NULL AND managed = TRUE;
 
 -- name: ListButtonRouteLabels :many
 -- Route labels for audit rows. A button row carries the guarded method/path
@@ -48,8 +48,8 @@ SET parent_id = $1,
     method = $2,
     path = $3,
     plugin_id = $4,
-    managed = 1,
-    status = CASE WHEN sys_menu.deleted_at IS NULL THEN sys_menu.status ELSE 1 END,
+    managed = TRUE,
+    enabled = CASE WHEN sys_menu.deleted_at IS NULL THEN sys_menu.enabled ELSE TRUE END,
     deleted_at = NULL,
     updated_at = NOW()
 WHERE id = (
@@ -63,14 +63,14 @@ RETURNING id;
 -- name: InsertPermissionButton :exec
 -- First sight of a code: no button row exists at all, not even a retired one.
 INSERT INTO sys_menu
-  (parent_id, type, name, code, method, path, sort, status, plugin_id, managed)
-VALUES ($1, 'button', $2, $3, $4, $5, $6, 1, $7, 1);
+  (parent_id, type, name, code, method, path, sort, enabled, plugin_id, managed)
+VALUES ($1, 'button', $2, $3, $4, $5, $6, TRUE, $7, TRUE);
 
 -- name: SoftDeleteStaleButton :exec
 -- Grants are intentionally left in place so a re-added route inherits them.
 UPDATE sys_menu
-SET deleted_at = NOW(), status = 0, updated_at = NOW()
-WHERE code = $1 AND type = 'button' AND deleted_at IS NULL AND managed = 1;
+SET deleted_at = NOW(), enabled = FALSE, updated_at = NOW()
+WHERE code = $1 AND type = 'button' AND deleted_at IS NULL AND managed = TRUE;
 
 -- name: GrantAllButtonsToSystemRole :exec
 -- Role 1 is the built-in super administrator: its grants are not editable and
@@ -85,7 +85,7 @@ SELECT type FROM sys_menu WHERE id = $1 AND deleted_at IS NULL;
 -- name: GetMenuManagedFields :one
 -- Everything the sync owns, locked for the duration of the update transaction
 -- so a concurrent sync cannot interleave with an administrator's edit.
-SELECT parent_id, type, code, method, path, plugin_id, status, managed
+SELECT parent_id, type, code, method, path, plugin_id, enabled, managed
 FROM sys_menu
 WHERE id = $1 AND deleted_at IS NULL
 FOR UPDATE;

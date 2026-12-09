@@ -169,17 +169,13 @@ func updatePluginStatusHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 
-		var request updateStatusRequest
+		var request updateEnabledRequest
 		if !decode(w, r, &request) {
-			return
-		}
-		if !validStatus(request.Status) {
-			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
 			return
 		}
 
 		var err error
-		if request.Status == 1 {
+		if request.Enabled {
 			err = ctx.Plugins.Enable(r.Context(), pluginID)
 		} else {
 			err = ctx.Plugins.Disable(r.Context(), pluginID)

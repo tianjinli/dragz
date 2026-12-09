@@ -10,10 +10,12 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 )
 
-const changeSelfPasswordSQL = `UPDATE sys_user
-SET password_hash = $1, must_change_password = 0, password_changed_at = NOW(),
+const changeSelfPasswordSQL = `-- name: ChangeSelfPassword :execrows
+UPDATE sys_user
+SET password_hash = $1, must_change_password = FALSE, password_changed_at = NOW(),
   failed_login_count = 0, locked_until = NULL, token_version = token_version + 1, updated_at = NOW()
-WHERE id = $2 AND password_hash = $3 AND deleted_at IS NULL`
+WHERE id = $2 AND password_hash = $3 AND deleted_at IS NULL
+`
 
 const revokeUserRefreshTokensSQL = `UPDATE sys_refresh_token SET revoked_at = COALESCE(revoked_at, NOW()),
   revoke_reason = CASE WHEN revoked_at IS NULL THEN $1 ELSE revoke_reason END
@@ -21,20 +23,20 @@ WHERE user_id = $2 AND revoked_at IS NULL`
 
 const createBootstrapAdminSQL = `-- name: CreateBootstrapAdmin :one
 INSERT INTO sys_user
-  (username, password_hash, nickname, status, is_super_admin, must_change_password)
-VALUES ($1, $2, 'Administrator', 1, 1, 0)
+  (username, password_hash, nickname, enabled, is_super_admin, must_change_password)
+VALUES ($1, $2, 'Administrator', TRUE, TRUE, FALSE)
 RETURNING id
 `
 
 const upsertBootstrapTenantMemberSQL = `-- name: UpsertTenantMember :exec
-INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, status,
+INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, enabled,
   created_by, updated_by)
 VALUES ($1, $2, $3, $4,
   $5, $6, $6)
 ON CONFLICT (tenant_id, user_id) DO UPDATE
 SET department_id = EXCLUDED.department_id,
     is_tenant_admin = EXCLUDED.is_tenant_admin,
-    status = EXCLUDED.status,
+    enabled = EXCLUDED.enabled,
     updated_at = NOW(),
     -- created_by keeps the first writer: an upsert is an edit, not a creation.
     updated_by = EXCLUDED.updated_by
@@ -62,7 +64,7 @@ func TestCreateBootstrapAdminLeavesDepartmentUnset(t *testing.T) {
 		WithArgs(uint64(1), uint64(1), uint64(0)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(regexp.QuoteMeta(upsertBootstrapTenantMemberSQL)).
-		WithArgs(uint64(1), uint64(1), sql.NullInt64{}, true, int16(1), uint64(0)).
+		WithArgs(uint64(1), uint64(1), sql.NullInt64{}, true, true, uint64(0)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 

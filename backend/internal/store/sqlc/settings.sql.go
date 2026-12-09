@@ -46,7 +46,7 @@ const createAuthProvider = `-- name: CreateAuthProvider :one
 INSERT INTO sys_auth_provider
   (provider_type, name, icon, client_id, client_secret_encrypted, authorization_url,
    token_url, user_info_url, issuer_url, callback_url, scopes, auto_register,
-   default_role_id, binding_rule, status, sort, created_by, updated_by)
+   default_role_id, binding_rule, enabled, sort, created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)
 RETURNING id
 `
@@ -63,10 +63,10 @@ type CreateAuthProviderParams struct {
 	IssuerUrl             string        `json:"issuer_url"`
 	CallbackUrl           string        `json:"callback_url"`
 	Scopes                string        `json:"scopes"`
-	AutoRegister          int16         `json:"auto_register"`
+	AutoRegister          bool          `json:"auto_register"`
 	DefaultRoleID         sql.NullInt64 `json:"default_role_id"`
 	BindingRule           string        `json:"binding_rule"`
-	Status                int16         `json:"status"`
+	Enabled               bool          `json:"enabled"`
 	Sort                  int32         `json:"sort"`
 	CreatedBy             uint64        `json:"created_by"`
 }
@@ -87,7 +87,7 @@ func (q *Queries) CreateAuthProvider(ctx context.Context, arg CreateAuthProvider
 		arg.AutoRegister,
 		arg.DefaultRoleID,
 		arg.BindingRule,
-		arg.Status,
+		arg.Enabled,
 		arg.Sort,
 		arg.CreatedBy,
 	)
@@ -100,7 +100,7 @@ const createStorageConfig = `-- name: CreateStorageConfig :one
 INSERT INTO sys_storage_config
   (name, storage_type, endpoint, bucket, region, access_key_encrypted, secret_key_encrypted,
    base_path, public_base_url, use_https, private_access, max_file_size,
-   allowed_extensions, is_default, path_style, status, created_by, updated_by)
+   allowed_extensions, is_default, path_style, enabled, created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)
 RETURNING id
 `
@@ -115,13 +115,13 @@ type CreateStorageConfigParams struct {
 	SecretKeyEncrypted sql.NullString `json:"secret_key_encrypted"`
 	BasePath           string         `json:"base_path"`
 	PublicBaseUrl      string         `json:"public_base_url"`
-	UseHttps           int16          `json:"use_https"`
-	PrivateAccess      int16          `json:"private_access"`
+	UseHttps           bool           `json:"use_https"`
+	PrivateAccess      bool           `json:"private_access"`
 	MaxFileSize        uint64         `json:"max_file_size"`
 	AllowedExtensions  sql.NullString `json:"allowed_extensions"`
 	IsDefault          bool           `json:"is_default"`
 	PathStyle          bool           `json:"path_style"`
-	Status             int16          `json:"status"`
+	Enabled            bool           `json:"enabled"`
 	CreatedBy          uint64         `json:"created_by"`
 }
 
@@ -142,7 +142,7 @@ func (q *Queries) CreateStorageConfig(ctx context.Context, arg CreateStorageConf
 		arg.AllowedExtensions,
 		arg.IsDefault,
 		arg.PathStyle,
-		arg.Status,
+		arg.Enabled,
 		arg.CreatedBy,
 	)
 	var id int64
@@ -285,9 +285,9 @@ SELECT id, name, storage_type, endpoint, bucket, region,
   COALESCE(secret_key_encrypted, '') AS secret_key_encrypted, base_path,
   public_base_url, use_https, private_access, max_file_size,
   COALESCE(allowed_extensions, '') AS allowed_extensions,
-  is_default, path_style, status, updated_at
+  is_default, path_style, enabled, updated_at
 FROM sys_storage_config
-WHERE is_default = TRUE AND status = 1 AND deleted_at IS NULL
+WHERE is_default = TRUE AND enabled = TRUE AND deleted_at IS NULL
 LIMIT 1
 `
 
@@ -302,13 +302,13 @@ type GetDefaultStorageConfigRow struct {
 	SecretKeyEncrypted string    `json:"secret_key_encrypted"`
 	BasePath           string    `json:"base_path"`
 	PublicBaseUrl      string    `json:"public_base_url"`
-	UseHttps           int16     `json:"use_https"`
-	PrivateAccess      int16     `json:"private_access"`
+	UseHttps           bool      `json:"use_https"`
+	PrivateAccess      bool      `json:"private_access"`
 	MaxFileSize        uint64    `json:"max_file_size"`
 	AllowedExtensions  string    `json:"allowed_extensions"`
 	IsDefault          bool      `json:"is_default"`
 	PathStyle          bool      `json:"path_style"`
-	Status             int16     `json:"status"`
+	Enabled            bool      `json:"enabled"`
 	UpdatedAt          time.Time `json:"updated_at"`
 }
 
@@ -332,7 +332,7 @@ func (q *Queries) GetDefaultStorageConfig(ctx context.Context) (GetDefaultStorag
 		&i.AllowedExtensions,
 		&i.IsDefault,
 		&i.PathStyle,
-		&i.Status,
+		&i.Enabled,
 		&i.UpdatedAt,
 	)
 	return i, err
@@ -381,7 +381,7 @@ SELECT id, name, storage_type, endpoint, bucket, region,
   COALESCE(secret_key_encrypted, '') AS secret_key_encrypted, base_path,
   public_base_url, use_https, private_access, max_file_size,
   COALESCE(allowed_extensions, '') AS allowed_extensions,
-  is_default, path_style, status, updated_at
+  is_default, path_style, enabled, updated_at
 FROM sys_storage_config
 WHERE id = $1 AND deleted_at IS NULL
 `
@@ -397,13 +397,13 @@ type GetStorageConfigByIDRow struct {
 	SecretKeyEncrypted string    `json:"secret_key_encrypted"`
 	BasePath           string    `json:"base_path"`
 	PublicBaseUrl      string    `json:"public_base_url"`
-	UseHttps           int16     `json:"use_https"`
-	PrivateAccess      int16     `json:"private_access"`
+	UseHttps           bool      `json:"use_https"`
+	PrivateAccess      bool      `json:"private_access"`
 	MaxFileSize        uint64    `json:"max_file_size"`
 	AllowedExtensions  string    `json:"allowed_extensions"`
 	IsDefault          bool      `json:"is_default"`
 	PathStyle          bool      `json:"path_style"`
-	Status             int16     `json:"status"`
+	Enabled            bool      `json:"enabled"`
 	UpdatedAt          time.Time `json:"updated_at"`
 }
 
@@ -427,7 +427,7 @@ func (q *Queries) GetStorageConfigByID(ctx context.Context, id int64) (GetStorag
 		&i.AllowedExtensions,
 		&i.IsDefault,
 		&i.PathStyle,
-		&i.Status,
+		&i.Enabled,
 		&i.UpdatedAt,
 	)
 	return i, err
@@ -574,7 +574,7 @@ func (q *Queries) ListAllConfigs(ctx context.Context) ([]ListAllConfigsRow, erro
 const listAuthProviders = `-- name: ListAuthProviders :many
 SELECT id, provider_type, name, icon, client_id,
   client_secret_encrypted, authorization_url, token_url, user_info_url, issuer_url,
-  callback_url, scopes, auto_register, default_role_id, binding_rule, status, sort, updated_at
+  callback_url, scopes, auto_register, default_role_id, binding_rule, enabled, sort, updated_at
 FROM sys_auth_provider
 WHERE deleted_at IS NULL
 ORDER BY sort, id
@@ -593,10 +593,10 @@ type ListAuthProvidersRow struct {
 	IssuerUrl             string        `json:"issuer_url"`
 	CallbackUrl           string        `json:"callback_url"`
 	Scopes                string        `json:"scopes"`
-	AutoRegister          int16         `json:"auto_register"`
+	AutoRegister          bool          `json:"auto_register"`
 	DefaultRoleID         sql.NullInt64 `json:"default_role_id"`
 	BindingRule           string        `json:"binding_rule"`
-	Status                int16         `json:"status"`
+	Enabled               bool          `json:"enabled"`
 	Sort                  int32         `json:"sort"`
 	UpdatedAt             time.Time     `json:"updated_at"`
 }
@@ -626,7 +626,7 @@ func (q *Queries) ListAuthProviders(ctx context.Context) ([]ListAuthProvidersRow
 			&i.AutoRegister,
 			&i.DefaultRoleID,
 			&i.BindingRule,
-			&i.Status,
+			&i.Enabled,
 			&i.Sort,
 			&i.UpdatedAt,
 		); err != nil {
@@ -777,7 +777,7 @@ SELECT id, name, storage_type, endpoint, bucket, region,
   COALESCE(secret_key_encrypted, '') AS secret_key_encrypted, base_path,
   public_base_url, use_https, private_access, max_file_size,
   COALESCE(allowed_extensions, '') AS allowed_extensions,
-  is_default, path_style, status, updated_at
+  is_default, path_style, enabled, updated_at
 FROM sys_storage_config
 WHERE deleted_at IS NULL
 ORDER BY is_default DESC, id
@@ -794,13 +794,13 @@ type ListStorageConfigsRow struct {
 	SecretKeyEncrypted string    `json:"secret_key_encrypted"`
 	BasePath           string    `json:"base_path"`
 	PublicBaseUrl      string    `json:"public_base_url"`
-	UseHttps           int16     `json:"use_https"`
-	PrivateAccess      int16     `json:"private_access"`
+	UseHttps           bool      `json:"use_https"`
+	PrivateAccess      bool      `json:"private_access"`
 	MaxFileSize        uint64    `json:"max_file_size"`
 	AllowedExtensions  string    `json:"allowed_extensions"`
 	IsDefault          bool      `json:"is_default"`
 	PathStyle          bool      `json:"path_style"`
-	Status             int16     `json:"status"`
+	Enabled            bool      `json:"enabled"`
 	UpdatedAt          time.Time `json:"updated_at"`
 }
 
@@ -830,7 +830,7 @@ func (q *Queries) ListStorageConfigs(ctx context.Context) ([]ListStorageConfigsR
 			&i.AllowedExtensions,
 			&i.IsDefault,
 			&i.PathStyle,
-			&i.Status,
+			&i.Enabled,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -921,7 +921,7 @@ func (q *Queries) ListTenantOverridableConfigs(ctx context.Context, tenantID uin
 
 const setStorageConfigDefault = `-- name: SetStorageConfigDefault :execrows
 UPDATE sys_storage_config SET is_default = TRUE, updated_by = $2, updated_at = NOW()
-WHERE id = $1 AND deleted_at IS NULL AND status = 1
+WHERE id = $1 AND deleted_at IS NULL AND enabled = TRUE
 `
 
 type SetStorageConfigDefaultParams struct {
@@ -938,7 +938,7 @@ func (q *Queries) SetStorageConfigDefault(ctx context.Context, arg SetStorageCon
 }
 
 const softDeleteAuthProvider = `-- name: SoftDeleteAuthProvider :execrows
-UPDATE sys_auth_provider SET deleted_at = NOW(), status = 0, updated_by = $2
+UPDATE sys_auth_provider SET deleted_at = NOW(), enabled = FALSE, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL
 `
 
@@ -956,7 +956,7 @@ func (q *Queries) SoftDeleteAuthProvider(ctx context.Context, arg SoftDeleteAuth
 }
 
 const softDeleteStorageConfig = `-- name: SoftDeleteStorageConfig :execrows
-UPDATE sys_storage_config SET deleted_at = NOW(), status = 0, updated_by = $2
+UPDATE sys_storage_config SET deleted_at = NOW(), enabled = FALSE, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL
 `
 
@@ -976,7 +976,7 @@ func (q *Queries) SoftDeleteStorageConfig(ctx context.Context, arg SoftDeleteSto
 const updateAuthProvider = `-- name: UpdateAuthProvider :execrows
 UPDATE sys_auth_provider SET provider_type = $1, name = $2, icon = $3, client_id = $4,
   authorization_url = $5, token_url = $6, user_info_url = $7, issuer_url = $8, callback_url = $9,
-  scopes = $10, auto_register = $11, default_role_id = $12, binding_rule = $13, status = $14, sort = $15,
+  scopes = $10, auto_register = $11, default_role_id = $12, binding_rule = $13, enabled = $14, sort = $15,
   updated_by = $16
 WHERE id = $17 AND deleted_at IS NULL
 `
@@ -992,10 +992,10 @@ type UpdateAuthProviderParams struct {
 	IssuerUrl        string        `json:"issuer_url"`
 	CallbackUrl      string        `json:"callback_url"`
 	Scopes           string        `json:"scopes"`
-	AutoRegister     int16         `json:"auto_register"`
+	AutoRegister     bool          `json:"auto_register"`
 	DefaultRoleID    sql.NullInt64 `json:"default_role_id"`
 	BindingRule      string        `json:"binding_rule"`
-	Status           int16         `json:"status"`
+	Enabled          bool          `json:"enabled"`
 	Sort             int32         `json:"sort"`
 	UpdatedBy        uint64        `json:"updated_by"`
 	ID               int64         `json:"id"`
@@ -1016,7 +1016,7 @@ func (q *Queries) UpdateAuthProvider(ctx context.Context, arg UpdateAuthProvider
 		arg.AutoRegister,
 		arg.DefaultRoleID,
 		arg.BindingRule,
-		arg.Status,
+		arg.Enabled,
 		arg.Sort,
 		arg.UpdatedBy,
 		arg.ID,
@@ -1028,18 +1028,18 @@ func (q *Queries) UpdateAuthProvider(ctx context.Context, arg UpdateAuthProvider
 }
 
 const updateAuthProviderStatus = `-- name: UpdateAuthProviderStatus :execrows
-UPDATE sys_auth_provider SET status = $1, updated_by = $3
+UPDATE sys_auth_provider SET enabled = $1, updated_by = $3
 WHERE id = $2 AND deleted_at IS NULL
 `
 
 type UpdateAuthProviderStatusParams struct {
-	Status    int16  `json:"status"`
+	Enabled   bool   `json:"enabled"`
 	ID        int64  `json:"id"`
 	UpdatedBy uint64 `json:"updated_by"`
 }
 
 func (q *Queries) UpdateAuthProviderStatus(ctx context.Context, arg UpdateAuthProviderStatusParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateAuthProviderStatus, arg.Status, arg.ID, arg.UpdatedBy)
+	result, err := q.db.ExecContext(ctx, updateAuthProviderStatus, arg.Enabled, arg.ID, arg.UpdatedBy)
 	if err != nil {
 		return 0, err
 	}
@@ -1049,7 +1049,7 @@ func (q *Queries) UpdateAuthProviderStatus(ctx context.Context, arg UpdateAuthPr
 const updateAuthProviderWithSecret = `-- name: UpdateAuthProviderWithSecret :execrows
 UPDATE sys_auth_provider SET provider_type = $1, name = $2, icon = $3, client_id = $4,
   authorization_url = $5, token_url = $6, user_info_url = $7, issuer_url = $8, callback_url = $9,
-  scopes = $10, auto_register = $11, default_role_id = $12, binding_rule = $13, status = $14, sort = $15,
+  scopes = $10, auto_register = $11, default_role_id = $12, binding_rule = $13, enabled = $14, sort = $15,
   client_secret_encrypted = $16, updated_by = $17
 WHERE id = $18 AND deleted_at IS NULL
 `
@@ -1065,10 +1065,10 @@ type UpdateAuthProviderWithSecretParams struct {
 	IssuerUrl             string        `json:"issuer_url"`
 	CallbackUrl           string        `json:"callback_url"`
 	Scopes                string        `json:"scopes"`
-	AutoRegister          int16         `json:"auto_register"`
+	AutoRegister          bool          `json:"auto_register"`
 	DefaultRoleID         sql.NullInt64 `json:"default_role_id"`
 	BindingRule           string        `json:"binding_rule"`
-	Status                int16         `json:"status"`
+	Enabled               bool          `json:"enabled"`
 	Sort                  int32         `json:"sort"`
 	ClientSecretEncrypted string        `json:"client_secret_encrypted"`
 	UpdatedBy             uint64        `json:"updated_by"`
@@ -1090,7 +1090,7 @@ func (q *Queries) UpdateAuthProviderWithSecret(ctx context.Context, arg UpdateAu
 		arg.AutoRegister,
 		arg.DefaultRoleID,
 		arg.BindingRule,
-		arg.Status,
+		arg.Enabled,
 		arg.Sort,
 		arg.ClientSecretEncrypted,
 		arg.UpdatedBy,
@@ -1120,7 +1120,7 @@ func (q *Queries) UpdateConfigValue(ctx context.Context, arg UpdateConfigValuePa
 const updateStorageConfig = `-- name: UpdateStorageConfig :execrows
 UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
   region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, status = $14,
+  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, enabled = $14,
   updated_by = $15
 WHERE id = $16 AND deleted_at IS NULL
 `
@@ -1133,13 +1133,13 @@ type UpdateStorageConfigParams struct {
 	Region            string         `json:"region"`
 	BasePath          string         `json:"base_path"`
 	PublicBaseUrl     string         `json:"public_base_url"`
-	UseHttps          int16          `json:"use_https"`
-	PrivateAccess     int16          `json:"private_access"`
+	UseHttps          bool           `json:"use_https"`
+	PrivateAccess     bool           `json:"private_access"`
 	MaxFileSize       uint64         `json:"max_file_size"`
 	AllowedExtensions sql.NullString `json:"allowed_extensions"`
 	IsDefault         bool           `json:"is_default"`
 	PathStyle         bool           `json:"path_style"`
-	Status            int16          `json:"status"`
+	Enabled           bool           `json:"enabled"`
 	UpdatedBy         uint64         `json:"updated_by"`
 	ID                int64          `json:"id"`
 }
@@ -1159,7 +1159,7 @@ func (q *Queries) UpdateStorageConfig(ctx context.Context, arg UpdateStorageConf
 		arg.AllowedExtensions,
 		arg.IsDefault,
 		arg.PathStyle,
-		arg.Status,
+		arg.Enabled,
 		arg.UpdatedBy,
 		arg.ID,
 	)
@@ -1170,18 +1170,18 @@ func (q *Queries) UpdateStorageConfig(ctx context.Context, arg UpdateStorageConf
 }
 
 const updateStorageConfigStatus = `-- name: UpdateStorageConfigStatus :execrows
-UPDATE sys_storage_config SET status = $2, updated_by = $3, updated_at = NOW()
+UPDATE sys_storage_config SET enabled = $2, updated_by = $3, updated_at = NOW()
 WHERE id = $1 AND deleted_at IS NULL
 `
 
 type UpdateStorageConfigStatusParams struct {
 	ID        int64  `json:"id"`
-	Status    int16  `json:"status"`
+	Enabled   bool   `json:"enabled"`
 	UpdatedBy uint64 `json:"updated_by"`
 }
 
 func (q *Queries) UpdateStorageConfigStatus(ctx context.Context, arg UpdateStorageConfigStatusParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateStorageConfigStatus, arg.ID, arg.Status, arg.UpdatedBy)
+	result, err := q.db.ExecContext(ctx, updateStorageConfigStatus, arg.ID, arg.Enabled, arg.UpdatedBy)
 	if err != nil {
 		return 0, err
 	}
@@ -1191,7 +1191,7 @@ func (q *Queries) UpdateStorageConfigStatus(ctx context.Context, arg UpdateStora
 const updateStorageConfigWithAccessKey = `-- name: UpdateStorageConfigWithAccessKey :execrows
 UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
   region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, status = $14,
+  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, enabled = $14,
   access_key_encrypted = $15, updated_by = $16
 WHERE id = $17 AND deleted_at IS NULL
 `
@@ -1204,13 +1204,13 @@ type UpdateStorageConfigWithAccessKeyParams struct {
 	Region             string         `json:"region"`
 	BasePath           string         `json:"base_path"`
 	PublicBaseUrl      string         `json:"public_base_url"`
-	UseHttps           int16          `json:"use_https"`
-	PrivateAccess      int16          `json:"private_access"`
+	UseHttps           bool           `json:"use_https"`
+	PrivateAccess      bool           `json:"private_access"`
 	MaxFileSize        uint64         `json:"max_file_size"`
 	AllowedExtensions  sql.NullString `json:"allowed_extensions"`
 	IsDefault          bool           `json:"is_default"`
 	PathStyle          bool           `json:"path_style"`
-	Status             int16          `json:"status"`
+	Enabled            bool           `json:"enabled"`
 	AccessKeyEncrypted sql.NullString `json:"access_key_encrypted"`
 	UpdatedBy          uint64         `json:"updated_by"`
 	ID                 int64          `json:"id"`
@@ -1231,7 +1231,7 @@ func (q *Queries) UpdateStorageConfigWithAccessKey(ctx context.Context, arg Upda
 		arg.AllowedExtensions,
 		arg.IsDefault,
 		arg.PathStyle,
-		arg.Status,
+		arg.Enabled,
 		arg.AccessKeyEncrypted,
 		arg.UpdatedBy,
 		arg.ID,
@@ -1245,7 +1245,7 @@ func (q *Queries) UpdateStorageConfigWithAccessKey(ctx context.Context, arg Upda
 const updateStorageConfigWithBothKeys = `-- name: UpdateStorageConfigWithBothKeys :execrows
 UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
   region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, status = $14,
+  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, enabled = $14,
   access_key_encrypted = $15, secret_key_encrypted = $16, updated_by = $17
 WHERE id = $18 AND deleted_at IS NULL
 `
@@ -1258,13 +1258,13 @@ type UpdateStorageConfigWithBothKeysParams struct {
 	Region             string         `json:"region"`
 	BasePath           string         `json:"base_path"`
 	PublicBaseUrl      string         `json:"public_base_url"`
-	UseHttps           int16          `json:"use_https"`
-	PrivateAccess      int16          `json:"private_access"`
+	UseHttps           bool           `json:"use_https"`
+	PrivateAccess      bool           `json:"private_access"`
 	MaxFileSize        uint64         `json:"max_file_size"`
 	AllowedExtensions  sql.NullString `json:"allowed_extensions"`
 	IsDefault          bool           `json:"is_default"`
 	PathStyle          bool           `json:"path_style"`
-	Status             int16          `json:"status"`
+	Enabled            bool           `json:"enabled"`
 	AccessKeyEncrypted sql.NullString `json:"access_key_encrypted"`
 	SecretKeyEncrypted sql.NullString `json:"secret_key_encrypted"`
 	UpdatedBy          uint64         `json:"updated_by"`
@@ -1286,7 +1286,7 @@ func (q *Queries) UpdateStorageConfigWithBothKeys(ctx context.Context, arg Updat
 		arg.AllowedExtensions,
 		arg.IsDefault,
 		arg.PathStyle,
-		arg.Status,
+		arg.Enabled,
 		arg.AccessKeyEncrypted,
 		arg.SecretKeyEncrypted,
 		arg.UpdatedBy,
@@ -1301,7 +1301,7 @@ func (q *Queries) UpdateStorageConfigWithBothKeys(ctx context.Context, arg Updat
 const updateStorageConfigWithSecretKey = `-- name: UpdateStorageConfigWithSecretKey :execrows
 UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
   region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, status = $14,
+  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, enabled = $14,
   secret_key_encrypted = $15, updated_by = $16
 WHERE id = $17 AND deleted_at IS NULL
 `
@@ -1314,13 +1314,13 @@ type UpdateStorageConfigWithSecretKeyParams struct {
 	Region             string         `json:"region"`
 	BasePath           string         `json:"base_path"`
 	PublicBaseUrl      string         `json:"public_base_url"`
-	UseHttps           int16          `json:"use_https"`
-	PrivateAccess      int16          `json:"private_access"`
+	UseHttps           bool           `json:"use_https"`
+	PrivateAccess      bool           `json:"private_access"`
 	MaxFileSize        uint64         `json:"max_file_size"`
 	AllowedExtensions  sql.NullString `json:"allowed_extensions"`
 	IsDefault          bool           `json:"is_default"`
 	PathStyle          bool           `json:"path_style"`
-	Status             int16          `json:"status"`
+	Enabled            bool           `json:"enabled"`
 	SecretKeyEncrypted sql.NullString `json:"secret_key_encrypted"`
 	UpdatedBy          uint64         `json:"updated_by"`
 	ID                 int64          `json:"id"`
@@ -1341,7 +1341,7 @@ func (q *Queries) UpdateStorageConfigWithSecretKey(ctx context.Context, arg Upda
 		arg.AllowedExtensions,
 		arg.IsDefault,
 		arg.PathStyle,
-		arg.Status,
+		arg.Enabled,
 		arg.SecretKeyEncrypted,
 		arg.UpdatedBy,
 		arg.ID,

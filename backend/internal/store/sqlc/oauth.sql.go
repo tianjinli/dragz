@@ -16,9 +16,9 @@ import (
 const getActiveAuthProvider = `-- name: GetActiveAuthProvider :one
 SELECT id, provider_type, name, icon, client_id,
   client_secret_encrypted, authorization_url, token_url, user_info_url, issuer_url,
-  callback_url, scopes, auto_register, default_role_id, binding_rule, status, sort, updated_at
+  callback_url, scopes, auto_register, default_role_id, binding_rule, enabled, sort, updated_at
 FROM sys_auth_provider
-WHERE id = $1 AND status = 1 AND deleted_at IS NULL
+WHERE id = $1 AND enabled = TRUE AND deleted_at IS NULL
 `
 
 type GetActiveAuthProviderRow struct {
@@ -34,10 +34,10 @@ type GetActiveAuthProviderRow struct {
 	IssuerUrl             string        `json:"issuer_url"`
 	CallbackUrl           string        `json:"callback_url"`
 	Scopes                string        `json:"scopes"`
-	AutoRegister          int16         `json:"auto_register"`
+	AutoRegister          bool          `json:"auto_register"`
 	DefaultRoleID         sql.NullInt64 `json:"default_role_id"`
 	BindingRule           string        `json:"binding_rule"`
-	Status                int16         `json:"status"`
+	Enabled               bool          `json:"enabled"`
 	Sort                  int32         `json:"sort"`
 	UpdatedAt             time.Time     `json:"updated_at"`
 }
@@ -61,7 +61,7 @@ func (q *Queries) GetActiveAuthProvider(ctx context.Context, id int64) (GetActiv
 		&i.AutoRegister,
 		&i.DefaultRoleID,
 		&i.BindingRule,
-		&i.Status,
+		&i.Enabled,
 		&i.Sort,
 		&i.UpdatedAt,
 	)
@@ -115,7 +115,7 @@ func (q *Queries) InsertUserIdentity(ctx context.Context, arg InsertUserIdentity
 const listPublicAuthProviders = `-- name: ListPublicAuthProviders :many
 SELECT id, provider_type, name, icon, sort
 FROM sys_auth_provider
-WHERE status = 1
+WHERE enabled = TRUE
   AND deleted_at IS NULL
   AND NULLIF(TRIM(client_id), '') IS NOT NULL
   AND NULLIF(TRIM(client_secret_encrypted), '') IS NOT NULL

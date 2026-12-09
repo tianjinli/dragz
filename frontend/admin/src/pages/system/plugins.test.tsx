@@ -5,6 +5,7 @@ const apiMocks = vi.hoisted(() => ({
   listPluginsApi: vi.fn(),
   installPluginApi: vi.fn(),
   updatePluginStatusApi: vi.fn(),
+  updatePluginEnabledApi: vi.fn(),
   uninstallPluginApi: vi.fn(),
 }));
 
@@ -12,6 +13,7 @@ vi.mock('@/api/system', () => ({
   listPluginsApi: apiMocks.listPluginsApi,
   installPluginApi: apiMocks.installPluginApi,
   updatePluginStatusApi: apiMocks.updatePluginStatusApi,
+  updatePluginEnabledApi: apiMocks.updatePluginStatusApi,
   uninstallPluginApi: apiMocks.uninstallPluginApi,
 }));
 
@@ -154,7 +156,7 @@ describe('PluginPage', () => {
     fireEvent.click(switches[1]);
 
     await waitFor(() => {
-      expect(apiMocks.updatePluginStatusApi).toHaveBeenCalledWith('demo', 1);
+      expect(apiMocks.updatePluginStatusApi).toHaveBeenCalledWith('demo', true);
     });
     await waitFor(() => {
       expect(apiMocks.listPluginsApi).toHaveBeenCalledTimes(2);
@@ -172,7 +174,7 @@ describe('PluginPage', () => {
     fireEvent.click(switches[1]);
 
     await waitFor(() => {
-      expect(apiMocks.updatePluginStatusApi).toHaveBeenCalledWith('demo', 1);
+      expect(apiMocks.updatePluginStatusApi).toHaveBeenCalledWith('demo', true);
     });
     await waitFor(() => {
       expect(apiMocks.listPluginsApi).toHaveBeenCalledTimes(2);

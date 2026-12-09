@@ -125,7 +125,7 @@ func setupPlanBoundProbe(t *testing.T, ctx context.Context, tx *Tx) {
 		   name VARCHAR(128) NOT NULL,
 		   code VARCHAR(128) NOT NULL,
 		   plugin_id VARCHAR(64) NOT NULL DEFAULT '',
-		   status SMALLINT NOT NULL DEFAULT 1,
+		   enabled BOOLEAN NOT NULL DEFAULT TRUE,
 		   deleted_at TIMESTAMPTZ NULL
 		 ) ON COMMIT DROP`,
 		`CREATE TEMP TABLE sys_plugin (

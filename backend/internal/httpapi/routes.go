@@ -63,7 +63,7 @@ func Routes() []plugin.Route {
 		{Method: http.MethodGet, Path: "/api/system/users/:id", Platform: true, Permission: "system:user:query", Handler: getUserHandler},
 		{Method: http.MethodPost, Path: "/api/system/users", Platform: true, Permission: "system:user:create", Handler: createUserHandler},
 		{Method: http.MethodPut, Path: "/api/system/users/:id", Platform: true, Permission: "system:user:update", Handler: updateUserHandler},
-		{Method: http.MethodPut, Path: "/api/system/users/:id/status", Platform: true, Permission: "system:user:update", Handler: updateUserStatusHandler},
+		{Method: http.MethodPut, Path: "/api/system/users/:id/enabled", Platform: true, Permission: "system:user:update", Handler: updateUserStatusHandler},
 		{Method: http.MethodDelete, Path: "/api/system/users/:id", Platform: true, Permission: "system:user:delete", Handler: deleteUserHandler},
 		{Method: http.MethodPost, Path: "/api/system/users/:id/reset-password", Platform: true, Permission: "system:user:reset-password", Handler: resetUserPasswordHandler},
 		{Method: http.MethodPost, Path: "/api/system/users/:id/logout", Platform: true, Permission: "system:user:force-logout", Handler: forceLogoutUserHandler},
@@ -72,21 +72,21 @@ func Routes() []plugin.Route {
 		{Method: http.MethodGet, Path: "/api/system/departments", Permission: "system:department:query", Handler: listDepartmentsHandler},
 		{Method: http.MethodPost, Path: "/api/system/departments", Permission: "system:department:create", Handler: createDepartmentHandler},
 		{Method: http.MethodPut, Path: "/api/system/departments/:id", Permission: "system:department:update", Handler: updateDepartmentHandler},
-		{Method: http.MethodPut, Path: "/api/system/departments/:id/status", Permission: "system:department:update", Handler: updateDepartmentStatusHandler},
+		{Method: http.MethodPut, Path: "/api/system/departments/:id/enabled", Permission: "system:department:update", Handler: updateDepartmentStatusHandler},
 		{Method: http.MethodDelete, Path: "/api/system/departments/:id", Permission: "system:department:delete", Handler: deleteDepartmentHandler},
 
 		// ---- positions ----
 		{Method: http.MethodGet, Path: "/api/system/positions", Permission: "system:position:query", Handler: listPositionsHandler},
 		{Method: http.MethodPost, Path: "/api/system/positions", Permission: "system:position:create", Handler: createPositionHandler},
 		{Method: http.MethodPut, Path: "/api/system/positions/:id", Permission: "system:position:update", Handler: updatePositionHandler},
-		{Method: http.MethodPut, Path: "/api/system/positions/:id/status", Permission: "system:position:update", Handler: updatePositionStatusHandler},
+		{Method: http.MethodPut, Path: "/api/system/positions/:id/enabled", Permission: "system:position:update", Handler: updatePositionStatusHandler},
 		{Method: http.MethodDelete, Path: "/api/system/positions/:id", Permission: "system:position:delete", Handler: deletePositionHandler},
 
 		// ---- roles ----
 		{Method: http.MethodGet, Path: "/api/system/roles", Permission: "system:role:query", Handler: listRolesHandler},
 		{Method: http.MethodPost, Path: "/api/system/roles", Permission: "system:role:create", Handler: createRoleHandler},
 		{Method: http.MethodPut, Path: "/api/system/roles/:id", Permission: "system:role:update", Handler: updateRoleHandler},
-		{Method: http.MethodPut, Path: "/api/system/roles/:id/status", Permission: "system:role:update", Handler: updateRoleStatusHandler},
+		{Method: http.MethodPut, Path: "/api/system/roles/:id/enabled", Permission: "system:role:update", Handler: updateRoleStatusHandler},
 		{Method: http.MethodDelete, Path: "/api/system/roles/:id", Permission: "system:role:delete", Handler: deleteRoleHandler},
 		{Method: http.MethodGet, Path: "/api/system/roles/:id/grants", Permission: "system:role:query", Handler: getRoleGrantsHandler},
 		{Method: http.MethodPut, Path: "/api/system/roles/:id/grants", Permission: "system:role:grant", Handler: saveRoleGrantsHandler},
@@ -101,7 +101,7 @@ func Routes() []plugin.Route {
 		{Method: http.MethodGet, Path: "/api/system/menus", AnyOf: []string{"system:menu:query", "system:role:query"}, Handler: listMenuResourcesHandler},
 		{Method: http.MethodPost, Path: "/api/system/menus", Platform: true, Permission: "system:menu:manage", Handler: createMenuHandler},
 		{Method: http.MethodPut, Path: "/api/system/menus/:id", Platform: true, Permission: "system:menu:manage", Handler: updateMenuHandler},
-		{Method: http.MethodPut, Path: "/api/system/menus/:id/status", Platform: true, Permission: "system:menu:manage", Handler: updateMenuStatusHandler},
+		{Method: http.MethodPut, Path: "/api/system/menus/:id/enabled", Platform: true, Permission: "system:menu:manage", Handler: updateMenuStatusHandler},
 		{Method: http.MethodDelete, Path: "/api/system/menus/:id", Platform: true, Permission: "system:menu:manage", Handler: deleteMenuHandler},
 
 		// ---- translations (preset-data localization) ----
@@ -133,12 +133,12 @@ func Routes() []plugin.Route {
 		{Method: http.MethodGet, Path: "/api/system/auth-providers", Platform: true, Permission: "system:config:auth-provider", Handler: listAuthProvidersHandler},
 		{Method: http.MethodPost, Path: "/api/system/auth-providers", Platform: true, Permission: "system:config:auth-provider", Handler: createAuthProviderHandler},
 		{Method: http.MethodPut, Path: "/api/system/auth-providers/:id", Platform: true, Permission: "system:config:auth-provider", Handler: updateAuthProviderHandler},
-		{Method: http.MethodPut, Path: "/api/system/auth-providers/:id/status", Platform: true, Permission: "system:config:auth-provider", Handler: updateAuthProviderStatusHandler},
+		{Method: http.MethodPut, Path: "/api/system/auth-providers/:id/enabled", Platform: true, Permission: "system:config:auth-provider", Handler: updateAuthProviderStatusHandler},
 		{Method: http.MethodDelete, Path: "/api/system/auth-providers/:id", Platform: true, Permission: "system:config:auth-provider", Handler: deleteAuthProviderHandler},
 		{Method: http.MethodGet, Path: "/api/system/storage-configs", Platform: true, Permission: "system:config:storage", Handler: listStorageConfigsHandler},
 		{Method: http.MethodPost, Path: "/api/system/storage-configs", Platform: true, Permission: "system:config:storage", Handler: createStorageConfigHandler},
 		{Method: http.MethodPut, Path: "/api/system/storage-configs/:id", Platform: true, Permission: "system:config:storage", Handler: updateStorageConfigHandler},
-		{Method: http.MethodPut, Path: "/api/system/storage-configs/:id/status", Platform: true, Permission: "system:config:storage", Handler: updateStorageConfigStatusHandler},
+		{Method: http.MethodPut, Path: "/api/system/storage-configs/:id/enabled", Platform: true, Permission: "system:config:storage", Handler: updateStorageConfigStatusHandler},
 		{Method: http.MethodPut, Path: "/api/system/storage-configs/:id/default", Platform: true, Permission: "system:config:storage", Handler: setDefaultStorageConfigHandler},
 		{Method: http.MethodDelete, Path: "/api/system/storage-configs/:id", Platform: true, Permission: "system:config:storage", Handler: deleteStorageConfigHandler},
 		{Method: http.MethodPost, Path: "/api/system/storage-configs/:id/test", Platform: true, Permission: "system:config:storage", AuditAction: "execute", Handler: testStorageConfigHandler},
@@ -204,7 +204,7 @@ func Routes() []plugin.Route {
 		// ---- plugin center ----
 		// Appended at the end on purpose: routes.golden stays append-only.
 		{Method: http.MethodGet, Path: "/api/system/plugins", Platform: true, Permission: "system:plugin:query", Handler: listPluginsHandler},
-		{Method: http.MethodPut, Path: "/api/system/plugins/:id/status", Platform: true, Permission: "system:plugin:manage", Handler: updatePluginStatusHandler},
+		{Method: http.MethodPut, Path: "/api/system/plugins/:id/enabled", Platform: true, Permission: "system:plugin:manage", Handler: updatePluginStatusHandler},
 		// Destructive: drops the plugin's tables. Guarded by the same manage
 		// code, and the handler refuses a plugin that is still enabled.
 		{Method: http.MethodDelete, Path: "/api/system/plugins/:id", Platform: true, Permission: "system:plugin:manage", Handler: uninstallPluginHandler},
@@ -232,7 +232,7 @@ func Routes() []plugin.Route {
 		// so tenant/plan actions are manageable from the menu tree.
 		{Method: http.MethodGet, Path: "/api/platform/tenants", Platform: true, Permission: "platform:tenant:query", MenuCode: "platform_tenants", Handler: listPlatformTenantsHandler},
 		{Method: http.MethodPost, Path: "/api/platform/tenants", Platform: true, Permission: "platform:tenant:create", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: createPlatformTenantHandler},
-		{Method: http.MethodPut, Path: "/api/platform/tenants/:id/status", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: updatePlatformTenantStatusHandler},
+		{Method: http.MethodPut, Path: "/api/platform/tenants/:id/enabled", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: updatePlatformTenantStatusHandler},
 		{Method: http.MethodGet, Path: "/api/platform/plans", Platform: true, Permission: "platform:plan:query", MenuCode: "platform_plans", Handler: listPlatformPlansHandler},
 		{Method: http.MethodPut, Path: "/api/platform/tenants/:id/subscription", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: updatePlatformSubscriptionHandler},
 		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/impersonate", Platform: true, Permission: "platform:tenant:manage", MenuCode: "platform_tenants", AuditPermission: "platform", AuditAction: "impersonate", Handler: impersonatePlatformTenantHandler},
@@ -242,7 +242,7 @@ func Routes() []plugin.Route {
 		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/cancel-purge", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", AuditAction: "cancel_purge", Handler: cancelPlatformPurgeHandler},
 		{Method: http.MethodPost, Path: "/api/platform/plans", Platform: true, Permission: "platform:plan:create", MenuCode: "platform_plans", AuditPermission: "platform", Handler: createPlatformPlanHandler},
 		{Method: http.MethodPut, Path: "/api/platform/plans/:id", Platform: true, Permission: "platform:plan:update", MenuCode: "platform_plans", AuditPermission: "platform", Handler: updatePlatformPlanHandler},
-		{Method: http.MethodPut, Path: "/api/platform/plans/:id/status", Platform: true, Permission: "platform:plan:update", MenuCode: "platform_plans", AuditPermission: "platform", Handler: updatePlatformPlanStatusHandler},
+		{Method: http.MethodPut, Path: "/api/platform/plans/:id/enabled", Platform: true, Permission: "platform:plan:update", MenuCode: "platform_plans", AuditPermission: "platform", Handler: updatePlatformPlanStatusHandler},
 		// Public: the login page reads the host tenant before anyone signs in.
 		{Method: http.MethodGet, Path: "/api/auth/tenant-context", Public: true, Handler: tenantContextHandler},
 		{Method: http.MethodPut, Path: "/api/platform/tenants/:id/slug", Platform: true, Permission: "platform:tenant:update", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: setPlatformTenantSlugHandler},

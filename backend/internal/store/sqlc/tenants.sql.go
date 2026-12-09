@@ -14,10 +14,10 @@ import (
 
 const claimPendingOutbox = `-- name: ClaimPendingOutbox :many
 UPDATE sys_outbox
-SET status = 3, claimed_at = NOW(), claimed_by = $1
+SET status = 'processing', claimed_at = NOW(), claimed_by = $1
 WHERE id IN (
   SELECT id FROM sys_outbox
-  WHERE status = 0 AND available_at <= NOW()
+  WHERE status = 'pending' AND available_at <= NOW()
   ORDER BY id
   LIMIT $2
   FOR UPDATE SKIP LOCKED
@@ -45,7 +45,7 @@ type ClaimPendingOutboxRow struct {
 // status 3 inside the same statement, so a concurrent worker skips it instead
 // of blocking on it.
 //
-// status 3 = processing. A worker that dies mid-delivery leaves its row there;
+// status 'processing'. A worker that dies mid-delivery leaves its row there;
 // ReclaimStaleOutbox puts it back after the lease expires.
 func (q *Queries) ClaimPendingOutbox(ctx context.Context, arg ClaimPendingOutboxParams) ([]ClaimPendingOutboxRow, error) {
 	rows, err := q.db.QueryContext(ctx, claimPendingOutbox, arg.WorkerID, arg.BatchSize)
@@ -94,7 +94,7 @@ func (q *Queries) CountMembershipsForUser(ctx context.Context, userID uint64) (i
 
 const countTenantAdmins = `-- name: CountTenantAdmins :one
 SELECT COUNT(*) FROM sys_tenant_member
-WHERE tenant_id = $1 AND status = 1 AND is_tenant_admin = TRUE
+WHERE tenant_id = $1 AND enabled = TRUE AND is_tenant_admin = TRUE
 `
 
 func (q *Queries) CountTenantAdmins(ctx context.Context, tenantID uint64) (int64, error) {
@@ -106,7 +106,7 @@ func (q *Queries) CountTenantAdmins(ctx context.Context, tenantID uint64) (int64
 
 const countTenantMembers = `-- name: CountTenantMembers :one
 SELECT COUNT(*) FROM sys_tenant_member
-WHERE tenant_id = $1 AND status = 1
+WHERE tenant_id = $1 AND enabled = TRUE
 `
 
 func (q *Queries) CountTenantMembers(ctx context.Context, tenantID uint64) (int64, error) {
@@ -156,8 +156,8 @@ SELECT t.id, t.code, t.name
 FROM sys_tenant_member m
 INNER JOIN sys_tenant t ON t.id = m.tenant_id
 WHERE m.user_id = $1
-  AND m.status = 1
-  AND t.status = 1
+  AND m.enabled = TRUE
+  AND t.enabled = TRUE
   AND t.deleted_at IS NULL
 ORDER BY m.last_used_at DESC NULLS LAST, t.id
 LIMIT 1
@@ -192,7 +192,7 @@ func (q *Queries) GetPlanIDByCode(ctx context.Context, code string) (int64, erro
 
 const getTenantMember = `-- name: GetTenantMember :one
 SELECT m.user_id, m.department_id, m.is_tenant_admin,
-       m.status, m.created_at, u.username, u.nickname, u.email, u.mobile
+       m.enabled, m.created_at, u.username, u.nickname, u.email, u.mobile
 FROM sys_tenant_member m
 INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
 WHERE m.tenant_id = $1 AND m.user_id = $2
@@ -207,7 +207,7 @@ type GetTenantMemberRow struct {
 	UserID        uint64        `json:"user_id"`
 	DepartmentID  sql.NullInt64 `json:"department_id"`
 	IsTenantAdmin bool          `json:"is_tenant_admin"`
-	Status        int16         `json:"status"`
+	Enabled       bool          `json:"enabled"`
 	CreatedAt     time.Time     `json:"created_at"`
 	Username      string        `json:"username"`
 	Nickname      string        `json:"nickname"`
@@ -222,7 +222,7 @@ func (q *Queries) GetTenantMember(ctx context.Context, arg GetTenantMemberParams
 		&i.UserID,
 		&i.DepartmentID,
 		&i.IsTenantAdmin,
-		&i.Status,
+		&i.Enabled,
 		&i.CreatedAt,
 		&i.Username,
 		&i.Nickname,
@@ -238,8 +238,8 @@ FROM sys_tenant_member m
 INNER JOIN sys_tenant t ON t.id = m.tenant_id
 WHERE m.user_id = $1
   AND m.tenant_id = $2
-  AND m.status = 1
-  AND t.status = 1
+  AND m.enabled = TRUE
+  AND t.enabled = TRUE
   AND t.deleted_at IS NULL
 `
 
@@ -407,7 +407,7 @@ func (q *Queries) ListPlanQuotaEntitlements(ctx context.Context, planID uint64) 
 
 const listTenantMembers = `-- name: ListTenantMembers :many
 SELECT m.user_id, m.department_id, m.is_tenant_admin,
-       m.status, m.created_at, u.username, u.nickname, u.email, u.mobile
+       m.enabled, m.created_at, u.username, u.nickname, u.email, u.mobile
 FROM sys_tenant_member m
 INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
 WHERE m.tenant_id = $1
@@ -418,7 +418,7 @@ type ListTenantMembersRow struct {
 	UserID        uint64        `json:"user_id"`
 	DepartmentID  sql.NullInt64 `json:"department_id"`
 	IsTenantAdmin bool          `json:"is_tenant_admin"`
-	Status        int16         `json:"status"`
+	Enabled       bool          `json:"enabled"`
 	CreatedAt     time.Time     `json:"created_at"`
 	Username      string        `json:"username"`
 	Nickname      string        `json:"nickname"`
@@ -439,7 +439,7 @@ func (q *Queries) ListTenantMembers(ctx context.Context, tenantID uint64) ([]Lis
 			&i.UserID,
 			&i.DepartmentID,
 			&i.IsTenantAdmin,
-			&i.Status,
+			&i.Enabled,
 			&i.CreatedAt,
 			&i.Username,
 			&i.Nickname,
@@ -464,8 +464,8 @@ SELECT t.id, t.code, t.name
 FROM sys_tenant_member m
 INNER JOIN sys_tenant t ON t.id = m.tenant_id
 WHERE m.user_id = $1
-  AND m.status = 1
-  AND t.status = 1
+  AND m.enabled = TRUE
+  AND t.enabled = TRUE
   AND t.deleted_at IS NULL
 ORDER BY t.id
 `
@@ -505,10 +505,10 @@ UPDATE sys_outbox SET
   attempts = attempts + 1,
   last_error = $1,
   available_at = NOW() + make_interval(mins => LEAST(attempts + 1, 30)),
-  status = CASE WHEN attempts + 1 >= 8 THEN 2 ELSE 0 END,
+  status = CASE WHEN attempts + 1 >= 8 THEN 'dead' ELSE 'pending' END,
   claimed_at = NULL,
   claimed_by = ''
-WHERE id = $2 AND status IN (0, 3)
+WHERE id = $2 AND status IN ('pending', 'processing')
 `
 
 type MarkOutboxFailedParams struct {
@@ -517,7 +517,7 @@ type MarkOutboxFailedParams struct {
 }
 
 // attempts is the pre-update value. The next try waits min(attempts+1, 30)
-// minutes. The eighth failure (attempts+1 >= 8) dead-letters the row (status 2).
+// minutes. The eighth failure (attempts+1 >= 8) dead-letters the row (status 'dead').
 // The claim is released in both cases so the row is immediately eligible once
 // its backoff elapses.
 func (q *Queries) MarkOutboxFailed(ctx context.Context, arg MarkOutboxFailedParams) error {
@@ -527,12 +527,12 @@ func (q *Queries) MarkOutboxFailed(ctx context.Context, arg MarkOutboxFailedPara
 
 const markOutboxSent = `-- name: MarkOutboxSent :execrows
 UPDATE sys_outbox
-SET status = 1, sent_at = NOW(), claimed_at = NULL, claimed_by = ''
-WHERE id = $1 AND status IN (0, 3)
+SET status = 'sent', sent_at = NOW(), claimed_at = NULL, claimed_by = ''
+WHERE id = $1 AND status IN ('pending', 'processing')
 `
 
-// status 3 is accepted because the sender is the worker that claimed the row.
-// A row already marked sent (status 1) is left alone, which is what makes a
+// status 'processing' is accepted because the sender is the worker that claimed the row.
+// A row already marked sent (status 'sent') is left alone, which is what makes a
 // duplicate call harmless.
 func (q *Queries) MarkOutboxSent(ctx context.Context, id int64) (int64, error) {
 	result, err := q.db.ExecContext(ctx, markOutboxSent, id)
@@ -544,8 +544,8 @@ func (q *Queries) MarkOutboxSent(ctx context.Context, id int64) (int64, error) {
 
 const reclaimStaleOutbox = `-- name: ReclaimStaleOutbox :execrows
 UPDATE sys_outbox
-SET status = 0, claimed_at = NULL, claimed_by = ''
-WHERE status = 3
+SET status = 'pending', claimed_at = NULL, claimed_by = ''
+WHERE status = 'processing'
   AND claimed_at < NOW() - make_interval(secs => $1::int)
 `
 
@@ -595,13 +595,13 @@ func (q *Queries) RevokeImpersonation(ctx context.Context, impersonationID int64
 }
 
 const setTenantMemberStatus = `-- name: SetTenantMemberStatus :execrows
-UPDATE sys_tenant_member SET status = $1, updated_at = NOW(),
+UPDATE sys_tenant_member SET enabled = $1, updated_at = NOW(),
   updated_by = $2
 WHERE tenant_id = $3 AND user_id = $4
 `
 
 type SetTenantMemberStatusParams struct {
-	Status   int16  `json:"status"`
+	Enabled  bool   `json:"enabled"`
 	Actor    uint64 `json:"actor"`
 	TenantID uint64 `json:"tenant_id"`
 	UserID   uint64 `json:"user_id"`
@@ -609,7 +609,7 @@ type SetTenantMemberStatusParams struct {
 
 func (q *Queries) SetTenantMemberStatus(ctx context.Context, arg SetTenantMemberStatusParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setTenantMemberStatus,
-		arg.Status,
+		arg.Enabled,
 		arg.Actor,
 		arg.TenantID,
 		arg.UserID,
@@ -719,14 +719,14 @@ func (q *Queries) UpdateTenantMemberDepartment(ctx context.Context, arg UpdateTe
 }
 
 const upsertTenantMember = `-- name: UpsertTenantMember :exec
-INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, status,
+INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, enabled,
   created_by, updated_by)
 VALUES ($1, $2, $3, $4,
   $5, $6, $6)
 ON CONFLICT (tenant_id, user_id) DO UPDATE
 SET department_id = EXCLUDED.department_id,
     is_tenant_admin = EXCLUDED.is_tenant_admin,
-    status = EXCLUDED.status,
+    enabled = EXCLUDED.enabled,
     updated_at = NOW(),
     -- created_by keeps the first writer: an upsert is an edit, not a creation.
     updated_by = EXCLUDED.updated_by
@@ -737,7 +737,7 @@ type UpsertTenantMemberParams struct {
 	UserID        uint64        `json:"user_id"`
 	DepartmentID  sql.NullInt64 `json:"department_id"`
 	IsTenantAdmin bool          `json:"is_tenant_admin"`
-	Status        int16         `json:"status"`
+	Enabled       bool          `json:"enabled"`
 	Actor         uint64        `json:"actor"`
 }
 
@@ -747,7 +747,7 @@ func (q *Queries) UpsertTenantMember(ctx context.Context, arg UpsertTenantMember
 		arg.UserID,
 		arg.DepartmentID,
 		arg.IsTenantAdmin,
-		arg.Status,
+		arg.Enabled,
 		arg.Actor,
 	)
 	return err

@@ -42,14 +42,14 @@ func TestDisabledButtonKeepsPermissionAgainstPostgres(t *testing.T) {
 		   id BIGSERIAL PRIMARY KEY,
 		   type VARCHAR(16) NOT NULL,
 		   code VARCHAR(128) NOT NULL,
-		   status SMALLINT NOT NULL DEFAULT 1,
+		   enabled BOOLEAN NOT NULL DEFAULT TRUE,
 		   plugin_id VARCHAR(16) NOT NULL DEFAULT '',
 		   deleted_at TIMESTAMPTZ NULL
 		 )`,
 		`CREATE TABLE sys_role (
 		   id BIGSERIAL PRIMARY KEY,
 		   tenant_id BIGINT NOT NULL,
-		   status SMALLINT NOT NULL DEFAULT 1,
+		   enabled BOOLEAN NOT NULL DEFAULT TRUE,
 		   deleted_at TIMESTAMPTZ NULL
 		 )`,
 		`CREATE TABLE sys_user_role (
@@ -69,8 +69,8 @@ func TestDisabledButtonKeepsPermissionAgainstPostgres(t *testing.T) {
 		   enabled BOOLEAN NOT NULL DEFAULT FALSE
 		 )`,
 		// One granted button that an administrator switched off.
-		`INSERT INTO sys_menu (id, type, code, status) VALUES (1, 'button', 'system:user:create', 0)`,
-		`INSERT INTO sys_role (id, tenant_id, status) VALUES (1, 7, 1)`,
+		`INSERT INTO sys_menu (id, type, code, enabled) VALUES (1, 'button', 'system:user:create', FALSE)`,
+		`INSERT INTO sys_role (id, tenant_id, enabled) VALUES (1, 7, TRUE)`,
 		`INSERT INTO sys_user_role (user_id, role_id, tenant_id) VALUES (42, 1, 7)`,
 		`INSERT INTO sys_role_menu (tenant_id, role_id, menu_id) VALUES (7, 1, 1)`,
 	} {

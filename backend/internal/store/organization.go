@@ -25,7 +25,7 @@ type Department struct {
 	LeaderUserID *uint64   `json:"leaderUserId"`
 	LeaderName   string    `json:"leaderName"`
 	Sort         int       `json:"sort"`
-	Status       int8      `json:"status"`
+	Enabled      bool      `json:"enabled"`
 	CreatedAt    time.Time `json:"createdAt"`
 }
 
@@ -37,7 +37,7 @@ type SaveDepartmentInput struct {
 	Remark       string
 	LeaderUserID *uint64
 	Sort         int
-	Status       int8
+	Enabled      bool
 }
 
 // Position is one sys_position row together with its user count.
@@ -46,7 +46,7 @@ type Position struct {
 	Code      string    `json:"code"`
 	Name      string    `json:"name"`
 	Sort      int       `json:"sort"`
-	Status    int8      `json:"status"`
+	Enabled   bool      `json:"enabled"`
 	Remark    string    `json:"remark"`
 	UserCount int64     `json:"userCount"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -57,7 +57,7 @@ type SavePositionInput struct {
 	Code   string
 	Name   string
 	Sort   int
-	Status int8
+	Enabled bool
 	Remark string
 }
 
@@ -68,9 +68,9 @@ type SavePositionInput struct {
 // structure, not data, and without them the covered child would surface as an
 // orphan root. Keywords and status are filtered in SQL so the count stays
 // consistent with the page.
-func (r *AuthRepository) ListDepartments(ctx context.Context, keyword string, status *int8, scope *DataScope) ([]Department, error) {
+func (r *AuthRepository) ListDepartments(ctx context.Context, keyword string, enabled *bool, scope *DataScope) ([]Department, error) {
 	rows, err := r.queries.ListDepartmentsFiltered(ctx, sqlcstore.ListDepartmentsFilteredParams{
-		KeywordPattern: optionalPattern(keyword), Status: optionalInt16(status),
+		KeywordPattern: optionalPattern(keyword), Enabled: optionalBool(enabled),
 	})
 	if err != nil {
 		return nil, err
@@ -81,7 +81,7 @@ func (r *AuthRepository) ListDepartments(ctx context.Context, keyword string, st
 			ID: uint64(row.ID), ParentID: row.ParentID, Ancestors: row.Ancestors, Code: row.Code, Name: row.Name,
 			Remark:       row.Remark,
 			LeaderUserID: nullInt64Ptr(row.LeaderUserID), LeaderName: row.LeaderName,
-			Sort: int(row.Sort), Status: int8(row.Status), CreatedAt: row.CreatedAt,
+			Sort: int(row.Sort), Enabled: row.Enabled, CreatedAt: row.CreatedAt,
 		})
 	}
 	if scope != nil && !scope.All {
@@ -143,7 +143,7 @@ func (r *AuthRepository) CreateDepartment(ctx context.Context, input SaveDepartm
 	id, err := r.queries.CreateDepartment(ctx, sqlcstore.CreateDepartmentParams{
 		ParentID: input.ParentID, Ancestors: ancestors, Code: input.Code, Name: input.Name,
 		Remark:       input.Remark,
-		LeaderUserID: ptrUint64Null(input.LeaderUserID), Sort: int32(input.Sort), Status: int16(input.Status),
+		LeaderUserID: ptrUint64Null(input.LeaderUserID), Sort: int32(input.Sort), Enabled: input.Enabled,
 		CreatedBy: actorID(ctx),
 	})
 	return uint64(id), wrapDuplicate(err)
@@ -197,7 +197,7 @@ WHERE id = $1 AND deleted_at IS NULL`, int64(departmentID)).Scan(&oldLeader); er
 	affected, err := q.UpdateDepartment(ctx, sqlcstore.UpdateDepartmentParams{
 		ParentID: input.ParentID, Ancestors: newAncestors, Code: input.Code, Name: input.Name,
 		Remark:       input.Remark,
-		LeaderUserID: ptrUint64Null(input.LeaderUserID), Sort: int32(input.Sort), Status: int16(input.Status),
+		LeaderUserID: ptrUint64Null(input.LeaderUserID), Sort: int32(input.Sort), Enabled: input.Enabled,
 		UpdatedBy: actorID(ctx),
 		ID:        int64(departmentID),
 	})
@@ -217,7 +217,7 @@ WHERE id = $1 AND deleted_at IS NULL`, int64(departmentID)).Scan(&oldLeader); er
 			return err
 		}
 	}
-	if input.Status != 1 {
+	if !input.Enabled {
 		prefix := fmt.Sprintf("%s,%d", newAncestors, departmentID)
 		if err := q.DisableDepartmentDescendants(ctx, sqlcstore.DisableDepartmentDescendantsParams{
 			Ancestors: prefix, Column2: prefix, UpdatedBy: actorID(ctx),
@@ -233,7 +233,7 @@ WHERE id = $1 AND deleted_at IS NULL`, int64(departmentID)).Scan(&oldLeader); er
 // down, so the inverse must hold too — otherwise an enabled department ends up
 // hanging under a disabled parent and every tree consumer (data scope, pickers)
 // sees a broken chain.
-func (r *AuthRepository) UpdateDepartmentStatus(ctx context.Context, departmentID uint64, status int8) error {
+func (r *AuthRepository) UpdateDepartmentStatus(ctx context.Context, departmentID uint64, enabled bool) error {
 	info, err := r.queries.GetDepartmentParentInfo(ctx, int64(departmentID))
 	if err != nil {
 		return err
@@ -244,13 +244,13 @@ func (r *AuthRepository) UpdateDepartmentStatus(ctx context.Context, departmentI
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := r.qtx(tx)
-	if status == 1 && info.ParentID != 0 {
+	if enabled && info.ParentID != 0 {
 		if err := assertDepartmentChainEnabled(ctx, tx, info.ParentID); err != nil {
 			return err
 		}
 	}
 	affected, err := q.UpdateDepartmentStatus(ctx, sqlcstore.UpdateDepartmentStatusParams{
-		Status: int16(status), ID: int64(departmentID), UpdatedBy: actorID(ctx),
+		Enabled: enabled, ID: int64(departmentID), UpdatedBy: actorID(ctx),
 	})
 	if err != nil {
 		return err
@@ -258,7 +258,7 @@ func (r *AuthRepository) UpdateDepartmentStatus(ctx context.Context, departmentI
 	if affected != 1 {
 		return ErrNotFound
 	}
-	if status != 1 {
+	if !enabled {
 		prefix := fmt.Sprintf("%s,%d", info.Ancestors, departmentID)
 		if err := q.DisableDepartmentDescendants(ctx, sqlcstore.DisableDepartmentDescendantsParams{
 			Ancestors: prefix, Column2: prefix, UpdatedBy: actorID(ctx),
@@ -324,17 +324,17 @@ func (r *AuthRepository) validateDepartmentLeader(ctx context.Context, q *sqlcst
 	if preserveStatus {
 		return nil
 	}
-	var status int16
+	var userEnabled bool
 	err = r.db.QueryRowContext(ctx, `
-SELECT status FROM sys_user
-WHERE id = $1 AND deleted_at IS NULL`, *leaderUserID).Scan(&status)
+SELECT enabled FROM sys_user
+WHERE id = $1 AND deleted_at IS NULL`, *leaderUserID).Scan(&userEnabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrDepartmentLeaderInvalid
 	}
 	if err != nil {
 		return err
 	}
-	if status != 1 {
+	if !userEnabled {
 		return ErrDepartmentLeaderInvalid
 	}
 	return nil
@@ -353,11 +353,11 @@ func assertDepartmentChainEnabled(ctx context.Context, tx *Tx, parentID uint64) 
 	var disabled int64
 	if err := tx.QueryRowContext(ctx, `
 SELECT COUNT(*) FROM sys_department
-WHERE deleted_at IS NULL AND status <> 1
+WHERE deleted_at IS NULL AND enabled = FALSE
   AND id = ANY(string_to_array($1, ',')::bigint[])`, strings.Join(chain, ",")).Scan(&disabled); err != nil {
 		return err
 	}
-	if disabled > 0 || parent.Status != 1 {
+	if disabled > 0 || !parent.Enabled {
 		return ErrDepartmentParentDisabled
 	}
 	return nil
@@ -371,7 +371,7 @@ func (r *AuthRepository) departmentAncestors(ctx context.Context, parentID uint6
 	if err != nil {
 		return "", err
 	}
-	if row.Status != 1 {
+	if !row.Enabled {
 		return "", ErrDepartmentParentDisabled
 	}
 	return fmt.Sprintf("%s,%d", row.Ancestors, parentID), nil
@@ -433,19 +433,19 @@ func formatDepartmentAncestorPath(ancestors string, nameByID map[uint64]string) 
 }
 
 // ListPositions returns one page of positions plus the total count.
-func (r *AuthRepository) ListPositions(ctx context.Context, keyword string, status *int8, page, pageSize int) ([]Position, int64, error) {
+func (r *AuthRepository) ListPositions(ctx context.Context, keyword string, enabled *bool, page, pageSize int) ([]Position, int64, error) {
 	page, pageSize = normalizePage(page, pageSize)
 	pattern := optionalPattern(keyword)
-	st := optionalInt16(status)
+	st := optionalBool(enabled)
 	total, err := r.queries.CountPositionsFiltered(ctx, sqlcstore.CountPositionsFilteredParams{
-		KeywordPattern: pattern, Status: st,
+		KeywordPattern: pattern, Enabled: st,
 	})
 	if err != nil {
 		return nil, 0, err
 	}
 	rows, err := r.queries.ListPositionsFiltered(ctx, sqlcstore.ListPositionsFilteredParams{
 		Limit: int32(pageSize), Offset: int32((page - 1) * pageSize),
-		KeywordPattern: pattern, Status: st,
+		KeywordPattern: pattern, Enabled: st,
 	})
 	if err != nil {
 		return nil, 0, err
@@ -454,7 +454,7 @@ func (r *AuthRepository) ListPositions(ctx context.Context, keyword string, stat
 	for _, row := range rows {
 		items = append(items, Position{
 			ID: uint64(row.ID), Code: row.Code, Name: row.Name, Sort: int(row.Sort),
-			Status: int8(row.Status), Remark: row.Remark, UserCount: row.UserCount, CreatedAt: row.CreatedAt,
+			Enabled: row.Enabled, Remark: row.Remark, UserCount: row.UserCount, CreatedAt: row.CreatedAt,
 		})
 	}
 	return items, total, nil
@@ -463,7 +463,7 @@ func (r *AuthRepository) ListPositions(ctx context.Context, keyword string, stat
 // CreatePosition inserts a position and reports a code clash as ErrDuplicateEntry.
 func (r *AuthRepository) CreatePosition(ctx context.Context, input SavePositionInput) (uint64, error) {
 	id, err := r.queries.CreatePosition(ctx, sqlcstore.CreatePositionParams{
-		Code: input.Code, Name: input.Name, Sort: int32(input.Sort), Status: int16(input.Status), Remark: input.Remark,
+		Code: input.Code, Name: input.Name, Sort: int32(input.Sort), Enabled: input.Enabled, Remark: input.Remark,
 		CreatedBy: actorID(ctx),
 	})
 	return uint64(id), wrapDuplicate(err)
@@ -472,7 +472,7 @@ func (r *AuthRepository) CreatePosition(ctx context.Context, input SavePositionI
 // UpdatePosition rewrites a position and reports a code clash as ErrDuplicateEntry.
 func (r *AuthRepository) UpdatePosition(ctx context.Context, positionID uint64, input SavePositionInput) error {
 	affected, err := r.queries.UpdatePosition(ctx, sqlcstore.UpdatePositionParams{
-		Code: input.Code, Name: input.Name, Sort: int32(input.Sort), Status: int16(input.Status),
+		Code: input.Code, Name: input.Name, Sort: int32(input.Sort), Enabled: input.Enabled,
 		Remark: input.Remark, ID: int64(positionID), UpdatedBy: actorID(ctx),
 	})
 	if err != nil {
@@ -506,9 +506,9 @@ func (r *AuthRepository) DeletePosition(ctx context.Context, positionID uint64) 
 }
 
 // UpdatePositionStatus enables or disables a position.
-func (r *AuthRepository) UpdatePositionStatus(ctx context.Context, positionID uint64, status int8) error {
+func (r *AuthRepository) UpdatePositionStatus(ctx context.Context, positionID uint64, enabled bool) error {
 	affected, err := r.queries.UpdatePositionStatus(ctx, sqlcstore.UpdatePositionStatusParams{
-		Status: int16(status), ID: int64(positionID), UpdatedBy: actorID(ctx),
+		Enabled: enabled, ID: int64(positionID), UpdatedBy: actorID(ctx),
 	})
 	if err != nil {
 		return err

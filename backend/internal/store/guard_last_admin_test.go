@@ -32,9 +32,9 @@ func TestGuardLastTenantAdminRefusesSoleAdminInOtherTenant(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	// The account is currently active: only the active -> disabled
 	// transition is guarded.
-	mock.ExpectQuery(`SELECT status FROM sys_user`).
+	mock.ExpectQuery(`SELECT enabled FROM sys_user`).
 		WithArgs(userID).
-		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(1))
+		WillReturnRows(sqlmock.NewRows([]string{"enabled"}).AddRow(true))
 	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).
 		WithArgs("true").
 		WillReturnResult(sqlmock.NewResult(0, 0))
@@ -88,9 +88,9 @@ func TestGuardLastTenantAdminAllowsWhenPeersRemain(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	// The account is currently active: only the active -> disabled
 	// transition is guarded.
-	mock.ExpectQuery(`SELECT status FROM sys_user`).
+	mock.ExpectQuery(`SELECT enabled FROM sys_user`).
 		WithArgs(userID).
-		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(1))
+		WillReturnRows(sqlmock.NewRows([]string{"enabled"}).AddRow(true))
 	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).
 		WithArgs("true").
 		WillReturnResult(sqlmock.NewResult(0, 0))
@@ -142,9 +142,9 @@ func TestGuardLastTenantAdminPlatformRefusesSoleAdmin(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	// The account is currently active: only the active -> disabled
 	// transition is guarded.
-	mock.ExpectQuery(`SELECT status FROM sys_user`).
+	mock.ExpectQuery(`SELECT enabled FROM sys_user`).
 		WithArgs(userID).
-		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(1))
+		WillReturnRows(sqlmock.NewRows([]string{"enabled"}).AddRow(true))
 	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).
 		WithArgs("true").
 		WillReturnResult(sqlmock.NewResult(0, 0))
@@ -195,9 +195,9 @@ func TestGuardLastTenantAdminPlatformAllowsWhenPeersRemain(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	// The account is currently active: only the active -> disabled
 	// transition is guarded.
-	mock.ExpectQuery(`SELECT status FROM sys_user`).
+	mock.ExpectQuery(`SELECT enabled FROM sys_user`).
 		WithArgs(userID).
-		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(1))
+		WillReturnRows(sqlmock.NewRows([]string{"enabled"}).AddRow(true))
 	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).
 		WithArgs("true").
 		WillReturnResult(sqlmock.NewResult(0, 0))
@@ -248,9 +248,9 @@ func TestGuardLastTenantAdminSkipsAlreadyDisabledAccount(t *testing.T) {
 	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).
 		WithArgs("false").
 		WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery(`SELECT status FROM sys_user`).
+	mock.ExpectQuery(`SELECT enabled FROM sys_user`).
 		WithArgs(userID).
-		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(0))
+		WillReturnRows(sqlmock.NewRows([]string{"enabled"}).AddRow(false))
 	mock.ExpectRollback()
 
 	tx, err := (&DB{DB: db}).BeginTx(ctx, nil)

@@ -75,7 +75,7 @@ func TestSyncTenantAdminRoleMenusAllowlistAgainstPostgres(t *testing.T) {
 		   type VARCHAR(16) NOT NULL,
 		   name VARCHAR(128) NOT NULL,
 		   code VARCHAR(128) NOT NULL,
-		   status SMALLINT NOT NULL DEFAULT 1,
+		   enabled BOOLEAN NOT NULL DEFAULT TRUE,
 		   deleted_at TIMESTAMPTZ NULL
 		 )`,
 		`CREATE TABLE sys_role (
@@ -165,7 +165,7 @@ WHERE rm.role_id = 9 AND m.code = $1`, code).Scan(&n); err != nil {
 
 	// A disabled page is still part of the allowlist: status only hides a node
 	// from the sidebar, so the boot sync must not revoke its grants.
-	if _, err := tx.ExecContext(ctx, `UPDATE sys_menu SET status = 0 WHERE id = 73`); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE sys_menu SET enabled = FALSE WHERE id = 73`); err != nil {
 		t.Fatalf("disable page: %v", err)
 	}
 	if err := syncTenantAdminRoleMenus(ctx, tx); err != nil {

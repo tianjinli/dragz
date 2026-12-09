@@ -7,14 +7,15 @@ const apiMocks = vi.hoisted(() => ({
   listMenusApi: vi.fn(),
   listPlans: vi.fn(),
   updatePlan: vi.fn(),
-  updatePlanStatus: vi.fn(),
+  updatePlanEnabled: vi.fn(),
 }));
 
 vi.mock("@/api/platform", () => ({
   createPlan: apiMocks.createPlan,
   listPlans: apiMocks.listPlans,
   updatePlan: apiMocks.updatePlan,
-  updatePlanStatus: apiMocks.updatePlanStatus,
+  updatePlanEnabled: apiMocks.updatePlanEnabled,
+  updatePlanStatus: apiMocks.updatePlanEnabled,
 }));
 
 vi.mock("@/api/system", () => ({
@@ -69,7 +70,7 @@ const plan = {
   code: "free",
   name: "Free",
   remark: "",
-  status: 1,
+  enabled: true,
   sort: 0,
   createdAt: "2026-12-01T10:20:30+08:00",
   entitlements: [
@@ -97,7 +98,7 @@ describe("platform plans page", () => {
     apiMocks.listMenusApi.mockResolvedValue(menus);
     apiMocks.createPlan.mockResolvedValue(plan);
     apiMocks.updatePlan.mockResolvedValue(plan);
-    apiMocks.updatePlanStatus.mockResolvedValue({ success: true });
+    apiMocks.updatePlanEnabled.mockResolvedValue({ success: true });
   });
 
   afterEach(() => {

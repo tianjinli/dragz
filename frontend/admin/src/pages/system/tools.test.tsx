@@ -170,7 +170,7 @@ const baseJobRow = {
   payload: { days: 30 },
   timeoutSeconds: 120,
   maxRetries: 3,
-  status: 1,
+  enabled: true,
   lastRunAt: '2026-09-14T10:00:01.500+08:00',
   nextRunAt: '2026-09-20T03:30:00+08:00',
   triggerType: 'manual',
@@ -277,8 +277,8 @@ describe('JobPage', () => {
     fireEvent.mouseEnter(errorInfo);
     expect(await screen.findByText('boom')).toBeInTheDocument();
     expect(screen.getAllByText('—').length).toBeGreaterThan(0);
-    // Output column: empty value renders nothing (single-line truncation handled by the cell).
-    expect(screen.getByTestId('log-cell-1-7')).toBeEmptyDOMElement();
+    // Output column: empty value shows an em dash placeholder.
+    expect(screen.getByTestId('log-cell-1-7')).toHaveTextContent('—');
     expect(screen.getByTestId('log-cell-0-7')).toHaveTextContent('affected 3 records');
   });
 
@@ -309,7 +309,7 @@ describe('JobPage', () => {
       payload: { days: 7 },
       timeoutSeconds: 90,
       maxRetries: 2,
-      status: 1,
+      enabled: true,
     }));
     expect(await screen.findByText('任务已保存')).toBeInTheDocument();
   });
@@ -340,7 +340,7 @@ describe('JobPage', () => {
       payload: { days: 90 },
       timeoutSeconds: 120,
       maxRetries: 0,
-      status: 1,
+      enabled: true,
     }));
     expect(apiMocks.createJobApi).not.toHaveBeenCalled();
   });

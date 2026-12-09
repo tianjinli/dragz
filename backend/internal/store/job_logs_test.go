@@ -27,7 +27,7 @@ func TestListJobLogsAppliesStatusAndTimeFilters(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "job_id", "trigger_type", "started_at", "finished_at",
 			"success", "attempt", "output", "error_message", "created_at",
-		}).AddRow(int64(7), uint64(9), "manual", from, nil, int16(0), int32(1), "", "boom", from))
+		}).AddRow(int64(7), uint64(9), "manual", from, nil, false, int32(1), "", "boom", from))
 
 	repo := NewAuthRepository(&DB{DB: db})
 	items, total, err := repo.ListJobLogs(context.Background(), 9, JobLogFilter{

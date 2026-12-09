@@ -29,7 +29,7 @@ type Role struct {
 	Name      string    `json:"name"`
 	DataScope int16     `json:"dataScope"`
 	Sort      int       `json:"sort"`
-	Status    int8      `json:"status"`
+	Enabled   bool      `json:"enabled"`
 	IsSystem  bool      `json:"isSystem"`
 	Remark    string    `json:"remark"`
 	UserCount int64     `json:"userCount"`
@@ -42,7 +42,7 @@ type SaveRoleInput struct {
 	Name          string
 	DataScope     int16
 	Sort          int
-	Status        int8
+	Enabled       bool
 	Remark        string
 	DepartmentIDs []uint64
 }
@@ -73,7 +73,7 @@ type MenuResource struct {
 	// code). The admin UI uses it to lock the fields the sync overwrites.
 	Managed   bool      `json:"managed"`
 	Sort      int       `json:"sort"`
-	Status    int8      `json:"status"`
+	Enabled   bool      `json:"enabled"`
 	Visible   bool      `json:"visible"`
 	CreatedAt time.Time `json:"createdAt"`
 }
@@ -91,7 +91,7 @@ type SaveMenuInput struct {
 	Method    string
 	Path      string
 	Sort      int
-	Status    int8
+	Enabled   bool
 	// Visible is nil when the caller does not care (defaults to true). A
 	// pointer keeps the zero value from hiding a menu created by an older
 	// caller that predates the sidebar visibility flag.
@@ -105,9 +105,9 @@ func menuVisible(input SaveMenuInput) bool {
 }
 
 // ListRoles returns every role filtered by keyword and status. A nil status means "any status".
-func (r *AuthRepository) ListRoles(ctx context.Context, keyword string, status *int8) ([]Role, error) {
+func (r *AuthRepository) ListRoles(ctx context.Context, keyword string, enabled *bool) ([]Role, error) {
 	rows, err := r.queries.ListRolesFiltered(ctx, sqlcstore.ListRolesFilteredParams{
-		KeywordPattern: optionalPattern(keyword), Status: optionalInt16(status),
+		KeywordPattern: optionalPattern(keyword), Enabled: optionalBool(enabled),
 	})
 	if err != nil {
 		return nil, err
@@ -116,7 +116,7 @@ func (r *AuthRepository) ListRoles(ctx context.Context, keyword string, status *
 	for _, row := range rows {
 		items = append(items, Role{
 			ID: uint64(row.ID), Code: row.Code, Name: row.Name, DataScope: row.DataScope,
-			Sort: int(row.Sort), Status: int8(row.Status), IsSystem: row.IsSystem,
+			Sort: int(row.Sort), Enabled: row.Enabled, IsSystem: row.IsSystem,
 			Remark: row.Remark, UserCount: row.UserCount, CreatedAt: row.CreatedAt,
 		})
 	}
@@ -169,7 +169,7 @@ func (r *AuthRepository) CreateRole(ctx context.Context, input SaveRoleInput) (u
 	q := r.qtx(tx)
 	id, err := q.CreateRole(ctx, sqlcstore.CreateRoleParams{
 		Code: input.Code, Name: input.Name, DataScope: input.DataScope,
-		Sort: int32(input.Sort), Status: int16(input.Status), Remark: input.Remark,
+		Sort: int32(input.Sort), Enabled: input.Enabled, Remark: input.Remark,
 		CreatedBy: actorID(ctx),
 	})
 	if err != nil {
@@ -192,7 +192,7 @@ func (r *AuthRepository) UpdateRole(ctx context.Context, roleID uint64, input Sa
 	q := r.qtx(tx)
 	affected, err := q.UpdateRole(ctx, sqlcstore.UpdateRoleParams{
 		Code: input.Code, Name: input.Name, DataScope: input.DataScope,
-		Sort: int32(input.Sort), Status: int16(input.Status), Remark: input.Remark, ID: int64(roleID),
+		Sort: int32(input.Sort), Enabled: input.Enabled, Remark: input.Remark, ID: int64(roleID),
 		UpdatedBy: actorID(ctx),
 	})
 	if err != nil {
@@ -208,9 +208,9 @@ func (r *AuthRepository) UpdateRole(ctx context.Context, roleID uint64, input Sa
 }
 
 // UpdateRoleStatus enables or disables a role.
-func (r *AuthRepository) UpdateRoleStatus(ctx context.Context, roleID uint64, status int8) error {
+func (r *AuthRepository) UpdateRoleStatus(ctx context.Context, roleID uint64, enabled bool) error {
 	affected, err := r.queries.UpdateRoleStatus(ctx, sqlcstore.UpdateRoleStatusParams{
-		Status: int16(status), ID: int64(roleID), UpdatedBy: actorID(ctx),
+		Enabled: enabled, ID: int64(roleID), UpdatedBy: actorID(ctx),
 	})
 	if err != nil {
 		return err
@@ -275,7 +275,7 @@ func assignableGrantRows(rows []sqlcstore.ListAssignableMenuResourcesRow) []sqlc
 			ID: row.ID, ParentID: row.ParentID, Type: row.Type, Name: row.Name, Code: row.Code,
 			RoutePath: row.RoutePath, Component: row.Component, Redirect: row.Redirect,
 			Icon: row.Icon, Method: row.Method, Path: row.Path, Managed: row.Managed,
-			Sort: row.Sort, Status: row.Status, CreatedAt: row.CreatedAt, Visible: row.Visible,
+			Sort: row.Sort, Enabled: row.Enabled, CreatedAt: row.CreatedAt, Visible: row.Visible,
 		})
 	}
 	return out
@@ -452,14 +452,14 @@ func (r *AuthRepository) AssertRolesAssignable(
 		}
 		// A disabled role is never newly assignable, not even by a platform or
 		// tenant administrator: the UI no longer offers it.
-		status, err := r.queries.GetRoleStatus(ctx, int64(roleID))
+		enabled, err := r.queries.GetRoleStatus(ctx, int64(roleID))
 		if errors.Is(err, sql.ErrNoRows) {
 			continue // the write below reports the missing role
 		}
 		if err != nil {
 			return err
 		}
-		if status != 1 {
+		if !enabled {
 			return fmt.Errorf("%w: role %d", ErrRoleDisabled, roleID)
 		}
 		if scope.All {
@@ -509,17 +509,17 @@ func (r *AuthRepository) AssertRolesInScope(ctx context.Context, scope DataScope
 // are skipped here and reported by the write below, matching the role path.
 func (r *AuthRepository) AssertPositionsAssignable(ctx context.Context, positionIDs []uint64) error {
 	for _, positionID := range distinctIDs(positionIDs) {
-		var status int16
+		var enabled bool
 		err := r.db.QueryRowContext(ctx, `
-SELECT status FROM sys_position
-WHERE id = $1 AND deleted_at IS NULL`, int64(positionID)).Scan(&status)
+SELECT enabled FROM sys_position
+WHERE id = $1 AND deleted_at IS NULL`, int64(positionID)).Scan(&enabled)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		if status != 1 {
+		if !enabled {
 			return fmt.Errorf("%w: position %d", ErrPositionDisabled, positionID)
 		}
 	}
@@ -644,9 +644,9 @@ func (r *AuthRepository) ListMenuResources(ctx context.Context, superAdmin bool)
 		items = append(items, MenuResource{
 			ID: uint64(row.ID), ParentID: row.ParentID, Type: row.Type, Name: row.Name, Code: row.Code,
 			RoutePath: row.RoutePath, Component: row.Component, Redirect: row.Redirect,
-			Icon: row.Icon, Sort: int(row.Sort), Status: int8(row.Status), Visible: row.Visible,
+			Icon: row.Icon, Sort: int(row.Sort), Enabled: row.Enabled, Visible: row.Visible,
 			Method: row.Method, Path: row.Path,
-			Managed: smallIntBool(row.Managed), CreatedAt: row.CreatedAt,
+			Managed: row.Managed, CreatedAt: row.CreatedAt,
 		})
 	}
 	return items, nil
@@ -678,9 +678,9 @@ func (r *AuthRepository) ListAssignableMenuResources(ctx context.Context, superA
 		items = append(items, MenuResource{
 			ID: uint64(row.ID), ParentID: row.ParentID, Type: row.Type, Name: row.Name, Code: row.Code,
 			RoutePath: row.RoutePath, Component: row.Component, Redirect: row.Redirect,
-			Icon: row.Icon, Sort: int(row.Sort), Status: int8(row.Status), Visible: row.Visible,
+			Icon: row.Icon, Sort: int(row.Sort), Enabled: row.Enabled, Visible: row.Visible,
 			Method: row.Method, Path: row.Path,
-			Managed: smallIntBool(row.Managed), CreatedAt: row.CreatedAt,
+			Managed: row.Managed, CreatedAt: row.CreatedAt,
 		})
 	}
 	return items, nil
@@ -726,7 +726,7 @@ func (r *AuthRepository) lockManagedMenuFields(ctx context.Context, menuID uint6
 	if err != nil {
 		return input, err
 	}
-	if !smallIntBool(owned.Managed) {
+	if !owned.Managed {
 		input.Type = owned.Type
 		return input, nil
 	}
@@ -738,7 +738,7 @@ func (r *AuthRepository) lockManagedMenuFields(ctx context.Context, menuID uint6
 		Method:   owned.Method,
 		Path:     owned.Path,
 		Sort:     input.Sort,
-		Status:   input.Status,
+		Enabled:  input.Enabled,
 		Visible:  input.Visible,
 	}, nil
 }
@@ -753,7 +753,7 @@ func (r *AuthRepository) assertMenuParentAssignable(ctx context.Context, parentI
 	}
 	var assignable bool
 	err := r.db.QueryRowContext(ctx, `
-SELECT m.status = 1 AND (m.plugin_id = '' OR COALESCE(p.enabled, FALSE))
+SELECT m.enabled AND (m.plugin_id = '' OR COALESCE(p.enabled, FALSE))
 FROM sys_menu m
 LEFT JOIN sys_plugin p ON p.plugin_id = m.plugin_id
 WHERE m.id = $1 AND m.deleted_at IS NULL`, int64(parentID)).Scan(&assignable)
@@ -826,7 +826,7 @@ func (r *AuthRepository) CreateMenu(ctx context.Context, input SaveMenuInput) (u
 		RoutePath: input.RoutePath, Component: input.Component,
 		Redirect: input.Redirect, Icon: input.Icon,
 		Method: input.Method, Path: input.Path,
-		Sort: int32(input.Sort), Status: int16(input.Status),
+		Sort: int32(input.Sort), Enabled: input.Enabled,
 		Visible:   menuVisible(input),
 		CreatedBy: actorID(ctx),
 	})
@@ -885,7 +885,7 @@ WHERE id = $1 AND deleted_at IS NULL`, int64(menuID)).Scan(&currentParentID); er
 		RoutePath: input.RoutePath, Component: input.Component,
 		Redirect: input.Redirect, Icon: input.Icon,
 		Method: input.Method, Path: input.Path,
-		Sort: int32(input.Sort), Status: int16(input.Status),
+		Sort: int32(input.Sort), Enabled: input.Enabled,
 		Visible: menuVisible(input),
 		ID:      int64(menuID), UpdatedBy: actorID(ctx),
 	})
@@ -909,16 +909,16 @@ func (r *AuthRepository) menuOwnedBySync(ctx context.Context, menuID uint64) (bo
 	if err != nil {
 		return false, err
 	}
-	return smallIntBool(owned.Managed), nil
+	return owned.Managed, nil
 }
 
 // UpdateMenuStatus enables or disables a menu. status is a display flag: it
 // hides a node from the sidebar tree and never revokes a permission, so every
 // live row may be toggled — a sync-owned button included. Revocation is
 // expressed through role grants, not here.
-func (r *AuthRepository) UpdateMenuStatus(ctx context.Context, menuID uint64, status int8) error {
+func (r *AuthRepository) UpdateMenuStatus(ctx context.Context, menuID uint64, enabled bool) error {
 	affected, err := r.queries.UpdateMenuStatus(ctx, sqlcstore.UpdateMenuStatusParams{
-		Status: int16(status), ID: int64(menuID), UpdatedBy: actorID(ctx),
+		Enabled: enabled, ID: int64(menuID), UpdatedBy: actorID(ctx),
 	})
 	if err != nil {
 		return err

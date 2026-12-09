@@ -25,7 +25,7 @@ func (q *Queries) BumpUserTokenVersion(ctx context.Context, id int64) error {
 
 const changeSelfPassword = `-- name: ChangeSelfPassword :execrows
 UPDATE sys_user
-SET password_hash = $1, must_change_password = 0, password_changed_at = NOW(),
+SET password_hash = $1, must_change_password = FALSE, password_changed_at = NOW(),
   failed_login_count = 0, locked_until = NULL, token_version = token_version + 1, updated_at = NOW()
 WHERE id = $2 AND password_hash = $3 AND deleted_at IS NULL
 `
@@ -86,14 +86,14 @@ func (q *Queries) CountActiveUsers(ctx context.Context) (int64, error) {
 const countUsersFiltered = `-- name: CountUsersFiltered :one
 SELECT COUNT(*) FROM sys_user u
 LEFT JOIN sys_tenant_member m
-  ON m.user_id = u.id AND m.tenant_id = $1::bigint AND m.status = 1
+  ON m.user_id = u.id AND m.tenant_id = $1::bigint AND m.enabled = TRUE
 WHERE u.deleted_at IS NULL
   AND ($1::bigint IS NULL OR m.user_id IS NOT NULL)
   AND ($2::text IS NULL OR (
     u.username LIKE $2
     OR u.mobile LIKE $2))
   AND ($3::bigint IS NULL OR m.department_id = $3)
-  AND ($4::smallint IS NULL OR u.status = $4)
+  AND ($4::boolean IS NULL OR u.enabled = $4)
   AND ($5::timestamptz IS NULL OR u.created_at >= $5)
   AND ($6::timestamptz IS NULL OR u.created_at <= $6)
   AND (
@@ -108,7 +108,7 @@ type CountUsersFilteredParams struct {
 	TenantID       sql.NullInt64  `json:"tenant_id"`
 	KeywordPattern sql.NullString `json:"keyword_pattern"`
 	DepartmentID   sql.NullInt64  `json:"department_id"`
-	Status         sql.NullInt16  `json:"status"`
+	Enabled        sql.NullBool   `json:"enabled"`
 	CreatedFrom    sql.NullTime   `json:"created_from"`
 	CreatedTo      sql.NullTime   `json:"created_to"`
 	ScopeAll       bool           `json:"scope_all"`
@@ -126,7 +126,7 @@ func (q *Queries) CountUsersFiltered(ctx context.Context, arg CountUsersFiltered
 		arg.TenantID,
 		arg.KeywordPattern,
 		arg.DepartmentID,
-		arg.Status,
+		arg.Enabled,
 		arg.CreatedFrom,
 		arg.CreatedTo,
 		arg.ScopeAll,
@@ -140,8 +140,8 @@ func (q *Queries) CountUsersFiltered(ctx context.Context, arg CountUsersFiltered
 
 const createBootstrapAdmin = `-- name: CreateBootstrapAdmin :one
 INSERT INTO sys_user
-  (username, password_hash, nickname, status, is_super_admin, must_change_password)
-VALUES ($1, $2, 'Administrator', 1, 1, 0)
+  (username, password_hash, nickname, enabled, is_super_admin, must_change_password)
+VALUES ($1, $2, 'Administrator', TRUE, TRUE, FALSE)
 RETURNING id
 `
 
@@ -159,9 +159,9 @@ func (q *Queries) CreateBootstrapAdmin(ctx context.Context, arg CreateBootstrapA
 
 const createOAuthUser = `-- name: CreateOAuthUser :one
 INSERT INTO sys_user
-  (username, password_hash, nickname, email, mobile, status,
+  (username, password_hash, nickname, email, mobile, enabled,
    must_change_password, password_changed_at)
-VALUES ($1, $2, $3, $4, $5, 1, 0, NOW())
+VALUES ($1, $2, $3, $4, $5, TRUE, FALSE, NOW())
 RETURNING id
 `
 
@@ -188,7 +188,7 @@ func (q *Queries) CreateOAuthUser(ctx context.Context, arg CreateOAuthUserParams
 
 const createUser = `-- name: CreateUser :one
 INSERT INTO sys_user
-  (username, password_hash, nickname, email, mobile, gender, status,
+  (username, password_hash, nickname, email, mobile, gender, enabled,
    must_change_password, remark, created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
 RETURNING id
@@ -201,8 +201,8 @@ type CreateUserParams struct {
 	Email              string `json:"email"`
 	Mobile             string `json:"mobile"`
 	Gender             int16  `json:"gender"`
-	Status             int16  `json:"status"`
-	MustChangePassword int16  `json:"must_change_password"`
+	Enabled            bool   `json:"enabled"`
+	MustChangePassword bool   `json:"must_change_password"`
 	Remark             string `json:"remark"`
 	CreatedBy          uint64 `json:"created_by"`
 }
@@ -215,7 +215,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (int64, 
 		arg.Email,
 		arg.Mobile,
 		arg.Gender,
-		arg.Status,
+		arg.Enabled,
 		arg.MustChangePassword,
 		arg.Remark,
 		arg.CreatedBy,
@@ -245,7 +245,7 @@ func (q *Queries) DeleteUserRoles(ctx context.Context, userID uint64) error {
 
 const findUserIDByEmail = `-- name: FindUserIDByEmail :one
 SELECT id FROM sys_user
-WHERE lower(email) = lower($1) AND status = 1 AND deleted_at IS NULL
+WHERE lower(email) = lower($1) AND enabled = TRUE AND deleted_at IS NULL
 ORDER BY id
 LIMIT 1
 `
@@ -262,7 +262,7 @@ func (q *Queries) FindUserIDByEmail(ctx context.Context, lower string) (int64, e
 }
 
 const findUserIDByMobile = `-- name: FindUserIDByMobile :one
-SELECT id FROM sys_user WHERE mobile = $1 AND status = 1 AND deleted_at IS NULL LIMIT 1
+SELECT id FROM sys_user WHERE mobile = $1 AND enabled = TRUE AND deleted_at IS NULL LIMIT 1
 `
 
 func (q *Queries) FindUserIDByMobile(ctx context.Context, mobile string) (int64, error) {
@@ -273,7 +273,7 @@ func (q *Queries) FindUserIDByMobile(ctx context.Context, mobile string) (int64,
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, password_hash, nickname, email, mobile, status,
+SELECT id, username, password_hash, nickname, email, mobile, enabled,
   is_super_admin, must_change_password, failed_login_count, locked_until, token_version, avatar_file_id,
   gender, birthday, bio, created_at, updated_at, last_login_at, password_changed_at
 FROM sys_user
@@ -288,9 +288,9 @@ type GetUserByIDRow struct {
 	Nickname           string        `json:"nickname"`
 	Email              string        `json:"email"`
 	Mobile             string        `json:"mobile"`
-	Status             int16         `json:"status"`
+	Enabled            bool          `json:"enabled"`
 	IsSuperAdmin       bool          `json:"is_super_admin"`
-	MustChangePassword int16         `json:"must_change_password"`
+	MustChangePassword bool          `json:"must_change_password"`
 	FailedLoginCount   int32         `json:"failed_login_count"`
 	LockedUntil        sql.NullTime  `json:"locked_until"`
 	TokenVersion       uint64        `json:"token_version"`
@@ -314,7 +314,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (GetUserByIDRow, er
 		&i.Nickname,
 		&i.Email,
 		&i.Mobile,
-		&i.Status,
+		&i.Enabled,
 		&i.IsSuperAdmin,
 		&i.MustChangePassword,
 		&i.FailedLoginCount,
@@ -333,7 +333,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (GetUserByIDRow, er
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, password_hash, nickname, email, mobile, status,
+SELECT id, username, password_hash, nickname, email, mobile, enabled,
   is_super_admin, must_change_password, failed_login_count, locked_until, token_version
 FROM sys_user
 WHERE lower(username) = lower($1) AND deleted_at IS NULL
@@ -347,9 +347,9 @@ type GetUserByUsernameRow struct {
 	Nickname           string       `json:"nickname"`
 	Email              string       `json:"email"`
 	Mobile             string       `json:"mobile"`
-	Status             int16        `json:"status"`
+	Enabled            bool         `json:"enabled"`
 	IsSuperAdmin       bool         `json:"is_super_admin"`
-	MustChangePassword int16        `json:"must_change_password"`
+	MustChangePassword bool         `json:"must_change_password"`
 	FailedLoginCount   int32        `json:"failed_login_count"`
 	LockedUntil        sql.NullTime `json:"locked_until"`
 	TokenVersion       uint64       `json:"token_version"`
@@ -366,7 +366,7 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (GetUs
 		&i.Nickname,
 		&i.Email,
 		&i.Mobile,
-		&i.Status,
+		&i.Enabled,
 		&i.IsSuperAdmin,
 		&i.MustChangePassword,
 		&i.FailedLoginCount,
@@ -380,7 +380,7 @@ const getUserDepartmentID = `-- name: GetUserDepartmentID :one
 SELECT m.department_id
 FROM sys_user u
 LEFT JOIN sys_tenant_member m
-  ON m.user_id = u.id AND m.tenant_id = $1::bigint AND m.status = 1
+  ON m.user_id = u.id AND m.tenant_id = $1::bigint AND m.enabled = TRUE
 WHERE u.id = $2 AND u.deleted_at IS NULL
 `
 
@@ -400,11 +400,11 @@ func (q *Queries) GetUserDepartmentID(ctx context.Context, arg GetUserDepartment
 const getUserDetail = `-- name: GetUserDetail :one
 SELECT u.id, m.department_id, COALESCE(d.name, '') AS department_name,
   COALESCE(d.code, '') AS department_code, u.username,
-  u.nickname, u.email, u.mobile, u.gender, u.status, u.is_super_admin,
+  u.nickname, u.email, u.mobile, u.gender, u.enabled, u.is_super_admin,
   u.must_change_password, u.last_login_at, u.last_login_ip, u.created_at, u.remark
 FROM sys_user u
 LEFT JOIN sys_tenant_member m
-  ON m.user_id = u.id AND m.tenant_id = $1::bigint AND m.status = 1
+  ON m.user_id = u.id AND m.tenant_id = $1::bigint AND m.enabled = TRUE
 LEFT JOIN sys_department d ON d.id = m.department_id AND d.deleted_at IS NULL
 WHERE u.id = $2 AND u.deleted_at IS NULL
   AND (
@@ -428,9 +428,9 @@ type GetUserDetailRow struct {
 	Email              string        `json:"email"`
 	Mobile             string        `json:"mobile"`
 	Gender             int16         `json:"gender"`
-	Status             int16         `json:"status"`
+	Enabled            bool          `json:"enabled"`
 	IsSuperAdmin       bool          `json:"is_super_admin"`
-	MustChangePassword int16         `json:"must_change_password"`
+	MustChangePassword bool          `json:"must_change_password"`
 	LastLoginAt        sql.NullTime  `json:"last_login_at"`
 	LastLoginIp        string        `json:"last_login_ip"`
 	CreatedAt          time.Time     `json:"created_at"`
@@ -456,7 +456,7 @@ func (q *Queries) GetUserDetail(ctx context.Context, arg GetUserDetailParams) (G
 		&i.Email,
 		&i.Mobile,
 		&i.Gender,
-		&i.Status,
+		&i.Enabled,
 		&i.IsSuperAdmin,
 		&i.MustChangePassword,
 		&i.LastLoginAt,
@@ -471,8 +471,8 @@ const getUserScopeBasics = `-- name: GetUserScopeBasics :one
 SELECT m.department_id, u.is_super_admin
 FROM sys_user u
 LEFT JOIN sys_tenant_member m
-  ON m.user_id = u.id AND m.tenant_id = $1::bigint AND m.status = 1
-WHERE u.id = $2 AND u.status = 1 AND u.deleted_at IS NULL
+  ON m.user_id = u.id AND m.tenant_id = $1::bigint AND m.enabled = TRUE
+WHERE u.id = $2 AND u.enabled = TRUE AND u.deleted_at IS NULL
 `
 
 type GetUserScopeBasicsParams struct {
@@ -519,7 +519,7 @@ func (q *Queries) IncrementFailedLoginWithLock(ctx context.Context, arg Incremen
 
 const insertLoginLogFailure = `-- name: InsertLoginLogFailure :exec
 INSERT INTO sys_login_log (tenant_id, username, login_method, success, failure_reason, ip, user_agent)
-VALUES ($1, $2, 'password', 0, $3, $4, $5)
+VALUES ($1, $2, 'password', FALSE, $3, $4, $5)
 `
 
 type InsertLoginLogFailureParams struct {
@@ -569,7 +569,7 @@ func (q *Queries) InsertLoginLogOAuth(ctx context.Context, arg InsertLoginLogOAu
 
 const insertLoginLogSuccess = `-- name: InsertLoginLogSuccess :exec
 INSERT INTO sys_login_log (tenant_id, user_id, username, login_method, success, ip, user_agent, created_by)
-VALUES ($1, $2, $3, 'password', 1, $4, $5, $2)
+VALUES ($1, $2, $3, 'password', TRUE, $4, $5, $2)
 `
 
 type InsertLoginLogSuccessParams struct {
@@ -623,7 +623,7 @@ func (q *Queries) InsertUserRole(ctx context.Context, arg InsertUserRoleParams) 
 
 const insertUserRoleIfActive = `-- name: InsertUserRoleIfActive :exec
 INSERT INTO sys_user_role (user_id, role_id, created_by)
-SELECT $1, id, $1 FROM sys_role WHERE id = $2 AND status = 1 AND deleted_at IS NULL
+SELECT $1, id, $1 FROM sys_role WHERE id = $2 AND enabled = TRUE AND deleted_at IS NULL
 `
 
 type InsertUserRoleIfActiveParams struct {
@@ -640,7 +640,7 @@ const listActiveAdminTenants = `-- name: ListActiveAdminTenants :many
 SELECT t.id, t.name
 FROM sys_tenant_member m
 INNER JOIN sys_tenant t ON t.id = m.tenant_id AND t.deleted_at IS NULL
-WHERE m.user_id = $1 AND m.status = 1 AND m.is_tenant_admin = TRUE
+WHERE m.user_id = $1 AND m.enabled = TRUE AND m.is_tenant_admin = TRUE
 ORDER BY t.id
 `
 
@@ -679,9 +679,9 @@ const listNoticeTargetUsers = `-- name: ListNoticeTargetUsers :many
 SELECT u.id, u.username, u.nickname
 FROM sys_user u
 LEFT JOIN sys_tenant_member m
-  ON m.user_id = u.id AND m.tenant_id = $1::bigint AND m.status = 1
+  ON m.user_id = u.id AND m.tenant_id = $1::bigint AND m.enabled = TRUE
 WHERE u.deleted_at IS NULL
-  AND u.status = 1
+  AND u.enabled = TRUE
   AND ($1::bigint IS NULL OR m.user_id IS NOT NULL)
   AND ($2::text IS NULL OR (
     u.username LIKE $2
@@ -788,7 +788,7 @@ func (q *Queries) ListUserRoleIDs(ctx context.Context, userID uint64) ([]uint64,
 const listUsersFiltered = `-- name: ListUsersFiltered :many
 SELECT u.id, m.department_id, COALESCE(d.name, '') AS department_name,
   COALESCE(d.code, '') AS department_code, u.username, u.nickname,
-  u.email, u.mobile, u.gender, u.status, u.is_super_admin, u.avatar_file_id, u.must_change_password,
+  u.email, u.mobile, u.gender, u.enabled, u.is_super_admin, u.avatar_file_id, u.must_change_password,
   COALESCE((SELECT string_agg(r.name, ', ' ORDER BY r.sort)
     FROM sys_user_role ur INNER JOIN sys_role r ON r.id = ur.role_id
     WHERE ur.user_id = u.id AND r.deleted_at IS NULL), '')::text AS role_names,
@@ -807,11 +807,11 @@ SELECT u.id, m.department_id, COALESCE(d.name, '') AS department_name,
     SELECT 1 FROM sys_tenant_member tm2
     WHERE tm2.user_id = u.id
       AND tm2.tenant_id = $3::bigint
-      AND tm2.status = 1
+      AND tm2.enabled = TRUE
   ) AS tenant_member
 FROM sys_user u
 LEFT JOIN sys_tenant_member m
-  ON m.user_id = u.id AND m.tenant_id = $4::bigint AND m.status = 1
+  ON m.user_id = u.id AND m.tenant_id = $4::bigint AND m.enabled = TRUE
 LEFT JOIN sys_department d ON d.id = m.department_id AND d.deleted_at IS NULL
 WHERE u.deleted_at IS NULL
   AND ($4::bigint IS NULL OR m.user_id IS NOT NULL)
@@ -819,7 +819,7 @@ WHERE u.deleted_at IS NULL
     u.username LIKE $5
     OR u.mobile LIKE $5))
   AND ($6::bigint IS NULL OR m.department_id = $6)
-  AND ($7::smallint IS NULL OR u.status = $7)
+  AND ($7::boolean IS NULL OR u.enabled = $7)
   AND ($8::timestamptz IS NULL OR u.created_at >= $8)
   AND ($9::timestamptz IS NULL OR u.created_at <= $9)
   AND (
@@ -839,7 +839,7 @@ type ListUsersFilteredParams struct {
 	TenantID        sql.NullInt64  `json:"tenant_id"`
 	KeywordPattern  sql.NullString `json:"keyword_pattern"`
 	DepartmentID    sql.NullInt64  `json:"department_id"`
-	Status          sql.NullInt16  `json:"status"`
+	Enabled         sql.NullBool   `json:"enabled"`
 	CreatedFrom     sql.NullTime   `json:"created_from"`
 	CreatedTo       sql.NullTime   `json:"created_to"`
 	ScopeAll        bool           `json:"scope_all"`
@@ -857,10 +857,10 @@ type ListUsersFilteredRow struct {
 	Email              string        `json:"email"`
 	Mobile             string        `json:"mobile"`
 	Gender             int16         `json:"gender"`
-	Status             int16         `json:"status"`
+	Enabled            bool          `json:"enabled"`
 	IsSuperAdmin       bool          `json:"is_super_admin"`
 	AvatarFileID       sql.NullInt64 `json:"avatar_file_id"`
-	MustChangePassword int16         `json:"must_change_password"`
+	MustChangePassword bool          `json:"must_change_password"`
 	RoleNames          string        `json:"role_names"`
 	PositionNames      string        `json:"position_names"`
 	Roles              string        `json:"roles"`
@@ -886,7 +886,7 @@ func (q *Queries) ListUsersFiltered(ctx context.Context, arg ListUsersFilteredPa
 		arg.TenantID,
 		arg.KeywordPattern,
 		arg.DepartmentID,
-		arg.Status,
+		arg.Enabled,
 		arg.CreatedFrom,
 		arg.CreatedTo,
 		arg.ScopeAll,
@@ -910,7 +910,7 @@ func (q *Queries) ListUsersFiltered(ctx context.Context, arg ListUsersFilteredPa
 			&i.Email,
 			&i.Mobile,
 			&i.Gender,
-			&i.Status,
+			&i.Enabled,
 			&i.IsSuperAdmin,
 			&i.AvatarFileID,
 			&i.MustChangePassword,
@@ -982,7 +982,7 @@ WHERE id = $3 AND deleted_at IS NULL AND is_super_admin = FALSE
 
 type ResetUserPasswordParams struct {
 	PasswordHash       string `json:"password_hash"`
-	MustChangePassword int16  `json:"must_change_password"`
+	MustChangePassword bool   `json:"must_change_password"`
 	ID                 int64  `json:"id"`
 }
 
@@ -995,7 +995,7 @@ func (q *Queries) ResetUserPassword(ctx context.Context, arg ResetUserPasswordPa
 }
 
 const softDeleteUser = `-- name: SoftDeleteUser :execrows
-UPDATE sys_user SET deleted_at = NOW(), status = 0, updated_by = $2
+UPDATE sys_user SET deleted_at = NOW(), enabled = FALSE, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL AND is_super_admin = FALSE
 `
 
@@ -1094,7 +1094,7 @@ func (q *Queries) UpdateSelfProfile(ctx context.Context, arg UpdateSelfProfilePa
 
 const updateUser = `-- name: UpdateUser :execrows
 UPDATE sys_user SET nickname = $1,
-  email = $2, mobile = $3, gender = $4, status = $5, must_change_password = $6, remark = $7,
+  email = $2, mobile = $3, gender = $4, enabled = $5, must_change_password = $6, remark = $7,
   updated_by = $8
 WHERE id = $9 AND deleted_at IS NULL AND is_super_admin = FALSE
 `
@@ -1104,8 +1104,8 @@ type UpdateUserParams struct {
 	Email              string `json:"email"`
 	Mobile             string `json:"mobile"`
 	Gender             int16  `json:"gender"`
-	Status             int16  `json:"status"`
-	MustChangePassword int16  `json:"must_change_password"`
+	Enabled            bool   `json:"enabled"`
+	MustChangePassword bool   `json:"must_change_password"`
 	Remark             string `json:"remark"`
 	UpdatedBy          uint64 `json:"updated_by"`
 	ID                 int64  `json:"id"`
@@ -1120,7 +1120,7 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (int64, 
 		arg.Email,
 		arg.Mobile,
 		arg.Gender,
-		arg.Status,
+		arg.Enabled,
 		arg.MustChangePassword,
 		arg.Remark,
 		arg.UpdatedBy,
@@ -1133,18 +1133,18 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (int64, 
 }
 
 const updateUserStatus = `-- name: UpdateUserStatus :execrows
-UPDATE sys_user SET status = $1, updated_at = NOW(), updated_by = $3
+UPDATE sys_user SET enabled = $1, updated_at = NOW(), updated_by = $3
 WHERE id = $2 AND deleted_at IS NULL AND is_super_admin = FALSE
 `
 
 type UpdateUserStatusParams struct {
-	Status    int16  `json:"status"`
+	Enabled   bool   `json:"enabled"`
 	ID        int64  `json:"id"`
 	UpdatedBy uint64 `json:"updated_by"`
 }
 
 func (q *Queries) UpdateUserStatus(ctx context.Context, arg UpdateUserStatusParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateUserStatus, arg.Status, arg.ID, arg.UpdatedBy)
+	result, err := q.db.ExecContext(ctx, updateUserStatus, arg.Enabled, arg.ID, arg.UpdatedBy)
 	if err != nil {
 		return 0, err
 	}

@@ -63,13 +63,13 @@ fields:
     label_cn: 金额
     label_en: Amount
     required: true
-  - column: status
-    type: int
-    label_cn: 状态
-    label_en: Status
+  - column: enabled
+    type: bool
+    label_cn: 启用
+    label_en: Enabled
     required: true
-    status_field: true            # 生成 PUT /:id/status 端点与前端状态开关
-    dict: demo_order_status       # 可选：关联字典 code，前端渲染 Tag，表单渲染 Select
+    status_field: true            # 生成 PUT /:id/enabled 端点与前端启用开关
+    # 启停用 enabled BOOLEAN；生命周期状态机另用 VARCHAR status（勿混用）
   - column: remark
     type: text
     label_cn: 备注
@@ -85,7 +85,7 @@ tenant: true                      # 预埋 tenant_id（默认 true，见 §8）
 **校验规则**（生成前全部检查，失败即退出、不写任何文件）：
 
 - `plugin` 满足 `plugin.ValidID`；`resource` 匹配 `^[a-z][a-z0-9_]{1,30}$`。
-- 至少一个 `required + listable` 字段；`status_field` 至多一个且必须是 `int`。
+- 至少一个 `required + listable` 字段；`status_field` 至多一个且必须是 `bool`（`enabled`）。
 - `table` 在目标库中不得已存在（仅提示性检查，最终由迁移幂等兜底）。
 - 字段 column 匹配 `^[a-z][a-z0-9_]{0,62}$`，不得叫 `id/tenant_id/created_at/
   updated_at/deleted_at`（这些由生成器统一产出）。
@@ -121,7 +121,7 @@ backend/plugins/all/all.go                     # 经 // scaffold:insert 锚点�
 | GET    | `/api/<plugin>/<resource>/:id` | `<plugin>:<resource>:query`  | 详情（`loadDetailOnEdit` 用） |
 | POST   | `/api/<plugin>/<resource>` | `<plugin>:<resource>:create` | 新增 |
 | PUT    | `/api/<plugin>/<resource>/:id` | `<plugin>:<resource>:update` | 全量更新 |
-| PUT    | `/api/<plugin>/<resource>/:id/status` | `<plugin>:<resource>:update` | 状态切换（仅 `status_field` 存在时生成） |
+| PUT    | `/api/<plugin>/<resource>/:id/enabled` | `<plugin>:<resource>:update` | 启停切换（仅 `status_field`/`enabled` 存在时生成） |
 | DELETE | `/api/<plugin>/<resource>/:id` | `<plugin>:<resource>:delete` | 删除（soft_delete 时置 deleted_at） |
 
 统一响应包络 `{"code":0,"message":"ok","data":...}`；列表 data 为
@@ -137,7 +137,7 @@ CREATE TABLE demo_order (
   tenant_id BIGINT NOT NULL DEFAULT 0,          -- §8：永远生成
   order_no TEXT NOT NULL DEFAULT '',
   amount NUMERIC(18,4) NOT NULL DEFAULT 0,
-  status INT NOT NULL DEFAULT 0,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
   remark TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -255,7 +255,7 @@ export function DemoPage() {
 }
 ```
 
-- `status_field` 存在时加 `cascadeStatus`（走 `PUT /:id/status`）。
+- `status_field` 存在时加 `cascadeEnabled`（走 `PUT /:id/enabled`）。
 - `dict` 字段渲染 `Select`/`Tag`，字典值经 `/api/system/dictionary-values/:code` 拉取。
 - 语言包：`pages.<plugin>.{title,intro}` + `<plugin>.<resource>.<field>label` 等
   字段文案，zh/en 同步生成，key 集合一致（check:i18n 门禁）。

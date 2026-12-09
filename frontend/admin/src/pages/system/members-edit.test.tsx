@@ -14,7 +14,7 @@ vi.mock('@/api/lifecycle', () => ({
     mobile: '',
     departmentId: 2,
     isTenantAdmin: true,
-    status: 0,
+    enabled: false,
     roleCodes: ['tenant_admin'],
     positionIds: [3],
     createdAt: '2026-01-01T00:00:00Z',
@@ -26,7 +26,7 @@ vi.mock('@/api/lifecycle', () => ({
     mobile: '',
     departmentId: 2,
     isTenantAdmin: false,
-    status: 1,
+    enabled: true,
     roleCodes: ['staff'],
     positionIds: [],
     createdAt: '2026-01-02T00:00:00Z',
@@ -130,21 +130,21 @@ describe('MemberPage edit drawer', () => {
     );
     expect(updateMember).toHaveBeenCalledWith(
       8,
-      expect.not.objectContaining({ status: expect.anything() }),
+      expect.not.objectContaining({ enabled: expect.anything() }),
     );
   });
 
   it('keeps disabled role, department and position references when editing', async () => {
     vi.mocked(listRolesApi).mockResolvedValue([
-      { id: 5, code: 'tenant_admin', name: '租户管理员', status: 0 },
-      { id: 6, code: 'staff', name: '普通成员', status: 1 },
+      { id: 5, code: 'tenant_admin', name: '租户管理员', enabled: false },
+      { id: 6, code: 'staff', name: '普通成员', enabled: true },
     ]);
     vi.mocked(listPositionsApi).mockResolvedValue({
-      items: [{ id: 3, name: '专员', status: 0 }],
+      items: [{ id: 3, name: '专员', enabled: false }],
       total: 1,
     });
     vi.mocked(listDepartmentsApi).mockResolvedValue([
-      { id: 2, name: '停用部门', parentId: 0, status: 0 },
+      { id: 2, name: '停用部门', parentId: 0, enabled: false },
     ]);
 
     try {

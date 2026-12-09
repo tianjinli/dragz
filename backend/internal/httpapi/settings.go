@@ -35,7 +35,7 @@ type saveAuthProviderRequest struct {
 	AutoRegister     bool    `json:"autoRegister"`
 	DefaultRoleID    *uint64 `json:"defaultRoleId"`
 	BindingRule      string  `json:"bindingRule"`
-	Status           int8    `json:"status"`
+	Enabled          bool    `json:"enabled"`
 	Sort             int     `json:"sort"`
 }
 
@@ -55,7 +55,7 @@ type saveStorageConfigRequest struct {
 	AllowedExtensions string `json:"allowedExtensions"`
 	IsDefault         bool   `json:"isDefault"`
 	PathStyle         bool   `json:"pathStyle"`
-	Status            int8   `json:"status"`
+	Enabled           bool   `json:"enabled"`
 }
 
 func listConfigsHandler(ctx *app.Context) http.HandlerFunc {
@@ -356,12 +356,12 @@ func updateAuthProviderStatusHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.oauth_provider_id_invalid")
 			return
 		}
-		var req updateStatusRequest
-		if !decode(w, r, &req) || !validStatus(req.Status) {
+		var req updateEnabledRequest
+		if !decode(w, r, &req) {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.oauth_status_invalid")
 			return
 		}
-		if err := ctx.Auth.UpdateAuthProviderStatus(r.Context(), id, req.Status); err != nil {
+		if err := ctx.Auth.UpdateAuthProviderStatus(r.Context(), id, req.Enabled); err != nil {
 			writeSettingsError(w, r, err)
 			return
 		}
@@ -477,13 +477,13 @@ func updateStorageConfigStatusHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.storage_id_invalid")
 			return
 		}
-		var req updateStatusRequest
-		if !decode(w, r, &req) || !validStatus(req.Status) {
+		var req updateEnabledRequest
+		if !decode(w, r, &req) {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.storage_status_invalid")
 			return
 		}
 		operatorID, _ := currentUserID(r.Context())
-		if err := ctx.Auth.UpdateStorageConfigStatus(r.Context(), id, int16(req.Status), operatorID); err != nil {
+		if err := ctx.Auth.UpdateStorageConfigStatus(r.Context(), id, req.Enabled, operatorID); err != nil {
 			writeSettingsError(w, r, err)
 			return
 		}
@@ -600,7 +600,7 @@ func validateAuthProvider(w http.ResponseWriter, r *http.Request, req saveAuthPr
 		fail(w, r, http.StatusBadRequest, 40001, "errors.oauth_binding_invalid")
 		return false
 	}
-	return req.Status == 0 || req.Status == 1
+	return true
 }
 
 func validOAuthURL(value string) bool {
@@ -619,7 +619,7 @@ func authProviderInput(req saveAuthProviderRequest, encryptedSecret string) stor
 		TokenURL: strings.TrimSpace(req.TokenURL), UserInfoURL: strings.TrimSpace(req.UserInfoURL),
 		IssuerURL: strings.TrimSpace(req.IssuerURL), CallbackURL: strings.TrimSpace(req.CallbackURL),
 		Scopes: strings.TrimSpace(req.Scopes), AutoRegister: req.AutoRegister,
-		DefaultRoleID: req.DefaultRoleID, BindingRule: req.BindingRule, Status: req.Status, Sort: req.Sort,
+		DefaultRoleID: req.DefaultRoleID, BindingRule: req.BindingRule, Enabled: req.Enabled, Sort: req.Sort,
 	}
 }
 
@@ -644,7 +644,7 @@ func validateStorageConfig(w http.ResponseWriter, r *http.Request, req saveStora
 		fail(w, r, http.StatusBadRequest, 40001, "errors.storage_max_size_invalid")
 		return false
 	}
-	return req.Status == 0 || req.Status == 1
+	return true
 }
 
 func storageConfigInput(req saveStorageConfigRequest, accessKey, secretKey string) store.SaveStorageConfigInput {
@@ -656,7 +656,7 @@ func storageConfigInput(req saveStorageConfigRequest, accessKey, secretKey strin
 		PublicBaseURL: strings.TrimSpace(req.PublicBaseURL), UseHTTPS: req.UseHTTPS,
 		PrivateAccess: req.PrivateAccess, MaxFileSize: req.MaxFileSize,
 		AllowedExtensions: strings.TrimSpace(req.AllowedExtensions), IsDefault: req.IsDefault,
-		PathStyle: pathStyle, Status: req.Status,
+		PathStyle: pathStyle, Enabled: req.Enabled,
 	}
 }
 

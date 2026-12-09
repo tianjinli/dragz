@@ -7,6 +7,7 @@ const apiMocks = vi.hoisted(() => ({
   listResourceApi: vi.fn(),
   testStorageConfigApi: vi.fn(),
   updateResourceApi: vi.fn(),
+  updateResourceEnabledApi: vi.fn(),
 }));
 
 vi.mock('@/api/system', () => ({
@@ -16,7 +17,8 @@ vi.mock('@/api/system', () => ({
   listResourceApi: apiMocks.listResourceApi,
   testStorageConfigApi: apiMocks.testStorageConfigApi,
   updateResourceApi: apiMocks.updateResourceApi,
-  updateResourceStatusApi: vi.fn(),
+  updateResourceStatusApi: apiMocks.updateResourceEnabledApi,
+  updateResourceEnabledApi: apiMocks.updateResourceEnabledApi,
 }));
 vi.mock('@/stores/access', () => ({ hasAccessByCodes: () => true }));
 
@@ -87,7 +89,7 @@ describe('StorageConfigPage', () => {
         basePath: './data/uploads',
         maxFileSize: 104857600,
         isDefault: true,
-        status: 1,
+        enabled: true,
         useHttps: true,
         privateAccess: true,
       },
@@ -104,7 +106,7 @@ describe('StorageConfigPage', () => {
     expect(row).toHaveTextContent('本地存储');
     expect(row).toHaveTextContent('100 MB');
     expect(row).toHaveTextContent('./data/uploads');
-    expect(within(row).getAllByRole('switch')).toHaveLength(2);
+    expect(within(row).getAllByRole('switch')).toHaveLength(1);
 
     fireEvent.click(screen.getByRole('button', { name: '测试连接' }));
     await waitFor(() => expect(apiMocks.testStorageConfigApi).toHaveBeenCalledWith(1));
@@ -141,7 +143,7 @@ describe('StorageConfigPage', () => {
           useHttps: true,
           privateAccess: true,
           isDefault: false,
-          status: 1,
+          enabled: true,
         }),
       ),
     );

@@ -179,7 +179,7 @@ func retireUndeclared(ctx context.Context, tx *Tx, pluginIDs []string, ordered [
 
 		for _, row := range doomed {
 			if _, err := tx.ExecContext(ctx,
-				`UPDATE sys_menu SET deleted_at = NOW(), status = 0, updated_at = NOW()
+				`UPDATE sys_menu SET deleted_at = NOW(), enabled = FALSE, updated_at = NOW()
 				 WHERE id = $1 AND deleted_at IS NULL`,
 				row.id,
 			); err != nil {
@@ -261,7 +261,7 @@ func listMenuOwners(ctx context.Context, tx *Tx) (map[string]menuRow, error) {
 func revivePluginMenu(ctx context.Context, tx *Tx, id uint64, node menuperm.MenuNode) error {
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE sys_menu
-		 SET deleted_at = NULL, status = 1, parent_id = 0, type = $2,
+		 SET deleted_at = NULL, enabled = TRUE, parent_id = 0, type = $2,
 		     route_path = $3, component = $4, redirect = $5,
 		     icon = $6, updated_at = NOW()
 		 WHERE id = $1`,

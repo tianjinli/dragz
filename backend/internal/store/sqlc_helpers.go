@@ -88,6 +88,13 @@ func optionalInt16(v *int8) sql.NullInt16 {
 	return sql.NullInt16{Int16: int16(*v), Valid: true}
 }
 
+func optionalBool(v *bool) sql.NullBool {
+	if v == nil {
+		return sql.NullBool{}
+	}
+	return sql.NullBool{Bool: *v, Valid: true}
+}
+
 func optionalString(s string) sql.NullString {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -111,11 +118,8 @@ func optionalUint64Null(v uint64) sql.NullInt64 {
 	return sql.NullInt64{Int64: int64(v), Valid: true}
 }
 
-func optionalBoolAsSmallInt(v *bool) sql.NullInt16 {
-	if v == nil {
-		return sql.NullInt16{}
-	}
-	return sql.NullInt16{Int16: boolSmallInt16(*v), Valid: true}
+func optionalBoolFilter(v *bool) sql.NullBool {
+	return optionalBool(v)
 }
 
 // uint64SliceOrEmpty returns a non-nil empty slice when ids is nil/empty (sqlc bigint[] narg).
@@ -171,9 +175,9 @@ func mapAuthUser(row sqlcstore.GetUserByIDRow) User {
 		Gender:             int8(row.Gender),
 		Birthday:           row.Birthday,
 		Bio:                row.Bio,
-		Status:             int8(row.Status),
+		Enabled:            row.Enabled,
 		IsSuperAdmin:       row.IsSuperAdmin,
-		MustChangePassword: smallIntBool(row.MustChangePassword),
+		MustChangePassword: row.MustChangePassword,
 		FailedLoginCount:   int(row.FailedLoginCount),
 		LockedUntil:        row.LockedUntil,
 		TokenVersion:       int64(row.TokenVersion),
@@ -193,9 +197,9 @@ func mapAuthUserByUsername(row sqlcstore.GetUserByUsernameRow) User {
 		Nickname:           row.Nickname,
 		Email:              row.Email,
 		Mobile:             row.Mobile,
-		Status:             int8(row.Status),
+		Enabled:            row.Enabled,
 		IsSuperAdmin:       row.IsSuperAdmin,
-		MustChangePassword: smallIntBool(row.MustChangePassword),
+		MustChangePassword: row.MustChangePassword,
 		FailedLoginCount:   int(row.FailedLoginCount),
 		LockedUntil:        row.LockedUntil,
 		TokenVersion:       int64(row.TokenVersion),

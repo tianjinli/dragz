@@ -163,7 +163,7 @@ func platformMayEnterTenant(ctx context.Context, appCtx *app.Context, userID, te
 	if err != nil {
 		return false, err
 	}
-	if user.Status != 1 {
+	if !user.Enabled {
 		return false, nil
 	}
 	if user.IsSuperAdmin {
@@ -352,7 +352,7 @@ func switchTenantHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		user, err := ctx.Auth.FindUserByID(r.Context(), userID)
-		if err != nil || user.Status != 1 {
+		if err != nil || !user.Enabled {
 			fail(w, r, http.StatusUnauthorized, 40105, "errors.account_unavailable")
 			return
 		}

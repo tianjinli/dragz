@@ -38,8 +38,8 @@ func (l *UserLogic) UpdateUser(ctx context.Context, userID uint64, input store.S
 }
 
 // UpdateUserStatus enables or disables an account.
-func (l *UserLogic) UpdateUserStatus(ctx context.Context, userID uint64, status int8) error {
-	return l.svcCtx.Auth.UpdateUserStatus(ctx, userID, status)
+func (l *UserLogic) UpdateUserStatus(ctx context.Context, userID uint64, enabled bool) error {
+	return l.svcCtx.Auth.UpdateUserStatus(ctx, userID, enabled)
 }
 
 // DeleteUser removes an account.

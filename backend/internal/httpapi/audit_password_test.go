@@ -31,7 +31,7 @@ func TestAuditRouteRecordsPasswordActionAnnotation(t *testing.T) {
 		WithArgs(
 			uint64(42), "admin", "auth.password", "change_password", sqlmock.AnyArg(), http.MethodPost,
 			"/api/auth/change-password", "password", "42", "", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
-			int16(1), int32(http.StatusOK), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "", "",
+			true, int32(http.StatusOK), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "", "",
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectCommit()

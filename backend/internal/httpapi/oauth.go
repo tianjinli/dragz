@@ -142,7 +142,7 @@ func oauthCallbackHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		user, err := ctx.Auth.ResolveExternalUser(r.Context(), provider, profile, string(passwordHash))
-		if err != nil || user.Status != 1 {
+		if err != nil || !user.Enabled {
 			fail(w, r, http.StatusForbidden, 40310, "errors.oauth_not_bound")
 			return
 		}

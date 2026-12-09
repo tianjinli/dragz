@@ -16,7 +16,7 @@ import (
 type UserListFilter struct {
 	Keyword      string
 	DepartmentID uint64
-	Status       *int8
+	Enabled      *bool
 	CreatedFrom  *time.Time
 	CreatedTo    *time.Time
 	Page         int
@@ -48,7 +48,7 @@ type UserListItem struct {
 	Email              string     `json:"email"`
 	Mobile             string     `json:"mobile"`
 	Gender             int8       `json:"gender"`
-	Status             int8       `json:"status"`
+	Enabled            bool       `json:"enabled"`
 	AvatarFileID       *uint64    `json:"avatarFileId"`
 	IsSuperAdmin       bool       `json:"isSuperAdmin"`
 	MustChangePassword bool       `json:"mustChangePassword"`
@@ -137,7 +137,7 @@ type SaveUserInput struct {
 	Email              string
 	Mobile             string
 	Gender             int8
-	Status             int8
+	Enabled            bool
 	MustChangePassword bool
 	Remark             string
 	RoleIDs            []uint64
@@ -198,7 +198,7 @@ func (r *AuthRepository) listUsersWithQueries(ctx context.Context, q *sqlcstore.
 		TenantID:       tenantID,
 		KeywordPattern: optionalPattern(filter.Keyword),
 		DepartmentID:   optionalUint64Null(filter.DepartmentID),
-		Status:         optionalInt16(filter.Status),
+		Enabled:        optionalBool(filter.Enabled),
 		CreatedFrom:    nullTimeFromPtr(filter.CreatedFrom),
 		CreatedTo:      nullTimeFromPtr(filter.CreatedTo),
 		ScopeAll:       scopeAll,
@@ -215,7 +215,7 @@ func (r *AuthRepository) listUsersWithQueries(ctx context.Context, q *sqlcstore.
 		// current_tenant_id is the caller's tenant used by tenant_member.
 		CurrentTenantID: tenantFilter(ctx),
 		TenantID:        params.TenantID,
-		KeywordPattern:  params.KeywordPattern, DepartmentID: params.DepartmentID, Status: params.Status,
+		KeywordPattern:  params.KeywordPattern, DepartmentID: params.DepartmentID, Enabled: params.Enabled,
 		CreatedFrom: params.CreatedFrom, CreatedTo: params.CreatedTo,
 		ScopeAll: params.ScopeAll, SelfUserID: params.SelfUserID, DepartmentIds: params.DepartmentIds,
 	})
@@ -227,9 +227,9 @@ func (r *AuthRepository) listUsersWithQueries(ctx context.Context, q *sqlcstore.
 		items = append(items, UserListItem{
 			ID: uint64(row.ID), DepartmentID: nullInt64Ptr(row.DepartmentID),
 			DepartmentName: row.DepartmentName, Username: row.Username, Nickname: row.Nickname,
-			Email: row.Email, Mobile: row.Mobile, Gender: int8(row.Gender), Status: int8(row.Status),
+			Email: row.Email, Mobile: row.Mobile, Gender: int8(row.Gender), Enabled: row.Enabled,
 			AvatarFileID: nullInt64Ptr(row.AvatarFileID),
-			IsSuperAdmin: row.IsSuperAdmin, MustChangePassword: smallIntBool(row.MustChangePassword),
+			IsSuperAdmin: row.IsSuperAdmin, MustChangePassword: row.MustChangePassword,
 			RoleNames: row.RoleNames, PositionNames: row.PositionNames,
 			DepartmentCode: row.DepartmentCode,
 			Roles:          parseNamedRefs(row.Roles),
@@ -254,8 +254,8 @@ func (r *AuthRepository) UserDetail(ctx context.Context, userID uint64) (UserDet
 			ID: uint64(row.ID), DepartmentID: nullInt64Ptr(row.DepartmentID),
 			DepartmentName: row.DepartmentName, DepartmentCode: row.DepartmentCode,
 			Username: row.Username, Nickname: row.Nickname,
-			Email: row.Email, Mobile: row.Mobile, Gender: int8(row.Gender), Status: int8(row.Status),
-			IsSuperAdmin: row.IsSuperAdmin, MustChangePassword: smallIntBool(row.MustChangePassword),
+			Email: row.Email, Mobile: row.Mobile, Gender: int8(row.Gender), Enabled: row.Enabled,
+			IsSuperAdmin: row.IsSuperAdmin, MustChangePassword: row.MustChangePassword,
 			LastLoginAt: nullTimePtr(row.LastLoginAt), LastLoginIP: row.LastLoginIp, CreatedAt: row.CreatedAt,
 		},
 		Remark: row.Remark,
@@ -338,8 +338,8 @@ func (r *AuthRepository) CreateUser(ctx context.Context, input SaveUserInput) (u
 	userID, err := q.CreateUser(txCtx, sqlcstore.CreateUserParams{
 		Username:     input.Username,
 		PasswordHash: input.PasswordHash, Nickname: input.Nickname, Email: input.Email,
-		Mobile: input.Mobile, Gender: int16(input.Gender), Status: int16(input.Status),
-		MustChangePassword: boolSmallInt16(input.MustChangePassword), Remark: input.Remark,
+		Mobile: input.Mobile, Gender: int16(input.Gender), Enabled: input.Enabled,
+		MustChangePassword: input.MustChangePassword, Remark: input.Remark,
 		CreatedBy: actorID(ctx),
 	})
 	if err != nil {
@@ -370,12 +370,12 @@ func (r *AuthRepository) CreateUser(ctx context.Context, input SaveUserInput) (u
 // retried create cannot fail on the (tenant_id, user_id) primary key.
 func addTenantMember(ctx context.Context, tx *Tx, tenantID, userID uint64, departmentID *uint64) error {
 	_, err := tx.ExecContext(ctx, `
-INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, status,
+INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, enabled,
   created_by, updated_by)
-VALUES ($1, $2, $3, FALSE, 1, $4, $4)
+VALUES ($1, $2, $3, FALSE, TRUE, $4, $4)
 ON CONFLICT (tenant_id, user_id) DO UPDATE
 SET department_id = EXCLUDED.department_id,
-    status = 1,
+    enabled = TRUE,
     updated_at = NOW(),
     updated_by = EXCLUDED.updated_by`,
 		tenantID, userID, ptrUint64Null(departmentID), actorID(ctx))
@@ -419,7 +419,7 @@ func (r *AuthRepository) UpdateUser(ctx context.Context, userID uint64, input Sa
 	if err := r.requireTenantMember(ctx, q, userID); err != nil {
 		return err
 	}
-	if input.Status != 1 {
+	if !input.Enabled {
 		tenantID, _ := ctxkey.TenantIDFrom(ctx)
 		if err := guardLastTenantAdmin(ctx, tx, tenantID, userID); err != nil {
 			return err
@@ -428,7 +428,7 @@ func (r *AuthRepository) UpdateUser(ctx context.Context, userID uint64, input Sa
 	affected, err := q.UpdateUser(ctx, sqlcstore.UpdateUserParams{
 		Nickname: input.Nickname,
 		Email:    input.Email, Mobile: input.Mobile, Gender: int16(input.Gender),
-		Status: int16(input.Status), MustChangePassword: boolSmallInt16(input.MustChangePassword),
+		Enabled: input.Enabled, MustChangePassword: input.MustChangePassword,
 		Remark: input.Remark, ID: int64(userID), UpdatedBy: actorID(ctx),
 	})
 	if err != nil {
@@ -478,7 +478,7 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&oldDepartment); 
 	if err := r.syncMemberDepartment(ctx, q, userID, input.DepartmentID); err != nil {
 		return err
 	}
-	if input.Status != 1 {
+	if !input.Enabled {
 		if err := q.RevokeAllUserRefreshTokens(ctx, sqlcstore.RevokeAllUserRefreshTokensParams{
 			RevokeReason: "user disabled", UserID: userID,
 		}); err != nil {
@@ -503,7 +503,7 @@ func (r *AuthRepository) syncMemberDepartment(ctx context.Context, q *sqlcstore.
 }
 
 // UpdateUserStatus enables or disables an account and revokes its refresh tokens when disabling.
-func (r *AuthRepository) UpdateUserStatus(ctx context.Context, userID uint64, status int8) error {
+func (r *AuthRepository) UpdateUserStatus(ctx context.Context, userID uint64, enabled bool) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -513,14 +513,14 @@ func (r *AuthRepository) UpdateUserStatus(ctx context.Context, userID uint64, st
 	if err := r.requireTenantMember(ctx, q, userID); err != nil {
 		return err
 	}
-	if status != 1 {
+	if !enabled {
 		tenantID, _ := ctxkey.TenantIDFrom(ctx)
 		if err := guardLastTenantAdmin(ctx, tx, tenantID, userID); err != nil {
 			return err
 		}
 	}
 	affected, err := q.UpdateUserStatus(ctx, sqlcstore.UpdateUserStatusParams{
-		Status: int16(status), ID: int64(userID), UpdatedBy: actorID(ctx),
+		Enabled: enabled, ID: int64(userID), UpdatedBy: actorID(ctx),
 	})
 	if err != nil {
 		return err
@@ -528,7 +528,7 @@ func (r *AuthRepository) UpdateUserStatus(ctx context.Context, userID uint64, st
 	if affected != 1 {
 		return ErrUserProtected
 	}
-	if status != 1 {
+	if !enabled {
 		if err := q.RevokeAllUserRefreshTokens(ctx, sqlcstore.RevokeAllUserRefreshTokensParams{
 			RevokeReason: "user disabled", UserID: userID,
 		}); err != nil {
@@ -613,7 +613,7 @@ func (r *AuthRepository) ResetUserPassword(ctx context.Context, userID uint64, p
 		return err
 	}
 	affected, err := q.ResetUserPassword(ctx, sqlcstore.ResetUserPasswordParams{
-		PasswordHash: passwordHash, MustChangePassword: boolSmallInt16(mustChangePassword), ID: int64(userID),
+		PasswordHash: passwordHash, MustChangePassword: mustChangePassword, ID: int64(userID),
 	})
 	if err != nil {
 		return err
@@ -724,12 +724,12 @@ func addedIDs(newIDs, oldIDs []uint64) []uint64 {
 	return added
 }
 
-// columnStatus reports the status of one row by id, or sql.ErrNoRows.
-func columnStatus(ctx context.Context, tx *Tx, table string, id uint64) (int16, error) {
-	var status int16
+// columnEnabled reports whether one row is enabled by id, or sql.ErrNoRows.
+func columnEnabled(ctx context.Context, tx *Tx, table string, id uint64) (bool, error) {
+	var enabled bool
 	err := tx.QueryRowContext(ctx,
-		`SELECT status FROM `+table+` WHERE id = $1 AND deleted_at IS NULL`, int64(id)).Scan(&status)
-	return status, err
+		`SELECT enabled FROM `+table+` WHERE id = $1 AND deleted_at IS NULL`, int64(id)).Scan(&enabled)
+	return enabled, err
 }
 
 // assertRefsEnabledDiff refuses references a write ADDS when they are
@@ -738,26 +738,26 @@ func columnStatus(ctx context.Context, tx *Tx, table string, id uint64) (int16, 
 // convention.
 func assertRefsEnabledDiff(ctx context.Context, tx *Tx, roleIDs, oldRoleIDs, positionIDs, oldPositionIDs []uint64) error {
 	for _, id := range addedIDs(roleIDs, oldRoleIDs) {
-		status, err := columnStatus(ctx, tx, "sys_role", id)
+		enabled, err := columnEnabled(ctx, tx, "sys_role", id)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue // the insert below reports the missing role
 		}
 		if err != nil {
 			return err
 		}
-		if status != 1 {
+		if !enabled {
 			return fmt.Errorf("%w: role %d", ErrRoleDisabled, id)
 		}
 	}
 	for _, id := range addedIDs(positionIDs, oldPositionIDs) {
-		status, err := columnStatus(ctx, tx, "sys_position", id)
+		enabled, err := columnEnabled(ctx, tx, "sys_position", id)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		if status != 1 {
+		if !enabled {
 			return fmt.Errorf("%w: position %d", ErrPositionDisabled, id)
 		}
 	}
@@ -773,14 +773,14 @@ func assertRefsEnabled(ctx context.Context, tx *Tx, roleIDs, positionIDs []uint6
 // assertDepartmentEnabled refuses a NEW department association pointing at a
 // missing, out-of-tenant, or disabled department.
 func assertDepartmentEnabled(ctx context.Context, tx *Tx, departmentID uint64) error {
-	status, err := columnStatus(ctx, tx, "sys_department", departmentID)
+	enabled, err := columnEnabled(ctx, tx, "sys_department", departmentID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrRelationOutOfTenant
 	}
 	if err != nil {
 		return err
 	}
-	if status != 1 {
+	if !enabled {
 		return ErrDepartmentDisabled
 	}
 	return nil

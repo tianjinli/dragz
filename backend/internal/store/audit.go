@@ -368,7 +368,7 @@ func (r *AuthRepository) ListLoginLogs(ctx context.Context, filter LoginLogFilte
 		KeywordPattern:  optionalPattern(filter.Keyword),
 		UsernamePattern: optionalPattern(filter.Username),
 		IpPattern:       optionalPattern(filter.IP),
-		Success:         optionalBoolAsSmallInt(filter.Success),
+		Success:         optionalBoolFilter(filter.Success),
 		CreatedFrom:     nullTimeFromPtr(filter.CreatedFrom),
 		CreatedTo:       nullTimeFromPtr(filter.CreatedTo),
 	}
@@ -393,7 +393,7 @@ func (r *AuthRepository) ListLoginLogs(ctx context.Context, filter LoginLogFilte
 		}
 		items = append(items, LoginLog{
 			ID: uint64(row.ID), UserID: nullInt64Ptr(row.UserID), Username: row.Username,
-			Nickname: row.Nickname, LoginMethod: row.LoginMethod, Success: smallIntBool(row.Success),
+			Nickname: row.Nickname, LoginMethod: row.LoginMethod, Success: row.Success,
 			FailureReason: row.FailureReason, IP: row.Ip, Location: location, UserAgent: row.UserAgent,
 			IsSuspicious: row.IsSuspicious, CreatedAt: row.CreatedAt,
 		})
@@ -452,7 +452,7 @@ func (r *AuthRepository) ListOperationLogs(ctx context.Context, filter Operation
 		KeywordPattern:  optionalPattern(filter.Keyword),
 		Module:          optionalString(filter.Module),
 		Action:          optionalString(filter.Action),
-		Success:         optionalBoolAsSmallInt(filter.Success),
+		Success:         optionalBoolFilter(filter.Success),
 		UsernamePattern: optionalPattern(filter.Username),
 		IpPattern:       optionalPattern(filter.IP),
 		Permissions:     filter.Permissions,
@@ -480,7 +480,7 @@ func (r *AuthRepository) ListOperationLogs(ctx context.Context, filter Operation
 			Path: row.Path, TargetType: row.TargetType, TargetID: row.TargetID, TargetName: row.TargetName,
 			RequestID: row.RequestID,
 			IP:        row.Ip, UserAgent: row.UserAgent, Location: ipgeo.Lookup(row.Ip),
-			Success: smallIntBool(row.Success), StatusCode: int(row.StatusCode),
+			Success: row.Success, StatusCode: int(row.StatusCode),
 			DurationMS: int64(row.DurationMs), BeforeJSON: rawFromNull(row.BeforeJson), AfterJSON: rawFromNull(row.AfterJson),
 			ErrorCode: row.ErrorCode, ErrorMessage: row.ErrorMessage, CreatedAt: row.CreatedAt,
 		})
@@ -496,7 +496,7 @@ func insertOperationLogParams(input OperationLogInput) sqlcstore.InsertOperation
 		Permission: input.Permission, Method: input.Method, Path: input.Path, TargetType: input.TargetType,
 		TargetID: input.TargetID, TargetName: input.TargetName, RequestID: input.RequestID,
 		Ip: input.IP, UserAgent: input.UserAgent,
-		Success: boolSmallInt16(input.Success), StatusCode: int32(input.StatusCode),
+		Success: input.Success, StatusCode: int32(input.StatusCode),
 		DurationMs: uint64(input.DurationMS), BeforeJson: jsonNullRaw(input.BeforeJSON),
 		AfterJson: jsonNullRaw(input.AfterJSON), ErrorCode: input.ErrorCode, ErrorMessage: input.ErrorMessage,
 	}

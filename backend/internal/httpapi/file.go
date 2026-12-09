@@ -908,7 +908,7 @@ func loadStorageConfig(ctx *app.Context, r *http.Request, storageID uint64) (sto
 	} else {
 		config, err = ctx.Auth.DefaultStorageConfig(r.Context())
 	}
-	if err != nil || config.Status != 1 {
+	if err != nil || !config.Enabled {
 		return store.StorageConfig{}, errors.New("storage config is unavailable")
 	}
 	return config, nil

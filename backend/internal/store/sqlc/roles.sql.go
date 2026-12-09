@@ -25,8 +25,8 @@ func (q *Queries) CountMenuChildren(ctx context.Context, parentID uint64) (int64
 const createMenu = `-- name: CreateMenu :one
 INSERT INTO sys_menu
   (parent_id, type, name, code, route_path, component, redirect, icon,
-   method, path, managed, sort, status, created_by, updated_by, visible)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0, $11, $12, $13, $13, $14)
+   method, path, managed, sort, enabled, created_by, updated_by, visible)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, FALSE, $11, $12, $13, $13, $14)
 RETURNING id
 `
 
@@ -42,7 +42,7 @@ type CreateMenuParams struct {
 	Method    string `json:"method"`
 	Path      string `json:"path"`
 	Sort      int32  `json:"sort"`
-	Status    int16  `json:"status"`
+	Enabled   bool   `json:"enabled"`
 	CreatedBy uint64 `json:"created_by"`
 	Visible   bool   `json:"visible"`
 }
@@ -62,7 +62,7 @@ func (q *Queries) CreateMenu(ctx context.Context, arg CreateMenuParams) (int64, 
 		arg.Method,
 		arg.Path,
 		arg.Sort,
-		arg.Status,
+		arg.Enabled,
 		arg.CreatedBy,
 		arg.Visible,
 	)
@@ -72,7 +72,7 @@ func (q *Queries) CreateMenu(ctx context.Context, arg CreateMenuParams) (int64, 
 }
 
 const createRole = `-- name: CreateRole :one
-INSERT INTO sys_role (code, name, data_scope, sort, status, remark, created_by, updated_by)
+INSERT INTO sys_role (code, name, data_scope, sort, enabled, remark, created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
 RETURNING id
 `
@@ -82,7 +82,7 @@ type CreateRoleParams struct {
 	Name      string `json:"name"`
 	DataScope int16  `json:"data_scope"`
 	Sort      int32  `json:"sort"`
-	Status    int16  `json:"status"`
+	Enabled   bool   `json:"enabled"`
 	Remark    string `json:"remark"`
 	CreatedBy uint64 `json:"created_by"`
 }
@@ -93,7 +93,7 @@ func (q *Queries) CreateRole(ctx context.Context, arg CreateRoleParams) (int64, 
 		arg.Name,
 		arg.DataScope,
 		arg.Sort,
-		arg.Status,
+		arg.Enabled,
 		arg.Remark,
 		arg.CreatedBy,
 	)
@@ -172,14 +172,14 @@ func (q *Queries) GetRoleIsSystem(ctx context.Context, id int64) (bool, error) {
 }
 
 const getRoleStatus = `-- name: GetRoleStatus :one
-SELECT status FROM sys_role WHERE id = $1 AND deleted_at IS NULL
+SELECT enabled FROM sys_role WHERE id = $1 AND deleted_at IS NULL
 `
 
-func (q *Queries) GetRoleStatus(ctx context.Context, id int64) (int16, error) {
+func (q *Queries) GetRoleStatus(ctx context.Context, id int64) (bool, error) {
 	row := q.db.QueryRowContext(ctx, getRoleStatus, id)
-	var status int16
-	err := row.Scan(&status)
-	return status, err
+	var enabled bool
+	err := row.Scan(&enabled)
+	return enabled, err
 }
 
 const insertRoleDepartment = `-- name: InsertRoleDepartment :exec
@@ -212,11 +212,11 @@ func (q *Queries) InsertRoleMenu(ctx context.Context, arg InsertRoleMenuParams) 
 
 const listAssignableMenuResources = `-- name: ListAssignableMenuResources :many
 SELECT m.id, m.parent_id, m.type, m.name, m.code,
-  m.route_path, m.component, m.redirect, m.icon, m.method, m.path, m.managed, m.sort, m.status, m.created_at, m.visible
+  m.route_path, m.component, m.redirect, m.icon, m.method, m.path, m.managed, m.sort, m.enabled, m.created_at, m.visible
 FROM sys_menu m
 LEFT JOIN sys_plugin p ON p.plugin_id = m.plugin_id
 WHERE m.deleted_at IS NULL
-  AND m.status = 1
+  AND m.enabled = TRUE
   AND (m.plugin_id = '' OR COALESCE(p.enabled, FALSE))
 ORDER BY m.sort, m.id
 `
@@ -233,9 +233,9 @@ type ListAssignableMenuResourcesRow struct {
 	Icon      string    `json:"icon"`
 	Method    string    `json:"method"`
 	Path      string    `json:"path"`
-	Managed   int16     `json:"managed"`
+	Managed   bool      `json:"managed"`
 	Sort      int32     `json:"sort"`
-	Status    int16     `json:"status"`
+	Enabled   bool      `json:"enabled"`
 	CreatedAt time.Time `json:"created_at"`
 	Visible   bool      `json:"visible"`
 }
@@ -267,7 +267,7 @@ func (q *Queries) ListAssignableMenuResources(ctx context.Context) ([]ListAssign
 			&i.Path,
 			&i.Managed,
 			&i.Sort,
-			&i.Status,
+			&i.Enabled,
 			&i.CreatedAt,
 			&i.Visible,
 		); err != nil {
@@ -292,7 +292,7 @@ INNER JOIN sys_role r ON r.id = rm.role_id
 LEFT JOIN sys_plugin p ON p.plugin_id = m.plugin_id
 WHERE m.type = 'button'
   AND m.deleted_at IS NULL
-  AND r.status = 1
+  AND r.enabled = TRUE
   AND r.deleted_at IS NULL
   AND (m.plugin_id = '' OR COALESCE(p.enabled, FALSE))
 ORDER BY rm.role_id, m.code
@@ -306,7 +306,7 @@ type ListCasbinPoliciesRow struct {
 
 // Casbin policies are the granted button nodes, mirroring
 // ListUserPermissionCodes so the enforcer and /auth/codes can never disagree.
-// Like that query this one ignores sys_menu.status: status only hides a menu
+// Like that query this one ignores sys_menu.enabled: status only hides a menu
 // from the sidebar, and revocation is expressed by deleting the grant.
 func (q *Queries) ListCasbinPolicies(ctx context.Context) ([]ListCasbinPoliciesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listCasbinPolicies)
@@ -333,7 +333,7 @@ func (q *Queries) ListCasbinPolicies(ctx context.Context) ([]ListCasbinPoliciesR
 
 const listMenuResources = `-- name: ListMenuResources :many
 SELECT id, parent_id, type, name, code,
-  route_path, component, redirect, icon, method, path, managed, sort, status, created_at, visible
+  route_path, component, redirect, icon, method, path, managed, sort, enabled, created_at, visible
 FROM sys_menu
 WHERE deleted_at IS NULL
 ORDER BY sort, id
@@ -351,9 +351,9 @@ type ListMenuResourcesRow struct {
 	Icon      string    `json:"icon"`
 	Method    string    `json:"method"`
 	Path      string    `json:"path"`
-	Managed   int16     `json:"managed"`
+	Managed   bool      `json:"managed"`
 	Sort      int32     `json:"sort"`
-	Status    int16     `json:"status"`
+	Enabled   bool      `json:"enabled"`
 	CreatedAt time.Time `json:"created_at"`
 	Visible   bool      `json:"visible"`
 }
@@ -381,7 +381,7 @@ func (q *Queries) ListMenuResources(ctx context.Context) ([]ListMenuResourcesRow
 			&i.Path,
 			&i.Managed,
 			&i.Sort,
-			&i.Status,
+			&i.Enabled,
 			&i.CreatedAt,
 			&i.Visible,
 		); err != nil {
@@ -454,20 +454,20 @@ func (q *Queries) ListRoleMenuIDs(ctx context.Context, roleID uint64) ([]uint64,
 
 const listRolesFiltered = `-- name: ListRolesFiltered :many
 SELECT r.id, r.code, r.name, r.data_scope, r.sort,
-  r.status, r.is_system, r.remark,
+  r.enabled, r.is_system, r.remark,
   (SELECT COUNT(*) FROM sys_user_role ur INNER JOIN sys_user u ON u.id = ur.user_id
    WHERE ur.role_id = r.id AND u.deleted_at IS NULL) AS user_count,
   r.created_at
 FROM sys_role r
 WHERE r.deleted_at IS NULL
   AND ($1::text IS NULL OR (r.name LIKE $1 OR r.code LIKE $1))
-  AND ($2::smallint IS NULL OR r.status = $2)
+  AND ($2::boolean IS NULL OR r.enabled = $2)
 ORDER BY r.sort, r.id
 `
 
 type ListRolesFilteredParams struct {
 	KeywordPattern sql.NullString `json:"keyword_pattern"`
-	Status         sql.NullInt16  `json:"status"`
+	Enabled        sql.NullBool   `json:"enabled"`
 }
 
 type ListRolesFilteredRow struct {
@@ -476,7 +476,7 @@ type ListRolesFilteredRow struct {
 	Name      string    `json:"name"`
 	DataScope int16     `json:"data_scope"`
 	Sort      int32     `json:"sort"`
-	Status    int16     `json:"status"`
+	Enabled   bool      `json:"enabled"`
 	IsSystem  bool      `json:"is_system"`
 	Remark    string    `json:"remark"`
 	UserCount int64     `json:"user_count"`
@@ -484,7 +484,7 @@ type ListRolesFilteredRow struct {
 }
 
 func (q *Queries) ListRolesFiltered(ctx context.Context, arg ListRolesFilteredParams) ([]ListRolesFilteredRow, error) {
-	rows, err := q.db.QueryContext(ctx, listRolesFiltered, arg.KeywordPattern, arg.Status)
+	rows, err := q.db.QueryContext(ctx, listRolesFiltered, arg.KeywordPattern, arg.Enabled)
 	if err != nil {
 		return nil, err
 	}
@@ -498,7 +498,7 @@ func (q *Queries) ListRolesFiltered(ctx context.Context, arg ListRolesFilteredPa
 			&i.Name,
 			&i.DataScope,
 			&i.Sort,
-			&i.Status,
+			&i.Enabled,
 			&i.IsSystem,
 			&i.Remark,
 			&i.UserCount,
@@ -534,7 +534,7 @@ func (q *Queries) MenuParentIsDescendant(ctx context.Context, arg MenuParentIsDe
 }
 
 const softDeleteMenu = `-- name: SoftDeleteMenu :execrows
-UPDATE sys_menu SET deleted_at = NOW(), status = 0, updated_by = $2
+UPDATE sys_menu SET deleted_at = NOW(), enabled = FALSE, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL
 `
 
@@ -552,7 +552,7 @@ func (q *Queries) SoftDeleteMenu(ctx context.Context, arg SoftDeleteMenuParams) 
 }
 
 const softDeleteRole = `-- name: SoftDeleteRole :execrows
-UPDATE sys_role SET deleted_at = NOW(), status = 0, updated_by = $2
+UPDATE sys_role SET deleted_at = NOW(), enabled = FALSE, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL
 `
 
@@ -573,7 +573,7 @@ const updateMenu = `-- name: UpdateMenu :execrows
 UPDATE sys_menu SET parent_id = $1, type = $2, name = $3,
   code = $4, route_path = $5, component = $6, redirect = $7, icon = $8,
   method = $9, path = $10,
-  sort = $11, status = $12,
+  sort = $11, enabled = $12,
   updated_by = $13, visible = $15
 WHERE id = $14 AND deleted_at IS NULL
 `
@@ -590,7 +590,7 @@ type UpdateMenuParams struct {
 	Method    string `json:"method"`
 	Path      string `json:"path"`
 	Sort      int32  `json:"sort"`
-	Status    int16  `json:"status"`
+	Enabled   bool   `json:"enabled"`
 	UpdatedBy uint64 `json:"updated_by"`
 	ID        int64  `json:"id"`
 	Visible   bool   `json:"visible"`
@@ -609,7 +609,7 @@ func (q *Queries) UpdateMenu(ctx context.Context, arg UpdateMenuParams) (int64, 
 		arg.Method,
 		arg.Path,
 		arg.Sort,
-		arg.Status,
+		arg.Enabled,
 		arg.UpdatedBy,
 		arg.ID,
 		arg.Visible,
@@ -621,18 +621,18 @@ func (q *Queries) UpdateMenu(ctx context.Context, arg UpdateMenuParams) (int64, 
 }
 
 const updateMenuStatus = `-- name: UpdateMenuStatus :execrows
-UPDATE sys_menu SET status = $1, updated_by = $3
+UPDATE sys_menu SET enabled = $1, updated_by = $3
 WHERE id = $2 AND deleted_at IS NULL
 `
 
 type UpdateMenuStatusParams struct {
-	Status    int16  `json:"status"`
+	Enabled   bool   `json:"enabled"`
 	ID        int64  `json:"id"`
 	UpdatedBy uint64 `json:"updated_by"`
 }
 
 func (q *Queries) UpdateMenuStatus(ctx context.Context, arg UpdateMenuStatusParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateMenuStatus, arg.Status, arg.ID, arg.UpdatedBy)
+	result, err := q.db.ExecContext(ctx, updateMenuStatus, arg.Enabled, arg.ID, arg.UpdatedBy)
 	if err != nil {
 		return 0, err
 	}
@@ -641,7 +641,7 @@ func (q *Queries) UpdateMenuStatus(ctx context.Context, arg UpdateMenuStatusPara
 
 const updateRole = `-- name: UpdateRole :execrows
 UPDATE sys_role SET code = $1, name = $2, data_scope = $3,
-  sort = $4, status = $5, remark = $6, updated_by = $7
+  sort = $4, enabled = $5, remark = $6, updated_by = $7
 WHERE id = $8 AND deleted_at IS NULL AND is_system = FALSE
 `
 
@@ -650,7 +650,7 @@ type UpdateRoleParams struct {
 	Name      string `json:"name"`
 	DataScope int16  `json:"data_scope"`
 	Sort      int32  `json:"sort"`
-	Status    int16  `json:"status"`
+	Enabled   bool   `json:"enabled"`
 	Remark    string `json:"remark"`
 	UpdatedBy uint64 `json:"updated_by"`
 	ID        int64  `json:"id"`
@@ -662,7 +662,7 @@ func (q *Queries) UpdateRole(ctx context.Context, arg UpdateRoleParams) (int64, 
 		arg.Name,
 		arg.DataScope,
 		arg.Sort,
-		arg.Status,
+		arg.Enabled,
 		arg.Remark,
 		arg.UpdatedBy,
 		arg.ID,
@@ -689,18 +689,18 @@ func (q *Queries) UpdateRoleDataScope(ctx context.Context, arg UpdateRoleDataSco
 }
 
 const updateRoleStatus = `-- name: UpdateRoleStatus :execrows
-UPDATE sys_role SET status = $1, updated_by = $3
+UPDATE sys_role SET enabled = $1, updated_by = $3
 WHERE id = $2 AND deleted_at IS NULL AND is_system = FALSE
 `
 
 type UpdateRoleStatusParams struct {
-	Status    int16  `json:"status"`
+	Enabled   bool   `json:"enabled"`
 	ID        int64  `json:"id"`
 	UpdatedBy uint64 `json:"updated_by"`
 }
 
 func (q *Queries) UpdateRoleStatus(ctx context.Context, arg UpdateRoleStatusParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateRoleStatus, arg.Status, arg.ID, arg.UpdatedBy)
+	result, err := q.db.ExecContext(ctx, updateRoleStatus, arg.Enabled, arg.ID, arg.UpdatedBy)
 	if err != nil {
 		return 0, err
 	}

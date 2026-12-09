@@ -350,7 +350,7 @@ WHERE id = $1 AND status = $3`, row.id, to, from)
 		}
 		if suspend {
 			if _, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant SET status = 0, updated_at = NOW()
+UPDATE sys_tenant SET enabled = FALSE, updated_at = NOW()
 WHERE id = $1 AND deleted_at IS NULL`, row.tenantID); err != nil {
 				return moved, err
 			}

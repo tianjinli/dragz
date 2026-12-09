@@ -45,10 +45,10 @@ system:login-log:query|查询登录日志|Query Login Log|system_login_log|GET|/
 system:operation-log:query|查询操作日志|Query Operation Log|system_operation_log|GET|/api/system/logs/operation
 system:job:manage|定时任务管理|Scheduled Job Management|system_job|GET|/api/system/jobs
 system:plugin:query|查询插件|Query Plugin|system_plugin|GET|/api/system/plugins
-system:plugin:manage|插件管理|Plugin Management|system_plugin|PUT|/api/system/plugins/:id/status
+system:plugin:manage|插件管理|Plugin Management|system_plugin|PUT|/api/system/plugins/:id/enabled
 platform:tenant:query|查询租户|Query Tenant|platform_tenants|GET|/api/platform/tenants
 platform:tenant:create|新增租户|Create Tenant|platform_tenants|POST|/api/platform/tenants
-platform:tenant:update|修改租户|Update Tenant|platform_tenants|PUT|/api/platform/tenants/:id/status
+platform:tenant:update|修改租户|Update Tenant|platform_tenants|PUT|/api/platform/tenants/:id/enabled
 platform:plan:query|查询套餐|Query Plan|platform_plans|GET|/api/platform/plans
 platform:tenant:manage|租户管理|Tenant Management|platform_tenants|POST|/api/platform/tenants/:id/impersonate
 platform:plan:create|新增套餐|Create Plan|platform_plans|POST|/api/platform/plans

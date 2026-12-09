@@ -75,7 +75,7 @@ func NewService(repo *store.AuthRepository, client *jobasynq.Client) *Service {
 // CanRun reports whether a job may execute for the given trigger type. Manual
 // triggers bypass the enabled switch so operators can run a disabled job once.
 func CanRun(job store.ScheduledJob, triggerType string) bool {
-	return job.Status == 1 || triggerType == "manual"
+	return job.Enabled || triggerType == "manual"
 }
 
 // Close releases the asynq client. A nil service is tolerated so tests can skip the scheduler.

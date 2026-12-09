@@ -86,6 +86,7 @@ vi.mock('@/api/system', () => ({
   storageFileContentUrl: (id: number) => `/api/system/files/${id}/content`,
   updateResourceApi: apiMocks.updateResourceApi,
   updateResourceStatusApi: apiMocks.updateResourceStatusApi,
+  updateResourceEnabledApi: apiMocks.updateResourceStatusApi,
 }));
 
 // Grant drawer renders menu icons via iconNode; stub the Lucide catalog like menu.test.
@@ -226,8 +227,8 @@ describe('UserPage query form', () => {
     updateResourceApi.mockReset();
     updateResourceStatusApi.mockReset();
     listDepartmentsApi.mockResolvedValue([
-      { id: 3, name: '研发部', parentId: 0, status: 1 },
-      { id: 4, name: '前端组', parentId: 3, status: 1 },
+      { id: 3, name: '研发部', parentId: 0, enabled: true },
+      { id: 4, name: '前端组', parentId: 3, enabled: true },
     ]);
     listPositionsApi.mockResolvedValue({ items: [] });
     listRolesApi.mockResolvedValue([]);
@@ -245,7 +246,7 @@ describe('UserPage query form', () => {
 
   it('opens the fullscreen image preview when clicking a list avatar', async () => {
     mockUsersList({
-      items: [{ id: 9, username: 'alice', nickname: 'Alice', avatarFileId: 12, status: 1 }],
+      items: [{ id: 9, username: 'alice', nickname: 'Alice', avatarFileId: 12, enabled: true }],
       total: 1,
     });
     render(<UserPage />);
@@ -254,15 +255,15 @@ describe('UserPage query form', () => {
     expect(await screen.findByRole('dialog', { name: '预览' })).toBeInTheDocument();
   });
 
-  it('leaves cells with missing list data blank', async () => {
+  it('shows an em dash for missing list data', async () => {
     mockUsersList({
-      items: [{ id: 9, username: 'alice', nickname: null, mobile: '', roleNames: '', positionNames: null, departmentName: '', status: null, createdAt: null }],
+      items: [{ id: 9, username: 'alice', nickname: null, mobile: '', roleNames: '', positionNames: null, departmentName: '', enabled: null, createdAt: null }],
       total: 1,
     });
     const { container } = render(<UserPage />);
     await screen.findByRole('button', { name: '修改' });
 
-    expect(container).not.toHaveTextContent('—');
+    expect(container).toHaveTextContent('—');
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();
   });
 
@@ -300,7 +301,7 @@ describe('UserPage query form', () => {
     await waitFor(() =>
       expect(listResourceApi).toHaveBeenLastCalledWith(
         '/system/users',
-        expect.objectContaining({ page: 1, pageSize: 20, status: 0 }),
+        expect.objectContaining({ page: 1, pageSize: 20, enabled: false }),
       ),
     );
   });
@@ -362,7 +363,7 @@ describe('UserPage query form', () => {
   });
 
   it('opens the edit drawer with the selected row while user details load', async () => {
-    mockUsersList({ items: [{ id: 9, username: 'alice', nickname: 'Alice', status: 1 }], total: 1 });
+    mockUsersList({ items: [{ id: 9, username: 'alice', nickname: 'Alice', enabled: true }], total: 1 });
     let resolveUserDetail: (detail: Record<string, unknown>) => void = () => undefined;
     getResourceApi.mockImplementation(() => new Promise((resolve) => { resolveUserDetail = resolve; }));
 
@@ -373,12 +374,12 @@ describe('UserPage query form', () => {
     expect((await screen.findByLabelText('账号', { selector: 'input' }))).toHaveValue('alice');
     expect(screen.getByLabelText('昵称')).toHaveValue('Alice');
     expect(getResourceApi).toHaveBeenCalledWith('/system/users/9');
-    resolveUserDetail({ id: 9, username: 'alice', nickname: 'Alice', status: 1 });
+    resolveUserDetail({ id: 9, username: 'alice', nickname: 'Alice', enabled: true });
   });
 
   it('does not send role, department or position fields when editing a user', async () => {
-    mockUsersList({ items: [{ id: 9, username: 'alice', nickname: 'Alice', status: 1 }], total: 1 });
-    getResourceApi.mockResolvedValue({ id: 9, username: 'alice', nickname: 'Alice', gender: 0, status: 1, mustChangePassword: true });
+    mockUsersList({ items: [{ id: 9, username: 'alice', nickname: 'Alice', enabled: true }], total: 1 });
+    getResourceApi.mockResolvedValue({ id: 9, username: 'alice', nickname: 'Alice', gender: 0, enabled: true, mustChangePassword: true });
 
     render(<UserPage />);
     await waitForUserPageReady();
@@ -401,7 +402,7 @@ describe('UserPage query form', () => {
   });
 
   it('toggles user status through the dedicated endpoint', async () => {
-    mockUsersList({ items: [{ id: 9, username: 'alice', nickname: 'Alice', status: 1 }], total: 1 });
+    mockUsersList({ items: [{ id: 9, username: 'alice', nickname: 'Alice', enabled: true }], total: 1 });
 
     render(<UserPage />);
 
@@ -409,7 +410,7 @@ describe('UserPage query form', () => {
     expect(statusSwitch).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(statusSwitch);
 
-    await waitFor(() => expect(updateResourceStatusApi).toHaveBeenCalledWith('/system/users', 9, 0));
+    await waitFor(() => expect(updateResourceStatusApi).toHaveBeenCalledWith('/system/users', 9, false));
     expect(getResourceApi).not.toHaveBeenCalled();
     expect(updateResourceApi).not.toHaveBeenCalled();
   });
@@ -417,8 +418,8 @@ describe('UserPage query form', () => {
   it('disables password reset for the built-in super admin only', async () => {
     mockUsersList({
       items: [
-        { id: 1, username: 'admin', nickname: 'Super Admin', status: 1, isSuperAdmin: true },
-        { id: 2, username: 'alice', nickname: 'Alice', status: 1, isSuperAdmin: false },
+        { id: 1, username: 'admin', nickname: 'Super Admin', enabled: true, isSuperAdmin: true },
+        { id: 2, username: 'alice', nickname: 'Alice', enabled: true, isSuperAdmin: false },
       ],
       total: 2,
     });
@@ -432,7 +433,7 @@ describe('UserPage query form', () => {
   });
 
   it('shows only the account on the reset-password modal', async () => {
-    mockUsersList({ items: [{ id: 9, username: 'alice', nickname: 'Alice', status: 1 }], total: 1 });
+    mockUsersList({ items: [{ id: 9, username: 'alice', nickname: 'Alice', enabled: true }], total: 1 });
     resetUserPasswordApi.mockResolvedValue(undefined);
 
     render(<UserPage />);
@@ -445,8 +446,8 @@ describe('UserPage query form', () => {
   });
 
   it('hides the first-login password-change switch while editing a user', async () => {
-    mockUsersList({ items: [{ id: 9, username: 'alice', nickname: 'Alice', status: 1 }], total: 1 });
-    getResourceApi.mockResolvedValue({ id: 9, username: 'alice', nickname: 'Alice', status: 1, mustChangePassword: true });
+    mockUsersList({ items: [{ id: 9, username: 'alice', nickname: 'Alice', enabled: true }], total: 1 });
+    getResourceApi.mockResolvedValue({ id: 9, username: 'alice', nickname: 'Alice', enabled: true, mustChangePassword: true });
 
     render(<UserPage />);
     await waitForUserPageReady();
@@ -457,10 +458,10 @@ describe('UserPage query form', () => {
   });
 
   it('does not validate the account when editing a legacy user', async () => {
-    // 'legacy user' violates usernamePattern (/^[A-Za-z][A-Za-z0-9_]{3,63}$/).
+    // 'legacy user' violates username format (letter start; letters/digits/_ only).
     // Editing must not re-validate an immutable account, or saving is blocked.
-    mockUsersList({ items: [{ id: 9, username: 'legacy user', nickname: 'Alice', status: 1 }], total: 1 });
-    getResourceApi.mockResolvedValue({ id: 9, username: 'legacy user', nickname: 'Alice', status: 1, mustChangePassword: true });
+    mockUsersList({ items: [{ id: 9, username: 'legacy user', nickname: 'Alice', enabled: true }], total: 1 });
+    getResourceApi.mockResolvedValue({ id: 9, username: 'legacy user', nickname: 'Alice', enabled: true, mustChangePassword: true });
 
     render(<UserPage />);
     await waitForUserPageReady();
@@ -472,8 +473,8 @@ describe('UserPage query form', () => {
   });
 
   it('keeps mustChangePassword in the edit payload after hiding the switch', async () => {
-    mockUsersList({ items: [{ id: 9, username: 'alice', nickname: 'Alice', status: 1 }], total: 1 });
-    getResourceApi.mockResolvedValue({ id: 9, username: 'alice', nickname: 'Alice', status: 1, mustChangePassword: true });
+    mockUsersList({ items: [{ id: 9, username: 'alice', nickname: 'Alice', enabled: true }], total: 1 });
+    getResourceApi.mockResolvedValue({ id: 9, username: 'alice', nickname: 'Alice', enabled: true, mustChangePassword: true });
 
     render(<UserPage />);
     await waitForUserPageReady();
@@ -490,8 +491,8 @@ describe('UserPage query form', () => {
   it('disables deleting a user that still belongs to a tenant', async () => {
     mockUsersList({
       items: [
-        { id: 9, username: 'alice', nickname: 'Alice', status: 1, membershipCount: 1, tenantMember: true },
-        { id: 10, username: 'bob', nickname: 'Bob', status: 1, membershipCount: 0, tenantMember: false },
+        { id: 9, username: 'alice', nickname: 'Alice', enabled: true, membershipCount: 1, tenantMember: true },
+        { id: 10, username: 'bob', nickname: 'Bob', enabled: true, membershipCount: 0, tenantMember: false },
       ],
       total: 2,
     });
@@ -508,7 +509,7 @@ describe('UserPage query form', () => {
   it('disables tenant-scoped actions for users outside the current tenant', async () => {
     mockUsersList({
       items: [
-        { id: 10, username: 'bob', nickname: 'Bob', status: 1, membershipCount: 0, tenantMember: false },
+        { id: 10, username: 'bob', nickname: 'Bob', enabled: true, membershipCount: 0, tenantMember: false },
       ],
       total: 1,
     });
@@ -552,7 +553,7 @@ describe('RolePage system role operations', () => {
   });
 
   it('keeps role status out of the drawer and on the list switch', async () => {
-    listResourceApi.mockResolvedValue([{ id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, status: 0, isSystem: false }]);
+    listResourceApi.mockResolvedValue([{ id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, enabled: false, isSystem: false }]);
 
     render(<StrictMode><RolePage /></StrictMode>);
     fireEvent.click(await screen.findByRole('button', { name: '修改' }));
@@ -589,7 +590,7 @@ describe('RolePage system role operations', () => {
 
   it('requires departments in the role drawer when data scope is custom', async () => {
     listResourceApi.mockResolvedValue([]);
-    listDepartmentsApi.mockResolvedValue([{ id: 3, name: '研发部', parentId: 0, status: 1 }]);
+    listDepartmentsApi.mockResolvedValue([{ id: 3, name: '研发部', parentId: 0, enabled: true }]);
 
     render(<StrictMode><RolePage /></StrictMode>);
     fireEvent.click(await screen.findByRole('button', { name: '新增' }));
@@ -610,7 +611,7 @@ describe('RolePage system role operations', () => {
 
   it('saves custom departments from the role drawer on create', async () => {
     listResourceApi.mockResolvedValue([]);
-    listDepartmentsApi.mockResolvedValue([{ id: 3, name: '研发部', parentId: 0, status: 1 }]);
+    listDepartmentsApi.mockResolvedValue([{ id: 3, name: '研发部', parentId: 0, enabled: true }]);
     createResourceApi.mockResolvedValue({ id: 9 });
 
     render(<StrictMode><RolePage /></StrictMode>);
@@ -646,8 +647,8 @@ describe('RolePage system role operations', () => {
   it('does not cascade parent and child department checks in the role drawer', async () => {
     listResourceApi.mockResolvedValue([]);
     listDepartmentsApi.mockResolvedValue([
-      { id: 1, name: '总部', parentId: 0, status: 1 },
-      { id: 2, name: '研发部', parentId: 1, status: 1 },
+      { id: 1, name: '总部', parentId: 0, enabled: true },
+      { id: 2, name: '研发部', parentId: 1, enabled: true },
     ]);
     createResourceApi.mockResolvedValue({ id: 9 });
 
@@ -682,10 +683,10 @@ describe('RolePage system role operations', () => {
 
   it('prefills departments when editing a role with custom data scope', async () => {
     listResourceApi.mockResolvedValue([
-      { id: 2, name: '客户端', code: 'client', dataScope: 4, userCount: 0, status: 1, isSystem: false },
+      { id: 2, name: '客户端', code: 'client', dataScope: 4, userCount: 0, enabled: true, isSystem: false },
     ]);
     getRoleGrantsApi.mockResolvedValue({ dataScope: 4, departmentIds: [3], menuIds: [], permissionIds: [] });
-    listDepartmentsApi.mockResolvedValue([{ id: 3, name: '研发部', parentId: 0, status: 1 }]);
+    listDepartmentsApi.mockResolvedValue([{ id: 3, name: '研发部', parentId: 0, enabled: true }]);
 
     render(<StrictMode><RolePage /></StrictMode>);
     fireEvent.click(await screen.findByRole('button', { name: '修改' }));
@@ -697,8 +698,8 @@ describe('RolePage system role operations', () => {
   });
 
   it('shows and saves department selections after choosing custom data scope', async () => {
-    listResourceApi.mockResolvedValue([{ id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, status: 1, isSystem: false }]);
-    listDepartmentsApi.mockResolvedValue([{ id: 3, name: '研发部', parentId: 0, status: 1 }]);
+    listResourceApi.mockResolvedValue([{ id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, enabled: true, isSystem: false }]);
+    listDepartmentsApi.mockResolvedValue([{ id: 3, name: '研发部', parentId: 0, enabled: true }]);
 
     render(<StrictMode><RolePage /></StrictMode>);
     fireEvent.click(await screen.findByRole('button', { name: '授权' }));
@@ -726,8 +727,8 @@ describe('RolePage system role operations', () => {
 
   it('shows the freshly loaded row when editing a different role after saving', async () => {
     listResourceApi.mockResolvedValue([
-      { id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, status: 1, isSystem: false },
-      { id: 3, name: '审计', code: 'audit', dataScope: 0, userCount: 0, status: 1, isSystem: false },
+      { id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, enabled: true, isSystem: false },
+      { id: 3, name: '审计', code: 'audit', dataScope: 0, userCount: 0, enabled: true, isSystem: false },
     ]);
 
     render(<StrictMode><RolePage /></StrictMode>);
@@ -746,7 +747,7 @@ describe('RolePage system role operations', () => {
   });
 
   it('toggles the role status through the dedicated endpoint', async () => {
-    listResourceApi.mockResolvedValue([{ id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, status: 1, isSystem: false }]);
+    listResourceApi.mockResolvedValue([{ id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, enabled: true, isSystem: false }]);
 
     render(<StrictMode><RolePage /></StrictMode>);
 
@@ -754,13 +755,13 @@ describe('RolePage system role operations', () => {
     expect(statusSwitch).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(statusSwitch);
 
-    await waitFor(() => expect(updateResourceStatusApi).toHaveBeenCalledWith('/system/roles', 2, 0));
+    await waitFor(() => expect(updateResourceStatusApi).toHaveBeenCalledWith('/system/roles', 2, false));
   });
 
   it('disables every action on the built-in super admin role only', async () => {
     listResourceApi.mockResolvedValue([
-      { id: 1, name: '超级管理员', code: 'super_admin', dataScope: 0, userCount: 1, status: 1, isSystem: true },
-      { id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, status: 1, isSystem: false },
+      { id: 1, name: '超级管理员', code: 'super_admin', dataScope: 0, userCount: 1, enabled: true, isSystem: true },
+      { id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, enabled: true, isSystem: false },
     ]);
 
     render(<StrictMode><RolePage /></StrictMode>);
@@ -784,8 +785,8 @@ describe('RolePage system role operations', () => {
       values: { 'system.dateTimeFormat': 'YYYY/MM/DD HH:mm' },
     });
     listResourceApi.mockResolvedValue([
-      { id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, status: 1, isSystem: false, createdAt: '2026-11-19T18:19:01.2+08:00' },
-      { id: 3, name: '审计', code: 'audit', dataScope: 0, userCount: 0, status: 1, isSystem: false, createdAt: '2026-11-20T09:05:00+08:00' },
+      { id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, enabled: true, isSystem: false, createdAt: '2026-11-19T18:19:01.2+08:00' },
+      { id: 3, name: '审计', code: 'audit', dataScope: 0, userCount: 0, enabled: true, isSystem: false, createdAt: '2026-11-20T09:05:00+08:00' },
     ]);
 
     render(<StrictMode><RolePage /></StrictMode>);
@@ -814,7 +815,7 @@ describe('RolePage system role operations', () => {
   });
 
   it('renders permission buttons inside the menu tree and saves only menu ids', async () => {
-    listResourceApi.mockResolvedValue([{ id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, status: 1, isSystem: false }]);
+    listResourceApi.mockResolvedValue([{ id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, enabled: true, isSystem: false }]);
     // Only the button is granted; saving must add its ancestors on the way up.
     getRoleGrantsApi.mockResolvedValue({ dataScope: 1, departmentIds: [], menuIds: [12], permissionIds: [] });
     listMenusApi.mockResolvedValue([
@@ -843,7 +844,7 @@ describe('RolePage system role operations', () => {
   });
 
   it('expands selected parent menus to child menu ids before saving grants', async () => {
-    listResourceApi.mockResolvedValue([{ id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, status: 1, isSystem: false }]);
+    listResourceApi.mockResolvedValue([{ id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, enabled: true, isSystem: false }]);
     getRoleGrantsApi.mockResolvedValue({ dataScope: 1, departmentIds: [], menuIds: [10], permissionIds: [] });
     listMenusApi.mockResolvedValue([
       { id: 10, parentId: 0, name: '组织权限', icon: 'lucide:shield-check' },
@@ -861,7 +862,7 @@ describe('RolePage system role operations', () => {
   });
 
   it('includes parent menu ids when only child menus are selected', async () => {
-    listResourceApi.mockResolvedValue([{ id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, status: 1, isSystem: false }]);
+    listResourceApi.mockResolvedValue([{ id: 2, name: '运维', code: 'ops', dataScope: 1, userCount: 0, enabled: true, isSystem: false }]);
     getRoleGrantsApi.mockResolvedValue({ dataScope: 1, departmentIds: [], menuIds: [11], permissionIds: [] });
     listMenusApi.mockResolvedValue([
       { id: 10, parentId: 0, name: '组织权限', icon: 'lucide:shield-check' },

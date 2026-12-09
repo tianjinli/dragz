@@ -311,7 +311,7 @@ func listNoticeTargetsHandler(ctx *app.Context) http.HandlerFunc {
 		keyword := strings.TrimSpace(query.Get("keyword"))
 		// A disabled department or role must not be offered as a notice
 		// audience: the delivery job only notifies live members.
-		enabled := int8(1)
+		enabledOnly := true
 		items := make([]noticeTargetOption, 0, 50)
 		switch targetType {
 		case "user":
@@ -350,7 +350,7 @@ func listNoticeTargetsHandler(ctx *app.Context) http.HandlerFunc {
 			enabledByID := make(map[uint64]bool, len(rows))
 			parentByID := make(map[uint64]uint64, len(rows))
 			for _, row := range rows {
-				enabledByID[row.ID] = row.Status == 1
+				enabledByID[row.ID] = row.Enabled
 				parentByID[row.ID] = row.ParentID
 			}
 			needle := strings.ToLower(strings.TrimSpace(keyword))
@@ -379,7 +379,7 @@ func listNoticeTargetsHandler(ctx *app.Context) http.HandlerFunc {
 				items = append(items, noticeTargetOption{ID: row.ID, Label: label, ParentID: parent})
 			}
 		case "role":
-			rows, err := ctx.Auth.ListRoles(r.Context(), keyword, &enabled)
+			rows, err := ctx.Auth.ListRoles(r.Context(), keyword, &enabledOnly)
 			if err != nil {
 				fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_list_failed")
 				return

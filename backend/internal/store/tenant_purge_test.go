@@ -47,14 +47,14 @@ func TestUpdatePlatformTenantStatusEnableClearsPendingPurge(t *testing.T) {
 	// Enabling must cancel the purge regardless of the deadline: an overdue
 	// pending row that survives would be enabled and then destroyed by
 	// tenant.purge_due on its next tick.
-	mock.ExpectExec(`purge_status = CASE\s+WHEN \$2::smallint = 1 AND purge_status = 'pending_delete' THEN ''`).
-		WithArgs(uint64(9), int16(1), sqlmock.AnyArg()).
+	mock.ExpectExec(`purge_status = CASE\s+WHEN \$2::boolean = TRUE AND purge_status = 'pending_delete' THEN ''`).
+		WithArgs(uint64(9), true, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	mock.ExpectClose()
 
 	repo := NewTenantRepository(&DB{DB: db})
-	cancelled, err := repo.UpdatePlatformTenantStatus(context.Background(), 9, 1)
+	cancelled, err := repo.UpdatePlatformTenantStatus(context.Background(), 9, true)
 	if err != nil {
 		t.Fatalf("UpdatePlatformTenantStatus: %v", err)
 	}
@@ -85,14 +85,14 @@ func TestUpdatePlatformTenantStatusDisableKeepsPurge(t *testing.T) {
 	mock.ExpectQuery(`purge_status = 'pending_delete'`).
 		WithArgs(uint64(9)).
 		WillReturnRows(sqlmock.NewRows([]string{"pending"}).AddRow(true))
-	mock.ExpectExec(`UPDATE sys_tenant\s+SET status = \$2::smallint`).
-		WithArgs(uint64(9), int16(0), sqlmock.AnyArg()).
+	mock.ExpectExec(`UPDATE sys_tenant\s+SET enabled = \$2::boolean`).
+		WithArgs(uint64(9), false, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	mock.ExpectClose()
 
 	repo := NewTenantRepository(&DB{DB: db})
-	cancelled, err := repo.UpdatePlatformTenantStatus(context.Background(), 9, 0)
+	cancelled, err := repo.UpdatePlatformTenantStatus(context.Background(), 9, false)
 	if err != nil {
 		t.Fatalf("UpdatePlatformTenantStatus: %v", err)
 	}

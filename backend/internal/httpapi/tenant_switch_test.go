@@ -56,11 +56,11 @@ func TestSwitchTenantHandlerRotatesCurrentRefreshSession(t *testing.T) {
 		WithArgs(int64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "username", "password_hash", "nickname", "email", "mobile",
-			"status", "is_super_admin", "must_change_password", "failed_login_count", "locked_until", "token_version", "avatar_file_id",
+			"enabled", "is_super_admin", "must_change_password", "failed_login_count", "locked_until", "token_version", "avatar_file_id",
 			"gender", "birthday", "bio", "created_at", "updated_at", "last_login_at", "password_changed_at",
 		}).AddRow(
 			int64(7), "alice", "hash", "Alice", "", "",
-			int16(1), false, int16(0), int32(0), nil, uint64(3), nil,
+			true, false, int16(0), int32(0), nil, uint64(3), nil,
 			int16(0), nil, "", time.Now(), time.Now(), nil, nil,
 		))
 

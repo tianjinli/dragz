@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"dragz-admin/backend/internal/app"
@@ -20,20 +19,20 @@ type saveDepartmentRequest struct {
 	Remark       string  `json:"remark"`
 	LeaderUserID *uint64 `json:"leaderUserId"`
 	Sort         int     `json:"sort"`
-	Status       int8    `json:"status"`
+	Enabled      bool    `json:"enabled"`
 }
 
 type savePositionRequest struct {
 	Code   string `json:"code"`
 	Name   string `json:"name"`
 	Sort   int    `json:"sort"`
-	Status int8   `json:"status"`
+	Enabled bool  `json:"enabled"`
 	Remark string `json:"remark"`
 }
 
 func listDepartmentsHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		status, valid := optionalStatus(r.URL.Query().Get("status"))
+		enabled, valid := optionalEnabled(r.URL.Query().Get("enabled"))
 		if !valid {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.dept_status_invalid")
 			return
@@ -42,7 +41,7 @@ func listDepartmentsHandler(ctx *app.Context) http.HandlerFunc {
 		if !scopeValid {
 			return
 		}
-		items, err := ctx.Auth.ListDepartments(r.Context(), r.URL.Query().Get("keyword"), status, &scope)
+		items, err := ctx.Auth.ListDepartments(r.Context(), r.URL.Query().Get("keyword"), enabled, &scope)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.dept_list_failed")
 			return
@@ -132,7 +131,7 @@ func departmentInput(req saveDepartmentRequest) store.SaveDepartmentInput {
 	return store.SaveDepartmentInput{
 		ParentID: req.ParentID, Code: strings.TrimSpace(req.Code), Name: strings.TrimSpace(req.Name),
 		Remark:       strings.TrimSpace(req.Remark),
-		LeaderUserID: req.LeaderUserID, Sort: req.Sort, Status: req.Status,
+		LeaderUserID: req.LeaderUserID, Sort: req.Sort, Enabled: req.Enabled,
 	}
 }
 
@@ -161,15 +160,15 @@ func updateDepartmentStatusHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.dept_id_invalid")
 			return
 		}
-		var req updateStatusRequest
-		if !decode(w, r, &req) || !validStatus(req.Status) {
+		var req updateEnabledRequest
+		if !decode(w, r, &req) {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.dept_status_enum")
 			return
 		}
 		if !requireDepartmentScope(ctx, w, r, id) {
 			return
 		}
-		if err := ctx.Auth.UpdateDepartmentStatus(r.Context(), id, req.Status); err != nil {
+		if err := ctx.Auth.UpdateDepartmentStatus(r.Context(), id, req.Enabled); err != nil {
 			writeOrganizationError(w, r, err, "subjects.department")
 			return
 		}
@@ -180,13 +179,13 @@ func updateDepartmentStatusHandler(ctx *app.Context) http.HandlerFunc {
 func listPositionsHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
-		status, valid := optionalStatus(query.Get("status"))
+		enabled, valid := optionalEnabled(query.Get("enabled"))
 		if !valid {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.position_status_invalid")
 			return
 		}
 		page, pageSize := queryInt(query.Get("page"), 1), queryInt(query.Get("pageSize"), 20)
-		items, total, err := ctx.Auth.ListPositions(r.Context(), query.Get("keyword"), status, page, pageSize)
+		items, total, err := ctx.Auth.ListPositions(r.Context(), query.Get("keyword"), enabled, page, pageSize)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.position_list_failed")
 			return
@@ -293,12 +292,12 @@ func updatePositionStatusHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.position_id_invalid")
 			return
 		}
-		var req updateStatusRequest
-		if !decode(w, r, &req) || !validStatus(req.Status) {
+		var req updateEnabledRequest
+		if !decode(w, r, &req) {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.position_status_enum")
 			return
 		}
-		if err := ctx.Auth.UpdatePositionStatus(r.Context(), id, req.Status); err != nil {
+		if err := ctx.Auth.UpdatePositionStatus(r.Context(), id, req.Enabled); err != nil {
 			writeOrganizationError(w, r, err, "subjects.position")
 			return
 		}
@@ -311,10 +310,6 @@ func validateDepartment(w http.ResponseWriter, r *http.Request, req saveDepartme
 		fail(w, r, http.StatusBadRequest, 40001, "errors.dept_fields_invalid")
 		return false
 	}
-	if req.Status != 0 && req.Status != 1 {
-		fail(w, r, http.StatusBadRequest, 40001, "errors.dept_status_enum")
-		return false
-	}
 	return true
 }
 
@@ -323,17 +318,13 @@ func validatePosition(w http.ResponseWriter, r *http.Request, req savePositionRe
 		fail(w, r, http.StatusBadRequest, 40001, "errors.position_fields_invalid")
 		return false
 	}
-	if req.Status != 0 && req.Status != 1 {
-		fail(w, r, http.StatusBadRequest, 40001, "errors.position_status_enum")
-		return false
-	}
 	return true
 }
 
 func positionInput(req savePositionRequest) store.SavePositionInput {
 	return store.SavePositionInput{
 		Code: strings.TrimSpace(req.Code), Name: strings.TrimSpace(req.Name), Sort: req.Sort,
-		Status: req.Status, Remark: strings.TrimSpace(req.Remark),
+		Enabled: req.Enabled, Remark: strings.TrimSpace(req.Remark),
 	}
 }
 
@@ -356,18 +347,6 @@ func requireDepartmentScope(ctx *app.Context, w http.ResponseWriter, r *http.Req
 		}
 	}
 	return true
-}
-
-func optionalStatus(value string) (*int8, bool) {
-	if strings.TrimSpace(value) == "" {
-		return nil, true
-	}
-	parsed, err := strconv.ParseInt(value, 10, 8)
-	if err != nil || (parsed != 0 && parsed != 1) {
-		return nil, false
-	}
-	status := int8(parsed)
-	return &status, true
 }
 
 // writeOrganizationError maps a department or position error onto the org

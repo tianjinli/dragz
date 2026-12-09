@@ -772,7 +772,7 @@ func listMembersHandler(ctx *app.Context) http.HandlerFunc {
 }
 
 type memberUpdateRequest struct {
-	Status        *int16  `json:"status"`
+	Enabled       *bool   `json:"enabled"`
 	IsTenantAdmin *bool   `json:"isTenantAdmin"`
 	DepartmentID  *uint64 `json:"departmentId"`
 	RoleIDs       []int64 `json:"roleIds"`
@@ -791,15 +791,11 @@ func updateMemberHandler(ctx *app.Context) http.HandlerFunc {
 		if !decode(w, r, &req) {
 			return
 		}
-		if req.Status != nil && *req.Status != 0 && *req.Status != 1 {
-			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
-			return
-		}
 		// Match the members UI: an administrator must not disable or demote
 		// themselves. Store.UpdateMember also refuses demoting/disabling the
 		// tenant's last administrator (ErrLastTenantAdmin).
 		if currentID, ok := currentUserID(r.Context()); ok && currentID == userID {
-			if req.Status != nil && *req.Status == 0 {
+			if req.Enabled != nil && !*req.Enabled {
 				fail(w, r, http.StatusConflict, apierrors.CodeConflict, "errors.member_disable_self")
 				return
 			}
@@ -859,7 +855,7 @@ func updateMemberHandler(ctx *app.Context) http.HandlerFunc {
 		// Disabled positions are diff-checked in UpdateMember (kept positions
 		// pass, added ones are refused), so no handler-level check here.
 		err = ctx.Tenants.UpdateMember(r.Context(), tenantID, userID, store.MemberUpdate{
-			Status: req.Status, IsTenantAdmin: req.IsTenantAdmin,
+			Enabled: req.Enabled, IsTenantAdmin: req.IsTenantAdmin,
 			DepartmentID: req.DepartmentID, RoleIDs: req.RoleIDs,
 			PositionIDs: req.PositionIDs,
 		})
@@ -886,12 +882,12 @@ func updateMemberHandler(ctx *app.Context) http.HandlerFunc {
 		// Role membership feeds the Redis permission cache. Drop it whenever
 		// the admin flag, role set, or disabled status may have changed so the
 		// next request does not keep evaluating the previous role list.
-		if req.IsTenantAdmin != nil || req.RoleIDs != nil || (req.Status != nil && *req.Status == 0) {
+		if req.IsTenantAdmin != nil || req.RoleIDs != nil || (req.Enabled != nil && !*req.Enabled) {
 			ctx.InvalidateUserPermissionCache(userID)
 		}
 		// A disabled member loses the tenant immediately; close the live socket
 		// instead of waiting for the access token to expire.
-		if req.Status != nil && *req.Status == 0 {
+		if req.Enabled != nil && !*req.Enabled {
 			_ = ctx.WS.KickUser(tenantID, userID)
 		}
 		ok(w, r, map[string]bool{"success": true})

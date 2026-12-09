@@ -25,11 +25,13 @@ export const updateResourceApi = (
   id: string | number,
   data: unknown,
 ) => apiPut<void>(`${path}/${id}`, data);
-export const updateResourceStatusApi = (
+export const updateResourceEnabledApi = (
   path: string,
   id: string | number,
-  status: number,
-) => apiPut<void>(`${path}/${id}/status`, { status });
+  enabled: boolean,
+) => apiPut<void>(`${path}/${id}/enabled`, { enabled });
+/** @deprecated Use `updateResourceEnabledApi`. */
+export const updateResourceStatusApi = updateResourceEnabledApi;
 export const deleteResourceApi = (path: string, id: string | number) =>
   apiDelete<void>(`${path}/${id}`);
 
@@ -150,8 +152,10 @@ export interface PluginRecord {
   pendingMigrations: number;
 }
 export const listPluginsApi = () => apiGet<PluginRecord[]>("/system/plugins");
-export const updatePluginStatusApi = (id: string, status: number) =>
-  apiPut<void>(`/system/plugins/${encodeURIComponent(id)}/status`, { status });
+export const updatePluginEnabledApi = (id: string, enabled: boolean) =>
+  apiPut<void>(`/system/plugins/${encodeURIComponent(id)}/enabled`, { enabled });
+/** @deprecated Use `updatePluginEnabledApi`. */
+export const updatePluginStatusApi = updatePluginEnabledApi;
 /**
  * Install runs migrations and marks the plugin installed without enabling it.
  * The administrator must flip the switch separately.
@@ -466,7 +470,7 @@ export interface UserInput {
   positionIds: number[];
   remark?: string;
   roleIds: number[];
-  status: number;
+  enabled: boolean;
   username?: string;
 }
 export const listUsersApi = (params: ListQuery) =>
@@ -477,8 +481,10 @@ export const createUserApi = (data: UserInput) =>
   apiPost<{ id: number }>("/system/users", data);
 export const updateUserApi = (id: number, data: UserInput) =>
   apiPut<void>(`/system/users/${id}`, data);
-export const updateUserStatusApi = (id: number, status: number) =>
-  apiPut<void>(`/system/users/${id}/status`, { status });
+export const updateUserEnabledApi = (id: number, enabled: boolean) =>
+  apiPut<void>(`/system/users/${id}/enabled`, { enabled });
+/** @deprecated Use `updateUserEnabledApi`. */
+export const updateUserStatusApi = updateUserEnabledApi;
 export const deleteUserApi = (id: number) =>
   apiDelete<void>(`/system/users/${id}`);
 export const resetUserPasswordApi = (

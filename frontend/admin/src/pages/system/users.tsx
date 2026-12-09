@@ -76,11 +76,10 @@ const Tree = (props: ComponentProps<typeof AntTree>) => (
   <AntTree expandAction="doubleClick" {...props} />
 );
 
-function statusField(labelKey = "common.status"): FieldConfig {
+function enabledField(labelKey = "common.status"): FieldConfig {
   return {
-    key: "status",
+    key: "enabled",
     label: i18n.t(labelKey),
-    numeric: true,
     type: "switch",
   };
 }
@@ -93,7 +92,7 @@ function createdAtColumn(): ColumnConfig {
     width: 180,
     render: (value) =>
       value == null || value === ""
-        ? null
+        ? "—"
         : formatDateTime(value as string | number | Date),
   };
 }
@@ -151,7 +150,7 @@ function userColumns(
     },
     {
       title: i18n.t("common.status"),
-      dataIndex: "status",
+      dataIndex: "enabled",
       width: 90,
     },
     createdAtColumn(),
@@ -216,7 +215,7 @@ function userFields(
       label: i18n.t("pages.profile.email"),
       rules: [{ validator: formValidator(emailError) }],
     },
-    statusField(),
+    enabledField(),
     {
       key: "mustChangePassword",
       label: i18n.t("system.users.mustChangePassword"),
@@ -396,7 +395,7 @@ export function UserPage() {
         createCode="system:user:create"
         defaultValues={{
           gender: 0,
-          status: 1,
+          enabled: true,
           mustChangePassword: true,
         }}
         deleteCode="system:user:delete"
@@ -765,7 +764,7 @@ function roleColumns(): ColumnConfig[] {
       ),
     },
     { title: i18n.t("system.users.userCount"), dataIndex: "userCount", width: 100 },
-    { title: i18n.t("common.status"), dataIndex: "status", width: 90 },
+    { title: i18n.t("common.status"), dataIndex: "enabled", width: 90 },
     { title: i18n.t("common.remark"), dataIndex: "remark", width: 160 },
     createdAtColumn(),
   ];
@@ -829,7 +828,7 @@ function roleFields(): FieldConfig[] {
         },
       ],
     },
-    statusField(),
+    enabledField(),
     {
       key: "remark",
       label: i18n.t("common.remark"),
@@ -904,7 +903,7 @@ export function RolePage() {
       <ResourceCrudPage
         columns={columns}
         createCode="system:role:create"
-        defaultValues={{ dataScope: 1, departmentIds: [], sort: 0, status: 1 }}
+        defaultValues={{ dataScope: 1, departmentIds: [], sort: 0, enabled: true }}
         deleteCode="system:role:delete"
         endpoint="/system/roles"
         enrichRecordOnEdit={async (record) => {

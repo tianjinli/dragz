@@ -73,7 +73,7 @@ interface JobFormValues extends Record<string, unknown> {
   payload: string;
   timeoutSeconds: number;
   maxRetries: number;
-  status: number;
+  enabled: boolean;
 }
 
 function payloadText(value: unknown): string {
@@ -89,7 +89,7 @@ function jobFormValues(row?: ResourceRecord | null): JobFormValues {
     payload: payloadText(row?.payload),
     timeoutSeconds: Number(row?.timeoutSeconds ?? 60),
     maxRetries: Number(row?.maxRetries ?? 1),
-    status: Number(row?.status ?? 1),
+    enabled: row?.enabled !== false,
   };
 }
 
@@ -101,7 +101,7 @@ function jobSaveData(values: JobFormValues) {
     payload: JSON.parse(values.payload) as Record<string, unknown>,
     timeoutSeconds: Number(values.timeoutSeconds),
     maxRetries: Number(values.maxRetries),
-    status: Number(values.status ?? 1),
+    enabled: values.enabled !== false,
   };
 }
 
@@ -523,7 +523,7 @@ export function JobPage() {
     const name = String(query.filters.name ?? query.keyword ?? "")
       .trim()
       .toLocaleLowerCase();
-    const status = query.filters.status;
+    const enabled = query.filters.enabled;
     const handler = query.filters.handler;
     return value.items.filter((row) => {
       if (
@@ -532,8 +532,8 @@ export function JobPage() {
       ) {
         return false;
       }
-      if (status !== undefined && status !== null && status !== "" &&
-        String(row.status) !== String(status)) {
+      if (enabled !== undefined && enabled !== null && enabled !== "" &&
+        String(row.enabled) !== String(enabled)) {
         return false;
       }
       if (handler !== undefined && handler !== null && handler !== "" &&
@@ -576,7 +576,7 @@ export function JobPage() {
     try {
       await updateJobApi(row.id, jobSaveData({
         ...jobFormValues(row),
-        status: checked ? 1 : 0,
+        enabled: checked,
       }));
       void message.success(checked ? t("system.tools.jobEnabled") : t("system.tools.jobDisabled"));
       setVersion((v) => v + 1);
@@ -613,13 +613,13 @@ export function JobPage() {
             options: handlers.map((handler) => ({ label: handler, value: handler })),
           },
           {
-            key: "status",
+            key: "enabled",
             label: t("common.status"),
             placeholder: t("system.tools.allStatuses"),
             type: "select",
             options: [
-              { label: t("common.enabled"), value: 1 },
-              { label: t("common.disabled"), value: 0 },
+              { label: t("common.enabled"), value: true },
+              { label: t("common.disabled"), value: false },
             ],
           },
         ]}
@@ -647,19 +647,19 @@ export function JobPage() {
           },
           {
             title: t("common.status"),
-            dataIndex: "status",
+            dataIndex: "enabled",
             width: 100,
             ellipsis: false,
             render: (value: unknown, row: ResourceRecord) => (
               <Tooltip
                 title={
-                  Number(value ?? 0) === 1
+                  value !== false
                     ? undefined
                     : t("system.tools.disabledRunHint")
                 }
               >
                 <Switch
-                  checked={Number(value ?? 0) === 1}
+                  checked={value !== false}
                   checkedChildren={t("common.enabled")}
                   loading={statusUpdatingId === row.id}
                   disabled={statusUpdatingId === row.id}
@@ -950,7 +950,7 @@ function LogOutput({ value }: { value: unknown }) {
     : typeof value === "object"
       ? JSON.stringify(value)
       : String(value);
-  if (!text) return null;
+  if (!text) return "—";
   return (
     <Typography.Text
       copyable={{ text }}

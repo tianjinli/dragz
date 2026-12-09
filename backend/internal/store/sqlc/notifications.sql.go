@@ -206,7 +206,7 @@ func (q *Queries) ListMyNotifications(ctx context.Context, arg ListMyNotificatio
 const listNoticeAudienceUserIDs = `-- name: ListNoticeAudienceUserIDs :many
 SELECT u.id
 FROM sys_user u
-WHERE u.deleted_at IS NULL AND u.status = 1
+WHERE u.deleted_at IS NULL AND u.enabled = TRUE
   AND EXISTS (
     SELECT 1 FROM sys_notice n
     WHERE n.id = $1

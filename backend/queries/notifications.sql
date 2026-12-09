@@ -42,7 +42,7 @@ WHERE user_id = sqlc.arg(user_id) AND read_at IS NULL;
 -- Inverse of NoticeAllowedForUser: the active users a published notice targets.
 SELECT u.id
 FROM sys_user u
-WHERE u.deleted_at IS NULL AND u.status = 1
+WHERE u.deleted_at IS NULL AND u.enabled = TRUE
   AND EXISTS (
     SELECT 1 FROM sys_notice n
     WHERE n.id = sqlc.arg(notice_id)

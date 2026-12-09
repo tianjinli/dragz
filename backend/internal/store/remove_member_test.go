@@ -170,7 +170,7 @@ func TestDeleteUserSoftDeletesUnclaimedAccount(t *testing.T) {
 	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM sys_tenant_member`).
 		WithArgs(userID).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-	mock.ExpectExec(regexp.QuoteMeta(`UPDATE sys_user SET deleted_at = NOW(), status = 0, updated_by = $2`)).
+	mock.ExpectExec(regexp.QuoteMeta(`UPDATE sys_user SET deleted_at = NOW(), enabled = FALSE, updated_by = $2`)).
 		WithArgs(int64(userID), uint64(0)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`UPDATE sys_refresh_token`).

@@ -73,7 +73,7 @@ type profileResponse struct {
 	Gender             int8            `json:"gender"`
 	Birthday           *string         `json:"birthday"`
 	Bio                string          `json:"bio"`
-	Status             int8            `json:"status"`
+	Enabled            bool            `json:"enabled"`
 	CreatedAt          time.Time       `json:"createdAt"`
 	UpdatedAt          time.Time       `json:"updatedAt"`
 	LastLoginAt        *time.Time      `json:"lastLoginAt"`
@@ -184,7 +184,7 @@ func loginHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.internal")
 			return
 		}
-		if user.Status != 1 {
+		if !user.Enabled {
 			_ = ctx.Auth.RecordLoginFailure(r.Context(), loginAttemptTenant(r.Context(), ctx, &user), req.Username, clientIP(r), r.UserAgent(), "login_log.reason.account_disabled", nil)
 			fail(w, r, http.StatusForbidden, 40301, "errors.account_disabled")
 			return
@@ -278,7 +278,7 @@ func refreshHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		user, err := ctx.Auth.FindUserByID(r.Context(), session.UserID)
-		if err != nil || user.Status != 1 {
+		if err != nil || !user.Enabled {
 			_ = ctx.Auth.RevokeRefreshFamily(r.Context(), session.FamilyID, "user disabled or missing")
 			fail(w, r, http.StatusUnauthorized, 40105, "errors.account_unavailable")
 			return
@@ -343,7 +343,7 @@ func profileHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		user, err := ctx.Auth.FindUserByID(r.Context(), userID)
-		if err != nil || user.Status != 1 {
+		if err != nil || !user.Enabled {
 			fail(w, r, http.StatusUnauthorized, 40105, "errors.account_unavailable")
 			return
 		}
@@ -421,7 +421,7 @@ func profileHandler(ctx *app.Context) http.HandlerFunc {
 			IsSuperAdmin: user.IsSuperAdmin, MustChangePassword: user.MustChangePassword, PasswordMinLength: settings.PasswordMinLength,
 			TenantID: tenantID, Tenants: tenants,
 			Gender: user.Gender, Birthday: nullDatePtr(user.Birthday), Bio: user.Bio,
-			Status: user.Status, CreatedAt: user.CreatedAt, UpdatedAt: user.UpdatedAt,
+			Enabled: user.Enabled, CreatedAt: user.CreatedAt, UpdatedAt: user.UpdatedAt,
 			LastLoginAt: nullTimePtr(user.LastLoginAt), PasswordChangedAt: nullTimePtr(user.PasswordChangedAt),
 			PositionNames: positionNames,
 		})
@@ -566,7 +566,7 @@ func changePasswordHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		user, err := ctx.Auth.FindUserByID(r.Context(), userID)
-		if err != nil || user.Status != 1 {
+		if err != nil || !user.Enabled {
 			fail(w, r, http.StatusUnauthorized, 40105, "errors.account_unavailable")
 			return
 		}
@@ -617,7 +617,7 @@ func verifyPasswordHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		user, err := ctx.Auth.FindUserByID(r.Context(), userID)
-		if err != nil || user.Status != 1 {
+		if err != nil || !user.Enabled {
 			fail(w, r, http.StatusUnauthorized, 40105, "errors.account_unavailable")
 			return
 		}

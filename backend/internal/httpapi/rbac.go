@@ -18,7 +18,7 @@ type saveRoleRequest struct {
 	Name          string   `json:"name"`
 	DataScope     *int16   `json:"dataScope"`
 	Sort          int      `json:"sort"`
-	Status        int8     `json:"status"`
+	Enabled       bool     `json:"enabled"`
 	Remark        string   `json:"remark"`
 	DepartmentIDs []uint64 `json:"departmentIds"`
 }
@@ -41,18 +41,18 @@ type saveMenuRequest struct {
 	Method    string `json:"method"`
 	Path      string `json:"path"`
 	Sort      int    `json:"sort"`
-	Status    int8   `json:"status"`
+	Enabled   bool   `json:"enabled"`
 	Visible   *bool  `json:"visible"`
 }
 
 func listRolesHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		status, valid := optionalStatus(r.URL.Query().Get("status"))
+		enabled, valid := optionalEnabled(r.URL.Query().Get("enabled"))
 		if !valid {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.role_status_invalid")
 			return
 		}
-		items, err := logic.NewRBACLogic(logicContext(ctx)).ListRoles(r.Context(), r.URL.Query().Get("keyword"), status)
+		items, err := logic.NewRBACLogic(logicContext(ctx)).ListRoles(r.Context(), r.URL.Query().Get("keyword"), enabled)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.role_list_failed")
 			return
@@ -179,18 +179,18 @@ func updateRoleStatusHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.role_id_invalid")
 			return
 		}
-		var req updateStatusRequest
-		if !decode(w, r, &req) || !validStatus(req.Status) {
+		var req updateEnabledRequest
+		if !decode(w, r, &req) {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.role_status_enum")
 			return
 		}
 		if current, ok := findRoleByID(ctx, r, id); ok {
 			annotateAuditChange(r, "update", "role", strconv.FormatUint(id, 10), current.Name,
-				map[string]any{"status": current.Status},
-				map[string]any{"status": req.Status},
+				map[string]any{"enabled": current.Enabled},
+				map[string]any{"enabled": req.Enabled},
 			)
 		}
-		if err := logic.NewRBACLogic(logicContext(ctx)).UpdateRoleStatus(r.Context(), id, req.Status); err != nil {
+		if err := logic.NewRBACLogic(logicContext(ctx)).UpdateRoleStatus(r.Context(), id, req.Enabled); err != nil {
 			writeRBACError(w, r, err, "subjects.role")
 			return
 		}
@@ -407,12 +407,12 @@ func updateMenuStatusHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.menu_id_invalid")
 			return
 		}
-		var req updateStatusRequest
-		if !decode(w, r, &req) || !validStatus(req.Status) {
+		var req updateEnabledRequest
+		if !decode(w, r, &req) {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.menu_status_invalid")
 			return
 		}
-		if err := logic.NewRBACLogic(logicContext(ctx)).UpdateMenuStatus(r.Context(), id, req.Status); err != nil {
+		if err := logic.NewRBACLogic(logicContext(ctx)).UpdateMenuStatus(r.Context(), id, req.Enabled); err != nil {
 			writeRBACError(w, r, err, "subjects.menu")
 			return
 		}
@@ -430,10 +430,6 @@ func validateRole(w http.ResponseWriter, r *http.Request, req saveRoleRequest) b
 		fail(w, r, http.StatusBadRequest, 40001, "errors.role_fields_invalid")
 		return false
 	}
-	if req.Status != 0 && req.Status != 1 {
-		fail(w, r, http.StatusBadRequest, 40001, "errors.role_status_enum")
-		return false
-	}
 	return true
 }
 
@@ -444,7 +440,7 @@ func validDataScope(value int16) bool {
 func roleInput(req saveRoleRequest) store.SaveRoleInput {
 	return store.SaveRoleInput{
 		Code: strings.TrimSpace(req.Code), Name: strings.TrimSpace(req.Name), DataScope: *req.DataScope,
-		Sort: req.Sort, Status: req.Status, Remark: strings.TrimSpace(req.Remark),
+		Sort: req.Sort, Enabled: req.Enabled, Remark: strings.TrimSpace(req.Remark),
 		DepartmentIDs: req.DepartmentIDs,
 	}
 }
@@ -468,7 +464,7 @@ func roleAuditFromRole(role store.Role) map[string]any {
 		"name":      role.Name,
 		"dataScope": role.DataScope,
 		"sort":      role.Sort,
-		"status":    role.Status,
+		"enabled":   role.Enabled,
 		"remark":    role.Remark,
 	}
 }
@@ -479,7 +475,7 @@ func roleAuditFromInput(input store.SaveRoleInput) map[string]any {
 		"name":      input.Name,
 		"dataScope": input.DataScope,
 		"sort":      input.Sort,
-		"status":    input.Status,
+		"enabled":   input.Enabled,
 		"remark":    input.Remark,
 	}
 }
@@ -528,10 +524,6 @@ func validateMenu(w http.ResponseWriter, r *http.Request, req saveMenuRequest) b
 		fail(w, r, http.StatusBadRequest, 40001, "errors.menu_code_invalid")
 		return false
 	}
-	if req.Status != 0 && req.Status != 1 {
-		fail(w, r, http.StatusBadRequest, 40001, "errors.menu_status_invalid")
-		return false
-	}
 	return true
 }
 
@@ -568,7 +560,7 @@ func menuInput(req saveMenuRequest) store.SaveMenuInput {
 		Component: strings.TrimSpace(req.Component), Redirect: strings.TrimSpace(req.Redirect),
 		Icon:   strings.TrimSpace(req.Icon),
 		Method: strings.ToUpper(strings.TrimSpace(req.Method)), Path: strings.TrimSpace(req.Path),
-		Sort: req.Sort, Status: req.Status, Visible: req.Visible,
+		Sort: req.Sort, Enabled: req.Enabled, Visible: req.Visible,
 	}
 }
 

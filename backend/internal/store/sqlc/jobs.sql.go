@@ -19,8 +19,8 @@ WHERE job_id = $1
   AND (
     $2::text = ''
     OR ($2::text = 'running' AND success IS NULL)
-    OR ($2::text = 'true' AND success = 1)
-    OR ($2::text = 'false' AND success = 0)
+    OR ($2::text = 'true' AND success = TRUE)
+    OR ($2::text = 'false' AND success = FALSE)
   )
   AND ($3::timestamptz IS NULL OR started_at >= $3::timestamptz)
   AND ($4::timestamptz IS NULL OR started_at <= $4::timestamptz)
@@ -47,7 +47,7 @@ func (q *Queries) CountJobLogs(ctx context.Context, arg CountJobLogsParams) (int
 
 const createJob = `-- name: CreateJob :one
 INSERT INTO sys_scheduled_job
-  (name, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at,
+  (name, handler, cron_expression, payload, timeout_seconds, max_retries, enabled, next_run_at,
    created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
 RETURNING id
@@ -60,7 +60,7 @@ type CreateJobParams struct {
 	Payload        pqtype.NullRawMessage `json:"payload"`
 	TimeoutSeconds int32                 `json:"timeout_seconds"`
 	MaxRetries     int32                 `json:"max_retries"`
-	Status         int16                 `json:"status"`
+	Enabled        bool                  `json:"enabled"`
 	NextRunAt      sql.NullTime          `json:"next_run_at"`
 	CreatedBy      uint64                `json:"created_by"`
 }
@@ -73,7 +73,7 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (int64, er
 		arg.Payload,
 		arg.TimeoutSeconds,
 		arg.MaxRetries,
-		arg.Status,
+		arg.Enabled,
 		arg.NextRunAt,
 		arg.CreatedBy,
 	)
@@ -89,7 +89,7 @@ WHERE id = $4 AND job_id = $5
 `
 
 type FinishJobLogParams struct {
-	Success      sql.NullInt16  `json:"success"`
+	Success      sql.NullBool   `json:"success"`
 	Output       sql.NullString `json:"output"`
 	ErrorMessage sql.NullString `json:"error_message"`
 	ID           int64          `json:"id"`
@@ -109,7 +109,7 @@ func (q *Queries) FinishJobLog(ctx context.Context, arg FinishJobLogParams) erro
 
 const getJobByID = `-- name: GetJobByID :one
 SELECT id, name, handler, cron_expression,
-  COALESCE(payload, '{}'::jsonb) AS payload, timeout_seconds, max_retries, status, last_run_at,
+  COALESCE(payload, '{}'::jsonb) AS payload, timeout_seconds, max_retries, enabled, last_run_at,
   next_run_at, created_at, updated_at
 FROM sys_scheduled_job
 WHERE id = $1 AND deleted_at IS NULL
@@ -123,7 +123,7 @@ type GetJobByIDRow struct {
 	Payload        pqtype.NullRawMessage `json:"payload"`
 	TimeoutSeconds int32                 `json:"timeout_seconds"`
 	MaxRetries     int32                 `json:"max_retries"`
-	Status         int16                 `json:"status"`
+	Enabled        bool                  `json:"enabled"`
 	LastRunAt      sql.NullTime          `json:"last_run_at"`
 	NextRunAt      sql.NullTime          `json:"next_run_at"`
 	CreatedAt      time.Time             `json:"created_at"`
@@ -141,7 +141,7 @@ func (q *Queries) GetJobByID(ctx context.Context, id int64) (GetJobByIDRow, erro
 		&i.Payload,
 		&i.TimeoutSeconds,
 		&i.MaxRetries,
-		&i.Status,
+		&i.Enabled,
 		&i.LastRunAt,
 		&i.NextRunAt,
 		&i.CreatedAt,
@@ -180,16 +180,16 @@ type LatestJobLogSinceParams struct {
 }
 
 type LatestJobLogSinceRow struct {
-	ID           int64         `json:"id"`
-	JobID        uint64        `json:"job_id"`
-	TriggerType  string        `json:"trigger_type"`
-	StartedAt    time.Time     `json:"started_at"`
-	FinishedAt   sql.NullTime  `json:"finished_at"`
-	Success      sql.NullInt16 `json:"success"`
-	Attempt      int32         `json:"attempt"`
-	Output       string        `json:"output"`
-	ErrorMessage string        `json:"error_message"`
-	CreatedAt    time.Time     `json:"created_at"`
+	ID           int64        `json:"id"`
+	JobID        uint64       `json:"job_id"`
+	TriggerType  string       `json:"trigger_type"`
+	StartedAt    time.Time    `json:"started_at"`
+	FinishedAt   sql.NullTime `json:"finished_at"`
+	Success      sql.NullBool `json:"success"`
+	Attempt      int32        `json:"attempt"`
+	Output       string       `json:"output"`
+	ErrorMessage string       `json:"error_message"`
+	CreatedAt    time.Time    `json:"created_at"`
 }
 
 func (q *Queries) LatestJobLogSince(ctx context.Context, arg LatestJobLogSinceParams) (LatestJobLogSinceRow, error) {
@@ -212,10 +212,10 @@ func (q *Queries) LatestJobLogSince(ctx context.Context, arg LatestJobLogSincePa
 
 const listEnabledJobs = `-- name: ListEnabledJobs :many
 SELECT id, name, handler, cron_expression,
-  COALESCE(payload, '{}'::jsonb) AS payload, timeout_seconds, max_retries, status, last_run_at,
+  COALESCE(payload, '{}'::jsonb) AS payload, timeout_seconds, max_retries, enabled, last_run_at,
   next_run_at, created_at, updated_at
 FROM sys_scheduled_job
-WHERE deleted_at IS NULL AND status = 1
+WHERE deleted_at IS NULL AND enabled = TRUE
 ORDER BY id
 `
 
@@ -227,7 +227,7 @@ type ListEnabledJobsRow struct {
 	Payload        pqtype.NullRawMessage `json:"payload"`
 	TimeoutSeconds int32                 `json:"timeout_seconds"`
 	MaxRetries     int32                 `json:"max_retries"`
-	Status         int16                 `json:"status"`
+	Enabled        bool                  `json:"enabled"`
 	LastRunAt      sql.NullTime          `json:"last_run_at"`
 	NextRunAt      sql.NullTime          `json:"next_run_at"`
 	CreatedAt      time.Time             `json:"created_at"`
@@ -252,7 +252,7 @@ func (q *Queries) ListEnabledJobs(ctx context.Context) ([]ListEnabledJobsRow, er
 			&i.Payload,
 			&i.TimeoutSeconds,
 			&i.MaxRetries,
-			&i.Status,
+			&i.Enabled,
 			&i.LastRunAt,
 			&i.NextRunAt,
 			&i.CreatedAt,
@@ -280,8 +280,8 @@ WHERE job_id = $1
   AND (
     $2::text = ''
     OR ($2::text = 'running' AND success IS NULL)
-    OR ($2::text = 'true' AND success = 1)
-    OR ($2::text = 'false' AND success = 0)
+    OR ($2::text = 'true' AND success = TRUE)
+    OR ($2::text = 'false' AND success = FALSE)
   )
   AND ($3::timestamptz IS NULL OR started_at >= $3::timestamptz)
   AND ($4::timestamptz IS NULL OR started_at <= $4::timestamptz)
@@ -299,16 +299,16 @@ type ListJobLogsParams struct {
 }
 
 type ListJobLogsRow struct {
-	ID           int64         `json:"id"`
-	JobID        uint64        `json:"job_id"`
-	TriggerType  string        `json:"trigger_type"`
-	StartedAt    time.Time     `json:"started_at"`
-	FinishedAt   sql.NullTime  `json:"finished_at"`
-	Success      sql.NullInt16 `json:"success"`
-	Attempt      int32         `json:"attempt"`
-	Output       string        `json:"output"`
-	ErrorMessage string        `json:"error_message"`
-	CreatedAt    time.Time     `json:"created_at"`
+	ID           int64        `json:"id"`
+	JobID        uint64       `json:"job_id"`
+	TriggerType  string       `json:"trigger_type"`
+	StartedAt    time.Time    `json:"started_at"`
+	FinishedAt   sql.NullTime `json:"finished_at"`
+	Success      sql.NullBool `json:"success"`
+	Attempt      int32        `json:"attempt"`
+	Output       string       `json:"output"`
+	ErrorMessage string       `json:"error_message"`
+	CreatedAt    time.Time    `json:"created_at"`
 }
 
 func (q *Queries) ListJobLogs(ctx context.Context, arg ListJobLogsParams) ([]ListJobLogsRow, error) {
@@ -354,7 +354,7 @@ func (q *Queries) ListJobLogs(ctx context.Context, arg ListJobLogsParams) ([]Lis
 
 const listJobs = `-- name: ListJobs :many
 SELECT id, name, handler, cron_expression,
-  COALESCE(payload, '{}'::jsonb) AS payload, timeout_seconds, max_retries, status, last_run_at,
+  COALESCE(payload, '{}'::jsonb) AS payload, timeout_seconds, max_retries, enabled, last_run_at,
   next_run_at, created_at, updated_at
 FROM sys_scheduled_job
 WHERE deleted_at IS NULL
@@ -369,7 +369,7 @@ type ListJobsRow struct {
 	Payload        pqtype.NullRawMessage `json:"payload"`
 	TimeoutSeconds int32                 `json:"timeout_seconds"`
 	MaxRetries     int32                 `json:"max_retries"`
-	Status         int16                 `json:"status"`
+	Enabled        bool                  `json:"enabled"`
 	LastRunAt      sql.NullTime          `json:"last_run_at"`
 	NextRunAt      sql.NullTime          `json:"next_run_at"`
 	CreatedAt      time.Time             `json:"created_at"`
@@ -393,7 +393,7 @@ func (q *Queries) ListJobs(ctx context.Context) ([]ListJobsRow, error) {
 			&i.Payload,
 			&i.TimeoutSeconds,
 			&i.MaxRetries,
-			&i.Status,
+			&i.Enabled,
 			&i.LastRunAt,
 			&i.NextRunAt,
 			&i.CreatedAt,
@@ -414,7 +414,7 @@ func (q *Queries) ListJobs(ctx context.Context) ([]ListJobsRow, error) {
 
 const reapStaleJobLogs = `-- name: ReapStaleJobLogs :execrows
 UPDATE sys_scheduled_job_log jl
-SET finished_at = NOW(), success = 0,
+SET finished_at = NOW(), success = FALSE,
   error_message = 'skipped: reaped stale run (worker lost before completion)'
 FROM sys_scheduled_job j
 WHERE jl.job_id = j.id
@@ -435,7 +435,7 @@ func (q *Queries) ReapStaleJobLogs(ctx context.Context, graceSeconds int32) (int
 
 const recordSkippedJobLog = `-- name: RecordSkippedJobLog :exec
 INSERT INTO sys_scheduled_job_log (job_id, trigger_type, started_at, finished_at, success, attempt, error_message)
-VALUES ($1, $2, NOW(), NOW(), 0, $3, $4)
+VALUES ($1, $2, NOW(), NOW(), FALSE, $3, $4)
 `
 
 type RecordSkippedJobLogParams struct {
@@ -458,7 +458,7 @@ func (q *Queries) RecordSkippedJobLog(ctx context.Context, arg RecordSkippedJobL
 }
 
 const softDeleteJob = `-- name: SoftDeleteJob :execrows
-UPDATE sys_scheduled_job SET deleted_at = NOW(), status = 0, next_run_at = NULL, updated_by = $2
+UPDATE sys_scheduled_job SET deleted_at = NOW(), enabled = FALSE, next_run_at = NULL, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL
 `
 
@@ -506,7 +506,7 @@ func (q *Queries) TouchJobLastRunAt(ctx context.Context, id int64) error {
 const updateJob = `-- name: UpdateJob :execrows
 UPDATE sys_scheduled_job SET name = $1,
   handler = $2, cron_expression = $3, payload = $4, timeout_seconds = $5, max_retries = $6,
-  status = $7, next_run_at = $8, updated_by = $9
+  enabled = $7, next_run_at = $8, updated_by = $9
 WHERE id = $10 AND deleted_at IS NULL
 `
 
@@ -517,7 +517,7 @@ type UpdateJobParams struct {
 	Payload        pqtype.NullRawMessage `json:"payload"`
 	TimeoutSeconds int32                 `json:"timeout_seconds"`
 	MaxRetries     int32                 `json:"max_retries"`
-	Status         int16                 `json:"status"`
+	Enabled        bool                  `json:"enabled"`
 	NextRunAt      sql.NullTime          `json:"next_run_at"`
 	UpdatedBy      uint64                `json:"updated_by"`
 	ID             int64                 `json:"id"`
@@ -531,7 +531,7 @@ func (q *Queries) UpdateJob(ctx context.Context, arg UpdateJobParams) (int64, er
 		arg.Payload,
 		arg.TimeoutSeconds,
 		arg.MaxRetries,
-		arg.Status,
+		arg.Enabled,
 		arg.NextRunAt,
 		arg.UpdatedBy,
 		arg.ID,

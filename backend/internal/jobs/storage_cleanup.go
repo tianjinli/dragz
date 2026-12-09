@@ -25,7 +25,7 @@ func cleanupStorageTestFiles(ctx context.Context, db *store.DB, repo *store.Auth
 	before := time.Now().Add(-time.Duration(retentionHours) * time.Hour)
 	total := 0
 	for _, config := range configs {
-		if config.Status != 1 {
+		if !config.Enabled {
 			continue
 		}
 		full, err := repo.StorageConfigByID(ctx, config.ID)

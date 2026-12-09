@@ -30,7 +30,7 @@ func (q *Queries) ClearDictionaryDefault(ctx context.Context, dictTypeID uint64)
 
 const createDictionaryItem = `-- name: CreateDictionaryItem :one
 INSERT INTO sys_dict_item
-  (dict_type_id, label, value, color, css_class, sort, status, is_default, remark,
+  (dict_type_id, label, value, color, css_class, sort, enabled, is_default, remark,
    created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
 RETURNING id
@@ -43,7 +43,7 @@ type CreateDictionaryItemParams struct {
 	Color      string `json:"color"`
 	CssClass   string `json:"css_class"`
 	Sort       int32  `json:"sort"`
-	Status     int16  `json:"status"`
+	Enabled    bool   `json:"enabled"`
 	IsDefault  bool   `json:"is_default"`
 	Remark     string `json:"remark"`
 	CreatedBy  uint64 `json:"created_by"`
@@ -57,7 +57,7 @@ func (q *Queries) CreateDictionaryItem(ctx context.Context, arg CreateDictionary
 		arg.Color,
 		arg.CssClass,
 		arg.Sort,
-		arg.Status,
+		arg.Enabled,
 		arg.IsDefault,
 		arg.Remark,
 		arg.CreatedBy,
@@ -68,7 +68,7 @@ func (q *Queries) CreateDictionaryItem(ctx context.Context, arg CreateDictionary
 }
 
 const createDictionaryType = `-- name: CreateDictionaryType :one
-INSERT INTO sys_dict_type (code, name, display_type, status, remark, created_by, updated_by)
+INSERT INTO sys_dict_type (code, name, display_type, enabled, remark, created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5, $6, $6)
 RETURNING id
 `
@@ -77,7 +77,7 @@ type CreateDictionaryTypeParams struct {
 	Code        string `json:"code"`
 	Name        string `json:"name"`
 	DisplayType string `json:"display_type"`
-	Status      int16  `json:"status"`
+	Enabled     bool   `json:"enabled"`
 	Remark      string `json:"remark"`
 	CreatedBy   uint64 `json:"created_by"`
 }
@@ -87,7 +87,7 @@ func (q *Queries) CreateDictionaryType(ctx context.Context, arg CreateDictionary
 		arg.Code,
 		arg.Name,
 		arg.DisplayType,
-		arg.Status,
+		arg.Enabled,
 		arg.Remark,
 		arg.CreatedBy,
 	)
@@ -97,7 +97,7 @@ func (q *Queries) CreateDictionaryType(ctx context.Context, arg CreateDictionary
 }
 
 const getDictionaryItemByID = `-- name: GetDictionaryItemByID :one
-SELECT id, dict_type_id, label, value, color, css_class, sort, status,
+SELECT id, dict_type_id, label, value, color, css_class, sort, enabled,
   is_default, remark
 FROM sys_dict_item
 WHERE id = $1 AND deleted_at IS NULL
@@ -111,7 +111,7 @@ type GetDictionaryItemByIDRow struct {
 	Color      string `json:"color"`
 	CssClass   string `json:"css_class"`
 	Sort       int32  `json:"sort"`
-	Status     int16  `json:"status"`
+	Enabled    bool   `json:"enabled"`
 	IsDefault  bool   `json:"is_default"`
 	Remark     string `json:"remark"`
 }
@@ -127,7 +127,7 @@ func (q *Queries) GetDictionaryItemByID(ctx context.Context, id int64) (GetDicti
 		&i.Color,
 		&i.CssClass,
 		&i.Sort,
-		&i.Status,
+		&i.Enabled,
 		&i.IsDefault,
 		&i.Remark,
 	)
@@ -135,9 +135,9 @@ func (q *Queries) GetDictionaryItemByID(ctx context.Context, id int64) (GetDicti
 }
 
 const getDictionaryTypeByCode = `-- name: GetDictionaryTypeByCode :one
-SELECT id, code, name, display_type, status, is_system, remark
+SELECT id, code, name, display_type, enabled, is_system, remark
 FROM sys_dict_type
-WHERE code = $1 AND status = 1 AND deleted_at IS NULL
+WHERE code = $1 AND enabled = TRUE AND deleted_at IS NULL
 `
 
 type GetDictionaryTypeByCodeRow struct {
@@ -145,7 +145,7 @@ type GetDictionaryTypeByCodeRow struct {
 	Code        string `json:"code"`
 	Name        string `json:"name"`
 	DisplayType string `json:"display_type"`
-	Status      int16  `json:"status"`
+	Enabled     bool   `json:"enabled"`
 	IsSystem    bool   `json:"is_system"`
 	Remark      string `json:"remark"`
 }
@@ -160,7 +160,7 @@ func (q *Queries) GetDictionaryTypeByCode(ctx context.Context, code string) (Get
 		&i.Code,
 		&i.Name,
 		&i.DisplayType,
-		&i.Status,
+		&i.Enabled,
 		&i.IsSystem,
 		&i.Remark,
 	)
@@ -168,7 +168,7 @@ func (q *Queries) GetDictionaryTypeByCode(ctx context.Context, code string) (Get
 }
 
 const getDictionaryTypeByID = `-- name: GetDictionaryTypeByID :one
-SELECT id, code, name, display_type, status, is_system, remark
+SELECT id, code, name, display_type, enabled, is_system, remark
 FROM sys_dict_type
 WHERE id = $1 AND deleted_at IS NULL
 `
@@ -178,7 +178,7 @@ type GetDictionaryTypeByIDRow struct {
 	Code        string `json:"code"`
 	Name        string `json:"name"`
 	DisplayType string `json:"display_type"`
-	Status      int16  `json:"status"`
+	Enabled     bool   `json:"enabled"`
 	IsSystem    bool   `json:"is_system"`
 	Remark      string `json:"remark"`
 }
@@ -191,7 +191,7 @@ func (q *Queries) GetDictionaryTypeByID(ctx context.Context, id int64) (GetDicti
 		&i.Code,
 		&i.Name,
 		&i.DisplayType,
-		&i.Status,
+		&i.Enabled,
 		&i.IsSystem,
 		&i.Remark,
 	)
@@ -219,7 +219,7 @@ func (q *Queries) GetDictionaryTypeDeleteChecks(ctx context.Context, id int64) (
 
 const getDictionaryTypeIDByCode = `-- name: GetDictionaryTypeIDByCode :one
 SELECT id FROM sys_dict_type
-WHERE code = $1 AND status = 1 AND deleted_at IS NULL
+WHERE code = $1 AND enabled = TRUE AND deleted_at IS NULL
 `
 
 func (q *Queries) GetDictionaryTypeIDByCode(ctx context.Context, code string) (int64, error) {
@@ -230,7 +230,7 @@ func (q *Queries) GetDictionaryTypeIDByCode(ctx context.Context, code string) (i
 }
 
 const listDictionaryItems = `-- name: ListDictionaryItems :many
-SELECT id, dict_type_id, label, value, color, css_class, sort, status,
+SELECT id, dict_type_id, label, value, color, css_class, sort, enabled,
   is_default, remark, created_at
 FROM sys_dict_item
 WHERE dict_type_id = $1 AND deleted_at IS NULL
@@ -245,7 +245,7 @@ type ListDictionaryItemsRow struct {
 	Color      string    `json:"color"`
 	CssClass   string    `json:"css_class"`
 	Sort       int32     `json:"sort"`
-	Status     int16     `json:"status"`
+	Enabled    bool      `json:"enabled"`
 	IsDefault  bool      `json:"is_default"`
 	Remark     string    `json:"remark"`
 	CreatedAt  time.Time `json:"created_at"`
@@ -268,7 +268,7 @@ func (q *Queries) ListDictionaryItems(ctx context.Context, dictTypeID uint64) ([
 			&i.Color,
 			&i.CssClass,
 			&i.Sort,
-			&i.Status,
+			&i.Enabled,
 			&i.IsDefault,
 			&i.Remark,
 			&i.CreatedAt,
@@ -287,20 +287,20 @@ func (q *Queries) ListDictionaryItems(ctx context.Context, dictTypeID uint64) ([
 }
 
 const listDictionaryTypesFiltered = `-- name: ListDictionaryTypesFiltered :many
-SELECT d.id, d.code, d.name, d.display_type, d.status, d.is_system,
+SELECT d.id, d.code, d.name, d.display_type, d.enabled, d.is_system,
   d.remark,
   (SELECT COUNT(*) FROM sys_dict_item i WHERE i.dict_type_id = d.id AND i.deleted_at IS NULL) AS item_count,
   d.created_at
 FROM sys_dict_type d
 WHERE d.deleted_at IS NULL
   AND ($1::text IS NULL OR (d.name LIKE $1 OR d.code LIKE $1))
-  AND ($2::smallint IS NULL OR d.status = $2)
+  AND ($2::boolean IS NULL OR d.enabled = $2)
 ORDER BY d.id DESC
 `
 
 type ListDictionaryTypesFilteredParams struct {
 	KeywordPattern sql.NullString `json:"keyword_pattern"`
-	Status         sql.NullInt16  `json:"status"`
+	Enabled        sql.NullBool   `json:"enabled"`
 }
 
 type ListDictionaryTypesFilteredRow struct {
@@ -308,7 +308,7 @@ type ListDictionaryTypesFilteredRow struct {
 	Code        string    `json:"code"`
 	Name        string    `json:"name"`
 	DisplayType string    `json:"display_type"`
-	Status      int16     `json:"status"`
+	Enabled     bool      `json:"enabled"`
 	IsSystem    bool      `json:"is_system"`
 	Remark      string    `json:"remark"`
 	ItemCount   int64     `json:"item_count"`
@@ -316,7 +316,7 @@ type ListDictionaryTypesFilteredRow struct {
 }
 
 func (q *Queries) ListDictionaryTypesFiltered(ctx context.Context, arg ListDictionaryTypesFilteredParams) ([]ListDictionaryTypesFilteredRow, error) {
-	rows, err := q.db.QueryContext(ctx, listDictionaryTypesFiltered, arg.KeywordPattern, arg.Status)
+	rows, err := q.db.QueryContext(ctx, listDictionaryTypesFiltered, arg.KeywordPattern, arg.Enabled)
 	if err != nil {
 		return nil, err
 	}
@@ -329,7 +329,7 @@ func (q *Queries) ListDictionaryTypesFiltered(ctx context.Context, arg ListDicti
 			&i.Code,
 			&i.Name,
 			&i.DisplayType,
-			&i.Status,
+			&i.Enabled,
 			&i.IsSystem,
 			&i.Remark,
 			&i.ItemCount,
@@ -349,10 +349,10 @@ func (q *Queries) ListDictionaryTypesFiltered(ctx context.Context, arg ListDicti
 }
 
 const listEnabledDictionaryItems = `-- name: ListEnabledDictionaryItems :many
-SELECT id, dict_type_id, label, value, color, css_class, sort, status,
+SELECT id, dict_type_id, label, value, color, css_class, sort, enabled,
   is_default, remark, created_at
 FROM sys_dict_item
-WHERE dict_type_id = $1 AND deleted_at IS NULL AND status = 1
+WHERE dict_type_id = $1 AND deleted_at IS NULL AND enabled = TRUE
 ORDER BY sort, id
 `
 
@@ -364,7 +364,7 @@ type ListEnabledDictionaryItemsRow struct {
 	Color      string    `json:"color"`
 	CssClass   string    `json:"css_class"`
 	Sort       int32     `json:"sort"`
-	Status     int16     `json:"status"`
+	Enabled    bool      `json:"enabled"`
 	IsDefault  bool      `json:"is_default"`
 	Remark     string    `json:"remark"`
 	CreatedAt  time.Time `json:"created_at"`
@@ -387,7 +387,7 @@ func (q *Queries) ListEnabledDictionaryItems(ctx context.Context, dictTypeID uin
 			&i.Color,
 			&i.CssClass,
 			&i.Sort,
-			&i.Status,
+			&i.Enabled,
 			&i.IsDefault,
 			&i.Remark,
 			&i.CreatedAt,
@@ -406,7 +406,7 @@ func (q *Queries) ListEnabledDictionaryItems(ctx context.Context, dictTypeID uin
 }
 
 const softDeleteDictionaryItem = `-- name: SoftDeleteDictionaryItem :execrows
-UPDATE sys_dict_item SET deleted_at = NOW(), status = 0, updated_by = $2
+UPDATE sys_dict_item SET deleted_at = NOW(), enabled = FALSE, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL
 `
 
@@ -424,7 +424,7 @@ func (q *Queries) SoftDeleteDictionaryItem(ctx context.Context, arg SoftDeleteDi
 }
 
 const softDeleteDictionaryType = `-- name: SoftDeleteDictionaryType :execrows
-UPDATE sys_dict_type SET deleted_at = NOW(), status = 0, updated_by = $2
+UPDATE sys_dict_type SET deleted_at = NOW(), enabled = FALSE, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL
 `
 
@@ -443,7 +443,7 @@ func (q *Queries) SoftDeleteDictionaryType(ctx context.Context, arg SoftDeleteDi
 
 const updateDictionaryItem = `-- name: UpdateDictionaryItem :execrows
 UPDATE sys_dict_item SET label = $1, value = $2, color = $3,
-  css_class = $4, sort = $5, status = $6, is_default = $7, remark = $8, updated_by = $9
+  css_class = $4, sort = $5, enabled = $6, is_default = $7, remark = $8, updated_by = $9
 WHERE id = $10 AND deleted_at IS NULL
 `
 
@@ -453,7 +453,7 @@ type UpdateDictionaryItemParams struct {
 	Color     string `json:"color"`
 	CssClass  string `json:"css_class"`
 	Sort      int32  `json:"sort"`
-	Status    int16  `json:"status"`
+	Enabled   bool   `json:"enabled"`
 	IsDefault bool   `json:"is_default"`
 	Remark    string `json:"remark"`
 	UpdatedBy uint64 `json:"updated_by"`
@@ -467,7 +467,7 @@ func (q *Queries) UpdateDictionaryItem(ctx context.Context, arg UpdateDictionary
 		arg.Color,
 		arg.CssClass,
 		arg.Sort,
-		arg.Status,
+		arg.Enabled,
 		arg.IsDefault,
 		arg.Remark,
 		arg.UpdatedBy,
@@ -480,7 +480,7 @@ func (q *Queries) UpdateDictionaryItem(ctx context.Context, arg UpdateDictionary
 }
 
 const updateDictionaryType = `-- name: UpdateDictionaryType :execrows
-UPDATE sys_dict_type SET code = $1, name = $2, display_type = $3, status = $4, remark = $5,
+UPDATE sys_dict_type SET code = $1, name = $2, display_type = $3, enabled = $4, remark = $5,
   updated_by = $6
 WHERE id = $7 AND deleted_at IS NULL
 `
@@ -489,7 +489,7 @@ type UpdateDictionaryTypeParams struct {
 	Code        string `json:"code"`
 	Name        string `json:"name"`
 	DisplayType string `json:"display_type"`
-	Status      int16  `json:"status"`
+	Enabled     bool   `json:"enabled"`
 	Remark      string `json:"remark"`
 	UpdatedBy   uint64 `json:"updated_by"`
 	ID          int64  `json:"id"`
@@ -500,7 +500,7 @@ func (q *Queries) UpdateDictionaryType(ctx context.Context, arg UpdateDictionary
 		arg.Code,
 		arg.Name,
 		arg.DisplayType,
-		arg.Status,
+		arg.Enabled,
 		arg.Remark,
 		arg.UpdatedBy,
 		arg.ID,

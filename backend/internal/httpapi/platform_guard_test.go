@@ -20,7 +20,7 @@ func TestPlatformConsoleIsGuarded(t *testing.T) {
 		"/api/system/jobs",
 		"/api/system/jobs/:id/run",
 		"/api/system/plugins",
-		"/api/system/plugins/:id/status",
+		"/api/system/plugins/:id/enabled",
 		"/api/system/plugins/:id",
 		"/api/system/plugins/:id/install",
 		"/api/system/mail/test",

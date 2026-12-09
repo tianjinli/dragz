@@ -20,12 +20,12 @@ vi.stubGlobal('ResizeObserver', ResizeObserverStub);
 
 const columns = [
   { title: '名称', dataIndex: 'name', fixed: 'start' as const },
-  { title: '状态', dataIndex: 'status' },
+  { title: '状态', dataIndex: 'enabled' },
   { title: '操作', fixed: 'end' as const, width: 140, render: () => <button type="button">修改</button> },
 ];
 const rows = [
-  { id: 1, name: '工程师', status: 1 },
-  { id: 2, name: '设计师', status: 0 },
+  { id: 1, name: '工程师', enabled: true },
+  { id: 2, name: '设计师', enabled: false },
 ];
 
 describe('TablePanel (antd sticky Table)', () => {
@@ -38,7 +38,7 @@ describe('TablePanel (antd sticky Table)', () => {
     const { container } = render(
       <TablePanel
         ref={ref} rowKey="id" dataSource={rows} pagination={false}
-        columns={[{ title: '状态', dataIndex: 'status', width: 90, sorter: (a, b) => a.status - b.status }]}
+        columns={[{ title: '状态', dataIndex: 'enabled', width: 90, sorter: (a, b) => a.status - b.status }]}
         column={{ align: 'right', ellipsis: false }}
         scroll={{ y: 200 }} sticky={false}
         rowSelection={{ onChange: onSelect }} onChange={onChange}

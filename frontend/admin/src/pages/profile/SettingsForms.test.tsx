@@ -58,7 +58,7 @@ const user = {
   nickname: '张三',
   roleNames: ['管理员'],
   roles: ['admin'],
-  status: 1,
+  enabled: true,
   tenantId: 1,
   tenants: [],
   userId: 'U-1001',

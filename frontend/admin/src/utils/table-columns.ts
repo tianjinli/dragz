@@ -1,5 +1,6 @@
 import type { TableColumnGroupType, TableColumnType, TableColumnsType } from 'antd';
 import i18n from '@/i18n';
+import { displayText, EMPTY_CELL } from '@/utils/display';
 import { formatDateTime, isDateTimeField } from '@/utils/format-time';
 
 type AnyColumn<T> = TableColumnGroupType<T> | TableColumnType<T>;
@@ -27,6 +28,28 @@ export function isActionsColumn<T>(column: TableColumnType<T>): boolean {
 
 function isGroupColumn<T>(column: AnyColumn<T>): column is TableColumnGroupType<T> {
   return 'children' in column && Array.isArray(column.children);
+}
+
+/** True when a cell render produced nothing worth showing. */
+function isBlankRender(output: unknown): boolean {
+  return output == null || output === '';
+}
+
+/**
+ * Wrap a custom render so an empty result still shows the em dash.
+ *
+ * Lists must never render a hole: a column with its own render (a name with an
+ * icon, `row.departmentName || null`, a conditional tag) otherwise leaves the
+ * cell blank when the value is missing, which reads as a loading glitch.
+ */
+function withEmptyFallback<T>(
+  render: TableColumnType<T>['render'],
+): TableColumnType<T>['render'] {
+  if (typeof render !== 'function') return render;
+  return ((value: unknown, record: T, index: number) => {
+    const output = (render as (v: unknown, r: T, i: number) => unknown)(value, record, index);
+    return isBlankRender(output) ? EMPTY_CELL : output;
+  }) as TableColumnType<T>['render'];
 }
 
 /** Stable key for column order / width / drag identity. */
@@ -119,7 +142,9 @@ export function normalizeListColumns<T>(columns: TableColumnsType<T>): TableColu
           ? column.dataIndex.map(String).join('.')
           : String(column.dataIndex ?? '');
         // Status cells usually render Switch/Tag; never clip them into "...".
-        const statusControl = dataKey === 'status' && column.render != null;
+        const statusControl =
+          (dataKey === 'enabled' || dataKey === 'status') &&
+          column.render != null;
         if (
           column.ellipsis === undefined &&
           !statusControl &&
@@ -128,12 +153,18 @@ export function normalizeListColumns<T>(columns: TableColumnsType<T>): TableColu
           // Official Column ellipsis; ResourceCrudPage overlays Tooltip + showTitle:false.
           column.ellipsis = { showTitle: true };
         }
-        if (column.render == null && isDateTimeField(column.dataIndex)) {
-          // Uniform time display via system.dateTimeFormat (default: yyyy-MM-dd HH:mm:ss).
-          column.render = (value: unknown) =>
-            value == null || value === ""
-              ? ""
-              : formatDateTime(value as string | number | Date);
+        if (column.render == null) {
+          column.render = isDateTimeField(column.dataIndex)
+            ? // Uniform time display via system.dateTimeFormat (default: yyyy-MM-dd HH:mm:ss).
+              (value: unknown) =>
+                value == null || value === ''
+                  ? EMPTY_CELL
+                  : formatDateTime(value as string | number | Date)
+            : // Missing scalar values show an em dash in every list table.
+              (value: unknown) => displayText(value);
+        } else {
+          // Custom renders fall back to the em dash too, never to an empty cell.
+          column.render = withEmptyFallback(column.render);
         }
       }
       return column as AnyColumn<T>;

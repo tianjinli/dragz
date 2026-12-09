@@ -446,8 +446,7 @@ export function LoginLogPage() {
           title: t("system.security.result"),
           key: "result",
           render: (_, row) => {
-            const success =
-              row.success === true || row.success === 1 || row.success === "true";
+            const success = row.success === true || row.success === "true";
             const failureReason = String(row.failureReason ?? "").trim();
             return (
               <Space size={8}>

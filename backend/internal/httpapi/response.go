@@ -75,10 +75,38 @@ func currentUsername(ctx context.Context) string {
 	return username
 }
 
-type updateStatusRequest struct {
-	Status int8 `json:"status"`
+type updateEnabledRequest struct {
+	Enabled bool `json:"enabled"`
 }
 
-func validStatus(value int8) bool {
-	return value == 0 || value == 1
+// parseEnabledFilter reads ?enabled=true|false. Unlike queryInt (meant for
+// page/pageSize), only explicit boolean strings apply a filter; anything else
+// means no filter.
+func parseEnabledFilter(raw string) *bool {
+	return parseEnabledQuery(strings.TrimSpace(raw))
+}
+
+// optionalEnabled parses ?enabled= for list endpoints. An empty value means no
+// filter; only "true" and "false" are valid.
+func optionalEnabled(value string) (*bool, bool) {
+	parsed := parseEnabledQuery(strings.TrimSpace(value))
+	if value = strings.TrimSpace(value); value != "" && parsed == nil {
+		return nil, false
+	}
+	return parsed, true
+}
+
+func parseEnabledQuery(raw string) *bool {
+	switch raw {
+	case "":
+		return nil
+	case "true":
+		v := true
+		return &v
+	case "false":
+		v := false
+		return &v
+	default:
+		return nil
+	}
 }

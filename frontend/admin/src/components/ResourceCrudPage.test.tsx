@@ -16,6 +16,7 @@ vi.mock('@/api/system', () => ({
   listResourceApi: apiMocks.listResourceApi,
   updateResourceApi: apiMocks.updateResourceApi,
   updateResourceStatusApi: apiMocks.updateResourceStatusApi,
+  updateResourceEnabledApi: apiMocks.updateResourceStatusApi,
 }));
 vi.mock('@/stores/access', () => ({ hasAccessByCodes: () => true }));
 vi.mock('@/stores/preferences', () => ({
@@ -59,7 +60,7 @@ describe('ResourceCrudPage edit drawer', () => {
 
   it('wraps plain text cells with width-bound Tooltip for ellipsis tips', async () => {
     apiMocks.listResourceApi.mockResolvedValue([
-      { id: 1, name: '超长名称用于触发省略号与 tips', status: 1 },
+      { id: 1, name: '超长名称用于触发省略号与 tips', enabled: true },
     ]);
 
     const { container } = render(
@@ -108,7 +109,7 @@ describe('ResourceCrudPage edit drawer', () => {
   });
 
   it('opens with values from the selected list row', async () => {
-    apiMocks.listResourceApi.mockResolvedValue([{ id: 3, code: 'dev', name: '研发部', status: 1 }]);
+    apiMocks.listResourceApi.mockResolvedValue([{ id: 3, code: 'dev', name: '研发部', enabled: true }]);
 
     render(<ResourceCrudPage columns={[{ dataIndex: 'name', title: '名称' }]} createCode="create" deleteCode="delete" endpoint="/system/departments" fields={[{ key: 'code', label: '编码', required: true }, { key: 'name', label: '名称', required: true }]} title="部门" updateCode="update"/>);
 
@@ -122,7 +123,7 @@ describe('ResourceCrudPage edit drawer', () => {
   });
 
   it('keeps the just-saved values when reopening an edited row even if reload returns stale data', async () => {
-    apiMocks.listResourceApi.mockResolvedValue([{ id: 3, code: 'dev', name: '研发部', status: 1 }]);
+    apiMocks.listResourceApi.mockResolvedValue([{ id: 3, code: 'dev', name: '研发部', enabled: true }]);
     apiMocks.updateResourceApi.mockResolvedValue(undefined);
 
     render(<ResourceCrudPage columns={[{ dataIndex: 'name', title: '名称' }]} createCode="create" deleteCode="delete" endpoint="/system/departments" fields={[{ key: 'code', label: '编码', required: true }, { key: 'name', label: '名称', required: true }]} title="部门" updateCode="update"/>);
@@ -170,7 +171,7 @@ describe('ResourceCrudPage edit drawer', () => {
     apiMocks.listResourceApi.mockResolvedValue([]);
     apiMocks.createResourceApi.mockResolvedValue({ id: 4 });
 
-    render(<ResourceCrudPage columns={[{ dataIndex: 'name', title: '名称' }, { dataIndex: 'status', title: '状态', width: 80 }]} createCode="create" deleteCode="delete" endpoint="/system/departments" fields={[{ key: 'name', label: '名称', required: true }, { key: 'status', label: '启用', numeric: true, type: 'switch' }]} title="部门" updateCode="update"/>);
+    render(<ResourceCrudPage columns={[{ dataIndex: 'name', title: '名称' }, { dataIndex: 'enabled', title: '状态', width: 80 }]} createCode="create" deleteCode="delete" endpoint="/system/departments" fields={[{ key: 'name', label: '名称', required: true }, { key: 'enabled', label: '启用', type: 'switch' }]} title="部门" updateCode="update"/>);
 
     fireEvent.click(await screen.findByRole('button', { name: '新增' }));
     const drawer = await screen.findByRole('dialog');
@@ -178,7 +179,7 @@ describe('ResourceCrudPage edit drawer', () => {
     fireEvent.change(within(drawer).getByLabelText('名称'), { target: { value: '新部门' } });
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
-    await waitFor(() => expect(apiMocks.createResourceApi).toHaveBeenCalledWith('/system/departments', expect.objectContaining({ name: '新部门', status: 1 })));
+    await waitFor(() => expect(apiMocks.createResourceApi).toHaveBeenCalledWith('/system/departments', expect.objectContaining({ name: '新部门', enabled: true })));
   });
 });
 
@@ -284,7 +285,7 @@ describe('ResourceCrudPage status switch', () => {
   afterEach(cleanup);
 
   it('renders required fixed-option selects as segmented regardless of option count', async () => {
-    apiMocks.listResourceApi.mockResolvedValue([{ id: 3, code: 'dev', name: '研发部', status: 1 }]);
+    apiMocks.listResourceApi.mockResolvedValue([{ id: 3, code: 'dev', name: '研发部', enabled: true }]);
 
     render(<ResourceCrudPage columns={[{ dataIndex: 'name', title: '名称' }]} createCode="create" deleteCode="delete" endpoint="/system/departments" fields={[{ key: 'method', label: '方法', required: true, type: 'select', options: ['GET','POST','PUT','PATCH','DELETE'].map((item) => ({ label: item, value: item })) }]} title="部门" updateCode="update"/>);
 
@@ -297,7 +298,7 @@ describe('ResourceCrudPage status switch', () => {
   });
 
   it('keeps required option selects as a dropdown when requested', async () => {
-    apiMocks.listResourceApi.mockResolvedValue([{ id: 3, code: 'dev', name: '研发部', status: 1 }]);
+    apiMocks.listResourceApi.mockResolvedValue([{ id: 3, code: 'dev', name: '研发部', enabled: true }]);
 
     render(<ResourceCrudPage columns={[{ dataIndex: 'name', title: '名称' }]} createCode="create" deleteCode="delete" endpoint="/system/departments" fields={[{ key: 'method', label: '方法', required: true, type: 'select', selectAsDropdown: true, options: ['GET','POST'].map((item) => ({ label: item, value: item })) }]} title="部门" updateCode="update"/>);
 
@@ -308,7 +309,7 @@ describe('ResourceCrudPage status switch', () => {
   });
 
   it('keeps non-required option selects as a dropdown', async () => {
-    apiMocks.listResourceApi.mockResolvedValue([{ id: 3, code: 'dev', name: '研发部', status: 1 }]);
+    apiMocks.listResourceApi.mockResolvedValue([{ id: 3, code: 'dev', name: '研发部', enabled: true }]);
 
     render(<ResourceCrudPage columns={[{ dataIndex: 'name', title: '名称' }]} createCode="create" deleteCode="delete" endpoint="/system/departments" fields={[{ key: 'method', label: '方法', type: 'select', options: ['GET','POST'].map((item) => ({ label: item, value: item })) }]} title="部门" updateCode="update"/>);
 
@@ -321,36 +322,36 @@ describe('ResourceCrudPage status switch', () => {
     apiMocks.listResourceApi.mockReset();
     apiMocks.updateResourceApi.mockReset();
     apiMocks.updateResourceStatusApi.mockReset();
-    apiMocks.listResourceApi.mockResolvedValue([{ id: 3, code: 'dev', name: '研发部', status: 1 }]);
+    apiMocks.listResourceApi.mockResolvedValue([{ id: 3, code: 'dev', name: '研发部', enabled: true }]);
     apiMocks.updateResourceApi.mockResolvedValue(undefined);
     apiMocks.updateResourceStatusApi.mockResolvedValue(undefined);
 
-    render(<ResourceCrudPage columns={[{ dataIndex: 'name', title: '名称' }, { dataIndex: 'status', title: '状态', width: 80 }]} createCode="create" deleteCode="delete" endpoint="/system/departments" fields={[{ key: 'name', label: '名称', required: true }, { key: 'status', label: '启用', numeric: true, type: 'switch' }]} title="部门" updateCode="update"/>);
+    render(<ResourceCrudPage columns={[{ dataIndex: 'name', title: '名称' }, { dataIndex: 'enabled', title: '状态', width: 80 }]} createCode="create" deleteCode="delete" endpoint="/system/departments" fields={[{ key: 'name', label: '名称', required: true }, { key: 'enabled', label: '启用', type: 'switch' }]} title="部门" updateCode="update"/>);
 
     const statusSwitches = await screen.findAllByRole('switch');
     expect(statusSwitches[0]).toHaveAttribute('aria-checked', 'true');
     const callsAfterInitial = apiMocks.listResourceApi.mock.calls.length;
     fireEvent.click(statusSwitches[0]);
 
-    await waitFor(() => expect(apiMocks.updateResourceStatusApi).toHaveBeenCalledWith('/system/departments', 3, 0));
+    await waitFor(() => expect(apiMocks.updateResourceStatusApi).toHaveBeenCalledWith('/system/departments', 3, false));
     expect(apiMocks.updateResourceApi).not.toHaveBeenCalled();
     expect(apiMocks.listResourceApi.mock.calls.length).toBe(callsAfterInitial);
     await waitFor(() => expect(screen.getAllByRole('switch')[0]).toHaveAttribute('aria-checked', 'false'));
   });
 
-  it('keeps the plain tag render when status is not a numeric switch field', async () => {
+  it('does not render an enabled switch for string lifecycle status fields', async () => {
     apiMocks.listResourceApi.mockReset();
     apiMocks.listResourceApi.mockResolvedValue([{ id: 3, name: '公告', status: 'published' }]);
 
-    render(<ResourceCrudPage columns={[{ dataIndex: 'name', title: '标题' }, { dataIndex: 'status', title: '状态' }]} createCode="create" deleteCode="delete" endpoint="/system/notices" fields={[{ key: 'name', label: '标题', required: true }, { key: 'status', label: '状态', type: 'select', options: [{ label: '草稿', value: 'draft' }, { label: '已发布', value: 'published' }] }]} title="通知公告" updateCode="update"/>);
+    render(<ResourceCrudPage columns={[{ dataIndex: 'name', title: '标题' }, { dataIndex: 'status', title: '状态' }]} createCode="create" deleteCode="delete" endpoint="/system/notices" fields={[{ key: 'name', label: '标题', required: true }, { key: 'status', label: '状态', type: 'select', options: [{ label: '草稿', value: 'draft' }, { label: '已发布', value: 'published' }] }]} hideStatusFilter title="通知公告" updateCode="update"/>);
 
-    expect(await screen.findByText('停用')).toBeInTheDocument();
+    expect(await screen.findByText('published')).toBeInTheDocument();
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();
   });
 
   it('names the record in the delete confirmation', async () => {
     apiMocks.listResourceApi.mockReset();
-    apiMocks.listResourceApi.mockResolvedValue([{ id: 9, name: '研发部', status: 1 }]);
+    apiMocks.listResourceApi.mockResolvedValue([{ id: 9, name: '研发部', enabled: true }]);
 
     render(<ResourceCrudPage columns={[{ dataIndex: 'name', title: '名称' }]} createCode="create" deleteCode="delete" endpoint="/system/departments" fields={[{ key: 'name', label: '名称', required: true }]} title="部门" updateCode="update"/>);
 
@@ -612,8 +613,8 @@ describe('ResourceCrudPage dynamic field type', () => {
 describe('tree picker compatibility', () => {
   it('keeps a disabled ancestor of an enabled row on create forms', () => {
     const rows = [
-      { id: 1, parentId: 0, status: 0, name: '停用父级' },
-      { id: 2, parentId: 1, status: 1, name: '启用子级' },
+      { id: 1, parentId: 0, enabled: false, name: '停用父级' },
+      { id: 2, parentId: 1, enabled: true, name: '启用子级' },
     ];
     const visible = selectableTreeRows(rows, []).map(({ row }) => row.id);
     expect(visible).toEqual([1, 2]);

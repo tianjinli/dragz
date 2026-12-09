@@ -22,12 +22,12 @@ func TestUpdateMenuStatusTogglesAnyLiveRow(t *testing.T) {
 	}
 	mock.ExpectClose()
 	mock.MatchExpectationsInOrder(false)
-	mock.ExpectExec("UPDATE sys_menu SET status").
-		WithArgs(int16(0), int64(5), sqlmock.AnyArg()).
+	mock.ExpectExec("UPDATE sys_menu SET enabled").
+		WithArgs(false, int64(5), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	repo := NewAuthRepository(&DB{DB: db})
-	if err := repo.UpdateMenuStatus(context.Background(), 5, 0); err != nil {
+	if err := repo.UpdateMenuStatus(context.Background(), 5, false); err != nil {
 		t.Fatalf("UpdateMenuStatus: %v", err)
 	}
 	if err := db.Close(); err != nil {
@@ -45,12 +45,12 @@ func TestUpdateMenuStatusMissingRowIsNotFound(t *testing.T) {
 	}
 	mock.ExpectClose()
 	mock.MatchExpectationsInOrder(false)
-	mock.ExpectExec("UPDATE sys_menu SET status").
-		WithArgs(int16(1), int64(5), sqlmock.AnyArg()).
+	mock.ExpectExec("UPDATE sys_menu SET enabled").
+		WithArgs(true, int64(5), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	repo := NewAuthRepository(&DB{DB: db})
-	err = repo.UpdateMenuStatus(context.Background(), 5, 1)
+	err = repo.UpdateMenuStatus(context.Background(), 5, true)
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("UpdateMenuStatus on a missing row = %v, want ErrNotFound", err)
 	}
@@ -74,21 +74,21 @@ func TestLockManagedMenuFieldsKeepsStatusForSyncedButton(t *testing.T) {
 	mock.ExpectQuery("SELECT type FROM sys_menu").
 		WithArgs(int64(5)).
 		WillReturnRows(sqlmock.NewRows([]string{"type"}).AddRow("button"))
-	mock.ExpectQuery("SELECT parent_id, type, code, method, path, plugin_id, status, managed").
+	mock.ExpectQuery("SELECT parent_id, type, code, method, path, plugin_id, enabled, managed").
 		WithArgs(int64(5)).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"parent_id", "type", "code", "method", "path", "plugin_id", "status", "managed",
-		}).AddRow(int64(2), "button", "system:user:create", "POST", "/api/system/users", "", int16(1), int16(1)))
+			"parent_id", "type", "code", "method", "path", "plugin_id", "enabled", "managed",
+		}).AddRow(int64(2), "button", "system:user:create", "POST", "/api/system/users", "", true, true))
 
 	repo := NewAuthRepository(&DB{DB: db})
 	got, err := repo.lockManagedMenuFields(context.Background(), 5, SaveMenuInput{
-		Name: "改名", Sort: 9, Status: 0,
+		Name: "改名", Sort: 9, Enabled: false,
 	})
 	if err != nil {
 		t.Fatalf("lockManagedMenuFields: %v", err)
 	}
-	if got.Status != 0 {
-		t.Fatalf("status = %d, want the submitted 0 (the drawer switch stays editable)", got.Status)
+	if got.Enabled {
+		t.Fatalf("enabled = %v, want false (the drawer switch stays editable)", got.Enabled)
 	}
 	if got.Name != "改名" || got.Sort != 9 {
 		t.Fatalf("name/sort = %q/%d, want 改名/9", got.Name, got.Sort)
@@ -110,11 +110,11 @@ func TestDeleteMenuStillRefusesSyncOwnedButton(t *testing.T) {
 	}
 	mock.ExpectClose()
 	mock.MatchExpectationsInOrder(false)
-	mock.ExpectQuery("SELECT parent_id, type, code, method, path, plugin_id, status, managed").
+	mock.ExpectQuery("SELECT parent_id, type, code, method, path, plugin_id, enabled, managed").
 		WithArgs(int64(5)).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"parent_id", "type", "code", "method", "path", "plugin_id", "status", "managed",
-		}).AddRow(int64(2), "button", "system:user:create", "POST", "/api/system/users", "", int16(1), int16(1)))
+			"parent_id", "type", "code", "method", "path", "plugin_id", "enabled", "managed",
+		}).AddRow(int64(2), "button", "system:user:create", "POST", "/api/system/users", "", true, true))
 
 	repo := NewAuthRepository(&DB{DB: db})
 	if err := repo.DeleteMenu(context.Background(), 5); !errors.Is(err, ErrMenuButtonManaged) {
@@ -135,11 +135,11 @@ func TestPinDirectoryPageMenuCodeKeepsStoredCode(t *testing.T) {
 	}
 	mock.ExpectClose()
 	mock.MatchExpectationsInOrder(false)
-	mock.ExpectQuery("SELECT parent_id, type, code, method, path, plugin_id, status, managed").
+	mock.ExpectQuery("SELECT parent_id, type, code, method, path, plugin_id, enabled, managed").
 		WithArgs(int64(4)).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"parent_id", "type", "code", "method", "path", "plugin_id", "status", "managed",
-		}).AddRow(int64(0), "page", "dashboard", "", "", "", int16(1), int16(0)))
+			"parent_id", "type", "code", "method", "path", "plugin_id", "enabled", "managed",
+		}).AddRow(int64(0), "page", "dashboard", "", "", "", true, false))
 
 	repo := NewAuthRepository(&DB{DB: db})
 	got, err := repo.PinDirectoryPageMenuCode(context.Background(), 4, SaveMenuInput{
@@ -166,11 +166,11 @@ func TestPinDirectoryPageMenuCodeLeavesButtonUnchanged(t *testing.T) {
 	}
 	mock.ExpectClose()
 	mock.MatchExpectationsInOrder(false)
-	mock.ExpectQuery("SELECT parent_id, type, code, method, path, plugin_id, status, managed").
+	mock.ExpectQuery("SELECT parent_id, type, code, method, path, plugin_id, enabled, managed").
 		WithArgs(int64(5)).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"parent_id", "type", "code", "method", "path", "plugin_id", "status", "managed",
-		}).AddRow(int64(2), "button", "system:user:export", "GET", "/api/system/users/export", "", int16(1), int16(0)))
+			"parent_id", "type", "code", "method", "path", "plugin_id", "enabled", "managed",
+		}).AddRow(int64(2), "button", "system:user:export", "GET", "/api/system/users/export", "", true, false))
 
 	repo := NewAuthRepository(&DB{DB: db})
 	want := SaveMenuInput{
@@ -204,11 +204,11 @@ func TestUpdateMenuKeepsDirectoryPageCode(t *testing.T) {
 	mock.ExpectQuery("SELECT type FROM sys_menu").
 		WithArgs(int64(4)).
 		WillReturnRows(sqlmock.NewRows([]string{"type"}).AddRow("page"))
-	mock.ExpectQuery("SELECT parent_id, type, code, method, path, plugin_id, status, managed").
+	mock.ExpectQuery("SELECT parent_id, type, code, method, path, plugin_id, enabled, managed").
 		WithArgs(int64(4)).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"parent_id", "type", "code", "method", "path", "plugin_id", "status", "managed",
-		}).AddRow(int64(0), "page", "dashboard", "", "", "", int16(1), int16(0)))
+			"parent_id", "type", "code", "method", "path", "plugin_id", "enabled", "managed",
+		}).AddRow(int64(0), "page", "dashboard", "", "", "", true, false))
 	mock.ExpectQuery("SELECT menu_parent_is_descendant").
 		WithArgs(uint64(4), uint64(0)).
 		WillReturnRows(sqlmock.NewRows([]string{"menu_parent_is_descendant"}).AddRow(false))
@@ -231,7 +231,7 @@ func TestUpdateMenuKeepsDirectoryPageCode(t *testing.T) {
 	err = repo.UpdateMenu(context.Background(), 4, SaveMenuInput{
 		ParentID: 0, Type: "page", Name: "工作台",
 		Code: "analytics_renamed", RoutePath: "/analytics/renamed",
-		Component: "/dashboard/analytics/index", Sort: 0, Status: 1,
+		Component: "/dashboard/analytics/index", Sort: 0, Enabled: true,
 	})
 	if err != nil {
 		t.Fatalf("UpdateMenu: %v", err)
@@ -270,7 +270,7 @@ func TestDropNonPageComponent(t *testing.T) {
 func grantMenuRow(id int64, parent uint64) sqlcstore.ListMenuResourcesRow {
 	return sqlcstore.ListMenuResourcesRow{
 		ID: id, ParentID: parent, Type: "page", Name: "row", Code: "code",
-		Managed: 0, Sort: 0, Status: 1, CreatedAt: time.Time{},
+		Managed: false, Sort: 0, Enabled: true, CreatedAt: time.Time{},
 	}
 }
 
@@ -357,7 +357,7 @@ func TestSaveRoleGrantsInsertsCompletedMenuSet(t *testing.T) {
 	// No pre-existing grants: the compatibility read finds nothing to keep.
 	menuColumns := []string{
 		"id", "parent_id", "type", "name", "code", "route_path",
-		"component", "redirect", "icon", "method", "path", "managed", "sort", "status", "created_at", "visible",
+		"component", "redirect", "icon", "method", "path", "managed", "sort", "enabled", "created_at", "visible",
 	}
 	mock.ExpectQuery("SELECT menu_id FROM sys_role_menu").
 		WithArgs(uint64(7)).
@@ -371,13 +371,13 @@ func TestSaveRoleGrantsInsertsCompletedMenuSet(t *testing.T) {
 	// plan scope is resolved by app_menu_effective_scope elsewhere).
 	menuRows := sqlmock.NewRows([]string{
 		"id", "parent_id", "type", "name", "code", "route_path",
-		"component", "redirect", "icon", "method", "path", "managed", "sort", "status", "created_at", "visible",
+		"component", "redirect", "icon", "method", "path", "managed", "sort", "enabled", "created_at", "visible",
 	}).
-		AddRow(int64(10), int64(0), "directory", "组织权限", "organization", "/organization", "", "", "", "", "", int16(0), int32(10), int16(1), time.Time{}, true).
-		AddRow(int64(11), int64(10), "page", "用户管理", "system_user", "/organization/users", "/system/user/index", "", "", "", "", int16(0), int32(11), int16(1), time.Time{}, true).
-		AddRow(int64(20), int64(0), "directory", "系统管理", "settings", "/settings", "", "", "", "", "", int16(0), int32(20), int16(1), time.Time{}, true).
-		AddRow(int64(21), int64(20), "page", "字典管理", "system_dict", "/settings/dictionaries", "/system/dict/index", "", "", "", "", int16(0), int32(21), int16(1), time.Time{}, true).
-		AddRow(int64(50), int64(0), "directory", "运维审计", "operations", "/operations", "", "", "", "", "", int16(0), int32(50), int16(1), time.Time{}, true)
+		AddRow(int64(10), int64(0), "directory", "组织权限", "organization", "/organization", "", "", "", "", "", false, int32(10), true, time.Time{}, true).
+		AddRow(int64(11), int64(10), "page", "用户管理", "system_user", "/organization/users", "/system/user/index", "", "", "", "", false, int32(11), true, time.Time{}, true).
+		AddRow(int64(20), int64(0), "directory", "系统管理", "settings", "/settings", "", "", "", "", "", false, int32(20), true, time.Time{}, true).
+		AddRow(int64(21), int64(20), "page", "字典管理", "system_dict", "/settings/dictionaries", "/system/dict/index", "", "", "", "", false, int32(21), true, time.Time{}, true).
+		AddRow(int64(50), int64(0), "directory", "运维审计", "operations", "/operations", "", "", "", "", "", false, int32(50), true, time.Time{}, true)
 	mock.ExpectQuery("SELECT m.id, m.parent_id, m.type, m.name").
 		WillReturnRows(menuRows)
 	// 11 pulls in 10, 21 pulls in 20; 500 (unknown) and 50 (unrequested) stay out.

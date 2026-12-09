@@ -36,7 +36,7 @@ func TestCreateStorageConfigRejectsDisabledDefault(t *testing.T) {
 
 	repo := NewAuthRepository(&DB{DB: db})
 	_, err = repo.CreateStorageConfig(context.Background(), SaveStorageConfigInput{
-		Name: "local", StorageType: "local", IsDefault: true, Status: 0,
+		Name: "local", StorageType: "local", IsDefault: true, Enabled: false,
 	}, 1)
 	if !errors.Is(err, ErrCannotDisableDefault) {
 		t.Fatalf("expected ErrCannotDisableDefault, got %v", err)
@@ -67,8 +67,8 @@ func TestSetDefaultStorageConfigRejectsDisabledBackend(t *testing.T) {
 			"id", "name", "storage_type", "endpoint", "bucket", "region",
 			"access_key_encrypted", "secret_key_encrypted", "base_path",
 			"public_base_url", "use_https", "private_access", "max_file_size",
-			"allowed_extensions", "is_default", "path_style", "status", "updated_at",
-		}).AddRow(7, "local", "local", "", "", "", "", "", "./data", "", 1, 1, 100, "", false, false, 0, time.Now()))
+			"allowed_extensions", "is_default", "path_style", "enabled", "updated_at",
+		}).AddRow(7, "local", "local", "", "", "", "", "", "./data", "", 1, 1, 100, "", false, false, false, time.Now()))
 	mock.ExpectRollback()
 	mock.ExpectClose()
 

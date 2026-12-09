@@ -97,7 +97,7 @@ export function NameTags({ value }: { value: unknown }): ReactNode {
     return () => observer.disconnect();
   }, [names]);
 
-  if (!names.length) return null;
+  if (!names.length) return "—";
   const shownCount = Math.min(visibleCount, names.length);
   const hiddenNames = names.slice(shownCount);
   return (

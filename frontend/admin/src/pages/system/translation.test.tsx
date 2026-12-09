@@ -31,6 +31,7 @@ vi.mock('@/api/system', () => ({
   translatePresetTextApi: apiMocks.translatePresetTextApi,
   updateResourceApi: apiMocks.updateResourceApi,
   updateResourceStatusApi: apiMocks.updateResourceStatusApi,
+  updateResourceEnabledApi: apiMocks.updateResourceStatusApi,
 }));
 vi.mock('@/stores/access', () => ({ hasAccessByCodes: () => true }));
 

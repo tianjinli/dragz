@@ -20,7 +20,7 @@ WHERE ($1::text IS NULL OR (
     l.username LIKE $1
     OR l.ip LIKE $1
     OR l.failure_reason LIKE $1))
-  AND ($2::smallint IS NULL OR l.success = $2)
+  AND ($2::boolean IS NULL OR l.success = $2)
   AND ($3::text IS NULL OR l.username LIKE $3)
   AND ($4::text IS NULL OR l.ip LIKE $4)
   AND ($5::timestamptz IS NULL OR l.created_at >= $5)
@@ -29,7 +29,7 @@ WHERE ($1::text IS NULL OR (
 
 type CountLoginLogsFilteredParams struct {
 	KeywordPattern  sql.NullString `json:"keyword_pattern"`
-	Success         sql.NullInt16  `json:"success"`
+	Success         sql.NullBool   `json:"success"`
 	UsernamePattern sql.NullString `json:"username_pattern"`
 	IpPattern       sql.NullString `json:"ip_pattern"`
 	CreatedFrom     sql.NullTime   `json:"created_from"`
@@ -142,7 +142,7 @@ WHERE ($1::text IS NULL OR (
     OR request_id LIKE $1))
   AND ($2::text IS NULL OR module = $2)
   AND ($3::text IS NULL OR action = $3)
-  AND ($4::smallint IS NULL OR success = $4)
+  AND ($4::boolean IS NULL OR success = $4)
   AND ($5::text IS NULL OR username LIKE $5)
   AND ($6::text IS NULL OR ip LIKE $6)
   AND ($7::text[] IS NULL OR permission = ANY($7::text[]))
@@ -154,7 +154,7 @@ type CountOperationLogsFilteredParams struct {
 	KeywordPattern  sql.NullString `json:"keyword_pattern"`
 	Module          sql.NullString `json:"module"`
 	Action          sql.NullString `json:"action"`
-	Success         sql.NullInt16  `json:"success"`
+	Success         sql.NullBool   `json:"success"`
 	UsernamePattern sql.NullString `json:"username_pattern"`
 	IpPattern       sql.NullString `json:"ip_pattern"`
 	Permissions     []string       `json:"permissions"`
@@ -212,13 +212,13 @@ SELECT
     WHERE u.deleted_at IS NULL
       AND ($1::bigint IS NULL OR EXISTS (
         SELECT 1 FROM sys_tenant_member m
-        WHERE m.user_id = u.id AND m.tenant_id = $1 AND m.status = 1
+        WHERE m.user_id = u.id AND m.tenant_id = $1 AND m.enabled = TRUE
       ))) AS users,
   (SELECT COUNT(*) FROM sys_user u
-    WHERE u.deleted_at IS NULL AND u.status = 1
+    WHERE u.deleted_at IS NULL AND u.enabled = TRUE
       AND ($1::bigint IS NULL OR EXISTS (
         SELECT 1 FROM sys_tenant_member m
-        WHERE m.user_id = u.id AND m.tenant_id = $1 AND m.status = 1
+        WHERE m.user_id = u.id AND m.tenant_id = $1 AND m.enabled = TRUE
       ))) AS enabled_users,
   (SELECT COUNT(*) FROM sys_refresh_token rt
     WHERE rt.revoked_at IS NULL AND rt.expires_at > NOW()
@@ -231,8 +231,8 @@ SELECT
     AND (n.publish_at IS NULL OR n.publish_at <= NOW())
     AND NOT EXISTS (SELECT 1 FROM sys_notice_read nr WHERE nr.notice_id = n.id AND nr.user_id = $2)) AS unread_notices,
   (SELECT COUNT(*) FROM sys_notification nt WHERE nt.user_id = $2 AND nt.read_at IS NULL) AS unread_notifications,
-  (SELECT COUNT(*) FROM sys_login_log WHERE success = 1 AND created_at >= CURRENT_DATE) AS today_logins,
-  (SELECT COUNT(*) FROM sys_login_log WHERE success = 0 AND created_at >= CURRENT_DATE) AS today_failures
+  (SELECT COUNT(*) FROM sys_login_log WHERE success = TRUE AND created_at >= CURRENT_DATE) AS today_logins,
+  (SELECT COUNT(*) FROM sys_login_log WHERE success = FALSE AND created_at >= CURRENT_DATE) AS today_failures
 `
 
 type GetDashboardSummaryParams struct {
@@ -350,7 +350,7 @@ type InsertOperationLogParams struct {
 	RequestID    string                `json:"request_id"`
 	Ip           string                `json:"ip"`
 	UserAgent    string                `json:"user_agent"`
-	Success      int16                 `json:"success"`
+	Success      bool                  `json:"success"`
 	StatusCode   int32                 `json:"status_code"`
 	DurationMs   uint64                `json:"duration_ms"`
 	BeforeJson   pqtype.NullRawMessage `json:"before_json"`
@@ -396,7 +396,7 @@ WHERE ($3::text IS NULL OR (
     l.username LIKE $3
     OR l.ip LIKE $3
     OR l.failure_reason LIKE $3))
-  AND ($4::smallint IS NULL OR l.success = $4)
+  AND ($4::boolean IS NULL OR l.success = $4)
   AND ($5::text IS NULL OR l.username LIKE $5)
   AND ($6::text IS NULL OR l.ip LIKE $6)
   AND ($7::timestamptz IS NULL OR l.created_at >= $7)
@@ -409,7 +409,7 @@ type ListLoginLogsFilteredParams struct {
 	Limit           int32          `json:"limit"`
 	Offset          int32          `json:"offset"`
 	KeywordPattern  sql.NullString `json:"keyword_pattern"`
-	Success         sql.NullInt16  `json:"success"`
+	Success         sql.NullBool   `json:"success"`
 	UsernamePattern sql.NullString `json:"username_pattern"`
 	IpPattern       sql.NullString `json:"ip_pattern"`
 	CreatedFrom     sql.NullTime   `json:"created_from"`
@@ -421,7 +421,7 @@ type ListLoginLogsFilteredRow struct {
 	UserID        sql.NullInt64 `json:"user_id"`
 	Username      string        `json:"username"`
 	LoginMethod   string        `json:"login_method"`
-	Success       int16         `json:"success"`
+	Success       bool          `json:"success"`
 	FailureReason string        `json:"failure_reason"`
 	Ip            string        `json:"ip"`
 	Location      string        `json:"location"`
@@ -486,7 +486,7 @@ ORDER BY created_at::date
 
 type ListLoginTrendLast7DaysRow struct {
 	Date    string `json:"date"`
-	Success int16  `json:"success"`
+	Success bool   `json:"success"`
 	Count   int64  `json:"count"`
 }
 
@@ -667,7 +667,7 @@ WHERE ($3::text IS NULL OR (
     OR request_id LIKE $3))
   AND ($4::text IS NULL OR module = $4)
   AND ($5::text IS NULL OR action = $5)
-  AND ($6::smallint IS NULL OR success = $6)
+  AND ($6::boolean IS NULL OR success = $6)
   AND ($7::text IS NULL OR username LIKE $7)
   AND ($8::text IS NULL OR ip LIKE $8)
   AND ($9::text[] IS NULL OR permission = ANY($9::text[]))
@@ -683,7 +683,7 @@ type ListOperationLogsFilteredParams struct {
 	KeywordPattern  sql.NullString `json:"keyword_pattern"`
 	Module          sql.NullString `json:"module"`
 	Action          sql.NullString `json:"action"`
-	Success         sql.NullInt16  `json:"success"`
+	Success         sql.NullBool   `json:"success"`
 	UsernamePattern sql.NullString `json:"username_pattern"`
 	IpPattern       sql.NullString `json:"ip_pattern"`
 	Permissions     []string       `json:"permissions"`
@@ -706,7 +706,7 @@ type ListOperationLogsFilteredRow struct {
 	RequestID    string                `json:"request_id"`
 	Ip           string                `json:"ip"`
 	UserAgent    string                `json:"user_agent"`
-	Success      int16                 `json:"success"`
+	Success      bool                  `json:"success"`
 	StatusCode   int32                 `json:"status_code"`
 	DurationMs   uint64                `json:"duration_ms"`
 	BeforeJson   pqtype.NullRawMessage `json:"before_json"`

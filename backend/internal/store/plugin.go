@@ -201,6 +201,197 @@ BEGIN
     END IF;
   END LOOP;
 END $$`,
+	// Enable/disable and flag boolean conversion from migrations/093_enabled_boolean.sql,
+	// repeated here for databases that never ran the file.
+	`DROP INDEX IF EXISTS idx_storage_default`,
+	// idx_outbox_claimed carries the predicate `status = 3`, which cannot be
+	// rewritten when status becomes VARCHAR. Recreated below.
+	`DROP INDEX IF EXISTS idx_outbox_claimed`,
+	`DO $$
+DECLARE
+  target RECORD;
+  has_status BOOLEAN;
+  has_enabled BOOLEAN;
+  enabled_type TEXT;
+BEGIN
+  FOR target IN
+    SELECT *
+    FROM (VALUES
+      ('sys_department', TRUE),
+      ('sys_position', TRUE),
+      ('sys_user', TRUE),
+      ('sys_role', TRUE),
+      ('sys_menu', TRUE),
+      ('sys_dict_type', TRUE),
+      ('sys_dict_item', TRUE),
+      ('sys_auth_provider', FALSE),
+      ('sys_storage_config', TRUE),
+      ('sys_scheduled_job', FALSE),
+      ('sys_tenant', TRUE),
+      ('sys_tenant_member', TRUE),
+      ('sys_plan', TRUE)
+    ) AS t(table_name, default_true)
+  LOOP
+    SELECT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = current_schema()
+        AND table_name::text = target.table_name
+        AND column_name = 'status'
+    ) INTO has_status;
+
+    SELECT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = current_schema()
+        AND table_name::text = target.table_name
+        AND column_name = 'enabled'
+    ) INTO has_enabled;
+
+    SELECT data_type INTO enabled_type
+    FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name::text = target.table_name
+      AND column_name = 'enabled';
+
+    EXECUTE format('ALTER TABLE %I DROP CONSTRAINT IF EXISTS %I',
+                   target.table_name, 'ck_' || target.table_name || '_status');
+
+    IF has_enabled AND enabled_type = 'boolean' THEN
+      IF has_status THEN
+        EXECUTE format(
+          'UPDATE %I SET enabled = (status <> 0) WHERE enabled IS DISTINCT FROM (status <> 0)',
+          target.table_name
+        );
+        EXECUTE format('ALTER TABLE %I DROP COLUMN status', target.table_name);
+      END IF;
+      CONTINUE;
+    END IF;
+
+    IF has_status AND NOT has_enabled THEN
+      EXECUTE format('ALTER TABLE %I RENAME COLUMN status TO enabled', target.table_name);
+      -- status no longer exists after the rename; skip the merge branch.
+      has_status := FALSE;
+      has_enabled := TRUE;
+      enabled_type := 'smallint';
+    END IF;
+
+    IF has_status AND has_enabled AND enabled_type = 'smallint' THEN
+      EXECUTE format(
+        'UPDATE %I SET enabled = (status <> 0) WHERE enabled IS DISTINCT FROM (status <> 0)',
+        target.table_name
+      );
+      EXECUTE format('ALTER TABLE %I DROP COLUMN status', target.table_name);
+      has_status := FALSE;
+    END IF;
+
+    IF has_enabled AND enabled_type = 'smallint' THEN
+      EXECUTE format('ALTER TABLE %I ALTER COLUMN enabled DROP DEFAULT', target.table_name);
+      EXECUTE format(
+        'ALTER TABLE %I ALTER COLUMN enabled TYPE BOOLEAN USING enabled <> 0',
+        target.table_name
+      );
+      IF target.default_true THEN
+        EXECUTE format('ALTER TABLE %I ALTER COLUMN enabled SET DEFAULT TRUE', target.table_name);
+      ELSE
+        EXECUTE format('ALTER TABLE %I ALTER COLUMN enabled SET DEFAULT FALSE', target.table_name);
+      END IF;
+    END IF;
+  END LOOP;
+END $$`,
+	// Both names exist depending on whether 084_rename_job_log ran. Drop them
+	// before the type change: `success = ANY(ARRAY[0,1])` is re-parsed against
+	// BOOLEAN and fails with `boolean = integer`.
+	`ALTER TABLE sys_scheduled_job_log DROP CONSTRAINT IF EXISTS ck_sys_scheduled_job_log_success`,
+	`ALTER TABLE sys_scheduled_job_log DROP CONSTRAINT IF EXISTS ck_sys_job_log_success`,
+	`DO $$
+DECLARE
+  target RECORD;
+  current_type TEXT;
+  default_literal TEXT;
+BEGIN
+  FOR target IN
+    SELECT *
+    FROM (VALUES
+      ('sys_user', 'must_change_password', 'TRUE'),
+      ('sys_menu', 'managed', 'FALSE'),
+      ('sys_auth_provider', 'auto_register', 'FALSE'),
+      ('sys_storage_config', 'use_https', 'TRUE'),
+      ('sys_storage_config', 'private_access', 'TRUE'),
+      ('sys_login_log', 'success', NULL),
+      ('sys_operation_log', 'success', NULL),
+      ('sys_scheduled_job_log', 'success', NULL)
+    ) AS t(table_name, column_name, default_literal)
+  LOOP
+    SELECT data_type INTO current_type
+    FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name::text = target.table_name
+      AND column_name = target.column_name;
+
+    EXECUTE format('ALTER TABLE %I DROP CONSTRAINT IF EXISTS %I',
+                   target.table_name, 'ck_' || target.table_name || '_' || target.column_name);
+
+    IF current_type = 'smallint' THEN
+      EXECUTE format('ALTER TABLE %I ALTER COLUMN %I DROP DEFAULT',
+                     target.table_name, target.column_name);
+      EXECUTE format(
+        'ALTER TABLE %I ALTER COLUMN %I TYPE BOOLEAN USING %I <> 0',
+        target.table_name, target.column_name, target.column_name
+      );
+      IF target.default_literal IS NOT NULL THEN
+        EXECUTE format('ALTER TABLE %I ALTER COLUMN %I SET DEFAULT %s',
+                       target.table_name, target.column_name, target.default_literal);
+      END IF;
+    END IF;
+  END LOOP;
+END $$`,
+	`DO $$
+DECLARE
+  current_type TEXT;
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.tables
+    WHERE table_schema = current_schema() AND table_name = 'sys_outbox'
+  ) THEN
+    RETURN;
+  END IF;
+
+  SELECT data_type INTO current_type
+  FROM information_schema.columns
+  WHERE table_schema = current_schema()
+    AND table_name = 'sys_outbox'
+    AND column_name = 'status';
+
+  ALTER TABLE sys_outbox DROP CONSTRAINT IF EXISTS ck_sys_outbox_status;
+
+  IF current_type = 'smallint' THEN
+    EXECUTE 'ALTER TABLE sys_outbox ALTER COLUMN status DROP DEFAULT';
+    EXECUTE $sql$
+      ALTER TABLE sys_outbox ALTER COLUMN status TYPE VARCHAR(16) USING (
+        CASE status
+          WHEN 0 THEN 'pending'
+          WHEN 1 THEN 'sent'
+          WHEN 2 THEN 'dead'
+          WHEN 3 THEN 'processing'
+          ELSE 'pending'
+        END
+      )
+    $sql$;
+    EXECUTE $sql$
+      ALTER TABLE sys_outbox ALTER COLUMN status SET DEFAULT 'pending'
+    $sql$;
+  END IF;
+
+  SELECT data_type INTO current_type
+  FROM information_schema.columns
+  WHERE table_schema = current_schema()
+    AND table_name = 'sys_outbox'
+    AND column_name = 'status';
+
+  IF current_type = 'character varying' THEN
+    EXECUTE 'CREATE INDEX IF NOT EXISTS idx_outbox_claimed ON sys_outbox (claimed_at) WHERE status = ''processing''';
+  END IF;
+END $$`,
+	`CREATE INDEX IF NOT EXISTS idx_storage_default ON sys_storage_config (is_default, enabled)`,
 	// Data scope conversion from migrations/028_role_data_scope_smallint.sql,
 	// repeated here for existing databases that never ran the file (migrations
 	// only run on an empty volume). Without it data_scope stays VARCHAR while
@@ -298,7 +489,7 @@ END $$`,
 	// 1 = the row belongs to the route-table sync. Existing rows start at 0 and
 	// are flipped by the first sync, which is harmless: the sync only refuses to
 	// retire rows it owns, and everything it owns is re-declared on every boot.
-	`ALTER TABLE sys_menu ADD COLUMN IF NOT EXISTS managed SMALLINT NOT NULL DEFAULT 0`,
+	`ALTER TABLE sys_menu ADD COLUMN IF NOT EXISTS managed BOOLEAN NOT NULL DEFAULT FALSE`,
 	// Dead since permission codes moved to sys_menu.code: the column was never
 	// populated by the seed and never read by any query.
 	`ALTER TABLE sys_menu DROP COLUMN IF EXISTS permission`,
@@ -690,10 +881,10 @@ BEGIN
   END IF;
 END $$`,
 	`INSERT INTO sys_scheduled_job
-  (name, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at)
+  (name, handler, cron_expression, payload, timeout_seconds, max_retries, enabled, next_run_at)
 SELECT
   '推送到期通知公告', 'notice.notify_due',
-  '* * * * *', '{}'::jsonb, 60, 1, 1, NOW() + INTERVAL '1 minute'
+  '* * * * *', '{}'::jsonb, 60, 1, TRUE, NOW() + INTERVAL '1 minute'
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_scheduled_job
   WHERE handler = 'notice.notify_due' AND deleted_at IS NULL
@@ -701,20 +892,20 @@ WHERE NOT EXISTS (
 	// Auto-publish: drafts with a past-due publish_at become published, then
 	// the due-notify job/dispatcher delivers them.
 	`INSERT INTO sys_scheduled_job
-  (name, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at)
+  (name, handler, cron_expression, payload, timeout_seconds, max_retries, enabled, next_run_at)
 SELECT
   '自动发布到期公告', 'notice.publish_due',
-  '* * * * *', '{}'::jsonb, 60, 1, 1, NOW() + INTERVAL '1 minute'
+  '* * * * *', '{}'::jsonb, 60, 1, TRUE, NOW() + INTERVAL '1 minute'
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_scheduled_job
   WHERE handler = 'notice.publish_due' AND deleted_at IS NULL
 )`,
 	// Outbox relay: publish pending sys_outbox rows once a minute.
 	`INSERT INTO sys_scheduled_job
-  (name, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at)
+  (name, handler, cron_expression, payload, timeout_seconds, max_retries, enabled, next_run_at)
 SELECT
   '投递事务外盒', 'outbox.publish',
-  '* * * * *', '{}'::jsonb, 60, 1, 1, NOW() + INTERVAL '1 minute'
+  '* * * * *', '{}'::jsonb, 60, 1, TRUE, NOW() + INTERVAL '1 minute'
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_scheduled_job
   WHERE handler = 'outbox.publish' AND deleted_at IS NULL
@@ -722,20 +913,20 @@ WHERE NOT EXISTS (
 	// Hourly: trial/active past their end move to overdue, then overdue past
 	// grace is cancelled and the tenant is suspended.
 	`INSERT INTO sys_scheduled_job
-  (name, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at)
+  (name, handler, cron_expression, payload, timeout_seconds, max_retries, enabled, next_run_at)
 SELECT
   '对账订阅状态', 'billing.reconcile_subscriptions',
-  '0 * * * *', '{}'::jsonb, 120, 1, 1, NOW() + INTERVAL '1 hour'
+  '0 * * * *', '{}'::jsonb, 120, 1, TRUE, NOW() + INTERVAL '1 hour'
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_scheduled_job
   WHERE handler = 'billing.reconcile_subscriptions' AND deleted_at IS NULL
 )`,
 	// Daily: tenants whose purge_after has arrived are wiped. Tenant 1 is skipped.
 	`INSERT INTO sys_scheduled_job
-  (name, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at)
+  (name, handler, cron_expression, payload, timeout_seconds, max_retries, enabled, next_run_at)
 SELECT
   '清理到期租户', 'tenant.purge_due',
-  '0 3 * * *', '{}'::jsonb, 300, 1, 1, NOW() + INTERVAL '1 day'
+  '0 3 * * *', '{}'::jsonb, 300, 1, TRUE, NOW() + INTERVAL '1 day'
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_scheduled_job
   WHERE handler = 'tenant.purge_due' AND deleted_at IS NULL
@@ -743,10 +934,10 @@ WHERE NOT EXISTS (
 	// Daily: job attempt logs older than 30 days. sys_scheduled_job_log has one row per
 	// attempt and no other retention path, so without this job it grows forever.
 	`INSERT INTO sys_scheduled_job
-  (name, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at)
+  (name, handler, cron_expression, payload, timeout_seconds, max_retries, enabled, next_run_at)
 SELECT
   '清理任务执行日志', 'cleanup.job_logs',
-  '40 3 * * *', '{"retentionDays": 30}'::jsonb, 120, 1, 1, NOW() + INTERVAL '1 day'
+  '40 3 * * *', '{"retentionDays": 30}'::jsonb, 120, 1, TRUE, NOW() + INTERVAL '1 day'
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_scheduled_job
   WHERE handler = 'cleanup.job_logs' AND deleted_at IS NULL
@@ -901,7 +1092,7 @@ $$`,
   id BIGSERIAL,
   code VARCHAR(64) NOT NULL,
   name VARCHAR(128) NOT NULL,
-  status SMALLINT NOT NULL DEFAULT 1,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
   remark VARCHAR(500) NOT NULL DEFAULT '',
   slug VARCHAR(64) NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -921,7 +1112,7 @@ $$`,
   department_id BIGINT NULL,
   is_tenant_admin BOOLEAN NOT NULL DEFAULT FALSE,
   is_platform_operator BOOLEAN NOT NULL DEFAULT FALSE,
-  status SMALLINT NOT NULL DEFAULT 1,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
   last_used_at TIMESTAMPTZ NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_by BIGINT NOT NULL DEFAULT 0,
@@ -932,7 +1123,7 @@ $$`,
 	`ALTER TABLE sys_tenant_member ADD COLUMN IF NOT EXISTS department_id BIGINT NULL`,
 	`ALTER TABLE sys_tenant_member ADD COLUMN IF NOT EXISTS is_tenant_admin BOOLEAN NOT NULL DEFAULT FALSE`,
 	`ALTER TABLE sys_tenant_member ADD COLUMN IF NOT EXISTS is_platform_operator BOOLEAN NOT NULL DEFAULT FALSE`,
-	`ALTER TABLE sys_tenant_member ADD COLUMN IF NOT EXISTS status SMALLINT NOT NULL DEFAULT 1`,
+	`ALTER TABLE sys_tenant_member ADD COLUMN IF NOT EXISTS enabled BOOLEAN NOT NULL DEFAULT TRUE`,
 	`ALTER TABLE sys_tenant_member ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ NULL`,
 	`ALTER TABLE sys_tenant_member ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`,
 	`ALTER TABLE sys_tenant_member ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`,
@@ -943,7 +1134,7 @@ $$`,
   code VARCHAR(64) NOT NULL,
   name VARCHAR(128) NOT NULL,
   remark VARCHAR(500) NOT NULL DEFAULT '',
-  status SMALLINT NOT NULL DEFAULT 1,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
   sort INT NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_by BIGINT NOT NULL DEFAULT 0,
@@ -998,7 +1189,7 @@ $$`,
   tenant_id BIGINT NOT NULL,
   event_type VARCHAR(128) NOT NULL,
   payload JSONB NOT NULL DEFAULT '{}'::jsonb,
-  status SMALLINT NOT NULL DEFAULT 0,
+  status VARCHAR(16) NOT NULL DEFAULT 'pending',
   attempts INT NOT NULL DEFAULT 0,
   last_error VARCHAR(1000) NOT NULL DEFAULT '',
   available_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -1156,8 +1347,8 @@ WHERE config_key IN (
 	`CREATE INDEX IF NOT EXISTS idx_tenant_member_user ON sys_tenant_member (user_id)`,
 	`CREATE INDEX IF NOT EXISTS idx_outbox_pending ON sys_outbox (status, id)`,
 	`CREATE INDEX IF NOT EXISTS idx_tenant_impersonation_open ON sys_tenant_impersonation (tenant_id, actor_user_id) WHERE ended_at IS NULL`,
-	`INSERT INTO sys_plan (id, code, name, remark, status, sort)
-SELECT 1, 'free', '免费版', '平台内置免费套餐', 1, 0
+	`INSERT INTO sys_plan (id, code, name, remark, enabled, sort)
+SELECT 1, 'free', '免费版', '平台内置免费套餐', TRUE, 0
 WHERE NOT EXISTS (SELECT 1 FROM sys_plan WHERE id = 1 OR code = 'free')`,
 	`INSERT INTO sys_plan_entitlement (plan_id, entitlement_key, entitlement_value)
 SELECT p.id, 'quota.seats', '100'
@@ -1167,8 +1358,8 @@ WHERE p.code = 'free'
     SELECT 1 FROM sys_plan_entitlement e
     WHERE e.plan_id = p.id AND e.entitlement_key = 'quota.seats'
   )`,
-	`INSERT INTO sys_tenant (id, code, name, status, slug)
-SELECT 1, 'default', '默认租户', 1, 'default'
+	`INSERT INTO sys_tenant (id, code, name, enabled, slug)
+SELECT 1, 'default', '默认租户', TRUE, 'default'
 WHERE NOT EXISTS (SELECT 1 FROM sys_tenant WHERE id = 1 OR code = 'default')`,
 	// Same backfill as migrations/015_tenant_domains.sql. Runs after the
 	// default tenant exists so a fresh database gets slug 'default' too.
@@ -1344,8 +1535,8 @@ ON CONFLICT (user_id) DO NOTHING`,
 	// missing role failed and surfaced as "member not found". The statement below
 	// then binds the freshly created role, and the boot menu sync grants it the
 	// plan-bounded pages. Idempotent for fresh installs.
-	`INSERT INTO sys_role (tenant_id, code, name, data_scope, sort, status, is_system, remark)
-SELECT DISTINCT m.tenant_id, 'tenant_admin', '租户管理员', 0, 0, 1, TRUE, '租户内置管理员角色'
+	`INSERT INTO sys_role (tenant_id, code, name, data_scope, sort, enabled, is_system, remark)
+SELECT DISTINCT m.tenant_id, 'tenant_admin', '租户管理员', 0, 0, TRUE, TRUE, '租户内置管理员角色'
 FROM sys_tenant_member m
 WHERE m.is_tenant_admin = TRUE
   AND NOT EXISTS (
@@ -1525,7 +1716,7 @@ SET used_value = m.total, updated_at = NOW()
 FROM (
   SELECT tenant_id, COUNT(*) AS total
   FROM sys_tenant_member
-  WHERE status = 1
+  WHERE enabled = TRUE
   GROUP BY tenant_id
 ) m
 WHERE q.quota_key = 'seats'
@@ -1575,30 +1766,30 @@ $$`,
 	// (ListAllVisibleMenus). These rows are not granted in sys_role_menu, so
 	// other roles do not see them.
 	`INSERT INTO sys_menu
-  (parent_id, type, name, code, route_path, component, redirect, icon, sort, status, plugin_id)
-SELECT 0, 'directory', '平台管理', 'platform', '/platform', '', '/platform/tenants', 'lucide:building-2', 70, 1, ''
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, enabled, plugin_id)
+SELECT 0, 'directory', '平台管理', 'platform', '/platform', '', '/platform/tenants', 'lucide:building-2', 70, TRUE, ''
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_menu WHERE code = 'platform' AND deleted_at IS NULL
 )`,
 	`INSERT INTO sys_menu
-  (parent_id, type, name, code, route_path, component, redirect, icon, sort, status, plugin_id)
-SELECT p.id, 'page', '租户管理', 'platform_tenants', '/platform/tenants', '/platform/tenants/index', '', 'lucide:building', 71, 1, ''
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, enabled, plugin_id)
+SELECT p.id, 'page', '租户管理', 'platform_tenants', '/platform/tenants', '/platform/tenants/index', '', 'lucide:building', 71, TRUE, ''
 FROM sys_menu p
 WHERE p.code = 'platform' AND p.deleted_at IS NULL
   AND NOT EXISTS (
     SELECT 1 FROM sys_menu WHERE code = 'platform_tenants' AND deleted_at IS NULL
   )`,
 	`INSERT INTO sys_menu
-  (parent_id, type, name, code, route_path, component, redirect, icon, sort, status, plugin_id)
-SELECT p.id, 'page', '套餐管理', 'platform_plans', '/platform/plans', '/platform/plans/index', '', 'lucide:package', 72, 1, ''
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, enabled, plugin_id)
+SELECT p.id, 'page', '套餐管理', 'platform_plans', '/platform/plans', '/platform/plans/index', '', 'lucide:package', 72, TRUE, ''
 FROM sys_menu p
 WHERE p.code = 'platform' AND p.deleted_at IS NULL
   AND NOT EXISTS (
     SELECT 1 FROM sys_menu WHERE code = 'platform_plans' AND deleted_at IS NULL
   )`,
 	`INSERT INTO sys_menu
-  (parent_id, type, name, code, route_path, component, redirect, icon, sort, status, visible, plugin_id)
-SELECT p.id, 'page', '执行日志', 'system_job_log', '/platform/job-logs', '/system/job/log/index', '', 'lucide:scroll-text', 80, 1, FALSE, ''
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, enabled, visible, plugin_id)
+SELECT p.id, 'page', '执行日志', 'system_job_log', '/platform/job-logs', '/system/job/log/index', '', 'lucide:scroll-text', 80, TRUE, FALSE, ''
 FROM sys_menu p
 WHERE p.code = 'platform' AND p.deleted_at IS NULL
   AND NOT EXISTS (
@@ -1610,8 +1801,8 @@ WHERE p.code = 'platform' AND p.deleted_at IS NULL
 	// because system:member:* buttons declare MenuCode=system_member: an
 	// unresolvable parent would abort the boot for a core route.
 	`INSERT INTO sys_menu
-  (parent_id, type, name, code, route_path, component, redirect, icon, sort, status, plugin_id)
-SELECT p.id, 'page', '成员管理', 'system_member', '/settings/members', '/system/member/index', '', 'lucide:users-round', 21, 1, ''
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, enabled, plugin_id)
+SELECT p.id, 'page', '成员管理', 'system_member', '/settings/members', '/system/member/index', '', 'lucide:users-round', 21, TRUE, ''
 FROM sys_menu p
 WHERE p.code = 'settings' AND p.deleted_at IS NULL
   AND NOT EXISTS (
@@ -1645,8 +1836,8 @@ ON CONFLICT DO NOTHING`,
 	// reuses the system:member:* buttons, so no new permission code is added.
 	// Sort 50 puts it first under 运维审计, above 在线用户 (sort 51).
 	`INSERT INTO sys_menu
-  (parent_id, type, name, code, route_path, component, redirect, icon, sort, status, plugin_id)
-SELECT p.id, 'page', '邀请记录', 'system_invite', '/operations/invites', '/system/invite/index', '', 'lucide:mail', 50, 1, ''
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, enabled, plugin_id)
+SELECT p.id, 'page', '邀请记录', 'system_invite', '/operations/invites', '/system/invite/index', '', 'lucide:mail', 50, TRUE, ''
 FROM sys_menu p
 WHERE p.code = 'operations' AND p.deleted_at IS NULL
   AND NOT EXISTS (
@@ -1676,9 +1867,9 @@ ON CONFLICT DO NOTHING`,
 	// 邮件日志 sits directly under 邀请记录 (50). The three existing operations
 	// pages shift down by one so the order stays 邀请记录 → 邮件日志 → 在线用户.
 	`INSERT INTO sys_menu
-  (parent_id, type, name, code, route_path, component, redirect, icon, sort, status, plugin_id)
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, enabled, plugin_id)
 SELECT p.id, 'page', '邮件日志', 'system_mail_log',
-       '/operations/mail-logs', '/system/mail-log/index', '', 'lucide:mail-check', 51, 1, ''
+       '/operations/mail-logs', '/system/mail-log/index', '', 'lucide:mail-check', 51, TRUE, ''
 FROM sys_menu p
 WHERE p.code = 'operations' AND p.deleted_at IS NULL
   AND NOT EXISTS (
@@ -1707,9 +1898,9 @@ WHERE code = 'system_mail_log' AND deleted_at IS NULL
 ON CONFLICT DO NOTHING`,
 	// 租户设置 sits under 系统管理 after 成员管理 (27) (migrations/081).
 	`INSERT INTO sys_menu
-  (parent_id, type, name, code, route_path, component, redirect, icon, sort, status, plugin_id)
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, enabled, plugin_id)
 SELECT p.id, 'page', '租户设置', 'system_tenant_config',
-       '/settings/tenant-config', '/system/tenant-config/index', '', 'lucide:sliders-vertical', 28, 1, ''
+       '/settings/tenant-config', '/system/tenant-config/index', '', 'lucide:sliders-vertical', 28, TRUE, ''
 FROM sys_menu p
 WHERE p.code = 'settings' AND p.deleted_at IS NULL
   AND NOT EXISTS (
@@ -1825,50 +2016,15 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
 	// `WHERE email = $1 LIMIT 1` bind an invite to an arbitrary account.
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_user_email ON sys_user (lower(email)) WHERE email <> '' AND deleted_at IS NULL`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS uk_user_mobile ON sys_user (mobile) WHERE mobile <> '' AND deleted_at IS NULL`,
-	// 0/1 flags: without CHECK a stray 5 was accepted. ADD CONSTRAINT validates
-	// existing rows, so an out-of-range legacy value fails the start loudly.
-	`DO $$
-DECLARE
-  r record;
-BEGIN
-  FOR r IN SELECT * FROM (VALUES
-    ('sys_department','status'), ('sys_position','status'), ('sys_user','status'),
-    ('sys_user','must_change_password'),
-    ('sys_role','status'),
-    ('sys_menu','status'), ('sys_menu','managed'),
-    ('sys_dict_type','status'),
-    ('sys_dict_item','status'),
-    ('sys_auth_provider','auto_register'), ('sys_auth_provider','status'),
-    ('sys_storage_config','use_https'), ('sys_storage_config','private_access'),
-    ('sys_storage_config','status'),
-    ('sys_login_log','success'),
-    ('sys_operation_log','success'),
-    ('sys_scheduled_job','status'), ('sys_tenant','status'),
-    ('sys_tenant_member','status'),
-    ('sys_plan','status')
-  ) AS v(tbl, col)
-  LOOP
-    IF NOT EXISTS (
-      SELECT 1 FROM pg_constraint
-      WHERE conname = 'ck_' || r.tbl || '_' || r.col AND conrelid = r.tbl::regclass
-    ) THEN
-      EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I CHECK (%I IN (0,1))',
-        r.tbl, 'ck_' || r.tbl || '_' || r.col, r.col);
-    END IF;
-  END LOOP;
-END $$`,
 	`DO $$
 BEGIN
   ALTER TABLE sys_user ADD CONSTRAINT ck_sys_user_gender CHECK (gender IN (0,1,2));
 EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
 	`DO $$
 BEGIN
-  ALTER TABLE sys_scheduled_job_log ADD CONSTRAINT ck_sys_scheduled_job_log_success
-    CHECK (success IS NULL OR success IN (0,1));
-EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
-	`DO $$
-BEGIN
-  ALTER TABLE sys_outbox ADD CONSTRAINT ck_sys_outbox_status CHECK (status IN (0,1,2,3));
+  ALTER TABLE sys_outbox DROP CONSTRAINT IF EXISTS ck_sys_outbox_status;
+  ALTER TABLE sys_outbox ADD CONSTRAINT ck_sys_outbox_status
+    CHECK (status IN ('pending', 'sent', 'dead', 'processing'));
 EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
 	`DO $$
 BEGIN
@@ -2251,8 +2407,8 @@ WHERE code = 'ops' AND deleted_at IS NULL
     SELECT 1 FROM sys_menu WHERE code = 'operations' AND deleted_at IS NULL
   )`,
 	`INSERT INTO sys_menu
-  (parent_id, type, name, code, route_path, component, redirect, icon, sort, status, plugin_id)
-SELECT 0, 'directory', '运维审计', 'operations', '/operations', '', '/operations/online-users', 'lucide:shield', 50, 1, ''
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, enabled, plugin_id)
+SELECT 0, 'directory', '运维审计', 'operations', '/operations', '', '/operations/online-users', 'lucide:shield', 50, TRUE, ''
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_menu WHERE code = 'operations' AND deleted_at IS NULL
 )`,
@@ -2495,8 +2651,8 @@ ON CONFLICT DO NOTHING`,
 	// in this path on purpose: a database that predates the seed may already
 	// hold admin-created dictionary rows at those ids. The catalog is global,
 	// so there is one type per code for every tenant.
-	`INSERT INTO sys_dict_type (code, name, display_type, status, is_system, remark)
-SELECT v.code, v.name, v.display_type, 1, TRUE, v.remark
+	`INSERT INTO sys_dict_type (code, name, display_type, enabled, is_system, remark)
+SELECT v.code, v.name, v.display_type, TRUE, TRUE, v.remark
 FROM (VALUES
   ('user_sex', '性别', 'segmented', '通用性别选项'),
   ('priority', '优先级', 'segmented', '通用优先级选项'),
@@ -2506,8 +2662,8 @@ WHERE NOT EXISTS (
   SELECT 1 FROM sys_dict_type t
   WHERE t.code = v.code AND t.deleted_at IS NULL
 )`,
-	`INSERT INTO sys_dict_item (dict_type_id, label, value, color, css_class, sort, status, is_default, remark)
-SELECT t.id, v.label, v.value, v.color, v.css_class, v.sort, 1, v.is_default, ''
+	`INSERT INTO sys_dict_item (dict_type_id, label, value, color, css_class, sort, enabled, is_default, remark)
+SELECT t.id, v.label, v.value, v.color, v.css_class, v.sort, TRUE, v.is_default, ''
 FROM (VALUES
   ('user_sex', '男', 'male', 'blue', '', 1, TRUE),
   ('user_sex', '女', 'female', 'pink', '', 2, FALSE),
@@ -2639,7 +2795,7 @@ SET used_value = m.total, updated_at = NOW()
 FROM (
   SELECT tenant_id, COUNT(*) AS total
   FROM sys_tenant_member
-  WHERE status = 1
+  WHERE enabled = TRUE
   GROUP BY tenant_id
 ) m
 WHERE q.quota_key = 'seats'
@@ -2678,7 +2834,7 @@ SET tenant_id = m.tenant_id
 FROM (
   SELECT user_id, MIN(tenant_id) AS tenant_id
   FROM sys_tenant_member
-  WHERE status = 1
+  WHERE enabled = TRUE
   GROUP BY user_id
   HAVING COUNT(*) = 1
 ) m
@@ -2691,7 +2847,7 @@ FROM sys_user u
 JOIN (
   SELECT user_id, MIN(tenant_id) AS tenant_id
   FROM sys_tenant_member
-  WHERE status = 1
+  WHERE enabled = TRUE
   GROUP BY user_id
   HAVING COUNT(*) = 1
 ) m ON m.user_id = u.id
@@ -2882,8 +3038,8 @@ WHERE connamespace = 'public'::regnamespace AND contype = 'f'`)
 // runs after every plugin migration has created its pages.
 var legacyAPIMigrationStatements = []string{
 	`INSERT INTO sys_menu
-  (parent_id, type, name, code, method, path, sort, status, plugin_id)
-SELECT 0, 'button', p.name, p.code, p.method, p.path, 100, 1, ''
+  (parent_id, type, name, code, method, path, sort, enabled, plugin_id)
+SELECT 0, 'button', p.name, p.code, p.method, p.path, 100, TRUE, ''
 FROM sys_api_permission p
 ON CONFLICT DO NOTHING`,
 	`INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)

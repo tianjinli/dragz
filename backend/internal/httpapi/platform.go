@@ -31,7 +31,7 @@ func platformCaller(r *http.Request, appCtx *app.Context) bool {
 		return false
 	}
 	user, err := appCtx.Auth.FindUserByID(r.Context(), userID)
-	return err == nil && user.Status == 1 && user.IsSuperAdmin
+	return err == nil && user.Enabled && user.IsSuperAdmin
 }
 
 type createPlatformTenantRequest struct {
@@ -45,8 +45,8 @@ type createPlatformTenantRequest struct {
 	// ExpiresAt is required: scheme 1 uses a concrete plan end instead of a
 	// trial switch. RFC3339 / date-time from the console DatePicker.
 	ExpiresAt time.Time `json:"expiresAt"`
-	// Status 0/1; nil means enabled.
-	Status *int16 `json:"status"`
+	// Enabled defaults to true when omitted.
+	Enabled *bool `json:"enabled"`
 	// AdminEmail seeds the initial tenant-admin invite. It is required so the
 	// invite is bound to one address and only its owner can accept it.
 	AdminEmail string `json:"adminEmail"`
@@ -58,11 +58,11 @@ type updatePlatformTenantRequest struct {
 	Remark    string    `json:"remark"`
 	PlanID    uint64    `json:"planId"`
 	ExpiresAt time.Time `json:"expiresAt"`
-	Status    *int16    `json:"status"`
+	Enabled   *bool     `json:"enabled"`
 }
 
-type platformStatusRequest struct {
-	Status int16 `json:"status"`
+type platformEnabledRequest struct {
+	Enabled bool `json:"enabled"`
 }
 
 type platformSubscriptionRequest struct {
@@ -75,18 +75,6 @@ type platformImpersonateRequest struct {
 	Hours  int    `json:"hours"`
 }
 
-// parseStatusFilter reads the ?status= query value. Unlike queryInt (which is
-// meant for page/pageSize and rejects 0), status=0 is the "disabled" filter and
-// must be honoured; only 0 and 1 are valid, anything else means no filter.
-func parseStatusFilter(raw string) *int16 {
-	parsed, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 16)
-	if err != nil || (parsed != 0 && parsed != 1) {
-		return nil
-	}
-	value := int16(parsed)
-	return &value
-}
-
 func listPlatformTenantsHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if ctx.Tenants == nil {
@@ -95,8 +83,8 @@ func listPlatformTenantsHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		query := r.URL.Query()
 		page, pageSize := queryInt(query.Get("page"), 1), queryInt(query.Get("pageSize"), 20)
-		statusFilter := parseStatusFilter(query.Get("status"))
-		items, err := ctx.Tenants.ListPlatformTenants(r.Context(), query.Get("keyword"), statusFilter, page, pageSize)
+		enabledFilter := parseEnabledFilter(query.Get("enabled"))
+		items, err := ctx.Tenants.ListPlatformTenants(r.Context(), query.Get("keyword"), enabledFilter, page, pageSize)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
@@ -128,13 +116,9 @@ func createPlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
 				return
 			}
 		}
-		status := int16(1)
-		if req.Status != nil {
-			if *req.Status != 0 && *req.Status != 1 {
-				fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
-				return
-			}
-			status = *req.Status
+		enabled := true
+		if req.Enabled != nil {
+			enabled = *req.Enabled
 		}
 		if ctx.Tenants == nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
@@ -152,7 +136,7 @@ func createPlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
 		invitedBy, _ := currentUserID(r.Context())
 		result, err := ctx.Tenants.CreatePlatformTenant(r.Context(), store.CreatePlatformTenantInput{
 			Code: req.Code, Name: req.Name, Slug: slug, Remark: req.Remark,
-			PlanID: req.PlanID, ExpiresAt: req.ExpiresAt, Status: status,
+			PlanID: req.PlanID, ExpiresAt: req.ExpiresAt, Enabled: enabled,
 			AdminEmail: req.AdminEmail, InvitedBy: invitedBy,
 		})
 		switch {
@@ -211,13 +195,9 @@ func updatePlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
 				return
 			}
 		}
-		status := int16(1)
-		if req.Status != nil {
-			if *req.Status != 0 && *req.Status != 1 {
-				fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
-				return
-			}
-			status = *req.Status
+		enabled := true
+		if req.Enabled != nil {
+			enabled = *req.Enabled
 		}
 		if ctx.Tenants == nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
@@ -225,7 +205,7 @@ func updatePlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		item, err := ctx.Tenants.UpdatePlatformTenant(r.Context(), id, store.UpdatePlatformTenantInput{
 			Name: req.Name, Slug: slug, Remark: req.Remark,
-			PlanID: req.PlanID, ExpiresAt: req.ExpiresAt, Status: status,
+			PlanID: req.PlanID, ExpiresAt: req.ExpiresAt, Enabled: enabled,
 		})
 		if errors.Is(err, store.ErrNotFound) {
 			fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.tenant_not_found")
@@ -239,7 +219,7 @@ func updatePlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
-		if req.Status != nil && *req.Status != 1 {
+		if req.Enabled != nil && !*req.Enabled {
 			_ = ctx.WS.KickTenant(id)
 		}
 		ok(w, r, item)
@@ -253,19 +233,15 @@ func updatePlatformTenantStatusHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.tenant_invalid")
 			return
 		}
-		var req platformStatusRequest
+		var req platformEnabledRequest
 		if !decode(w, r, &req) {
-			return
-		}
-		if req.Status != 0 && req.Status != 1 {
-			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
 			return
 		}
 		if ctx.Tenants == nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
-		purgeCancelled, err := ctx.Tenants.UpdatePlatformTenantStatus(r.Context(), id, req.Status)
+		purgeCancelled, err := ctx.Tenants.UpdatePlatformTenantStatus(r.Context(), id, req.Enabled)
 		if errors.Is(err, store.ErrNotFound) {
 			fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.tenant_not_found")
 			return
@@ -274,7 +250,7 @@ func updatePlatformTenantStatusHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
-		if req.Status != 1 {
+		if !req.Enabled {
 			_ = ctx.WS.KickTenant(id)
 		}
 		ok(w, r, map[string]bool{"success": true, "purgeCancelled": purgeCancelled})
@@ -364,7 +340,7 @@ func impersonatePlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		user, err := ctx.Auth.FindUserByID(r.Context(), userID)
-		if err != nil || user.Status != 1 {
+		if err != nil || !user.Enabled {
 			fail(w, r, http.StatusUnauthorized, apierrors.CodeUnauthorized, "errors.account_unavailable")
 			return
 		}
@@ -445,7 +421,7 @@ type planWriteBody struct {
 	Code   string  `json:"code"`
 	Name   string  `json:"name"`
 	Remark *string `json:"remark"`
-	Status *int16  `json:"status"`
+	Enabled *bool  `json:"enabled"`
 	Sort   *int    `json:"sort"`
 	// Seats and StorageBytes are the two limits the form edits directly. A nil
 	// pointer leaves the stored entitlement alone; 0 means "not limited".
@@ -553,19 +529,15 @@ func updatePlatformPlanStatusHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
 			return
 		}
-		var req platformStatusRequest
+		var req platformEnabledRequest
 		if !decode(w, r, &req) {
-			return
-		}
-		if req.Status != 0 && req.Status != 1 {
-			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.validation")
 			return
 		}
 		if ctx.Tenants == nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
-		err := ctx.Tenants.UpdatePlatformPlanStatus(r.Context(), id, req.Status)
+		err := ctx.Tenants.UpdatePlatformPlanStatus(r.Context(), id, req.Enabled)
 		if errors.Is(err, store.ErrNotFound) {
 			fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.plan_not_found")
 			return
@@ -595,13 +567,10 @@ func normalizePlanWrite(body planWriteBody, creating bool) (store.PlanWrite, boo
 		}
 		remark = &value
 	}
-	if body.Status != nil && *body.Status != 0 && *body.Status != 1 {
-		return store.PlanWrite{}, false
-	}
-	status := body.Status
-	if creating && status == nil {
-		enabled := int16(1)
-		status = &enabled
+	enabled := body.Enabled
+	if creating && enabled == nil {
+		value := true
+		enabled = &value
 	}
 	if body.Sort != nil && (*body.Sort < -1_000_000 || *body.Sort > 1_000_000) {
 		return store.PlanWrite{}, false
@@ -646,7 +615,7 @@ func normalizePlanWrite(body planWriteBody, creating bool) (store.PlanWrite, boo
 		Code:                body.Code,
 		Name:                body.Name,
 		Remark:              remark,
-		Status:              status,
+		Enabled:             enabled,
 		Sort:                sort,
 		Entitlements:        entitlements,
 		ReplaceEntitlements: replace,

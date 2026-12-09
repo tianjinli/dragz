@@ -59,9 +59,9 @@ func TestSyncPermissionMenusRevivesRetiredButtonsAgainstPostgres(t *testing.T) {
 		   method VARCHAR(16) NOT NULL DEFAULT '',
 		   path VARCHAR(255) NOT NULL DEFAULT '',
 		   sort INT NOT NULL DEFAULT 0,
-		   status SMALLINT NOT NULL DEFAULT 1,
+		   enabled BOOLEAN NOT NULL DEFAULT TRUE,
 		   plugin_id VARCHAR(16) NOT NULL DEFAULT '',
-		   managed SMALLINT NOT NULL DEFAULT 0,
+		   managed BOOLEAN NOT NULL DEFAULT FALSE,
 		   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 		   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 		   deleted_at TIMESTAMPTZ NULL
@@ -134,14 +134,14 @@ func TestSyncPermissionMenusRevivesRetiredButtonsAgainstPostgres(t *testing.T) {
 		t.Fatalf("first sync: %v", err)
 	}
 	var firstID uint64
-	var managed, status int16
+	var managed, enabled bool
 	if err := tx.QueryRowContext(ctx,
-		`SELECT id, managed, status FROM sys_menu WHERE code = $1`, button.Code).
-		Scan(&firstID, &managed, &status); err != nil {
+		`SELECT id, managed, enabled FROM sys_menu WHERE code = $1`, button.Code).
+		Scan(&firstID, &managed, &enabled); err != nil {
 		t.Fatalf("read inserted button: %v", err)
 	}
-	if managed != 1 || status != 1 {
-		t.Fatalf("inserted button has managed=%d status=%d, want 1/1", managed, status)
+	if !managed || !enabled {
+		t.Fatalf("inserted button has managed=%v enabled=%v, want true/true", managed, enabled)
 	}
 	var grants int
 	if err := tx.QueryRowContext(ctx,
@@ -157,14 +157,14 @@ func TestSyncPermissionMenusRevivesRetiredButtonsAgainstPostgres(t *testing.T) {
 		t.Fatalf("retire sync: %v", err)
 	}
 	var retiredAt *time.Time
-	var retiredStatus int16
+	var retiredEnabled bool
 	if err := tx.QueryRowContext(ctx,
-		`SELECT deleted_at, status FROM sys_menu WHERE id = $1`, firstID).
-		Scan(&retiredAt, &retiredStatus); err != nil {
+		`SELECT deleted_at, enabled FROM sys_menu WHERE id = $1`, firstID).
+		Scan(&retiredAt, &retiredEnabled); err != nil {
 		t.Fatalf("read retired button: %v", err)
 	}
-	if retiredAt == nil || retiredStatus != 0 {
-		t.Fatalf("retired button has deleted_at=%v status=%d, want a timestamp and 0", retiredAt, retiredStatus)
+	if retiredAt == nil || retiredEnabled {
+		t.Fatalf("retired button has deleted_at=%v enabled=%v, want a timestamp and false", retiredAt, retiredEnabled)
 	}
 
 	// The route comes back: the same row is revived, so the grant still counts.
@@ -173,17 +173,17 @@ func TestSyncPermissionMenusRevivesRetiredButtonsAgainstPostgres(t *testing.T) {
 	}
 	var revivedID uint64
 	var revivedAt *time.Time
-	var revivedStatus int16
+	var revivedEnabled bool
 	if err := tx.QueryRowContext(ctx,
-		`SELECT id, deleted_at, status FROM sys_menu WHERE code = $1`, button.Code).
-		Scan(&revivedID, &revivedAt, &revivedStatus); err != nil {
+		`SELECT id, deleted_at, enabled FROM sys_menu WHERE code = $1`, button.Code).
+		Scan(&revivedID, &revivedAt, &revivedEnabled); err != nil {
 		t.Fatalf("read revived button: %v", err)
 	}
 	if revivedID != firstID {
 		t.Fatalf("re-added route created a new row (%d) instead of reviving %d; the grants would have been orphaned", revivedID, firstID)
 	}
-	if revivedAt != nil || revivedStatus != 1 {
-		t.Fatalf("revived button has deleted_at=%v status=%d, want NULL and 1", revivedAt, revivedStatus)
+	if revivedAt != nil || !revivedEnabled {
+		t.Fatalf("revived button has deleted_at=%v enabled=%v, want NULL and true", revivedAt, revivedEnabled)
 	}
 	if err := tx.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM sys_role_menu WHERE role_id = 1 AND menu_id = $1`, firstID).Scan(&grants); err != nil {
@@ -195,19 +195,19 @@ func TestSyncPermissionMenusRevivesRetiredButtonsAgainstPostgres(t *testing.T) {
 
 	// An administrator's on/off choice survives a restart: the sync keeps the
 	// status of a live row, and only a tombstone comes back enabled.
-	if _, err := tx.ExecContext(ctx, `UPDATE sys_menu SET status = 0 WHERE id = $1`, firstID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE sys_menu SET enabled = FALSE WHERE id = $1`, firstID); err != nil {
 		t.Fatalf("disable button: %v", err)
 	}
 	if err := sync([]menuperm.Button{button}); err != nil {
 		t.Fatalf("sync after disabling: %v", err)
 	}
-	var keptStatus int16
+	var keptEnabled bool
 	if err := tx.QueryRowContext(ctx,
-		`SELECT status FROM sys_menu WHERE id = $1`, firstID).Scan(&keptStatus); err != nil {
-		t.Fatalf("read kept status: %v", err)
+		`SELECT enabled FROM sys_menu WHERE id = $1`, firstID).Scan(&keptEnabled); err != nil {
+		t.Fatalf("read kept enabled: %v", err)
 	}
-	if keptStatus != 0 {
-		t.Fatalf("live button status = %d after a re-sync, want 0 (the administrator's choice must survive)", keptStatus)
+	if keptEnabled {
+		t.Fatalf("live button enabled = %v after a re-sync, want false (the administrator's choice must survive)", keptEnabled)
 	}
 
 	// A code a live page owns is never hijacked.

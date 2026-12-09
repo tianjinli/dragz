@@ -18,8 +18,8 @@ func NewRBACLogic(svcCtx *svc.ServiceContext) *RBACLogic {
 }
 
 // ListRoles returns every role for the role management page.
-func (l *RBACLogic) ListRoles(ctx context.Context, keyword string, status *int8) ([]store.Role, error) {
-	return l.svcCtx.Auth.ListRoles(ctx, keyword, status)
+func (l *RBACLogic) ListRoles(ctx context.Context, keyword string, enabled *bool) ([]store.Role, error) {
+	return l.svcCtx.Auth.ListRoles(ctx, keyword, enabled)
 }
 
 // CreateRole adds a role.
@@ -33,8 +33,8 @@ func (l *RBACLogic) UpdateRole(ctx context.Context, roleID uint64, input store.S
 }
 
 // UpdateRoleStatus enables or disables a role.
-func (l *RBACLogic) UpdateRoleStatus(ctx context.Context, roleID uint64, status int8) error {
-	return l.svcCtx.Auth.UpdateRoleStatus(ctx, roleID, status)
+func (l *RBACLogic) UpdateRoleStatus(ctx context.Context, roleID uint64, enabled bool) error {
+	return l.svcCtx.Auth.UpdateRoleStatus(ctx, roleID, enabled)
 }
 
 // DeleteRole removes a role that is neither a system role nor still assigned.
@@ -80,8 +80,8 @@ func (l *RBACLogic) UpdateMenu(ctx context.Context, menuID uint64, input store.S
 }
 
 // UpdateMenuStatus enables or disables a menu node.
-func (l *RBACLogic) UpdateMenuStatus(ctx context.Context, menuID uint64, status int8) error {
-	return l.svcCtx.Auth.UpdateMenuStatus(ctx, menuID, status)
+func (l *RBACLogic) UpdateMenuStatus(ctx context.Context, menuID uint64, enabled bool) error {
+	return l.svcCtx.Auth.UpdateMenuStatus(ctx, menuID, enabled)
 }
 
 // DeleteMenu removes a menu node and its grants.

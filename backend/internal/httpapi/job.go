@@ -20,7 +20,7 @@ type saveJobRequest struct {
 	Payload        json.RawMessage `json:"payload"`
 	TimeoutSeconds int             `json:"timeoutSeconds"`
 	MaxRetries     int             `json:"maxRetries"`
-	Status         int8            `json:"status"`
+	Enabled        bool            `json:"enabled"`
 }
 
 func listJobsHandler(ctx *app.Context) http.HandlerFunc {
@@ -216,12 +216,12 @@ func validateJob(w http.ResponseWriter, r *http.Request, req saveJobRequest, loc
 		fail(w, r, http.StatusBadRequest, 40003, "errors.job_params_invalid")
 		return store.SaveJobInput{}, false
 	}
-	if req.TimeoutSeconds < 1 || req.TimeoutSeconds > 3600 || req.MaxRetries < 0 || req.MaxRetries > 10 || (req.Status != 0 && req.Status != 1) {
+	if req.TimeoutSeconds < 1 || req.TimeoutSeconds > 3600 || req.MaxRetries < 0 || req.MaxRetries > 10 {
 		fail(w, r, http.StatusBadRequest, 40004, "errors.job_options_invalid")
 		return store.SaveJobInput{}, false
 	}
 	var nextRunAt *time.Time
-	if req.Status == 1 {
+	if req.Enabled {
 		// The runner interprets cron in the same configured location; compute
 		// the first occurrence in that timezone so the list never shows a
 		// next-run time the scheduler would not actually honour.
@@ -235,6 +235,6 @@ func validateJob(w http.ResponseWriter, r *http.Request, req saveJobRequest, loc
 		Name: req.Name, Handler: req.Handler,
 		CronExpression: strings.TrimSpace(req.CronExpression), Payload: req.Payload,
 		TimeoutSeconds: req.TimeoutSeconds, MaxRetries: req.MaxRetries,
-		Status: req.Status, NextRunAt: nextRunAt,
+		Enabled: req.Enabled, NextRunAt: nextRunAt,
 	}, true
 }

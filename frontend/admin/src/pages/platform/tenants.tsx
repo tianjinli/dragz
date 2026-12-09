@@ -27,7 +27,7 @@ import {
   removeTenantDomain,
   scheduleTenantPurge,
   updateTenant,
-  updateTenantStatus,
+  updateTenantEnabled,
   type PlatformPlan,
   type PlatformTenant,
   type TenantDomain,
@@ -38,7 +38,7 @@ import { InviteIssuedModal } from "@/components/InviteIssuedModal";
 import { ListPagePanel } from "@/components/ListPagePanel";
 import { NameTags } from "@/components/NameTags";
 import { Page } from "@/components/Page";
-import { STATUS_OPTIONS, selectableRows } from "@/components/ResourceCrudPage";
+import { ENABLED_OPTIONS, selectableRows } from "@/components/ResourceCrudPage";
 import { TableActionGroup, actionColumnWidth } from "@/components/TableActionGroup";
 import { TablePanel } from "@/components/TablePanel";
 import { useAccessStore } from "@/stores/access";
@@ -55,7 +55,7 @@ interface TenantFormValues {
   expiresAt: Dayjs;
   /** `$1[:$2]` entries: IP / domain / subdomain with optional port. */
   domains: string[];
-  status: number;
+  enabled: boolean;
   remark?: string;
   /** Create-only bootstrap invite. Empty shows the link instead of sending mail. */
   adminEmail?: string;
@@ -63,7 +63,7 @@ interface TenantFormValues {
 
 interface TenantQuery {
   keyword: string;
-  status?: number;
+  enabled?: boolean;
   page: number;
   pageSize: number;
 }
@@ -211,7 +211,7 @@ function TenantConsole() {
   const [total, setTotal] = useState(0);
   const [query, setQuery] = useState<TenantQuery>({ keyword: "", page: 1, pageSize: 20 });
   const [keywordDraft, setKeywordDraft] = useState("");
-  const [statusDraft, setStatusDraft] = useState<number>();
+  const [enabledDraft, setEnabledDraft] = useState<boolean>();
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<string>();
@@ -227,7 +227,7 @@ function TenantConsole() {
     try {
       const page = await listTenants({
         keyword: query.keyword,
-        status: query.status,
+        enabled: query.enabled,
         page: query.page,
         pageSize: query.pageSize,
       });
@@ -258,7 +258,7 @@ function TenantConsole() {
   }, [loadPlans]);
 
   const assignablePlans = useMemo(
-    () => plans.filter((plan) => plan.status === 1),
+    () => plans.filter((plan) => plan.enabled !== false),
     [plans],
   );
 
@@ -281,14 +281,14 @@ function TenantConsole() {
     setQuery((previous) => ({
       ...previous,
       keyword: keywordDraft.trim(),
-      status: statusDraft,
+      enabled: enabledDraft,
       page: 1,
     }));
   };
 
   const resetSearch = () => {
     setKeywordDraft("");
-    setStatusDraft(undefined);
+    setEnabledDraft(undefined);
     setQuery({ keyword: "", page: 1, pageSize: query.pageSize });
   };
 
@@ -311,7 +311,7 @@ function TenantConsole() {
         slug: primary || undefined,
         planId: values.planId,
         expiresAt: expiryIso(values.expiresAt),
-        status: 1,
+        enabled: true,
         adminEmail,
       });
       const tenantId = created.tenant?.id;
@@ -382,13 +382,13 @@ function TenantConsole() {
     }
   };
 
-  const toggleStatus = async (row: PlatformTenant, status: number) => {
+  const toggleStatus = async (row: PlatformTenant, enabled: boolean) => {
     if (isDefaultTenant(row)) return;
-    const key = `${row.id}:status`;
+    const key = `${row.id}:enabled`;
     setPending(key);
     try {
-      const result = await updateTenantStatus(row.id, status);
-      if (status === 1 && result.purgeCancelled) {
+      const result = await updateTenantEnabled(row.id, enabled);
+      if (enabled && result.purgeCancelled) {
         void message.success(t("platform.purgeCancelledByEnable"));
       } else {
         void message.success(t("platform.statusUpdated"));
@@ -436,7 +436,7 @@ function TenantConsole() {
   };
 
   const createInitial: Partial<TenantFormValues> = {
-    status: 1,
+    enabled: true,
     planId: assignablePlans[0]?.id,
     expiresAt: dayjs().add(1, "year").startOf("day"),
     domains: [],
@@ -453,7 +453,7 @@ function TenantConsole() {
           ...(editing.slug ? [editing.slug] : []),
           ...editingDomains.map((domain) => domain.host),
         ],
-        status: editing.status,
+        enabled: editing.enabled,
         remark: editing.remark ?? "",
       }
     : undefined;
@@ -486,11 +486,11 @@ function TenantConsole() {
                 />
                 <Select
                   allowClear
-                  options={STATUS_OPTIONS()}
+                  options={ENABLED_OPTIONS()}
                   placeholder={t("common.status")}
                   style={{ width: 120 }}
-                  value={statusDraft}
-                  onChange={(value) => setStatusDraft(value)}
+                  value={enabledDraft}
+                  onChange={(value) => setEnabledDraft(value)}
                 />
                 <Tooltip title={t("crud.query")}>
                   <Button
@@ -558,7 +558,7 @@ function TenantConsole() {
                 dataIndex: "expiresAt",
                 width: 180,
                 render: (value: string | null | undefined) =>
-                  value ? formatDateTime(value) : null,
+                  value ? formatDateTime(value) : "—",
               },
               {
                 title: t("platform.domain"),
@@ -581,12 +581,12 @@ function TenantConsole() {
               },
               {
                 title: t("common.status"),
-                dataIndex: "status",
+                dataIndex: "enabled",
                 width: 100,
                 ellipsis: false,
-                render: (value: number, row: PlatformTenant) => {
+                render: (value: boolean, row: PlatformTenant) => {
                   const locked = isDefaultTenant(row);
-                  const key = `${row.id}:status`;
+                  const key = `${row.id}:enabled`;
                   const purgePending = isPurgePending(row);
                   return (
                     <Tooltip
@@ -599,12 +599,12 @@ function TenantConsole() {
                       }
                     >
                       <Switch
-                        checked={value === 1}
+                        checked={value}
                         checkedChildren={t("common.enabled")}
                         disabled={locked || pending === key}
                         loading={pending === key}
                         unCheckedChildren={t("common.disabled")}
-                        onChange={(checked) => void toggleStatus(row, checked ? 1 : 0)}
+                        onChange={(checked) => void toggleStatus(row, checked)}
                       />
                     </Tooltip>
                   );

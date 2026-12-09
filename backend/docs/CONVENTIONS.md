@@ -115,7 +115,7 @@ Frontend copy conventions: [`frontend/admin/README.md`](../../frontend/admin/REA
 - **Business SQL lives only in `queries/*.sql`** — run `sqlc generate`; do not embed `SELECT`/`INSERT`/`UPDATE`/`WITH` string literals in `internal/store/*.go` (except generated `sqlc/`)
 - `schema/tables.sql` is the sqlc snapshot of the schema after `migrations/` have run. A migration that changes columns updates that file in the same change.
 - Free-text "note" columns are named **`remark`**, never `description` (`sys_position`, `sys_department`, `sys_config`, `sys_plan`). The API/JSON field follows the column name. Legacy databases are migrated by `migrations/026_rename_description_to_remark.sql`, whose rename is repeated at the top of `bootstrapStatements` so a server upgrade does not need a manual `psql` step.
-- Flags named `is_*` are **BOOLEAN** (`DEFAULT FALSE`), never SMALLINT 0/1. SQL predicates use `TRUE`/`FALSE`. Other legacy flags that do not carry the `is_` prefix (`managed`, `enabled`, `success`, …) are still SMALLINT for now. `migrations/027_is_columns_to_boolean.sql` converts existing databases and its conversion is repeated at the top of `bootstrapStatements`.
+- Flags named `is_*` are **BOOLEAN** (`DEFAULT FALSE`), never SMALLINT 0/1. SQL predicates use `TRUE`/`FALSE`. Enable/disable columns (`enabled` on users, roles, tenants, jobs, …) and other non-`is_` booleans (`managed`, `success`, `must_change_password`, …) are **BOOLEAN** as well; `migrations/027_is_columns_to_boolean.sql` and later migrations convert existing databases.
 - `tenant_id BIGINT NOT NULL` never has a column default. The `app_fill_tenant_id` trigger only replaces NULL/0, so `DEFAULT 1` silently routes writes from other tenants into tenant 1. Bootstrap seeds name the tenant explicitly; `migrations/029_drop_tenant_id_default.sql` (and plugin migrations `004`) remove the old default from existing databases.
 - Adding another database: see [NORMS_GAP.md](NORMS_GAP.md) playbook — do not rewrite logic
 
@@ -236,10 +236,10 @@ writing code:
 
 | Kind | Columns | Meaning |
 |---|---|---|
-| Enable/disable (0/1) | user, role, department, position, menu, dict_type, dict_item, storage_config, tenant, tenant_member, plan, scheduled_job, auth_provider | 0 disabled / 1 enabled, enforced by 022's CHECK. Jobs and auth providers default to 0 and must be enabled explicitly |
+| Enable/disable (`enabled` bool) | user, role, department, position, menu, dict_type, dict_item, storage_config, tenant, tenant_member, plan, scheduled_job, auth_provider | `FALSE` disabled / `TRUE` enabled. HTTP APIs use `enabled` in JSON and `PUT …/enabled`; list filters use `?enabled=true|false`. Jobs and auth providers default to disabled and must be enabled explicitly |
 | Lifecycle (string) | file (pending/ready/failed/recycled/purged), notice (draft/published/revoked), tenant_invite (pending/accepted/revoked/expired), mail_log (sent/failed/skipped), subscription (trial/active/overdue/cancelled) | Enforced by 092/055 CHECKs; never write an unknown value |
 | Lifecycle (number) | outbox (0 pending / 1 sent / 2 dead / 3 processing) | 0 means "waiting", not "disabled" |
-| Auxiliary | tenant.purge_status ('', pending_delete, purged) | Orthogonal to tenant.status: enabling a tenant cancels a pending purge |
+| Auxiliary | tenant.purge_status ('', pending_delete, purged) | Orthogonal to tenant.enabled: enabling a tenant cancels a pending purge |
 
 "Disable" does not mean the same thing everywhere:
 
@@ -277,6 +277,7 @@ membership when access must actually be blocked.
 - **Refresh is cross-tab serialized.** `/auth/refresh` rotates the cookie strictly and revokes the whole family on reuse, so `acquireAccessToken` takes a short `localStorage` lock before calling it. Adopting a peer token must not re-broadcast (`adoptAccessToken`), or two tabs ping-pong forever.
 - **`hasAccessByCodes` is UI only.** It has no wildcard: super admins pass via `isSuperAdmin`. Never treat it as authorization.
 - **Login lock is UX, not a boundary.** It lives in `sessionStorage` and can be cleared; the server-side rate limit is the real defence.
+- **Missing data renders as an em dash (`—`), never as a blank.** Lists get it for free: `normalizeListColumns` wraps every column render, including custom ones, through `utils/display.ts`. Details must call `displayText`/`EMPTY_CELL` explicitly. An empty cell reads as a rendering bug, not as "no value".
 
 ## Scheduled jobs (asynq)
 

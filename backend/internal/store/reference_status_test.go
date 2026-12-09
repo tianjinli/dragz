@@ -40,7 +40,7 @@ func TestAssertMenuParentAssignable(t *testing.T) {
 				t.Fatalf("sqlmock: %v", err)
 			}
 			defer func() { _ = db.Close() }()
-			mock.ExpectQuery("SELECT m.status = 1 AND").
+			mock.ExpectQuery("SELECT m.enabled AND").
 				WithArgs(int64(7)).
 				WillReturnRows(sqlmock.NewRows([]string{"assignable"}).AddRow(tt.assignable))
 
@@ -68,9 +68,9 @@ func TestValidateDepartmentLeaderRefusesNewDisabledLeader(t *testing.T) {
 	mock.ExpectQuery("SELECT EXISTS").
 		WithArgs(uint64(11), uint64(3)).
 		WillReturnRows(sqlmock.NewRows([]string{"is_member"}).AddRow(true))
-	mock.ExpectQuery("SELECT status FROM sys_user").
+	mock.ExpectQuery("SELECT enabled FROM sys_user").
 		WithArgs(uint64(11)).
-		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(int16(0)))
+		WillReturnRows(sqlmock.NewRows([]string{"enabled"}).AddRow(false))
 
 	ctx := ctxkey.WithTenantID(context.Background(), 3)
 	leaderID := uint64(11)

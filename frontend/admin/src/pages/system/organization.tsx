@@ -22,10 +22,9 @@ import { iconNode } from "@/router/menu-utils";
 import { formatDateTime } from "@/utils/format-time";
 import type { ResourceRecord } from "@/api/system";
 
-const status = (): FieldConfig => ({
-  key: "status",
+const enabledField = (): FieldConfig => ({
+  key: "enabled",
   label: i18n.t("common.status"),
-  numeric: true,
   type: "switch",
 });
 const sort = (): FieldConfig => ({
@@ -47,7 +46,10 @@ const createdAtColumn = (): ColumnConfig => ({
   title: i18n.t("common.createdAt"),
   dataIndex: "createdAt",
   width: 180,
-  render: (value) => formatDateTime(value as string | null | undefined),
+  render: (value) =>
+    value == null || value === ""
+      ? "—"
+      : formatDateTime(value as string | number | Date),
 });
 function departmentPathIds(department: ResourceRecord | null): number[] {
   if (!department) return [];
@@ -77,7 +79,7 @@ function currentLeaderDepartmentId(
   return Number(editing?.id || parentId || 0);
 }
 interface ResourceOptions {
-  cascadeStatus?: boolean;
+  cascadeEnabled?: boolean;
   /** Guard for the delete action (rows owned by the route-table sync). */
   deleteDisabled?: (row: ResourceRecord) => boolean;
   extraSearchFilters?: SearchFilterConfig[];
@@ -141,7 +143,7 @@ function resource(config: () => ResourceConfig) {
     const deleteCode = options?.manage ? `${code}:manage` : `${code}:delete`;
     return (
       <ResourceCrudPage
-        cascadeStatus={options?.cascadeStatus}
+        cascadeEnabled={options?.cascadeEnabled}
         columns={columns}
         createCode={createCode}
         deleteCode={deleteCode}
@@ -186,7 +188,7 @@ export const DepartmentPage = resource(() => ({
     },
     { title: i18n.t("system.org.leader"), dataIndex: "leaderName", width: 140 },
     { title: i18n.t("common.sort"), dataIndex: "sort", width: 90 },
-    { title: i18n.t("common.status"), dataIndex: "status", width: 90 },
+    { title: i18n.t("common.status"), dataIndex: "enabled", width: 90 },
     {
       title: i18n.t("common.remark"),
       dataIndex: "remark",
@@ -251,7 +253,7 @@ export const DepartmentPage = resource(() => ({
               keyword,
               page: 1,
               pageSize: 500,
-              status: 1,
+              enabled: true,
             }),
           ),
         );
@@ -285,7 +287,7 @@ export const DepartmentPage = resource(() => ({
       },
     },
     sort(),
-    status(),
+    enabledField(),
     {
       key: "remark",
       label: i18n.t("common.remark"),
@@ -294,7 +296,7 @@ export const DepartmentPage = resource(() => ({
   ],
   options: {
     tree: true,
-    cascadeStatus: true,
+    cascadeEnabled: true,
     // Disabling a department cascades to its whole subtree server-side, and
     // re-enabling the parent does not restore the children. The confirm names
     // that blast radius before the operator commits.
@@ -321,7 +323,7 @@ export const PositionPage = resource(() => ({
     { title: i18n.t("system.org.positionCode"), dataIndex: "code", width: 180 },
     { title: i18n.t("system.org.userCount"), dataIndex: "userCount", width: 100 },
     { title: i18n.t("common.sort"), dataIndex: "sort", width: 90 },
-    { title: i18n.t("common.status"), dataIndex: "status", width: 90 },
+    { title: i18n.t("common.status"), dataIndex: "enabled", width: 90 },
     { title: i18n.t("common.remark"), dataIndex: "remark", width: 260 },
     createdAtColumn(),
   ],
@@ -329,7 +331,7 @@ export const PositionPage = resource(() => ({
     { key: "name", label: i18n.t("system.org.positionName"), required: true },
     { key: "code", label: i18n.t("system.org.positionCode"), required: true },
     sort(),
-    status(),
+    enabledField(),
     { key: "remark", label: i18n.t("common.remark"), type: "textarea" },
   ],
   options: { paged: true, searchMode: "submit" },
@@ -370,7 +372,7 @@ function menuDescendantIds(menus: ResourceRecord[], id: number): number[] {
  * created by hand (managed = 0) is an ordinary row and stays fully editable.
  */
 const isManagedButton = (row: ResourceRecord | null) =>
-  String(row?.type ?? "") === "button" && Number(row?.managed ?? 0) === 1;
+  String(row?.type ?? "") === "button" && row?.managed === true;
 function menuAllowedTypes(
   menus: ResourceRecord[],
   editing: ResourceRecord | null,
@@ -574,9 +576,9 @@ export const MenuPage = resource(() => ({
   title: i18n.t("system.org.menu"),
   endpoint: "/system/menus",
   code: "system:menu",
-  // Overriding defaultValues replaces the shared { sort: 0, status: 1 }, so
+  // Overriding defaultValues replaces the shared { sort: 0, enabled: true }, so
   // keep sort here: a new menu lands at the same 0 as every other resource.
-  defaultValues: { sort: 0, status: 1, visible: true },
+  defaultValues: { sort: 0, enabled: true, visible: true },
   mapSubmitValues: mapMenuSubmitValues,
   columns: [
     {
@@ -597,7 +599,7 @@ export const MenuPage = resource(() => ({
           <span className="menu-type-cell">
             <span>{label}</span>
             <span className="menu-type-source">
-              {Number(row.managed ?? 0) === 1
+              {row.managed === true
                 ? i18n.t("system.org.menuSourceSynced")
                 : i18n.t("system.org.menuSourceManual")}
             </span>
@@ -634,7 +636,7 @@ export const MenuPage = resource(() => ({
       render: (value) => pathCell(value),
     },
     { title: i18n.t("common.sort"), dataIndex: "sort", width: 80 },
-    { title: i18n.t("common.status"), dataIndex: "status", width: 100 },
+    { title: i18n.t("common.status"), dataIndex: "enabled", width: 100 },
     {
       title: i18n.t("common.visible"),
       dataIndex: "visible",
@@ -706,7 +708,7 @@ export const MenuPage = resource(() => ({
       visibleWhen: routeOnly,
     },
     sort(),
-    status(),
+    enabledField(),
     visible(),
   ],
   options: {

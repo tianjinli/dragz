@@ -83,7 +83,7 @@ describe('ProfilePage', () => {
       passwordMinLength: 8,
       nickname: '张三',
       roleNames: ['管理员'],
-      status: 1,
+      enabled: true,
       tenantId: 1,
       userId: 'U-1001',
       username: 'alice',

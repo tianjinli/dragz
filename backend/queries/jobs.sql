@@ -1,6 +1,6 @@
 -- name: ListJobs :many
 SELECT id, name, handler, cron_expression,
-  COALESCE(payload, '{}'::jsonb) AS payload, timeout_seconds, max_retries, status, last_run_at,
+  COALESCE(payload, '{}'::jsonb) AS payload, timeout_seconds, max_retries, enabled, last_run_at,
   next_run_at, created_at, updated_at
 FROM sys_scheduled_job
 WHERE deleted_at IS NULL
@@ -8,14 +8,14 @@ ORDER BY id DESC;
 
 -- name: GetJobByID :one
 SELECT id, name, handler, cron_expression,
-  COALESCE(payload, '{}'::jsonb) AS payload, timeout_seconds, max_retries, status, last_run_at,
+  COALESCE(payload, '{}'::jsonb) AS payload, timeout_seconds, max_retries, enabled, last_run_at,
   next_run_at, created_at, updated_at
 FROM sys_scheduled_job
 WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: CreateJob :one
 INSERT INTO sys_scheduled_job
-  (name, handler, cron_expression, payload, timeout_seconds, max_retries, status, next_run_at,
+  (name, handler, cron_expression, payload, timeout_seconds, max_retries, enabled, next_run_at,
    created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
 RETURNING id;
@@ -23,20 +23,20 @@ RETURNING id;
 -- name: UpdateJob :execrows
 UPDATE sys_scheduled_job SET name = $1,
   handler = $2, cron_expression = $3, payload = $4, timeout_seconds = $5, max_retries = $6,
-  status = $7, next_run_at = $8, updated_by = $9
+  enabled = $7, next_run_at = $8, updated_by = $9
 WHERE id = $10 AND deleted_at IS NULL;
 
 -- name: SoftDeleteJob :execrows
-UPDATE sys_scheduled_job SET deleted_at = NOW(), status = 0, next_run_at = NULL, updated_by = $2
+UPDATE sys_scheduled_job SET deleted_at = NOW(), enabled = FALSE, next_run_at = NULL, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ListEnabledJobs :many
 -- Jobs are a platform catalog; the scheduler registers every enabled row once.
 SELECT id, name, handler, cron_expression,
-  COALESCE(payload, '{}'::jsonb) AS payload, timeout_seconds, max_retries, status, last_run_at,
+  COALESCE(payload, '{}'::jsonb) AS payload, timeout_seconds, max_retries, enabled, last_run_at,
   next_run_at, created_at, updated_at
 FROM sys_scheduled_job
-WHERE deleted_at IS NULL AND status = 1
+WHERE deleted_at IS NULL AND enabled = TRUE
 ORDER BY id;
 
 -- name: UpdateJobNextRunAt :exec
@@ -71,8 +71,8 @@ WHERE job_id = sqlc.arg(job_id)
   AND (
     sqlc.arg(success_filter)::text = ''
     OR (sqlc.arg(success_filter)::text = 'running' AND success IS NULL)
-    OR (sqlc.arg(success_filter)::text = 'true' AND success = 1)
-    OR (sqlc.arg(success_filter)::text = 'false' AND success = 0)
+    OR (sqlc.arg(success_filter)::text = 'true' AND success = TRUE)
+    OR (sqlc.arg(success_filter)::text = 'false' AND success = FALSE)
   )
   AND (sqlc.narg(from_at)::timestamptz IS NULL OR started_at >= sqlc.narg(from_at)::timestamptz)
   AND (sqlc.narg(to_at)::timestamptz IS NULL OR started_at <= sqlc.narg(to_at)::timestamptz);
@@ -86,8 +86,8 @@ WHERE job_id = sqlc.arg(job_id)
   AND (
     sqlc.arg(success_filter)::text = ''
     OR (sqlc.arg(success_filter)::text = 'running' AND success IS NULL)
-    OR (sqlc.arg(success_filter)::text = 'true' AND success = 1)
-    OR (sqlc.arg(success_filter)::text = 'false' AND success = 0)
+    OR (sqlc.arg(success_filter)::text = 'true' AND success = TRUE)
+    OR (sqlc.arg(success_filter)::text = 'false' AND success = FALSE)
   )
   AND (sqlc.narg(from_at)::timestamptz IS NULL OR started_at >= sqlc.narg(from_at)::timestamptz)
   AND (sqlc.narg(to_at)::timestamptz IS NULL OR started_at <= sqlc.narg(to_at)::timestamptz)
@@ -104,7 +104,7 @@ SELECT EXISTS(
 -- job's own timeout plus a grace period has passed, nothing can still be
 -- writing that row, so mark it failed the way the executor would have.
 UPDATE sys_scheduled_job_log jl
-SET finished_at = NOW(), success = 0,
+SET finished_at = NOW(), success = FALSE,
   error_message = 'skipped: reaped stale run (worker lost before completion)'
 FROM sys_scheduled_job j
 WHERE jl.job_id = j.id
@@ -115,4 +115,4 @@ WHERE jl.job_id = j.id
 -- A run the runner refused before it started (deferral exhausted) still has
 -- to show up in the job log, or the admin UI reports a silently clean record.
 INSERT INTO sys_scheduled_job_log (job_id, trigger_type, started_at, finished_at, success, attempt, error_message)
-VALUES ($1, $2, NOW(), NOW(), 0, $3, $4);
+VALUES ($1, $2, NOW(), NOW(), FALSE, $3, $4);

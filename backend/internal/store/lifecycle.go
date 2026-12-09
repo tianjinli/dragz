@@ -128,7 +128,7 @@ type Member struct {
 	DepartmentID  *uint64   `json:"departmentId,omitempty"`
 	DeptName      string    `json:"deptName"`
 	IsTenantAdmin bool      `json:"isTenantAdmin"`
-	Status        int16     `json:"status"`
+	Enabled       bool      `json:"enabled"`
 	RoleCodes     []string  `json:"roleCodes"`
 	RoleNames     []string  `json:"roleNames"`
 	PostNames     []string  `json:"postNames"`
@@ -138,7 +138,7 @@ type Member struct {
 
 // MemberUpdate carries the fields a caller may change. nil means "leave it".
 type MemberUpdate struct {
-	Status        *int16
+	Enabled       *bool
 	IsTenantAdmin *bool
 	DepartmentID  *uint64
 	// RoleIDs replaces the member's role set when non-nil.
@@ -172,8 +172,8 @@ func (r *TenantRepository) SignupTenant(ctx context.Context, in SignupInput) (Si
 	out := SignupResult{TenantCode: code, TenantName: name}
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		if err := tx.QueryRowContext(ctx, `
-INSERT INTO sys_tenant (code, name, status, slug)
-VALUES ($1, $2, 1, $3)
+INSERT INTO sys_tenant (code, name, enabled, slug)
+VALUES ($1, $2, TRUE, $3)
 RETURNING id`, code, name, SlugFromCode(code)).Scan(&out.TenantID); err != nil {
 			return wrapDuplicate(err)
 		}
@@ -182,14 +182,14 @@ RETURNING id`, code, name, SlugFromCode(code)).Scan(&out.TenantID); err != nil {
 			return err
 		}
 		if err := tx.QueryRowContext(ctx, `
-INSERT INTO sys_user (username, password_hash, nickname, email, mobile, status, must_change_password)
-VALUES ($1, $2, $3, $4, $5, 1, 0)
+INSERT INTO sys_user (username, password_hash, nickname, email, mobile, enabled, must_change_password)
+VALUES ($1, $2, $3, $4, $5, TRUE, FALSE)
 RETURNING id`, username, in.PasswordHash, Nickname, in.Email, in.Mobile).Scan(&out.UserID); err != nil {
 			return wrapDuplicate(err)
 		}
 		if _, err := tx.ExecContext(ctx, `
-INSERT INTO sys_tenant_member (tenant_id, user_id, is_tenant_admin, status)
-VALUES ($1, $2, TRUE, 1)`, out.TenantID, out.UserID); err != nil {
+INSERT INTO sys_tenant_member (tenant_id, user_id, is_tenant_admin, enabled)
+VALUES ($1, $2, TRUE, TRUE)`, out.TenantID, out.UserID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
@@ -242,8 +242,8 @@ func provisionTenant(ctx context.Context, tx *Tx, tenantID uint64, plan Provisio
 	// than derived at request time: permissions are role_menu button rows, so
 	// an empty grant set would leave the tenant owner unable to do anything.
 	err = tx.QueryRowContext(ctx, `
-INSERT INTO sys_role (tenant_id, code, name, data_scope, sort, status, is_system, remark)
-VALUES ($1, 'tenant_admin', '租户管理员', 0, 0, 1, TRUE, '租户内置管理员角色')
+INSERT INTO sys_role (tenant_id, code, name, data_scope, sort, enabled, is_system, remark)
+VALUES ($1, 'tenant_admin', '租户管理员', 0, 0, TRUE, TRUE, '租户内置管理员角色')
 RETURNING id`, tenantID).Scan(&out.adminRoleID)
 	if err != nil {
 		return out, err
@@ -267,13 +267,13 @@ RETURNING id`, tenantID).Scan(&out.adminRoleID)
 func resolveProvisionPlanID(ctx context.Context, tx *Tx, in ProvisionPlan) (uint64, error) {
 	if in.ID != 0 {
 		var id uint64
-		err := tx.QueryRowContext(ctx, `SELECT id FROM sys_plan WHERE id = $1 AND status = 1`, in.ID).Scan(&id)
+		err := tx.QueryRowContext(ctx, `SELECT id FROM sys_plan WHERE id = $1 AND enabled = TRUE`, in.ID).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, ErrNotFound
 		}
 		return id, err
 	}
-	query := `SELECT id FROM sys_plan WHERE status = 1`
+	query := `SELECT id FROM sys_plan WHERE enabled = TRUE`
 	args := []any{}
 	if code := strings.TrimSpace(in.Code); code != "" {
 		query += ` AND code = $1`
@@ -286,7 +286,7 @@ func resolveProvisionPlanID(ctx context.Context, tx *Tx, in ProvisionPlan) (uint
 		// The requested plan is gone or disabled: fall back to the default plan
 		// so a signup is not lost to a stale plan code.
 		err = tx.QueryRowContext(ctx, `
-SELECT id FROM sys_plan WHERE status = 1 ORDER BY sort, id LIMIT 1`).Scan(&id)
+SELECT id FROM sys_plan WHERE enabled = TRUE ORDER BY sort, id LIMIT 1`).Scan(&id)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		// The platform has no active plan yet (a fresh database before the seed
@@ -547,54 +547,54 @@ RETURNING id, tenant_id, email, COALESCE(invited_user_id, 0), role_ids, departme
 }
 
 func assertInviteDepartmentEnabled(ctx context.Context, tx *Tx, tenantID, departmentID uint64) error {
-	var status int16
+	var enabled bool
 	err := tx.QueryRowContext(ctx, `
-SELECT status FROM sys_department
+SELECT enabled FROM sys_department
 WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
-		departmentID, tenantID).Scan(&status)
+		departmentID, tenantID).Scan(&enabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrRelationOutOfTenant
 	}
 	if err != nil {
 		return err
 	}
-	if status != 1 {
+	if !enabled {
 		return ErrDepartmentDisabled
 	}
 	return nil
 }
 
 func assertInviteRoleEnabled(ctx context.Context, tx *Tx, tenantID, roleID uint64) error {
-	var status int16
+	var enabled bool
 	err := tx.QueryRowContext(ctx, `
-SELECT status FROM sys_role
+SELECT enabled FROM sys_role
 WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
-		roleID, tenantID).Scan(&status)
+		roleID, tenantID).Scan(&enabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrRelationOutOfTenant
 	}
 	if err != nil {
 		return err
 	}
-	if status != 1 {
+	if !enabled {
 		return fmt.Errorf("%w: role %d", ErrRoleDisabled, roleID)
 	}
 	return nil
 }
 
 func assertInvitePositionEnabled(ctx context.Context, tx *Tx, tenantID, positionID uint64) error {
-	var status int16
+	var enabled bool
 	err := tx.QueryRowContext(ctx, `
-SELECT status FROM sys_position
+SELECT enabled FROM sys_position
 WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
-		positionID, tenantID).Scan(&status)
+		positionID, tenantID).Scan(&enabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrRelationOutOfTenant
 	}
 	if err != nil {
 		return err
 	}
-	if status != 1 {
+	if !enabled {
 		return fmt.Errorf("%w: position %d", ErrPositionDisabled, positionID)
 	}
 	return nil
@@ -610,7 +610,7 @@ func assertInviteRefsEnabled(ctx context.Context, tx *Tx, invite Invite) error {
 		if err := tx.QueryRowContext(ctx, `
 SELECT EXISTS (
   SELECT 1 FROM sys_department
-  WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND status = 1
+  WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND enabled = TRUE
 )`, *invite.DepartmentID, invite.TenantID).Scan(&enabled); err != nil {
 			return err
 		}
@@ -625,7 +625,7 @@ SELECT EXISTS (
 		if err := tx.QueryRowContext(ctx, `
 SELECT EXISTS (
   SELECT 1 FROM sys_role
-  WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND status = 1
+  WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND enabled = TRUE
 )`, roleID, invite.TenantID).Scan(&enabled); err != nil {
 			return err
 		}
@@ -640,7 +640,7 @@ SELECT EXISTS (
 		if err := tx.QueryRowContext(ctx, `
 SELECT EXISTS (
   SELECT 1 FROM sys_position
-  WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND status = 1
+  WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND enabled = TRUE
 )`, positionID, invite.TenantID).Scan(&enabled); err != nil {
 			return err
 		}
@@ -841,17 +841,17 @@ func departmentIfEnabled(ctx context.Context, tx *Tx, tenantID uint64, departmen
 	if departmentID == nil || *departmentID == 0 {
 		return departmentID, nil
 	}
-	var status int16
+	var enabled bool
 	err := tx.QueryRowContext(ctx, `
-SELECT status FROM sys_department
-WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, int64(*departmentID), tenantID).Scan(&status)
+SELECT enabled FROM sys_department
+WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, int64(*departmentID), tenantID).Scan(&enabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if status != 1 {
+	if !enabled {
 		return nil, nil
 	}
 	return departmentID, nil
@@ -922,9 +922,9 @@ SELECT EXISTS (
 				return deptErr
 			}
 			if _, err := tx.ExecContext(ctx, `
-INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, status,
+INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, enabled,
   created_by, updated_by)
-VALUES ($1, $2, $3, $4, 1, $5, $5)`,
+VALUES ($1, $2, $3, $4, TRUE, $5, $5)`,
 				invite.TenantID, userID, nullableUint64(department), admin, userID); err != nil {
 				return err
 			}
@@ -932,7 +932,7 @@ VALUES ($1, $2, $3, $4, 1, $5, $5)`,
 				if _, err := tx.ExecContext(ctx, `
 INSERT INTO sys_user_role (tenant_id, user_id, role_id, created_by)
 SELECT $1, $2, id, $4 FROM sys_role
-WHERE id = $3 AND tenant_id = $1 AND deleted_at IS NULL AND status = 1
+WHERE id = $3 AND tenant_id = $1 AND deleted_at IS NULL AND enabled = TRUE
 ON CONFLICT (user_id, role_id) DO NOTHING`,
 					invite.TenantID, userID, roleID, userID); err != nil {
 					return err
@@ -1036,8 +1036,8 @@ LIMIT 1`, email).Scan(&existingID)
 			return err
 		}
 		if err := tx.QueryRowContext(ctx, `
-INSERT INTO sys_user (username, password_hash, nickname, email, status, must_change_password)
-VALUES ($1, $2, $3, $4, 1, 0)
+INSERT INTO sys_user (username, password_hash, nickname, email, enabled, must_change_password)
+VALUES ($1, $2, $3, $4, TRUE, FALSE)
 RETURNING id`, username, in.PasswordHash, Nickname, email).Scan(&out.UserID); err != nil {
 			return wrapDuplicate(err)
 		}
@@ -1053,9 +1053,9 @@ RETURNING id`, username, in.PasswordHash, Nickname, email).Scan(&out.UserID); er
 			return deptErr
 		}
 		if _, err := tx.ExecContext(ctx, `
-INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, status,
+INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, enabled,
   created_by, updated_by)
-VALUES ($1, $2, $3, $4, 1, $5, $5)`,
+VALUES ($1, $2, $3, $4, TRUE, $5, $5)`,
 			invite.TenantID, out.UserID, nullableUint64(department), invite.IsTenantAdmin, out.UserID); err != nil {
 			return err
 		}
@@ -1063,7 +1063,7 @@ VALUES ($1, $2, $3, $4, 1, $5, $5)`,
 			if _, err := tx.ExecContext(ctx, `
 INSERT INTO sys_user_role (tenant_id, user_id, role_id, created_by)
 SELECT $1, $2, id, $4 FROM sys_role
-WHERE id = $3 AND tenant_id = $1 AND deleted_at IS NULL AND status = 1
+WHERE id = $3 AND tenant_id = $1 AND deleted_at IS NULL AND enabled = TRUE
 ON CONFLICT (user_id, role_id) DO NOTHING`,
 				invite.TenantID, out.UserID, roleID, out.UserID); err != nil {
 				return err
@@ -1128,7 +1128,7 @@ func (r *TenantRepository) ListMembers(ctx context.Context, tenantID uint64, sco
 	err := r.sessionTx(ctx, func(ctx context.Context, tx *Tx) error {
 		rows, err := tx.QueryContext(ctx, `
 SELECT m.user_id, u.username, u.nickname, u.email, u.mobile, u.avatar_file_id, m.department_id,
-       m.is_tenant_admin, m.status, m.created_at,
+       m.is_tenant_admin, m.enabled, m.created_at,
        COALESCE((
          SELECT string_agg(r.code, ',' ORDER BY r.code)
          FROM sys_user_role ur
@@ -1185,7 +1185,7 @@ ORDER BY m.created_at DESC, m.user_id DESC`,
 				postIDs   string
 			)
 			if err := rows.Scan(&item.UserID, &item.Username, &item.Nickname, &item.Email,
-				&item.Mobile, &avatar, &dept, &admin, &item.Status, &item.CreatedAt,
+				&item.Mobile, &avatar, &dept, &admin, &item.Enabled, &item.CreatedAt,
 				&roleText, &roleNames, &deptName, &postNames, &postIDs); err != nil {
 				return err
 			}
@@ -1235,20 +1235,20 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&currentlyAdmin, 
 		}
 		if currentlyAdmin {
 			demoting := in.IsTenantAdmin != nil && !*in.IsTenantAdmin
-			disabling := in.Status != nil && *in.Status != 1
+			disabling := in.Enabled != nil && !*in.Enabled
 			if demoting || disabling {
 				if err := ensureOtherAdmin(ctx, tx, tenantID, userID); err != nil {
 					return err
 				}
 			}
 		}
-		if in.Status != nil {
+		if in.Enabled != nil {
 			if _, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant_member SET status = $3, updated_at = NOW(), updated_by = $4
-WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID, *in.Status, actorID(ctx)); err != nil {
+UPDATE sys_tenant_member SET enabled = $3, updated_at = NOW(), updated_by = $4
+WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID, *in.Enabled, actorID(ctx)); err != nil {
 				return err
 			}
-			if *in.Status != 1 {
+			if !*in.Enabled {
 				// A disabled member must lose this tenant's sessions immediately.
 				// resolveTenant already blocks new requests, but without this the
 				// old refresh token would revive the sessions on re-enable.
@@ -1291,14 +1291,14 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID, *in.DepartmentID, acto
 			}
 			added := addedIDs(int64SliceToUint64(in.PositionIDs), oldPositionIDs)
 			for _, id := range added {
-				status, statusErr := columnStatus(ctx, tx, "sys_position", id)
+				enabled, statusErr := columnEnabled(ctx, tx, "sys_position", id)
 				if errors.Is(statusErr, sql.ErrNoRows) {
 					continue
 				}
 				if statusErr != nil {
 					return statusErr
 				}
-				if status != 1 {
+				if !enabled {
 					return fmt.Errorf("%w: position %d", ErrPositionDisabled, id)
 				}
 			}
@@ -1339,14 +1339,14 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&admin); err != n
 			}
 			added := addedIDs(int64SliceToUint64(roleIDs), oldRoleIDs)
 			for _, id := range added {
-				status, statusErr := columnStatus(ctx, tx, "sys_role", id)
+				roleEnabled, statusErr := columnEnabled(ctx, tx, "sys_role", id)
 				if errors.Is(statusErr, sql.ErrNoRows) {
 					continue
 				}
 				if statusErr != nil {
 					return statusErr
 				}
-				if status != 1 {
+				if !roleEnabled {
 					return fmt.Errorf("%w: role %d", ErrRoleDisabled, id)
 				}
 			}
@@ -1506,8 +1506,8 @@ func ensureOtherAdmin(ctx context.Context, tx *Tx, tenantID, userID uint64) erro
 	var others int
 	if err := tx.QueryRowContext(ctx, `
 SELECT COUNT(*) FROM sys_tenant_member m
-INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL AND u.status = 1
-WHERE m.tenant_id = $1 AND m.user_id <> $2 AND m.status = 1 AND m.is_tenant_admin = TRUE`,
+INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL AND u.enabled = TRUE
+WHERE m.tenant_id = $1 AND m.user_id <> $2 AND m.enabled = TRUE AND m.is_tenant_admin = TRUE`,
 		tenantID, userID).Scan(&others); err != nil {
 		return err
 	}
@@ -1537,12 +1537,12 @@ func guardLastTenantAdmin(ctx context.Context, tx *Tx, tenantID, userID uint64) 
 	// is already disabled the tenants behind it are already stranded and
 	// refusing profile edits or a repeated disable would just get in the way
 	// of fixing the situation.
-	var status int16
+	var enabled bool
 	if err := tx.QueryRowContext(ctx, `
-SELECT status FROM sys_user WHERE id = $1 AND deleted_at IS NULL`, userID).Scan(&status); err != nil {
+SELECT enabled FROM sys_user WHERE id = $1 AND deleted_at IS NULL`, userID).Scan(&enabled); err != nil {
 		return err
 	}
-	if status != 1 {
+	if !enabled {
 		return nil
 	}
 	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.rls_bypass', $1, true)`, "true"); err != nil {
@@ -1558,7 +1558,7 @@ SELECT status FROM sys_user WHERE id = $1 AND deleted_at IS NULL`, userID).Scan(
 	// avoid deadlock. tenant 0 is the platform view, not a membership key.
 	rows, err := tx.QueryContext(ctx, `
 SELECT tenant_id FROM sys_tenant_member
-WHERE user_id = $1 AND status = 1 AND is_tenant_admin = TRUE
+WHERE user_id = $1 AND enabled = TRUE AND is_tenant_admin = TRUE
 ORDER BY tenant_id`, userID)
 	if err != nil {
 		return err
@@ -1597,13 +1597,13 @@ ORDER BY tenant_id`, userID)
 	var stranded int
 	if err := tx.QueryRowContext(ctx, `
 SELECT COUNT(*) FROM sys_tenant_member m
-WHERE m.user_id = $1 AND m.status = 1 AND m.is_tenant_admin = TRUE
+WHERE m.user_id = $1 AND m.enabled = TRUE AND m.is_tenant_admin = TRUE
   AND NOT EXISTS (
     SELECT 1 FROM sys_tenant_member m2
     INNER JOIN sys_user u2 ON u2.id = m2.user_id
-         AND u2.deleted_at IS NULL AND u2.status = 1
+         AND u2.deleted_at IS NULL AND u2.enabled = TRUE
     WHERE m2.tenant_id = m.tenant_id AND m2.user_id <> m.user_id
-      AND m2.status = 1 AND m2.is_tenant_admin = TRUE
+      AND m2.enabled = TRUE AND m2.is_tenant_admin = TRUE
   )`, userID).Scan(&stranded); err != nil {
 		return err
 	}
@@ -1875,12 +1875,12 @@ func applyInvitePositions(ctx context.Context, tx *Tx, tenantID, userID uint64, 
 		if positionID <= 0 {
 			continue
 		}
-		// status = 1: a position disabled after the invite was issued must not
+		// enabled = TRUE: a position disabled after the invite was issued must not
 		// become a new association at acceptance time; it is skipped silently.
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO sys_user_position (tenant_id, user_id, position_id, created_by)
 SELECT $1, $2, id, $4 FROM sys_position
-WHERE id = $3 AND tenant_id = $1 AND deleted_at IS NULL AND status = 1
+WHERE id = $3 AND tenant_id = $1 AND deleted_at IS NULL AND enabled = TRUE
 ON CONFLICT (user_id, position_id) DO NOTHING`,
 			tenantID, userID, positionID, actorID(ctx)); err != nil {
 			return err
@@ -1909,7 +1909,7 @@ func (r *TenantRepository) ListInviteCandidates(ctx context.Context, tenantID ui
 		rows, err := tx.QueryContext(ctx, `
 SELECT u.id, u.username, COALESCE(u.nickname, ''), COALESCE(u.email, '')
 FROM sys_user u
-WHERE u.deleted_at IS NULL AND u.status = 1
+WHERE u.deleted_at IS NULL AND u.enabled = TRUE
   AND NOT EXISTS (
     SELECT 1 FROM sys_tenant_member m
     WHERE m.tenant_id = $1 AND m.user_id = u.id

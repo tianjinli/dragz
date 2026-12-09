@@ -122,7 +122,7 @@ export interface Member {
   departmentId?: number | null;
   deptName?: string;
   isTenantAdmin: boolean;
-  status: number;
+  enabled: boolean;
   roleCodes: string[];
   roleNames?: string[];
   postNames?: string[];
@@ -131,7 +131,7 @@ export interface Member {
 }
 
 export interface MemberUpdate {
-  status?: number;
+  enabled?: boolean;
   isTenantAdmin?: boolean;
   departmentId?: number | null;
   roleIds?: number[];

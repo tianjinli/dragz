@@ -56,6 +56,7 @@ import {
 import { useMessagesStore } from "@/stores/messages";
 import { useSystemConfigStore } from "@/stores/system-config";
 import { formatDateTime } from "@/utils/format-time";
+import { displayText } from "@/utils/display";
 import { formatFileSize } from "@/utils/format-file-size";
 import {
   isAnnouncementNoticeType,
@@ -431,7 +432,7 @@ export function NoticePage() {
           dataIndex: "publishAt",
           width: 180,
           render: (value) =>
-            value ? formatDateTime(value as string | number | Date) : "",
+            value ? formatDateTime(value as string | number | Date) : "—",
         },
         {
           title: t("system.content.publishedBy"),
@@ -443,7 +444,7 @@ export function NoticePage() {
           dataIndex: "createdAt",
           width: 180,
           render: (value) =>
-            value ? formatDateTime(value as string | number | Date) : "",
+            value ? formatDateTime(value as string | number | Date) : "—",
         },
       ]}
         fields={fields}
@@ -627,7 +628,7 @@ export function MyMessagesPage() {
             | number
             | Date
             | "";
-          return value ? formatDateTime(value) : "";
+          return value ? formatDateTime(value) : "—";
         },
       },
       {
@@ -639,7 +640,7 @@ export function MyMessagesPage() {
           // Inbox notifications are system-generated and carry no publisher.
           return row._source === "inbox"
             ? t("system.content.channel.system")
-            : "";
+            : "—";
         },
       },
       {
@@ -647,7 +648,7 @@ export function MyMessagesPage() {
         dataIndex: "readAt",
         width: 170,
         render: (value: unknown) =>
-          value ? formatDateTime(value as string | number | Date) : "",
+          value ? formatDateTime(value as string | number | Date) : "—",
       },
     ],
     [t],
@@ -948,8 +949,8 @@ export function FileReferencesPage() {
       >
         {(current?.references ?? []).map((ref) => (
           <div key={String(ref.id)}>
-            <Tag>{String(ref.businessType)}</Tag>
-            {String(ref.businessId)} · {String(ref.fieldName)}
+            <Tag>{displayText(ref.businessType)}</Tag>
+            {displayText(ref.businessId)} · {displayText(ref.fieldName)}
           </div>
         ))}
         {(current?.references ?? []).length === 0 && (

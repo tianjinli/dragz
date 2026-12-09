@@ -31,10 +31,10 @@ type SysAuthProvider struct {
 	IssuerUrl             string        `json:"issuer_url"`
 	CallbackUrl           string        `json:"callback_url"`
 	Scopes                string        `json:"scopes"`
-	AutoRegister          int16         `json:"auto_register"`
+	AutoRegister          bool          `json:"auto_register"`
 	DefaultRoleID         sql.NullInt64 `json:"default_role_id"`
 	BindingRule           string        `json:"binding_rule"`
-	Status                int16         `json:"status"`
+	Enabled               bool          `json:"enabled"`
 	Sort                  int32         `json:"sort"`
 	CreatedAt             time.Time     `json:"created_at"`
 	CreatedBy             uint64        `json:"created_by"`
@@ -84,7 +84,7 @@ type SysDepartment struct {
 	Remark       string        `json:"remark"`
 	LeaderUserID sql.NullInt64 `json:"leader_user_id"`
 	Sort         int32         `json:"sort"`
-	Status       int16         `json:"status"`
+	Enabled      bool          `json:"enabled"`
 	CreatedAt    time.Time     `json:"created_at"`
 	CreatedBy    uint64        `json:"created_by"`
 	UpdatedAt    time.Time     `json:"updated_at"`
@@ -100,7 +100,7 @@ type SysDictItem struct {
 	Color      string       `json:"color"`
 	CssClass   string       `json:"css_class"`
 	Sort       int32        `json:"sort"`
-	Status     int16        `json:"status"`
+	Enabled    bool         `json:"enabled"`
 	IsDefault  bool         `json:"is_default"`
 	Remark     string       `json:"remark"`
 	CreatedAt  time.Time    `json:"created_at"`
@@ -115,7 +115,7 @@ type SysDictType struct {
 	Code        string       `json:"code"`
 	Name        string       `json:"name"`
 	DisplayType string       `json:"display_type"`
-	Status      int16        `json:"status"`
+	Enabled     bool         `json:"enabled"`
 	IsSystem    bool         `json:"is_system"`
 	Remark      string       `json:"remark"`
 	CreatedAt   time.Time    `json:"created_at"`
@@ -167,7 +167,7 @@ type SysLoginLog struct {
 	UserID        sql.NullInt64 `json:"user_id"`
 	Username      string        `json:"username"`
 	LoginMethod   string        `json:"login_method"`
-	Success       int16         `json:"success"`
+	Success       bool          `json:"success"`
 	FailureReason string        `json:"failure_reason"`
 	Ip            string        `json:"ip"`
 	Location      string        `json:"location"`
@@ -203,12 +203,12 @@ type SysMenu struct {
 	Redirect  string       `json:"redirect"`
 	Icon      string       `json:"icon"`
 	Sort      int32        `json:"sort"`
-	Status    int16        `json:"status"`
+	Enabled   bool         `json:"enabled"`
 	Visible   bool         `json:"visible"`
 	PluginID  string       `json:"plugin_id"`
 	Method    string       `json:"method"`
 	Path      string       `json:"path"`
-	Managed   int16        `json:"managed"`
+	Managed   bool         `json:"managed"`
 	Scope     string       `json:"scope"`
 	CreatedAt time.Time    `json:"created_at"`
 	CreatedBy uint64       `json:"created_by"`
@@ -277,7 +277,7 @@ type SysOperationLog struct {
 	RequestID    string                `json:"request_id"`
 	Ip           string                `json:"ip"`
 	UserAgent    string                `json:"user_agent"`
-	Success      int16                 `json:"success"`
+	Success      bool                  `json:"success"`
 	StatusCode   int32                 `json:"status_code"`
 	DurationMs   uint64                `json:"duration_ms"`
 	BeforeJson   pqtype.NullRawMessage `json:"before_json"`
@@ -293,7 +293,7 @@ type SysOutbox struct {
 	TenantID    uint64          `json:"tenant_id"`
 	EventType   string          `json:"event_type"`
 	Payload     json.RawMessage `json:"payload"`
-	Status      int16           `json:"status"`
+	Status      string          `json:"status"`
 	Attempts    int32           `json:"attempts"`
 	LastError   string          `json:"last_error"`
 	AvailableAt time.Time       `json:"available_at"`
@@ -319,7 +319,7 @@ type SysPlan struct {
 	Code      string    `json:"code"`
 	Name      string    `json:"name"`
 	Remark    string    `json:"remark"`
-	Status    int16     `json:"status"`
+	Enabled   bool      `json:"enabled"`
 	Sort      int32     `json:"sort"`
 	Version   int32     `json:"version"`
 	CreatedAt time.Time `json:"created_at"`
@@ -378,7 +378,7 @@ type SysPosition struct {
 	Code      string       `json:"code"`
 	Name      string       `json:"name"`
 	Sort      int32        `json:"sort"`
-	Status    int16        `json:"status"`
+	Enabled   bool         `json:"enabled"`
 	Remark    string       `json:"remark"`
 	CreatedAt time.Time    `json:"created_at"`
 	CreatedBy uint64       `json:"created_by"`
@@ -413,7 +413,7 @@ type SysRole struct {
 	Name      string       `json:"name"`
 	DataScope int16        `json:"data_scope"`
 	Sort      int32        `json:"sort"`
-	Status    int16        `json:"status"`
+	Enabled   bool         `json:"enabled"`
 	IsSystem  bool         `json:"is_system"`
 	Remark    string       `json:"remark"`
 	CreatedAt time.Time    `json:"created_at"`
@@ -443,7 +443,7 @@ type SysScheduledJob struct {
 	Payload        pqtype.NullRawMessage `json:"payload"`
 	TimeoutSeconds int32                 `json:"timeout_seconds"`
 	MaxRetries     int32                 `json:"max_retries"`
-	Status         int16                 `json:"status"`
+	Enabled        bool                  `json:"enabled"`
 	LastRunAt      sql.NullTime          `json:"last_run_at"`
 	NextRunAt      sql.NullTime          `json:"next_run_at"`
 	CreatedAt      time.Time             `json:"created_at"`
@@ -459,7 +459,7 @@ type SysScheduledJobLog struct {
 	TriggerType  string         `json:"trigger_type"`
 	StartedAt    time.Time      `json:"started_at"`
 	FinishedAt   sql.NullTime   `json:"finished_at"`
-	Success      sql.NullInt16  `json:"success"`
+	Success      sql.NullBool   `json:"success"`
 	Attempt      int32          `json:"attempt"`
 	Output       sql.NullString `json:"output"`
 	ErrorMessage sql.NullString `json:"error_message"`
@@ -478,13 +478,13 @@ type SysStorageConfig struct {
 	SecretKeyEncrypted sql.NullString `json:"secret_key_encrypted"`
 	BasePath           string         `json:"base_path"`
 	PublicBaseUrl      string         `json:"public_base_url"`
-	UseHttps           int16          `json:"use_https"`
-	PrivateAccess      int16          `json:"private_access"`
+	UseHttps           bool           `json:"use_https"`
+	PrivateAccess      bool           `json:"private_access"`
 	MaxFileSize        uint64         `json:"max_file_size"`
 	AllowedExtensions  sql.NullString `json:"allowed_extensions"`
 	IsDefault          bool           `json:"is_default"`
 	PathStyle          bool           `json:"path_style"`
-	Status             int16          `json:"status"`
+	Enabled            bool           `json:"enabled"`
 	CreatedAt          time.Time      `json:"created_at"`
 	CreatedBy          uint64         `json:"created_by"`
 	UpdatedAt          time.Time      `json:"updated_at"`
@@ -496,7 +496,7 @@ type SysTenant struct {
 	ID          int64        `json:"id"`
 	Code        string       `json:"code"`
 	Name        string       `json:"name"`
-	Status      int16        `json:"status"`
+	Enabled     bool         `json:"enabled"`
 	Remark      string       `json:"remark"`
 	PurgeAfter  sql.NullTime `json:"purge_after"`
 	PurgeStatus string       `json:"purge_status"`
@@ -570,7 +570,7 @@ type SysTenantMember struct {
 	UserID        uint64        `json:"user_id"`
 	DepartmentID  sql.NullInt64 `json:"department_id"`
 	IsTenantAdmin bool          `json:"is_tenant_admin"`
-	Status        int16         `json:"status"`
+	Enabled       bool          `json:"enabled"`
 	LastUsedAt    sql.NullTime  `json:"last_used_at"`
 	CreatedAt     time.Time     `json:"created_at"`
 	CreatedBy     uint64        `json:"created_by"`
@@ -651,9 +651,9 @@ type SysUser struct {
 	Gender             int16         `json:"gender"`
 	Birthday           sql.NullTime  `json:"birthday"`
 	Bio                string        `json:"bio"`
-	Status             int16         `json:"status"`
+	Enabled            bool          `json:"enabled"`
 	IsSuperAdmin       bool          `json:"is_super_admin"`
-	MustChangePassword int16         `json:"must_change_password"`
+	MustChangePassword bool          `json:"must_change_password"`
 	PasswordChangedAt  sql.NullTime  `json:"password_changed_at"`
 	LastLoginAt        sql.NullTime  `json:"last_login_at"`
 	LastLoginIp        string        `json:"last_login_ip"`

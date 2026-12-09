@@ -14,10 +14,22 @@ const apiMocks = vi.hoisted(() => ({
   removeTenantDomain: vi.fn(),
   scheduleTenantPurge: vi.fn(),
   updateTenant: vi.fn(),
-  updateTenantStatus: vi.fn(),
+  updateTenantEnabled: vi.fn(),
 }));
 
-vi.mock("@/api/platform", () => ({ ...apiMocks }));
+vi.mock("@/api/platform", () => ({
+  addTenantDomain: apiMocks.addTenantDomain,
+  cancelTenantPurge: apiMocks.cancelTenantPurge,
+  createTenant: apiMocks.createTenant,
+  listPlans: apiMocks.listPlans,
+  listTenantDomains: apiMocks.listTenantDomains,
+  listTenants: apiMocks.listTenants,
+  removeTenantDomain: apiMocks.removeTenantDomain,
+  scheduleTenantPurge: apiMocks.scheduleTenantPurge,
+  updateTenant: apiMocks.updateTenant,
+  updateTenantEnabled: apiMocks.updateTenantEnabled,
+  updateTenantStatus: apiMocks.updateTenantEnabled,
+}));
 
 import { PlatformTenantsPage } from "./tenants";
 
@@ -25,7 +37,7 @@ const tenant = {
   id: 2,
   code: "acme",
   name: "Acme",
-  status: 1,
+  enabled: true,
   remark: "note",
   slug: "acme",
   planId: 1,
@@ -68,14 +80,14 @@ describe("platform tenants page", () => {
       tenant: { ...tenant, id: 7 },
       inviteToken: "invite-token-once",
     });
-    apiMocks.updateTenantStatus.mockResolvedValue({ success: true });
+    apiMocks.updateTenantEnabled.mockResolvedValue({ success: true });
     apiMocks.listPlans.mockResolvedValue([
       {
         id: 1,
         code: "free",
         name: "Free",
         remark: "",
-        status: 1,
+        enabled: true,
         sort: 0,
         entitlements: [],
         menus: [1],
@@ -128,7 +140,7 @@ describe("platform tenants page", () => {
     expectVisibleTag(row, "shop.example.com:5280");
   });
 
-  it("leaves the domain cell empty when a tenant has no domains", async () => {
+  it("shows an em dash in the domain cell when a tenant has no domains", async () => {
     apiMocks.listTenants.mockResolvedValue({
       items: [{ ...tenant, slug: undefined, domains: [] }],
       total: 1,
@@ -140,7 +152,7 @@ describe("platform tenants page", () => {
     const headers = screen.getAllByRole("columnheader");
     const domainIndex = headers.findIndex((header) => /域名|Domain/i.test(header.textContent ?? ""));
     const cells = row.querySelectorAll("td");
-    expect(cells[domainIndex].textContent).toBe("");
+    expect(cells[domainIndex].textContent).toBe("—");
   });
 
   it("shows only edit and schedule-purge actions", async () => {
@@ -232,7 +244,7 @@ describe("platform tenants page", () => {
     expect(toggle).not.toBeDisabled();
     fireEvent.click(toggle);
     await waitFor(() =>
-      expect(apiMocks.updateTenantStatus).toHaveBeenCalledWith(2, 0),
+      expect(apiMocks.updateTenantEnabled).toHaveBeenCalledWith(2, false),
     );
   });
 
@@ -241,7 +253,7 @@ describe("platform tenants page", () => {
       items: [
         {
           ...tenant,
-          status: 0,
+          enabled: false,
           purgeStatus: "pending_delete",
           purgeAfter: "2026-12-20T00:00:00+08:00",
         },
@@ -250,13 +262,13 @@ describe("platform tenants page", () => {
       page: 1,
       pageSize: 20,
     });
-    apiMocks.updateTenantStatus.mockResolvedValue({ success: true, purgeCancelled: true });
+    apiMocks.updateTenantEnabled.mockResolvedValue({ success: true, purgeCancelled: true });
     render(<PlatformTenantsPage />);
     await screen.findByText("Acme");
     const row = screen.getByText("Acme").closest("tr")!;
     fireEvent.click(within(row).getByRole("switch"));
     await waitFor(() =>
-      expect(apiMocks.updateTenantStatus).toHaveBeenCalledWith(2, 1),
+      expect(apiMocks.updateTenantEnabled).toHaveBeenCalledWith(2, true),
     );
     expect(await screen.findByText(/已启用租户并取消计划清除|Tenant enabled and scheduled purge cancelled/i))
       .toBeInTheDocument();
@@ -264,7 +276,7 @@ describe("platform tenants page", () => {
 
   it("keeps the default tenant status locked", async () => {
     apiMocks.listTenants.mockResolvedValue({
-      items: [{ ...tenant, id: 1, code: "default", name: "Default tenant", status: 1 }],
+      items: [{ ...tenant, id: 1, code: "default", name: "Default tenant", enabled: true }],
       total: 1,
       page: 1,
       pageSize: 20,
@@ -273,10 +285,10 @@ describe("platform tenants page", () => {
     await screen.findByText("Default tenant");
     const row = screen.getByText("Default tenant").closest("tr")!;
     expect(within(row).getByRole("switch")).toBeDisabled();
-    expect(apiMocks.updateTenantStatus).not.toHaveBeenCalled();
+    expect(apiMocks.updateTenantEnabled).not.toHaveBeenCalled();
   });
 
-  it("renders empty cells with no placeholder", async () => {
+  it("renders empty cells with an em dash placeholder", async () => {
     apiMocks.listTenants.mockResolvedValue({
       items: [{ ...tenant, planName: undefined, slug: undefined, remark: undefined, expiresAt: null }],
       total: 1,
@@ -286,7 +298,7 @@ describe("platform tenants page", () => {
     render(<PlatformTenantsPage />);
     const row = (await screen.findByText("Acme")).closest("tr");
     expect(row).not.toBeNull();
-    expect(row!.textContent).not.toContain("—");
+    expect(row!.textContent).toContain("—");
   });
 
   it("uses a horizontal form with a remark placeholder and no code field when editing", async () => {

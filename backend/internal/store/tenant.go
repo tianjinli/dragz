@@ -18,6 +18,14 @@ type TenantMembership struct {
 	Name string
 }
 
+// Outbox delivery states (sys_outbox.status).
+const (
+	OutboxPending    = "pending"
+	OutboxProcessing = "processing"
+	OutboxSent       = "sent"
+	OutboxDead       = "dead"
+)
+
 // OutboxEvent is one unpublished row from sys_outbox.
 type OutboxEvent struct {
 	ID        uint64

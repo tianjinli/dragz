@@ -49,7 +49,7 @@ func wsHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.internal")
 			return
 		}
-		if user.Status != 1 || user.TokenVersion != claims.TokenVersion {
+		if !user.Enabled || user.TokenVersion != claims.TokenVersion {
 			fail(w, r, http.StatusUnauthorized, 40100, "errors.unauthorized")
 			return
 		}

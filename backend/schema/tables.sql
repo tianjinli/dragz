@@ -8,7 +8,7 @@ CREATE TABLE sys_department (
   remark VARCHAR(500) NOT NULL DEFAULT '',
   leader_user_id BIGINT NULL,
   sort INT NOT NULL DEFAULT 0,
-  status SMALLINT NOT NULL DEFAULT 1,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_by BIGINT NOT NULL DEFAULT 0,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -23,7 +23,7 @@ CREATE TABLE sys_position (
   code VARCHAR(64) NOT NULL,
   name VARCHAR(128) NOT NULL,
   sort INT NOT NULL DEFAULT 0,
-  status SMALLINT NOT NULL DEFAULT 1,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
   remark VARCHAR(500) NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_by BIGINT NOT NULL DEFAULT 0,
@@ -44,10 +44,10 @@ CREATE TABLE sys_user (
   gender SMALLINT NOT NULL DEFAULT 0,
   birthday DATE NULL,
   bio VARCHAR(500) NOT NULL DEFAULT '',
-  status SMALLINT NOT NULL DEFAULT 1,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
   is_super_admin BOOLEAN NOT NULL DEFAULT FALSE,
 
-  must_change_password SMALLINT NOT NULL DEFAULT 1,
+  must_change_password BOOLEAN NOT NULL DEFAULT TRUE,
   password_changed_at TIMESTAMPTZ NULL,
   last_login_at TIMESTAMPTZ NULL,
   last_login_ip VARCHAR(64) NOT NULL DEFAULT '',
@@ -79,7 +79,7 @@ CREATE TABLE sys_role (
   name VARCHAR(128) NOT NULL,
   data_scope SMALLINT NOT NULL DEFAULT 1,
   sort INT NOT NULL DEFAULT 0,
-  status SMALLINT NOT NULL DEFAULT 1,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
   is_system BOOLEAN NOT NULL DEFAULT FALSE,
 
   remark VARCHAR(500) NOT NULL DEFAULT '',
@@ -118,10 +118,10 @@ CREATE TABLE sys_menu (
   redirect VARCHAR(255) NOT NULL DEFAULT '',
   icon VARCHAR(128) NOT NULL DEFAULT '',
   sort INT NOT NULL DEFAULT 0,
-  status SMALLINT NOT NULL DEFAULT 1,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
   -- Sidebar visibility. FALSE keeps the row (and its permission buttons) in
   -- sys_menu but removes it from the sidebar tree; it never revokes access.
-  -- status = 0 hides the node as well; both must be on for it to appear.
+  -- enabled = FALSE hides the node as well; both must be on for it to appear.
   visible BOOLEAN NOT NULL DEFAULT TRUE,
   -- Owning plugin. '' means a core menu, which is always visible; any other
   -- value is only visible while that plugin is enabled.
@@ -132,11 +132,11 @@ CREATE TABLE sys_menu (
   -- routes shows the first one.
   method VARCHAR(16) NOT NULL DEFAULT '',
   path VARCHAR(255) NOT NULL DEFAULT '',
-  -- 1 = the row is owned by the route-table sync (a declared permission code).
+  -- TRUE = the row is owned by the route-table sync (a declared permission code).
   -- Those rows may only be renamed, re-sorted and switched on or off, and the
-  -- sync retires them when the route disappears. 0 = an ordinary row, including
+  -- sync retires them when the route disappears. FALSE = an ordinary row, including
   -- buttons an administrator created by hand, which the sync never touches.
-  managed SMALLINT NOT NULL DEFAULT 0,
+  managed BOOLEAN NOT NULL DEFAULT FALSE,
   -- '' inherits the parent's scope at read time (a fully empty chain is
   -- optional); 'required' is always bound to every plan, 'optional' may be
   -- bound, 'excluded' never enters a tenant plan (migrations/062).
@@ -161,7 +161,7 @@ CREATE TABLE sys_dict_type (
   code VARCHAR(128) NOT NULL,
   name VARCHAR(128) NOT NULL,
   display_type VARCHAR(32) NOT NULL DEFAULT 'segmented',
-  status SMALLINT NOT NULL DEFAULT 1,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
   is_system BOOLEAN NOT NULL DEFAULT FALSE,
 
   remark VARCHAR(500) NOT NULL DEFAULT '',
@@ -181,7 +181,7 @@ CREATE TABLE sys_dict_item (
   color VARCHAR(32) NOT NULL DEFAULT '',
   css_class VARCHAR(128) NOT NULL DEFAULT '',
   sort INT NOT NULL DEFAULT 0,
-  status SMALLINT NOT NULL DEFAULT 1,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
   is_default BOOLEAN NOT NULL DEFAULT FALSE,
 
   remark VARCHAR(500) NOT NULL DEFAULT '',
@@ -254,10 +254,10 @@ CREATE TABLE sys_auth_provider (
   issuer_url VARCHAR(500) NOT NULL DEFAULT '',
   callback_url VARCHAR(500) NOT NULL,
   scopes VARCHAR(1000) NOT NULL DEFAULT '',
-  auto_register SMALLINT NOT NULL DEFAULT 0,
+  auto_register BOOLEAN NOT NULL DEFAULT FALSE,
   default_role_id BIGINT NULL,
   binding_rule VARCHAR(32) NOT NULL DEFAULT 'manual',
-  status SMALLINT NOT NULL DEFAULT 0,
+  enabled BOOLEAN NOT NULL DEFAULT FALSE,
   sort INT NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_by BIGINT NOT NULL DEFAULT 0,
@@ -293,14 +293,14 @@ CREATE TABLE sys_storage_config (
   secret_key_encrypted TEXT NULL,
   base_path VARCHAR(255) NOT NULL DEFAULT '',
   public_base_url VARCHAR(500) NOT NULL DEFAULT '',
-  use_https SMALLINT NOT NULL DEFAULT 1,
-  private_access SMALLINT NOT NULL DEFAULT 1,
+  use_https BOOLEAN NOT NULL DEFAULT TRUE,
+  private_access BOOLEAN NOT NULL DEFAULT TRUE,
   max_file_size BIGINT NOT NULL DEFAULT 104857600,
   allowed_extensions TEXT NULL,
   is_default BOOLEAN NOT NULL DEFAULT FALSE,
   path_style BOOLEAN NOT NULL DEFAULT FALSE,
 
-  status SMALLINT NOT NULL DEFAULT 1,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_by BIGINT NOT NULL DEFAULT 0,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -435,7 +435,7 @@ CREATE TABLE sys_login_log (
   user_id BIGINT NULL,
   username VARCHAR(64) NOT NULL,
   login_method VARCHAR(32) NOT NULL DEFAULT 'password',
-  success SMALLINT NOT NULL,
+  success BOOLEAN NOT NULL,
   failure_reason VARCHAR(255) NOT NULL DEFAULT '',
   ip VARCHAR(64) NOT NULL DEFAULT '',
   location VARCHAR(255) NOT NULL DEFAULT '',
@@ -466,7 +466,7 @@ CREATE TABLE sys_operation_log (
   request_id VARCHAR(64) NOT NULL DEFAULT '',
   ip VARCHAR(64) NOT NULL DEFAULT '',
   user_agent VARCHAR(1000) NOT NULL DEFAULT '',
-  success SMALLINT NOT NULL,
+  success BOOLEAN NOT NULL,
   status_code INT NOT NULL DEFAULT 200,
   duration_ms BIGINT NOT NULL DEFAULT 0,
   before_json JSONB NULL,
@@ -543,8 +543,8 @@ CREATE TABLE sys_scheduled_job (
   payload JSONB NULL,
   timeout_seconds INT NOT NULL DEFAULT 60,
   max_retries INT NOT NULL DEFAULT 0,
-  -- 0 = disabled (not scheduled), 1 = enabled. Manual runs stay available.
-  status SMALLINT NOT NULL DEFAULT 0,
+  -- FALSE = disabled (not scheduled), TRUE = enabled. Manual runs stay available.
+  enabled BOOLEAN NOT NULL DEFAULT FALSE,
   last_run_at TIMESTAMPTZ NULL,
   next_run_at TIMESTAMPTZ NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -561,7 +561,7 @@ CREATE TABLE sys_scheduled_job_log (
   trigger_type VARCHAR(32) NOT NULL,
   started_at TIMESTAMPTZ NOT NULL,
   finished_at TIMESTAMPTZ NULL,
-  success SMALLINT NULL,
+  success BOOLEAN NULL,
   attempt INT NOT NULL DEFAULT 1,
   output TEXT NULL,
   error_message TEXT NULL,
@@ -631,7 +631,7 @@ CREATE INDEX idx_tenant_config_tenant ON sys_tenant_config (tenant_id);
 
 CREATE INDEX idx_auth_provider_type ON sys_auth_provider (provider_type);
 
-CREATE INDEX idx_storage_default ON sys_storage_config (is_default, status);
+CREATE INDEX idx_storage_default ON sys_storage_config (is_default, enabled);
 
 CREATE INDEX idx_file_uploader ON sys_file (uploader_id);
 
@@ -849,7 +849,7 @@ CREATE TABLE sys_tenant (
   id BIGSERIAL,
   code VARCHAR(64) NOT NULL,
   name VARCHAR(128) NOT NULL,
-  status SMALLINT NOT NULL DEFAULT 1,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
   remark VARCHAR(500) NOT NULL DEFAULT '',
   -- purge_status is '' | pending_delete | purged. purge_after is when a
   -- pending delete becomes eligible for tenant.purge_due. Tenant id 1 is
@@ -896,7 +896,7 @@ CREATE TABLE sys_tenant_member (
   user_id BIGINT NOT NULL,
   department_id BIGINT NULL,
   is_tenant_admin BOOLEAN NOT NULL DEFAULT FALSE,
-  status SMALLINT NOT NULL DEFAULT 1,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
   -- Last time this membership was entered (login / switch). Platform login
   -- prefers the newest live row; NULL means never entered and sorts last.
   last_used_at TIMESTAMPTZ NULL,
@@ -952,7 +952,7 @@ CREATE TABLE sys_plan (
   code VARCHAR(64) NOT NULL,
   name VARCHAR(128) NOT NULL,
   remark VARCHAR(500) NOT NULL DEFAULT '',
-  status SMALLINT NOT NULL DEFAULT 1,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
   sort INT NOT NULL DEFAULT 0,
   -- Bumped on every entitlement change. Subscription snapshots record the
   -- version they were sold at.
@@ -1044,9 +1044,10 @@ CREATE TABLE sys_outbox (
   tenant_id BIGINT NOT NULL,
   event_type VARCHAR(128) NOT NULL,
   payload JSONB NOT NULL DEFAULT '{}'::jsonb,
-  -- Delivery lifecycle: 0 = pending, 1 = sent, 2 = dead, 3 = processing.
-  -- This is not an enabled/disabled flag; 0 here means "waiting".
-  status SMALLINT NOT NULL DEFAULT 0,
+  -- Delivery lifecycle: pending | sent | dead | processing.
+  -- This is not an enabled/disabled flag; pending means "waiting".
+  status VARCHAR(16) NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'sent', 'dead', 'processing')),
   attempts INT NOT NULL DEFAULT 0,
   last_error VARCHAR(1000) NOT NULL DEFAULT '',
   available_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

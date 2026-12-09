@@ -10,7 +10,7 @@ import (
 )
 
 const getMenuManagedFields = `-- name: GetMenuManagedFields :one
-SELECT parent_id, type, code, method, path, plugin_id, status, managed
+SELECT parent_id, type, code, method, path, plugin_id, enabled, managed
 FROM sys_menu
 WHERE id = $1 AND deleted_at IS NULL
 FOR UPDATE
@@ -23,8 +23,8 @@ type GetMenuManagedFieldsRow struct {
 	Method   string `json:"method"`
 	Path     string `json:"path"`
 	PluginID string `json:"plugin_id"`
-	Status   int16  `json:"status"`
-	Managed  int16  `json:"managed"`
+	Enabled  bool   `json:"enabled"`
+	Managed  bool   `json:"managed"`
 }
 
 // Everything the sync owns, locked for the duration of the update transaction
@@ -39,7 +39,7 @@ func (q *Queries) GetMenuManagedFields(ctx context.Context, id int64) (GetMenuMa
 		&i.Method,
 		&i.Path,
 		&i.PluginID,
-		&i.Status,
+		&i.Enabled,
 		&i.Managed,
 	)
 	return i, err
@@ -71,8 +71,8 @@ func (q *Queries) GrantAllButtonsToSystemRole(ctx context.Context) error {
 
 const insertPermissionButton = `-- name: InsertPermissionButton :exec
 INSERT INTO sys_menu
-  (parent_id, type, name, code, method, path, sort, status, plugin_id, managed)
-VALUES ($1, 'button', $2, $3, $4, $5, $6, 1, $7, 1)
+  (parent_id, type, name, code, method, path, sort, enabled, plugin_id, managed)
+VALUES ($1, 'button', $2, $3, $4, $5, $6, TRUE, $7, TRUE)
 `
 
 type InsertPermissionButtonParams struct {
@@ -101,11 +101,11 @@ func (q *Queries) InsertPermissionButton(ctx context.Context, arg InsertPermissi
 
 const listButtonMenuCodes = `-- name: ListButtonMenuCodes :many
 SELECT code FROM sys_menu
-WHERE type = 'button' AND deleted_at IS NULL AND managed = 1
+WHERE type = 'button' AND deleted_at IS NULL AND managed = TRUE
 `
 
 // Only rows the sync owns. A button an administrator created by hand
-// (managed = 0) must never be retired just because no route declares it.
+// (managed = FALSE) must never be retired just because no route declares it.
 func (q *Queries) ListButtonMenuCodes(ctx context.Context) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listButtonMenuCodes)
 	if err != nil {
@@ -219,8 +219,8 @@ SET parent_id = $1,
     method = $2,
     path = $3,
     plugin_id = $4,
-    managed = 1,
-    status = CASE WHEN sys_menu.deleted_at IS NULL THEN sys_menu.status ELSE 1 END,
+    managed = TRUE,
+    enabled = CASE WHEN sys_menu.deleted_at IS NULL THEN sys_menu.enabled ELSE TRUE END,
     deleted_at = NULL,
     updated_at = NOW()
 WHERE id = (
@@ -274,8 +274,8 @@ func (q *Queries) RevivePermissionButton(ctx context.Context, arg RevivePermissi
 
 const softDeleteStaleButton = `-- name: SoftDeleteStaleButton :exec
 UPDATE sys_menu
-SET deleted_at = NOW(), status = 0, updated_at = NOW()
-WHERE code = $1 AND type = 'button' AND deleted_at IS NULL AND managed = 1
+SET deleted_at = NOW(), enabled = FALSE, updated_at = NOW()
+WHERE code = $1 AND type = 'button' AND deleted_at IS NULL AND managed = TRUE
 `
 
 // Grants are intentionally left in place so a re-added route inherits them.

@@ -271,7 +271,7 @@ func (r *AuthRepository) Dashboard(ctx context.Context, userID uint64, tenantID 
 	}
 	for _, item := range rows {
 		if trend := trendMap[item.Date]; trend != nil {
-			if smallIntBool(item.Success) {
+			if item.Success {
 				trend.Success = item.Count
 			} else {
 				trend.Failure = item.Count

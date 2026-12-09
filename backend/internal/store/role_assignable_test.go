@@ -17,9 +17,9 @@ func TestAssertRolesAssignableGrandfathersCurrentRoles(t *testing.T) {
 	defer func() { _ = db.Close() }()
 
 	// Role 5 is already assigned but disabled; role 6 is a new, in-scope one.
-	mock.ExpectQuery("SELECT status FROM sys_role").
+	mock.ExpectQuery("SELECT enabled FROM sys_role").
 		WithArgs(int64(6)).
-		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(int16(1)))
+		WillReturnRows(sqlmock.NewRows([]string{"enabled"}).AddRow(true))
 	mock.ExpectQuery("SELECT data_scope FROM sys_role").
 		WithArgs(int64(6)).
 		WillReturnRows(sqlmock.NewRows([]string{"data_scope"}).AddRow(int16(DataScopeDept)))
@@ -46,9 +46,9 @@ func TestAssertRolesAssignableStillRefusesNewDisabledRole(t *testing.T) {
 	}
 	defer func() { _ = db.Close() }()
 
-	mock.ExpectQuery("SELECT status FROM sys_role").
+	mock.ExpectQuery("SELECT enabled FROM sys_role").
 		WithArgs(int64(6)).
-		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(int16(0)))
+		WillReturnRows(sqlmock.NewRows([]string{"enabled"}).AddRow(false))
 
 	repo := NewAuthRepository(&DB{DB: db})
 	err = repo.AssertRolesAssignable(context.Background(), DataScope{All: true}, []uint64{5, 6}, []uint64{5})
@@ -75,9 +75,9 @@ func TestAssertDepartmentsEnabledDiffGrandfathersCurrent(t *testing.T) {
 		WithArgs("false").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	// Department 5 is preserved (disabled); only the new id 6 is checked.
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT status FROM sys_department WHERE id = $1 AND deleted_at IS NULL`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT enabled FROM sys_department WHERE id = $1 AND deleted_at IS NULL`)).
 		WithArgs(int64(6)).
-		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(int16(1)))
+		WillReturnRows(sqlmock.NewRows([]string{"enabled"}).AddRow(true))
 	mock.ExpectRollback()
 
 	repo := NewAuthRepository(&DB{DB: db})
@@ -105,9 +105,9 @@ func TestAssertDepartmentsEnabledDiffRefusesNewDisabled(t *testing.T) {
 	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).
 		WithArgs("false").
 		WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT status FROM sys_department WHERE id = $1 AND deleted_at IS NULL`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT enabled FROM sys_department WHERE id = $1 AND deleted_at IS NULL`)).
 		WithArgs(int64(6)).
-		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(int16(0)))
+		WillReturnRows(sqlmock.NewRows([]string{"enabled"}).AddRow(false))
 	mock.ExpectRollback()
 
 	repo := NewAuthRepository(&DB{DB: db})

@@ -9,15 +9,16 @@ import {
 } from './user-validation';
 
 describe('user validation', () => {
-  it('enforces the username format', () => {
+  it('checks username length before format, one message at a time', () => {
     expect(usernameError('admin1')).toBeUndefined();
     expect(usernameError('user_name')).toBeUndefined();
-    expect(usernameError('1admin')).toBeDefined();
-    expect(usernameError('ab')).toBeDefined();
-    expect(usernameError('admin-name')).toBeDefined();
+    expect(usernameError('ab')).toMatch(/4-64/);
+    expect(usernameError('1admin')).toMatch(/字母开头|start with a letter/i);
+    expect(usernameError('admin-name')).toMatch(/字母|letters/i);
     expect(usernameError('admin.name')).toBeDefined();
     expect(usernameError('管理员')).toBeDefined();
     expect(usernameError('admin 1')).toBeDefined();
+    expect(usernameError(`a${'x'.repeat(64)}`)).toMatch(/4-64/);
   });
 
   it('strips non-ASCII characters from credential input', () => {

@@ -36,7 +36,7 @@ import { ListPagePanel } from '@/components/ListPagePanel';
 import { Page } from '@/components/Page';
 import {
   buildSelectTree,
-  isEnabledStatus,
+  isEnabled,
   reparentOrphanRows,
   selectableRows,
   selectableTreeRows,
@@ -70,7 +70,7 @@ interface MemberEditValues {
 /** Client-side filters over the membership list (it is not paginated). */
 interface MemberFilters {
   keyword: string;
-  status?: number;
+  enabled?: boolean;
   /** A department id; the filter also matches every department below it. */
   departmentId?: number;
   joinedFrom?: string;
@@ -224,7 +224,7 @@ export function MemberPage() {
   const deptSelectOptions = useMemo<SelectOption[]>(
     () =>
       departments
-        .filter((item) => isEnabledStatus(item.status))
+        .filter((item) => isEnabled(item.enabled))
         .map((item) => ({
           label: String(item.name ?? item.code ?? item.id),
           parentId: Number(item.parentId || 0),
@@ -288,11 +288,11 @@ export function MemberPage() {
   }, [deptFormTreeData]);
   // Invites always start empty, so only live options can be picked there.
   const invitableRoleIds = useMemo(
-    () => new Set(roles.filter((item) => isEnabledStatus(item.status)).map((item) => Number(item.id))),
+    () => new Set(roles.filter((item) => isEnabled(item.enabled)).map((item) => Number(item.id))),
     [roles],
   );
   const invitablePositionIds = useMemo(
-    () => new Set(positions.filter((item) => isEnabledStatus(item.status)).map((item) => Number(item.id))),
+    () => new Set(positions.filter((item) => isEnabled(item.enabled)).map((item) => Number(item.id))),
     [positions],
   );
   const invitableDepartmentIds = useMemo(
@@ -321,7 +321,7 @@ export function MemberPage() {
   const applySearch = () => {
     setFilters({
       keyword: draft.keyword.trim(),
-      status: draft.status,
+      enabled: draft.enabled,
       departmentId: draft.departmentId,
       joinedFrom: joinedRange?.[0]?.startOf('day').toISOString(),
       joinedTo: joinedRange?.[1]?.endOf('day').toISOString(),
@@ -344,7 +344,7 @@ export function MemberPage() {
         const haystack = `${row.username} ${row.mobile} ${row.email}`.toLowerCase();
         if (!haystack.includes(keyword)) return false;
       }
-      if (filters.status !== undefined && row.status !== filters.status) return false;
+      if (filters.enabled !== undefined && row.enabled !== filters.enabled) return false;
       if (departmentIds && !departmentIds.has(Number(row.departmentId))) return false;
       if (filters.joinedFrom && new Date(row.createdAt) < new Date(filters.joinedFrom)) return false;
       if (filters.joinedTo && new Date(row.createdAt) > new Date(filters.joinedTo)) return false;
@@ -364,7 +364,7 @@ export function MemberPage() {
       departmentId: row.departmentId ?? undefined,
       positionIds: row.positionIds ?? [],
       isTenantAdmin: row.isTenantAdmin,
-      enabled: row.status === 1,
+      enabled: row.enabled,
     }),
     [roleIdByCode],
   );
@@ -414,7 +414,7 @@ export function MemberPage() {
   /** Inline status toggle: flip and reload; a refusal reloads the true state. */
   const toggleMemberStatus = async (row: Member, enabled: boolean) => {
     try {
-      await updateMember(row.userId, { status: enabled ? 1 : 0 });
+      await updateMember(row.userId, { enabled });
       void message.success(t('system.members.updated'));
       await load();
     } catch {
@@ -521,13 +521,13 @@ export function MemberPage() {
                 <Select
                   allowClear
                   options={[
-                    { label: t('common.enabled'), value: 1 },
-                    { label: t('common.disabled'), value: 0 },
+                    { label: t('common.enabled'), value: true },
+                    { label: t('common.disabled'), value: false },
                   ]}
                   placeholder={t('common.status')}
                   style={{ width: 120 }}
-                  value={draft.status}
-                  onChange={(value) => setDraft((prev) => ({ ...prev, status: value }))}
+                  value={draft.enabled}
+                  onChange={(value) => setDraft((prev) => ({ ...prev, enabled: value }))}
                 />
                 <DatePicker.RangePicker
                   allowClear
@@ -587,7 +587,7 @@ export function MemberPage() {
                 title: t('system.members.mobile'),
                 dataIndex: 'mobile',
                 width: 140,
-                render: (value: string) => value || null,
+                render: (value: string) => value || '—',
               },
               { title: t('system.members.email'), dataIndex: 'email', width: 220 },
               {
@@ -596,7 +596,7 @@ export function MemberPage() {
                 width: 220,
                 render: (_: unknown, row: Member) => {
                   const names = row.roleNames?.length ? row.roleNames : row.roleCodes;
-                  if (!names.length) return null;
+                  if (!names.length) return '—';
                   return (
                     <Space size={4} wrap>
                       {names.map((name) => (
@@ -610,7 +610,7 @@ export function MemberPage() {
                 title: t('system.members.department'),
                 dataIndex: 'deptName',
                 width: 150,
-                render: (value: string) => value || null,
+                render: (value: string) => value || '—',
               },
               {
                 title: t('system.members.post'),
@@ -618,7 +618,7 @@ export function MemberPage() {
                 width: 180,
                 render: (_: unknown, row: Member) => {
                   const names = row.postNames ?? [];
-                  if (!names.length) return null;
+                  if (!names.length) return '—';
                   return (
                     <Space size={4} wrap>
                       {names.map((name) => (
@@ -630,11 +630,11 @@ export function MemberPage() {
               },
               {
                 title: t('common.status'),
-                dataIndex: 'status',
+                dataIndex: 'enabled',
                 width: 100,
-                render: (value: number, row: Member) => (
+                render: (value: boolean, row: Member) => (
                   <Switch
-                    checked={value === 1}
+                    checked={value}
                     checkedChildren={t('common.enabled')}
                     disabled={row.userId === currentUserId}
                     unCheckedChildren={t('common.disabled')}
@@ -646,7 +646,7 @@ export function MemberPage() {
                 title: t('system.members.joinedAt'),
                 dataIndex: 'createdAt',
                 width: 180,
-                render: (value: string) => formatDateTime(value),
+                render: (value: string) => (value ? formatDateTime(value) : '—'),
               },
               {
                 title: t('common.actions'),

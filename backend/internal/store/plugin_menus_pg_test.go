@@ -257,11 +257,11 @@ func setupMenuProbe(t *testing.T, ctx context.Context, tx *Tx, schema string) {
 		   redirect VARCHAR(255) NOT NULL DEFAULT '',
 		   icon VARCHAR(128) NOT NULL DEFAULT '',
 		   sort INT NOT NULL DEFAULT 0,
-		   status SMALLINT NOT NULL DEFAULT 1,
+		   enabled BOOLEAN NOT NULL DEFAULT TRUE,
 		   plugin_id VARCHAR(16) NOT NULL DEFAULT '',
 		   method VARCHAR(16) NOT NULL DEFAULT '',
 		   path VARCHAR(255) NOT NULL DEFAULT '',
-		   managed SMALLINT NOT NULL DEFAULT 0,
+		   managed BOOLEAN NOT NULL DEFAULT FALSE,
 		   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 		   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 		   deleted_at TIMESTAMPTZ NULL
@@ -341,16 +341,16 @@ func TestSyncPluginMenusRetiresAndRevivesAgainstPostgres(t *testing.T) {
 		t.Fatalf("retiring sync: %v", err)
 	}
 	var retiredAt *time.Time
-	var status int64
+	var enabled bool
 	if err := tx.QueryRowContext(ctx,
-		`SELECT deleted_at, status FROM sys_menu WHERE code = 'drop_page'`).Scan(&retiredAt, &status); err != nil {
+		`SELECT deleted_at, enabled FROM sys_menu WHERE code = 'drop_page'`).Scan(&retiredAt, &enabled); err != nil {
 		t.Fatalf("read retired row: %v", err)
 	}
 	if retiredAt == nil {
 		t.Fatal("drop_page was not retired")
 	}
-	if status != 0 {
-		t.Fatalf("retired status = %d, want 0", status)
+	if enabled {
+		t.Fatalf("retired enabled = %v, want false", enabled)
 	}
 	var grants int
 	if err := tx.QueryRowContext(ctx,

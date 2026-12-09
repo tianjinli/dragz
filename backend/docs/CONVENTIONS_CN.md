@@ -104,7 +104,7 @@ NOTHING`）。翻译管理页通过 `v_preset_entity` 的一个 UNION 分支展�
   （生成的 `sqlc/` 除外）
 - `schema/tables.sql` 是 `migrations/` 跑完之后的 sqlc 快照。改列的迁移要在同一次改动里更新这个文件。
 - 自由文本的「备注」列一律叫 **`remark`**，不叫 `description`（`sys_position`、`sys_department`、`sys_config`、`sys_plan`）。API/JSON 字段跟列名走。旧库由 `migrations/026_rename_description_to_remark.sql` 改名，同一条语句也放在 `bootstrapStatements` 开头，升级时不必手工 `psql`。
-- 名叫 `is_*` 的标志是 **BOOLEAN**（`DEFAULT FALSE`），不是 SMALLINT 0/1。SQL 谓词用 `TRUE`/`FALSE`。没有 `is_` 前缀的旧标志（`managed`、`enabled`、`success` 等）暂时仍是 SMALLINT。`migrations/027_is_columns_to_boolean.sql` 转换存量库，同一转换也放在 `bootstrapStatements` 开头。
+- 名叫 `is_*` 的标志是 **BOOLEAN**（`DEFAULT FALSE`），不是 SMALLINT 0/1。SQL 谓词用 `TRUE`/`FALSE`。启停列（用户、角色、租户、任务等上的 `enabled`）以及其它非 `is_` 布尔（`managed`、`success`、`must_change_password` 等）也是 **BOOLEAN**；`migrations/027_is_columns_to_boolean.sql` 及后续迁移负责转换存量库。
 - `tenant_id BIGINT NOT NULL` 不设列默认值。`app_fill_tenant_id` 触发器只补 NULL/0，所以 `DEFAULT 1` 会把别的租户的写入静默送进租户 1。种子数据写明租户；`migrations/029_drop_tenant_id_default.sql`（以及插件迁移 `004`）去掉旧默认值。
 - 新增另一种数据库：见 [NORMS_GAP_CN.md](NORMS_GAP_CN.md) 的 playbook —— 不要重写业务逻辑
 
@@ -198,10 +198,10 @@ NOTHING`）。翻译管理页通过 `v_preset_entity` 的一个 UNION 分支展�
 
 | 类别 | 字段 | 语义与约束 |
 |---|---|---|
-| 启停开关（0/1） | user、role、department、position、menu、dict_type、dict_item、storage_config、tenant、tenant_member、plan、scheduled_job、auth_provider | 0 停用 / 1 启用，022 的 CHECK 兜底。job 与 auth_provider 默认 0（需显式开启），其余默认 1 |
+| 启停开关（`enabled` 布尔） | user、role、department、position、menu、dict_type、dict_item、storage_config、tenant、tenant_member、plan、scheduled_job、auth_provider | `FALSE` 停用 / `TRUE` 启用。HTTP API 用 JSON 字段 `enabled` 与 `PUT …/enabled`；列表筛选用 `?enabled=true|false`。job 与 auth_provider 默认停用，其余默认启用 |
 | 生命周期（字符串） | file（pending/ready/failed/recycled/purged）、notice（draft/published/revoked）、tenant_invite（pending/accepted/revoked/expired）、mail_log（sent/failed/skipped）、subscription（trial/active/overdue/cancelled） | 092/055 的 CHECK 兜底，禁止写入未知值 |
 | 生命周期（数字） | outbox（0 pending / 1 sent / 2 dead / 3 processing） | 这里的 0 是“待投递”，不是“停用”，不要套用启停逻辑 |
-| 辅助状态 | tenant.purge_status（''/pending_delete/purged） | 与 tenant.status 正交：启用租户会取消待清理 |
+| 辅助状态 | tenant.purge_status（''/pending_delete/purged） | 与 tenant.enabled 正交：启用租户会取消待清理 |
 
 同一个“停用”的效力并不相同，必须按实体理解：
 
@@ -231,6 +231,7 @@ NOTHING`）。翻译管理页通过 `v_preset_entity` 的一个 UNION 分支展�
 - **刷新是跨标签页串行的**。`/auth/refresh` 严格轮换 refresh cookie，复用即撤销整族，所以 `acquireAccessToken` 先抢一个短期 `localStorage` 锁再调用。采纳对端令牌必须不回发（`adoptAccessToken`），否则两个标签页会无限乒乓。
 - **`hasAccessByCodes` 只是 UI**。没有通配符：超管走 `isSuperAdmin`。永远不要把它当鉴权。
 - **登录锁是 UX，不是边界**。存在 `sessionStorage`，可被清掉；真正的防线是服务端限流。
+- **没有数据一律显示 `—`，不留空白**。列表天然满足：`normalizeListColumns` 会把**所有**列的 render（含自定义 render）过一遍 `utils/display.ts`；详情视图要自己调 `displayText` / `EMPTY_CELL`。空白单元格会被读成渲染故障，而不是「没有值」。
 
 ## 定时任务（asynq）
 

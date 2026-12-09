@@ -18,7 +18,7 @@ func requireAnyPermission(ctx *app.Context, permissions []string, next http.Hand
 			return
 		}
 		user, err := ctx.Auth.FindUserByID(r.Context(), userID)
-		if err != nil || user.Status != 1 {
+		if err != nil || !user.Enabled {
 			fail(w, r, http.StatusUnauthorized, 40105, "errors.account_unavailable")
 			return
 		}

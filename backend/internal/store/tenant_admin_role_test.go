@@ -55,10 +55,10 @@ func TestCreateInviteMergesTenantAdminRole(t *testing.T) {
 	mock.ExpectQuery(`SELECT id FROM sys_role`).
 		WithArgs(uint64(3), "tenant_admin").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uint64(88)))
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT status FROM sys_role
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT enabled FROM sys_role
 WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`)).
 		WithArgs(uint64(88), uint64(3)).
-		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(int16(1)))
+		WillReturnRows(sqlmock.NewRows([]string{"enabled"}).AddRow(true))
 	mock.ExpectQuery(`INSERT INTO sys_tenant_invite`).
 		WithArgs(uint64(3), "admin@example.com", sql.NullInt64{},
 			pq.Array([]int64{88}), sql.NullInt64{}, pq.Array([]int64{}), true,
@@ -108,10 +108,10 @@ func TestCreateInviteRefusesDisabledDepartment(t *testing.T) {
 	mock.ExpectExec(`UPDATE sys_tenant_invite SET status = 'revoked'`).
 		WithArgs(uint64(3), "new@example.com", uint64(1)).
 		WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT status FROM sys_department
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT enabled FROM sys_department
 WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`)).
 		WithArgs(deptID, uint64(3)).
-		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(int16(0)))
+		WillReturnRows(sqlmock.NewRows([]string{"enabled"}).AddRow(false))
 	mock.ExpectRollback()
 
 	repo := NewTenantRepository(&DB{DB: db})
@@ -145,10 +145,10 @@ func TestCreateInviteRefusesDisabledRole(t *testing.T) {
 	mock.ExpectExec(`UPDATE sys_tenant_invite SET status = 'revoked'`).
 		WithArgs(uint64(3), "new@example.com", uint64(1)).
 		WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT status FROM sys_role
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT enabled FROM sys_role
 WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`)).
 		WithArgs(uint64(5), uint64(3)).
-		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(int16(0)))
+		WillReturnRows(sqlmock.NewRows([]string{"enabled"}).AddRow(false))
 	mock.ExpectRollback()
 
 	repo := NewTenantRepository(&DB{DB: db})
@@ -181,14 +181,14 @@ func TestCreateInviteRefusesDisabledPosition(t *testing.T) {
 	mock.ExpectExec(`UPDATE sys_tenant_invite SET status = 'revoked'`).
 		WithArgs(uint64(3), "new@example.com", uint64(1)).
 		WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT status FROM sys_role
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT enabled FROM sys_role
 WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`)).
 		WithArgs(uint64(5), uint64(3)).
-		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(int16(1)))
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT status FROM sys_position
+		WillReturnRows(sqlmock.NewRows([]string{"enabled"}).AddRow(true))
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT enabled FROM sys_position
 WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`)).
 		WithArgs(uint64(8), uint64(3)).
-		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(int16(0)))
+		WillReturnRows(sqlmock.NewRows([]string{"enabled"}).AddRow(false))
 	mock.ExpectRollback()
 
 	repo := NewTenantRepository(&DB{DB: db})
@@ -420,10 +420,10 @@ func TestUpdateMemberKeepsTenantAdminRoleWhenFlagOn(t *testing.T) {
 	mock.ExpectQuery(`SELECT role_id FROM sys_user_role`).
 		WithArgs(uint64(3), uint64(42)).
 		WillReturnRows(sqlmock.NewRows([]string{"role_id"}))
-	mock.ExpectQuery(`SELECT status FROM sys_role`).
-		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(int16(1)))
-	mock.ExpectQuery(`SELECT status FROM sys_role`).
-		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow(int16(1)))
+	mock.ExpectQuery(`SELECT enabled FROM sys_role`).
+		WillReturnRows(sqlmock.NewRows([]string{"enabled"}).AddRow(true))
+	mock.ExpectQuery(`SELECT enabled FROM sys_role`).
+		WillReturnRows(sqlmock.NewRows([]string{"enabled"}).AddRow(true))
 	mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM sys_user_role WHERE tenant_id = $1 AND user_id = $2`)).
 		WithArgs(uint64(3), uint64(42)).
 		WillReturnResult(sqlmock.NewResult(0, 1))

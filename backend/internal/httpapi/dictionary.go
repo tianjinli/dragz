@@ -14,7 +14,7 @@ type saveDictionaryTypeRequest struct {
 	Code        string `json:"code"`
 	Name        string `json:"name"`
 	DisplayType string `json:"displayType"`
-	Status      int8   `json:"status"`
+	Enabled     bool   `json:"enabled"`
 	Remark      string `json:"remark"`
 }
 
@@ -24,19 +24,19 @@ type saveDictionaryItemRequest struct {
 	Color     string `json:"color"`
 	CSSClass  string `json:"cssClass"`
 	Sort      int    `json:"sort"`
-	Status    int8   `json:"status"`
+	Enabled   bool   `json:"enabled"`
 	IsDefault bool   `json:"isDefault"`
 	Remark    string `json:"remark"`
 }
 
 func listDictionaryTypesHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		status, valid := optionalStatus(r.URL.Query().Get("status"))
+		enabled, valid := optionalEnabled(r.URL.Query().Get("enabled"))
 		if !valid {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.dict_status_invalid")
 			return
 		}
-		items, err := ctx.Auth.ListDictionaryTypes(r.Context(), r.URL.Query().Get("keyword"), status)
+		items, err := ctx.Auth.ListDictionaryTypes(r.Context(), r.URL.Query().Get("keyword"), enabled)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.dict_list_failed")
 			return
@@ -239,7 +239,7 @@ func validateDictionaryType(w http.ResponseWriter, r *http.Request, req saveDict
 		fail(w, r, http.StatusBadRequest, 40001, "errors.dict_display_type_invalid")
 		return false
 	}
-	return req.Status == 0 || req.Status == 1
+	return true
 }
 
 // dictCodePattern constrains dictionary type codes to lowercase snake_case:
@@ -261,13 +261,13 @@ func validateDictionaryItem(w http.ResponseWriter, r *http.Request, req saveDict
 		fail(w, r, http.StatusBadRequest, 40001, "errors.dict_item_fields_invalid")
 		return false
 	}
-	return req.Status == 0 || req.Status == 1
+	return true
 }
 
 func dictionaryTypeInput(req saveDictionaryTypeRequest) store.SaveDictionaryTypeInput {
 	return store.SaveDictionaryTypeInput{
 		Code: strings.TrimSpace(req.Code), Name: strings.TrimSpace(req.Name),
-		DisplayType: normalizedDictionaryDisplayType(req.DisplayType), Status: req.Status, Remark: strings.TrimSpace(req.Remark),
+		DisplayType: normalizedDictionaryDisplayType(req.DisplayType), Enabled: req.Enabled, Remark: strings.TrimSpace(req.Remark),
 	}
 }
 
@@ -283,7 +283,7 @@ func dictionaryItemInput(req saveDictionaryItemRequest) store.SaveDictionaryItem
 	return store.SaveDictionaryItemInput{
 		Label: strings.TrimSpace(req.Label), Value: strings.TrimSpace(req.Value),
 		Color: strings.TrimSpace(req.Color), CSSClass: strings.TrimSpace(req.CSSClass),
-		Sort: req.Sort, Status: req.Status, IsDefault: req.IsDefault, Remark: strings.TrimSpace(req.Remark),
+		Sort: req.Sort, Enabled: req.Enabled, IsDefault: req.IsDefault, Remark: strings.TrimSpace(req.Remark),
 	}
 }
 

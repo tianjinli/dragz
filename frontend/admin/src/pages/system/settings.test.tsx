@@ -77,7 +77,7 @@ describe('DictionaryPage edit drawer echo', () => {
 
   it('echoes the list item into the edit dialog under StrictMode', async () => {
     apiMocks.listDictionaryTypesApi.mockResolvedValue([{ id: 1, name: '性别', code: 'gender', isSystem: false, itemCount: 1 }]);
-    apiMocks.listDictionaryItemsApi.mockResolvedValue([{ id: 10, label: '男', value: '1', color: 'blue', sort: 0, status: 1 }]);
+    apiMocks.listDictionaryItemsApi.mockResolvedValue([{ id: 10, label: '男', value: '1', color: 'blue', sort: 0, enabled: true }]);
     apiMocks.updateDictionaryItemApi.mockResolvedValue(undefined);
 
     render(<StrictMode><DictionaryPage /></StrictMode>);
@@ -105,13 +105,13 @@ describe('DictionaryPage edit drawer echo', () => {
     await waitFor(() => expect(colorSelect).toHaveTextContent('成功'));
     // antd 在两个汉字的按钮文案里插一个空格（"保 存"），所以用正则匹配。
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
-    await waitFor(() => expect(apiMocks.updateDictionaryItemApi).toHaveBeenCalledWith(10, expect.objectContaining({ label: '男士', value: '1', color: 'green', status: 1 })));
+    await waitFor(() => expect(apiMocks.updateDictionaryItemApi).toHaveBeenCalledWith(10, expect.objectContaining({ label: '男士', value: '1', color: 'green', enabled: true })));
   });
 
   it('closes an edited dictionary item without a discard prompt when the value is restored', async () => {
     apiMocks.listDictionaryTypesApi.mockResolvedValue([{ id: 1, name: '性别', code: 'gender', isSystem: false, itemCount: 1 }]);
     apiMocks.listDictionaryItemsApi.mockResolvedValue([
-      { id: 10, label: '男', value: '1', color: 'blue', sort: 0, status: 1 },
+      { id: 10, label: '男', value: '1', color: 'blue', sort: 0, enabled: true },
     ]);
 
     render(<StrictMode><DictionaryPage /></StrictMode>);
@@ -131,8 +131,8 @@ describe('DictionaryPage edit drawer echo', () => {
   it('does not prompt on close when reopening the drawer after another record', async () => {
     apiMocks.listDictionaryTypesApi.mockResolvedValue([{ id: 1, name: '性别', code: 'gender', isSystem: false, itemCount: 2 }]);
     apiMocks.listDictionaryItemsApi.mockResolvedValue([
-      { id: 10, label: '男', value: '1', color: 'blue', sort: 0, status: 1 },
-      { id: 11, label: '女', value: '2', color: 'green', sort: 1, status: 1 },
+      { id: 10, label: '男', value: '1', color: 'blue', sort: 0, enabled: true },
+      { id: 11, label: '女', value: '2', color: 'green', sort: 1, enabled: true },
     ]);
 
     render(<StrictMode><DictionaryPage /></StrictMode>);
@@ -194,8 +194,8 @@ describe('DictionaryPage edit drawer echo', () => {
   it('shows the freshly loaded row when editing a different dictionary item after saving', async () => {
     apiMocks.listDictionaryTypesApi.mockResolvedValue([{ id: 1, name: '性别', code: 'gender', isSystem: false, itemCount: 2 }]);
     apiMocks.listDictionaryItemsApi.mockResolvedValue([
-      { id: 10, label: '男', value: '1', color: 'blue', sort: 0, status: 1 },
-      { id: 11, label: '女', value: '2', color: 'pink', sort: 1, status: 1 },
+      { id: 10, label: '男', value: '1', color: 'blue', sort: 0, enabled: true },
+      { id: 11, label: '女', value: '2', color: 'pink', sort: 1, enabled: true },
     ]);
     apiMocks.updateDictionaryItemApi.mockResolvedValue(undefined);
 
@@ -221,7 +221,7 @@ describe('DictionaryPage delete', () => {
   });
 
   const types = [{ id: 1, name: '性别', code: 'gender', isSystem: false, itemCount: 1 }];
-  const items = [{ id: 10, label: '男', value: '1', color: 'blue', sort: 0, status: 1 }];
+  const items = [{ id: 10, label: '男', value: '1', color: 'blue', sort: 0, enabled: true }];
 
   async function confirmDelete(button: HTMLElement) {
     fireEvent.click(button);
@@ -302,9 +302,9 @@ describe('DictionaryPage preview', () => {
       { id: 1, name: '性别', code: 'gender', displayType, isSystem: false, itemCount: 2, remark: '字典备注' },
     ]);
     apiMocks.listDictionaryItemsApi.mockResolvedValue([
-      { id: 10, label: '男', value: '1', color: 'blue', sort: 0, status: 1 },
-      { id: 11, label: '女', value: '2', color: 'pink', sort: 1, status: 1 },
-      { id: 12, label: '隐藏', value: '3', sort: 2, status: 0 },
+      { id: 10, label: '男', value: '1', color: 'blue', sort: 0, enabled: true },
+      { id: 11, label: '女', value: '2', color: 'pink', sort: 1, enabled: true },
+      { id: 12, label: '隐藏', value: '3', sort: 2, enabled: false },
     ]);
 
     render(<StrictMode><DictionaryPage /></StrictMode>);
@@ -350,8 +350,8 @@ describe('DictionaryPage preview', () => {
 
   it('refreshes the preview selection after the default item changes', async () => {
     let storedItems = [
-      { id: 10, label: '男', value: '1', color: 'blue', sort: 0, status: 1, isDefault: true },
-      { id: 11, label: '女', value: '2', color: 'pink', sort: 1, status: 1, isDefault: false },
+      { id: 10, label: '男', value: '1', color: 'blue', sort: 0, enabled: true, isDefault: true },
+      { id: 11, label: '女', value: '2', color: 'pink', sort: 1, enabled: true, isDefault: false },
     ];
     apiMocks.listDictionaryTypesApi.mockResolvedValue([
       { id: 1, name: '性别', code: 'gender', displayType: 'segmented', isSystem: false, itemCount: 2 },
@@ -412,8 +412,8 @@ describe('DictionaryPage items table', () => {
       { id: 1, name: '性别', code: 'gender', isSystem: false, itemCount: 2 },
     ]);
     apiMocks.listDictionaryItemsApi.mockResolvedValue([
-      { id: 10, label: '男', value: '1', color: 'blue', sort: 0, status: 1, isDefault: true, remark: '' },
-      { id: 11, label: '女', value: '2', color: 'pink', sort: 1, status: 1, isDefault: false, remark: '备注' },
+      { id: 10, label: '男', value: '1', color: 'blue', sort: 0, enabled: true, isDefault: true, remark: '' },
+      { id: 11, label: '女', value: '2', color: 'pink', sort: 1, enabled: true, isDefault: false, remark: '备注' },
     ]);
     apiMocks.updateDictionaryItemApi.mockResolvedValue(undefined);
 
@@ -431,7 +431,7 @@ describe('DictionaryPage items table', () => {
     fireEvent.click(screen.getAllByRole('switch', { name: '状态' })[0]);
     await waitFor(() => expect(apiMocks.updateDictionaryItemApi).toHaveBeenCalledWith(10, expect.objectContaining({
       label: '男',
-      status: 0,
+      enabled: false,
       isDefault: true,
     })));
   });
@@ -456,7 +456,7 @@ describe('DictionaryPage items table', () => {
       { id: 2, name: '系统字典', code: 'sys_kind', isSystem: true, itemCount: 1 },
     ]);
     apiMocks.listDictionaryItemsApi.mockResolvedValue([
-      { id: 10, label: '男', value: '1', color: 'blue', sort: 0, status: 1 },
+      { id: 10, label: '男', value: '1', color: 'blue', sort: 0, enabled: true },
     ]);
 
     render(<StrictMode><DictionaryPage /></StrictMode>);

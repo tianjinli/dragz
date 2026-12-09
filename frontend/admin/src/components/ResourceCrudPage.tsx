@@ -58,11 +58,12 @@ import {
   getResourceApi,
   listResourceApi,
   updateResourceApi,
-  updateResourceStatusApi,
+  updateResourceEnabledApi,
   type ResourceRecord,
 } from "@/api/system";
 import { hasAccessByCodes } from "@/stores/access";
 import { usePreferencesStore } from "@/stores/preferences";
+import { displayText, EMPTY_CELL } from "@/utils/display";
 import { normalizeListColumns } from "@/utils/table-columns";
 import { hasRichTextContent, sanitizeRichText } from "@/utils/rich-text";
 import { iconNode } from "@/router/menu-utils";
@@ -91,10 +92,12 @@ const DEFAULT_SIDE_PANEL_WIDTH = 242;
 const MIN_SIDE_PANEL_WIDTH = 180;
 const MAX_SIDE_PANEL_WIDTH = 560;
 
-export const STATUS_OPTIONS = (): SelectOption[] => [
-  { label: i18n.t("common.enabled"), value: 1 },
-  { label: i18n.t("crud.disabled"), value: 0 },
+export const ENABLED_OPTIONS = (): SelectOption[] => [
+  { label: i18n.t("common.enabled"), value: true },
+  { label: i18n.t("crud.disabled"), value: false },
 ];
+/** @deprecated Use `ENABLED_OPTIONS`. */
+export const STATUS_OPTIONS = ENABLED_OPTIONS;
 
 export interface SelectOption {
   className?: string;
@@ -105,24 +108,26 @@ export interface SelectOption {
   value: boolean | number | string;
 }
 
-/** `status=1` is the enabled state on every sys_* table. Missing status counts as enabled. */
-export function isEnabledStatus(status: unknown): boolean {
-  return Number(status ?? 1) === 1;
+/** Missing `enabled` counts as enabled (legacy rows default to on). */
+export function isEnabled(enabled: unknown): boolean {
+  return enabled !== false;
 }
+/** @deprecated Use `isEnabled`. */
+export const isEnabledStatus = isEnabled;
 
 /**
  * Flat picker rows: enabled rows plus the current ids that have since been
  * disabled. A disabled current value is kept so an edit form does not silently
  * drop a legacy reference; callers flag it as disabled and label it.
  */
-export function selectableRows<T extends { id: number; status?: unknown }>(
+export function selectableRows<T extends { id: number; enabled?: unknown }>(
   rows: T[],
   currentIds: Iterable<number>,
 ): Array<{ disabled: boolean; row: T }> {
   const keep = new Set(currentIds);
   return rows
-    .filter((row) => isEnabledStatus(row.status) || keep.has(Number(row.id)))
-    .map((row) => ({ row, disabled: !isEnabledStatus(row.status) }));
+    .filter((row) => isEnabled(row.enabled) || keep.has(Number(row.id)))
+    .map((row) => ({ row, disabled: !isEnabled(row.enabled) }));
 }
 
 /**
@@ -130,7 +135,7 @@ export function selectableRows<T extends { id: number; status?: unknown }>(
  * ancestors even when they are disabled, otherwise the tree loses its shape.
  */
 export function selectableTreeRows<
-  T extends { id: number; parentId?: unknown; status?: unknown },
+  T extends { id: number; parentId?: unknown; enabled?: unknown },
 >(rows: T[], currentIds: Iterable<number>): Array<{ disabled: boolean; row: T }> {
   const byId = new Map(rows.map((row) => [Number(row.id), row]));
   const keep = new Set<number>();
@@ -139,7 +144,7 @@ export function selectableTreeRows<
   // from the tree on create forms too.
   const seeds = [
     ...currentIds,
-    ...rows.filter((row) => isEnabledStatus(row.status)).map((row) => Number(row.id)),
+    ...rows.filter((row) => isEnabled(row.enabled)).map((row) => Number(row.id)),
   ];
   for (const id of seeds) {
     let current = Number(id);
@@ -149,8 +154,8 @@ export function selectableTreeRows<
     }
   }
   return rows
-    .filter((row) => isEnabledStatus(row.status) || keep.has(Number(row.id)))
-    .map((row) => ({ row, disabled: !isEnabledStatus(row.status) }));
+    .filter((row) => isEnabled(row.enabled) || keep.has(Number(row.id)))
+    .map((row) => ({ row, disabled: !isEnabled(row.enabled) }));
 }
 
 /**
@@ -254,7 +259,7 @@ function applyCreateEmptyDefaults(
 export function isListOperableSwitchField(field: FieldConfig): boolean {
   if (field.type !== "switch") return false;
   if (field.listOnly) return true;
-  return field.key === "status" && !!field.numeric;
+  return field.key === "enabled";
 }
 
 export interface FieldConfig {
@@ -273,7 +278,7 @@ export interface FieldConfig {
   hiddenOnEdit?: boolean;
   /**
    * Boolean toggles that operators change from the list, not create/edit drawers.
-   * `status` + `numeric` switches are treated as list-only by default.
+   * `enabled` switches are treated as list-only by default.
    */
   listOnly?: boolean;
   /** Summary under the title when a boolean switch is on. */
@@ -469,7 +474,7 @@ export interface RowAction {
 }
 interface Props {
   columns: ColumnConfig[];
-  cascadeStatus?: boolean;
+  cascadeEnabled?: boolean;
   createCode: string;
   /** Merge side-panel / filter values into create-form defaults. */
   createDefaultsFromFilters?: (
@@ -599,28 +604,28 @@ interface Props {
   actionsShowAll?: boolean;
 }
 
-function mapStatusInPlace(
+function mapEnabledInPlace(
   items: ResourceRecord[],
   id: string | number,
-  status: number,
+  enabled: boolean,
   cascade: boolean,
   rowKey: string,
 ): ResourceRecord[] {
   return items.map((item) => {
     if (item[rowKey] === id) {
-      const next: ResourceRecord = { ...item, status };
-      if (cascade && status === 0 && Array.isArray(item.children)) {
-        next.children = disableStatusTree(item.children as ResourceRecord[]);
+      const next: ResourceRecord = { ...item, enabled };
+      if (cascade && !enabled && Array.isArray(item.children)) {
+        next.children = disableEnabledTree(item.children as ResourceRecord[]);
       }
       return next;
     }
     return Array.isArray(item.children)
       ? {
           ...item,
-          children: mapStatusInPlace(
+          children: mapEnabledInPlace(
             item.children as ResourceRecord[],
             id,
-            status,
+            enabled,
             cascade,
             rowKey,
           ),
@@ -651,12 +656,12 @@ function mapRecordInPlace(
   });
 }
 
-function disableStatusTree(items: ResourceRecord[]): ResourceRecord[] {
+function disableEnabledTree(items: ResourceRecord[]): ResourceRecord[] {
   return items.map((item) => ({
     ...item,
-    status: 0,
+    enabled: false,
     ...(Array.isArray(item.children)
-      ? { children: disableStatusTree(item.children as ResourceRecord[]) }
+      ? { children: disableEnabledTree(item.children as ResourceRecord[]) }
       : {}),
   }));
 }
@@ -717,17 +722,15 @@ function recordMatchesKeyword(
 function recordMatchesFilters(
   item: ResourceRecord,
   keyword: string,
-  statusFilter: number | undefined,
+  enabledFilter: boolean | undefined,
   filters: Record<string, unknown>,
   keys: readonly string[] = DEFAULT_SEARCH_KEYS,
   textFilters: readonly SearchFilterConfig[] = [],
 ): boolean {
   if (!recordMatchesKeyword(item, keyword, keys)) return false;
-  if (
-    (statusFilter === 0 || statusFilter === 1) &&
-    Number(item.status) !== statusFilter
-  )
-    return false;
+  if (enabledFilter === true || enabledFilter === false) {
+    if (isEnabled(item.enabled) !== enabledFilter) return false;
+  }
   return Object.entries(filters).every(([key, value]) => {
     if (value === undefined || value === null || value === "") return true;
     const textFilter = textFilters.find((filter) => filter.key === key);
@@ -745,7 +748,7 @@ function recordMatchesFilters(
 function localFilterItems(
   items: ResourceRecord[],
   keyword: string,
-  statusFilter: number | undefined,
+  enabledFilter: boolean | undefined,
   filters: Record<string, unknown>,
   parentKey: string,
   keys: readonly string[] = DEFAULT_SEARCH_KEYS,
@@ -753,8 +756,8 @@ function localFilterItems(
 ): ResourceRecord[] {
   const hasFilters =
     keyword.trim() ||
-    statusFilter === 0 ||
-    statusFilter === 1 ||
+    enabledFilter === true ||
+    enabledFilter === false ||
     Object.values(filters).some(
       (value) => value !== undefined && value !== null && value !== "",
     );
@@ -766,7 +769,7 @@ function localFilterItems(
       !recordMatchesFilters(
         item,
         keyword,
-        statusFilter,
+        enabledFilter,
         filters,
         keys,
         textFilters,
@@ -841,11 +844,11 @@ export function buildSelectTree(
 }
 
 export function ResourceCrudPage({
-  cascadeStatus = false,
+  cascadeEnabled = false,
   columns,
   createCode,
   createDefaultsFromFilters,
-  defaultValues = { sort: 0, status: 1 },
+  defaultValues = { sort: 0, enabled: true },
   deleteCode,
   deleteDisabled,
   deleteDisabledReason,
@@ -915,8 +918,8 @@ export function ResourceCrudPage({
   const [total, setTotal] = useState(0);
   const [keyword, setKeyword] = useState("");
   const [searchKeyword, setSearchKeyword] = useState("");
-  const [statusFilter, setStatusFilter] = useState<number>();
-  const [searchStatusFilter, setSearchStatusFilter] = useState<number>();
+  const [enabledFilter, setEnabledFilter] = useState<boolean>();
+  const [searchEnabledFilter, setSearchEnabledFilter] = useState<boolean>();
   const [filterValues, setFilterValues] = useState<Record<string, unknown>>({});
   const [searchFilterValues, setSearchFilterValues] = useState<
     Record<string, unknown>
@@ -973,7 +976,7 @@ export function ResourceCrudPage({
             recordMatchesFilters(
               item,
               keyword,
-              statusFilter,
+              enabledFilter,
               Object.fromEntries(
                 Object.entries(filterValues).filter(
                   ([key]) => key !== "groupName",
@@ -984,13 +987,13 @@ export function ResourceCrudPage({
             ),
           )
         : items,
-    [extraSearchFilters, filterValues, isLocalSearch, items, keyword, searchKeys, sourceItems, statusFilter],
+    [extraSearchFilters, filterValues, isLocalSearch, items, keyword, searchKeys, sourceItems, enabledFilter],
   );
   const activeFilters = filterValues;
   const remoteKeyword =
     isLocalSearch || searchMode === "none" ? "" : keyword;
-  const remoteStatus =
-    isLocalSearch || searchMode === "none" ? undefined : statusFilter;
+  const remoteEnabled =
+    isLocalSearch || searchMode === "none" ? undefined : enabledFilter;
   const remoteFilters = useMemo(
     () =>
       isLocalSearch || searchMode === "none" ? EMPTY_FILTERS : activeFilters,
@@ -1025,7 +1028,7 @@ export function ResourceCrudPage({
         keyword: remoteKeyword,
         page,
         pageSize,
-        status: remoteStatus,
+        enabled: remoteEnabled,
         ...remoteFilters,
         ...stableExtraQuery,
       });
@@ -1049,7 +1052,7 @@ export function ResourceCrudPage({
     parentKey,
     remoteFilters,
     remoteKeyword,
-    remoteStatus,
+    remoteEnabled,
     stableExtraQuery,
     reloadToken,
     tree,
@@ -1062,8 +1065,8 @@ export function ResourceCrudPage({
     const filtered = localFilterItems(
       sourceItems,
       keyword,
-      statusFilter,
-      filterValues,
+    enabledFilter,
+    filterValues,
       parentKey,
       searchKeys,
       extraSearchFilters,
@@ -1078,7 +1081,7 @@ export function ResourceCrudPage({
     parentKey,
     searchKeys,
     sourceItems,
-    statusFilter,
+    enabledFilter,
     tree,
   ]);
   useEffect(() => {
@@ -1477,17 +1480,17 @@ export function ResourceCrudPage({
       const nextValue = field.numeric ? (checked ? 1 : 0) : checked;
       setSwitchUpdatingKey(updatingKey);
       try {
-        if (field.key === "status" && field.numeric) {
-          await updateResourceStatusApi(endpoint, id, nextValue as number);
+        if (field.key === "enabled") {
+          await updateResourceEnabledApi(endpoint, id, checked);
           void message.success(
             t(checked ? "crud.enabledStatus" : "crud.disabledStatus"),
           );
           setItems((previous) =>
-            mapStatusInPlace(
+            mapEnabledInPlace(
               previous,
               id,
-              nextValue as number,
-              cascadeStatus,
+              checked,
+              cascadeEnabled,
               rowKey,
             ),
           );
@@ -1504,11 +1507,11 @@ export function ResourceCrudPage({
         setSwitchUpdatingKey(null);
       }
     },
-    [cascadeStatus, endpoint, identityOf, listSwitchKey, rowKey, t],
+    [cascadeEnabled, endpoint, identityOf, listSwitchKey, rowKey, t],
   );
   const changeListSwitch = useCallback(
     async (record: ResourceRecord, field: FieldConfig, checked: boolean) => {
-      if (field.key === "status" && field.numeric && statusSwitchConfirm) {
+      if (field.key === "enabled" && statusSwitchConfirm) {
         const content = await statusSwitchConfirm(record, checked);
         if (content) {
           Modal.confirm({
@@ -1540,7 +1543,7 @@ export function ResourceCrudPage({
               ellipsis: false,
               render: (value: unknown, record: ResourceRecord) => (
                 <span className="table-panel-wrap-cell">
-                  {render ? render(value, record) : String(value ?? "")}
+                  {render ? render(value, record) : displayText(value)}
                 </span>
               ),
             };
@@ -1553,7 +1556,7 @@ export function ResourceCrudPage({
               render: (value: unknown) => (
                 <span>
                   {labelMap[String(value)] ??
-                    (value == null || value === "" ? "" : String(value))}
+                    (value == null || value === "" ? EMPTY_CELL : String(value))}
                 </span>
               ),
             };
@@ -1562,8 +1565,7 @@ export function ResourceCrudPage({
             const dataIndex = String(column.dataIndex ?? "");
             const listSwitchField = listOperableSwitchByKey.get(dataIndex);
             if (!listSwitchField || column.render) return null;
-            const isStatusField =
-              listSwitchField.key === "status" && listSwitchField.numeric;
+            const isEnabledField = listSwitchField.key === "enabled";
             return {
               ...column,
               width:
@@ -1572,16 +1574,16 @@ export function ResourceCrudPage({
                   : column.width,
               ellipsis: false,
               render: (value: unknown, record: ResourceRecord) => {
-                if (isStatusField && (value == null || value === "")) return null;
-                const isChecked = listSwitchField.numeric
-                  ? Number(value ?? 0) === 1
-                  : Boolean(value);
+                if (isEnabledField && (value == null || value === "")) {
+                  return EMPTY_CELL;
+                }
+                const isChecked = isEnabled(value);
                 const recordId = identityOf(record);
                 const updatingKey = listSwitchKey(listSwitchField, recordId);
                 const switchDisabled =
                   (switchUpdatingKey !== null &&
                     switchUpdatingKey !== updatingKey) ||
-                  (isStatusField &&
+                  (isEnabledField &&
                     (!!record[protectedField] ||
                       !!statusSwitchDisabled?.(record)));
                 const switchHint = isChecked
@@ -1605,16 +1607,16 @@ export function ResourceCrudPage({
             };
           })();
           if (_listSwitchColumn) return _listSwitchColumn;
-          if (column.dataIndex === "status" && !listOperableSwitchByKey.has("status")) {
+          if (column.dataIndex === "enabled" && !listOperableSwitchByKey.has("enabled")) {
             return {
               ...column,
               ellipsis: false,
               render: (value: unknown) => {
-                if (value == null || value === "") return null;
-                const isChecked = Number(value) === 1;
+                if (value == null || value === "") return EMPTY_CELL;
+                const checked = isEnabled(value);
                 return (
-                  <Tag color={isChecked ? "success" : "default"}>
-                    {isChecked ? t("common.enabled") : t("common.disabled")}
+                  <Tag color={checked ? "success" : "default"}>
+                    {checked ? t("common.enabled") : t("common.disabled")}
                   </Tag>
                 );
               },
@@ -1628,12 +1630,12 @@ export function ResourceCrudPage({
               ...rest,
               ellipsis: { showTitle: false },
               render: (_: unknown, record: ResourceRecord) => {
-                const name = String(record[rest.dataIndex] ?? "");
+                const name = displayText(record[rest.dataIndex]);
                 const icon = String(record[iconDataIndex] || "");
                 // Flex BFC (no width:100%) stays on one line with floated expand
                 // icons and shrinks so .table-panel-ellipsis-tip can show “…”.
                 return (
-                  <Tooltip placement="top" title={name}>
+                  <Tooltip placement="top" title={name === EMPTY_CELL ? undefined : name}>
                     <span className="menu-name-cell">
                       {icon ? iconNode(icon) : null}
                       <span className="table-panel-ellipsis-tip">{name}</span>
@@ -1647,9 +1649,9 @@ export function ResourceCrudPage({
             ...column,
             ellipsis: { showTitle: false },
             render: (value: unknown) => {
-              const text = String(value ?? "");
+              const text = displayText(value);
               return (
-                <Tooltip placement="top" title={text}>
+                <Tooltip placement="top" title={text === EMPTY_CELL ? undefined : text}>
                   <span className="table-panel-ellipsis-tip">{text}</span>
                 </Tooltip>
               );
@@ -1740,7 +1742,7 @@ export function ResourceCrudPage({
   );
   const applyStagedSearch = useCallback(() => {
     setKeyword(searchKeyword);
-    setStatusFilter(searchStatusFilter);
+    setEnabledFilter(searchEnabledFilter);
     setFilterValues((previous) => {
       const next = { ...previous };
       extraSearchFilters.forEach((filter) => {
@@ -1768,17 +1770,17 @@ export function ResourceCrudPage({
       return next;
     });
     setPage(1);
-  }, [extraSearchFilters, searchFilterValues, searchKeyword, searchStatusFilter]);
+  }, [extraSearchFilters, searchFilterValues, searchKeyword, searchEnabledFilter]);
   const statusFilterNode = (
     <Select
       allowClear
-      options={STATUS_OPTIONS()}
+      options={ENABLED_OPTIONS()}
       placeholder={t("common.status")}
       style={{ width: 120 }}
-      value={isStagedSearch ? searchStatusFilter : statusFilter}
+      value={isStagedSearch ? searchEnabledFilter : enabledFilter}
       onChange={(value) => {
-        if (isStagedSearch) setSearchStatusFilter(value);
-        else setStatusFilter(value);
+        if (isStagedSearch) setSearchEnabledFilter(value);
+        else setEnabledFilter(value);
       }}
     />
   );
@@ -1916,8 +1918,8 @@ export function ResourceCrudPage({
               onClick={() => {
                 setKeyword("");
                 setSearchKeyword("");
-                setStatusFilter(undefined);
-                setSearchStatusFilter(undefined);
+                setEnabledFilter(undefined);
+                setSearchEnabledFilter(undefined);
                 setFilterValues({});
                 setSearchFilterValues({});
                 setSearchFilterEpoch((epoch) => epoch + 1);

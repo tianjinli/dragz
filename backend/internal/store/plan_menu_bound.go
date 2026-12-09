@@ -375,7 +375,7 @@ WHERE id = ANY($1::bigint[]) AND deleted_at IS NULL`, pq.Array(menuIDs))
 SELECT m.id FROM sys_menu m
 LEFT JOIN sys_plugin p ON p.plugin_id = m.plugin_id
 WHERE m.id = ANY($1::bigint[]) AND m.deleted_at IS NULL
-  AND m.status = 1
+  AND m.enabled = TRUE
   AND (m.plugin_id = '' OR COALESCE(p.enabled, FALSE))`, pq.Array(added))
 	if err != nil {
 		return err
