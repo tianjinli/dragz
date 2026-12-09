@@ -116,8 +116,7 @@ func syncPluginMenus(ctx context.Context, tx *Tx, pluginIDs []string, ordered []
 			parentID = id
 		}
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE sys_menu SET parent_id = $2, updated_at = NOW()
-			 WHERE id = $1 AND deleted_at IS NULL`,
+			sqlQuery("syncPluginMenusUpdateSysMenu"),
 			ids[node.Code], parentID,
 		); err != nil {
 			return fmt.Errorf("link plugin menu %q to parent: %w", node.Code, err)
@@ -148,8 +147,7 @@ func retireUndeclared(ctx context.Context, tx *Tx, pluginIDs []string, ordered [
 
 	for _, pluginID := range pluginIDs {
 		rows, err := tx.QueryContext(ctx,
-			`SELECT id, code FROM sys_menu
-			 WHERE type <> 'button' AND plugin_id = $1 AND deleted_at IS NULL`,
+			sqlQuery("retireUndeclaredSelectSysMenu"),
 			pluginID,
 		)
 		if err != nil {
@@ -179,8 +177,7 @@ func retireUndeclared(ctx context.Context, tx *Tx, pluginIDs []string, ordered [
 
 		for _, row := range doomed {
 			if _, err := tx.ExecContext(ctx,
-				`UPDATE sys_menu SET deleted_at = NOW(), enabled = FALSE, updated_at = NOW()
-				 WHERE id = $1 AND deleted_at IS NULL`,
+				sqlQuery("retireUndeclaredUpdateSysMenu"),
 				row.id,
 			); err != nil {
 				return fmt.Errorf("retire menu %q of plugin %q: %w", row.code, pluginID, err)
@@ -199,9 +196,7 @@ func listRetiredMenus(ctx context.Context, tx *Tx, pluginIDs []string) (map[stri
 	retired := make(map[string]map[string]uint64, len(pluginIDs))
 	for _, pluginID := range pluginIDs {
 		rows, err := tx.QueryContext(ctx,
-			`SELECT id, code FROM sys_menu
-			 WHERE type <> 'button' AND plugin_id = $1 AND deleted_at IS NOT NULL
-			 ORDER BY id`,
+			sqlQuery("listRetiredMenusSelectSysMenu"),
 			pluginID,
 		)
 		if err != nil {
@@ -233,8 +228,7 @@ func listRetiredMenus(ctx context.Context, tx *Tx, pluginIDs []string) (map[stri
 // must never resolve to one.
 func listMenuOwners(ctx context.Context, tx *Tx) (map[string]menuRow, error) {
 	rows, err := tx.QueryContext(ctx,
-		`SELECT id, code, plugin_id FROM sys_menu
-		 WHERE type <> 'button' AND deleted_at IS NULL`)
+		sqlQuery("listMenuOwnersSelectSysMenu"))
 	if err != nil {
 		return nil, fmt.Errorf("list menu owners: %w", err)
 	}
@@ -260,11 +254,7 @@ func listMenuOwners(ctx context.Context, tx *Tx) (map[string]menuRow, error) {
 // its permission grants instead of silently losing them.
 func revivePluginMenu(ctx context.Context, tx *Tx, id uint64, node menuperm.MenuNode) error {
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE sys_menu
-		 SET deleted_at = NULL, enabled = TRUE, parent_id = 0, type = $2,
-		     route_path = $3, component = $4, redirect = $5,
-		     icon = $6, updated_at = NOW()
-		 WHERE id = $1`,
+		sqlQuery("revivePluginMenuUpdateSysMenu"),
 		id,
 		menuperm.NormalizeType(node.Type),
 		node.RoutePath,
@@ -278,9 +268,7 @@ func revivePluginMenu(ctx context.Context, tx *Tx, id uint64, node menuperm.Menu
 	// seed it again, still absent-on-conflict.
 	if node.NameEn != "" && node.NameEn != node.Name {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO sys_translation (code, lang, value)
-			 VALUES ($1, 'en', $2)
-			 ON CONFLICT (code, lang) DO NOTHING`,
+			sqlQuery("revivePluginMenuInsertSysTranslation"),
 			"menu."+node.Code, node.NameEn,
 		); err != nil {
 			return fmt.Errorf("seed translation %q: %w", node.Code, err)
@@ -294,11 +282,7 @@ func revivePluginMenu(ctx context.Context, tx *Tx, id uint64, node menuperm.Menu
 func insertPluginMenu(ctx context.Context, tx *Tx, node menuperm.MenuNode) (uint64, error) {
 	var id int64
 	err := tx.QueryRowContext(ctx,
-		`INSERT INTO sys_menu
-		   (parent_id, type, name, code, route_path, component,
-		    redirect, icon, sort, status, plugin_id)
-		 VALUES (0, $1, $2, $3, $4, $5, $6, $7, $8, 1, $9)
-		 RETURNING id`,
+		sqlQuery("insertPluginMenuInsertSysMenu"),
 		menuperm.NormalizeType(node.Type),
 		node.Name,
 		node.Code,
@@ -323,9 +307,7 @@ func insertPluginMenu(ctx context.Context, tx *Tx, node menuperm.MenuNode) (uint
 	// so an administrator-edited translation is never clobbered.
 	if node.NameEn != "" && node.NameEn != node.Name {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO sys_translation (code, lang, value)
-			 VALUES ($1, 'en', $2)
-			 ON CONFLICT (code, lang) DO NOTHING`,
+			sqlQuery("insertPluginMenuInsertSysTranslation"),
 			"menu."+node.Code, node.NameEn,
 		); err != nil {
 			return 0, fmt.Errorf("seed translation %q: %w", node.Code, err)
@@ -339,10 +321,7 @@ func insertPluginMenu(ctx context.Context, tx *Tx, node menuperm.MenuNode) (uint
 // after the first insert.
 func updatePluginMenu(ctx context.Context, tx *Tx, id uint64, node menuperm.MenuNode) error {
 	_, err := tx.ExecContext(ctx,
-		`UPDATE sys_menu
-		 SET type = $2, route_path = $3, component = $4,
-		     redirect = $5, icon = $6, updated_at = NOW()
-		 WHERE id = $1 AND deleted_at IS NULL`,
+		sqlQuery("updatePluginMenuUpdateSysMenu"),
 		id,
 		menuperm.NormalizeType(node.Type),
 		node.RoutePath,

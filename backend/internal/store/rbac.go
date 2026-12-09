@@ -510,9 +510,7 @@ func (r *AuthRepository) AssertRolesInScope(ctx context.Context, scope DataScope
 func (r *AuthRepository) AssertPositionsAssignable(ctx context.Context, positionIDs []uint64) error {
 	for _, positionID := range distinctIDs(positionIDs) {
 		var enabled bool
-		err := r.db.QueryRowContext(ctx, `
-SELECT enabled FROM sys_position
-WHERE id = $1 AND deleted_at IS NULL`, int64(positionID)).Scan(&enabled)
+		err := r.db.QueryRowContext(ctx, sqlQuery("AssertPositionsAssignableSelectSysPosition"), int64(positionID)).Scan(&enabled)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -752,11 +750,7 @@ func (r *AuthRepository) assertMenuParentAssignable(ctx context.Context, parentI
 		return nil
 	}
 	var assignable bool
-	err := r.db.QueryRowContext(ctx, `
-SELECT m.enabled AND (m.plugin_id = '' OR COALESCE(p.enabled, FALSE))
-FROM sys_menu m
-LEFT JOIN sys_plugin p ON p.plugin_id = m.plugin_id
-WHERE m.id = $1 AND m.deleted_at IS NULL`, int64(parentID)).Scan(&assignable)
+	err := r.db.QueryRowContext(ctx, sqlQuery("assertMenuParentAssignableSelectSysMenu"), int64(parentID)).Scan(&assignable)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrMenuParentInvalid
 	}
@@ -839,9 +833,7 @@ func (r *AuthRepository) CreateMenu(ctx context.Context, input SaveMenuInput) (u
 // UpdateMenu rewrites a menu row after pinning the fields the sync owns and rejecting a move below itself.
 func (r *AuthRepository) UpdateMenu(ctx context.Context, menuID uint64, input SaveMenuInput) error {
 	var currentParentID uint64
-	if err := r.db.QueryRowContext(ctx, `
-SELECT parent_id FROM sys_menu
-WHERE id = $1 AND deleted_at IS NULL`, int64(menuID)).Scan(&currentParentID); err != nil {
+	if err := r.db.QueryRowContext(ctx, sqlQuery("UpdateMenuSelectSysMenu"), int64(menuID)).Scan(&currentParentID); err != nil {
 		return err
 	}
 	input, err := r.lockManagedMenuFields(ctx, menuID, input)

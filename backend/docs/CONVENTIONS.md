@@ -113,6 +113,9 @@ Frontend copy conventions: [`frontend/admin/README.md`](../../frontend/admin/REA
 
 - Engine: **postgresql only** for now (`sqlc.yaml`)
 - **Business SQL lives only in `queries/*.sql`** — run `sqlc generate`; do not embed `SELECT`/`INSERT`/`UPDATE`/`WITH` string literals in `internal/store/*.go` (except generated `sqlc/`)
+- **Non-sqlc SQL (dynamic statements, `bootstrapStatements`, jobs cleanup, …) lives in per-package `sql/*.sql`**: `internal/store/sql/`, `internal/jobs/sql/`, `internal/jobs/runner/sql/`. Each statement is declared under a `-- name: X` block and fetched in Go via `sqlQuery("X")` (loaded by each package's `sql_loader.go` with `go:embed`). A missing or duplicate name **panics at startup**; `TestSQLQueriesDefined` keeps call sites and definitions in sync. **Do not write backtick SQL literals in Go code anymore** — `const`/`var` declarations count as embedded too.
+- Only two dynamic shapes are allowed with `sqlQuery`: ① a `%s` template in the `.sql` file plus `fmt.Sprintf` at the call site (cutoff cleanups, `columnEnabled`'s dynamic table name); ② a config-driven SQL builder kept entirely in code (currently only `dict_refs.go` and `jobs/storage_orphans.go`; justify any new one in a code comment). Never glue SQL fragments together with string `+`.
+- The `bootstrapStatements` texts live in `internal/store/sql/plugin.sql` (the list itself is `var bootstrapStatements = []string{ sqlQuery(...) … }`); add a matching `-- name:` block when extending the list.
 - `schema/tables.sql` is the sqlc snapshot of the schema after `migrations/` have run. A migration that changes columns updates that file in the same change.
 - Free-text "note" columns are named **`remark`**, never `description` (`sys_position`, `sys_department`, `sys_config`, `sys_plan`). The API/JSON field follows the column name. Legacy databases are migrated by `migrations/026_rename_description_to_remark.sql`, whose rename is repeated at the top of `bootstrapStatements` so a server upgrade does not need a manual `psql` step.
 - Flags named `is_*` are **BOOLEAN** (`DEFAULT FALSE`), never SMALLINT 0/1. SQL predicates use `TRUE`/`FALSE`. Enable/disable columns (`enabled` on users, roles, tenants, jobs, …) and other non-`is_` booleans (`managed`, `success`, `must_change_password`, …) are **BOOLEAN** as well; `migrations/027_is_columns_to_boolean.sql` and later migrations convert existing databases.
@@ -270,6 +273,10 @@ membership when access must actually be blocked.
 - Entry point: `api.RegisterRoutes`
 - Liveness: `GET /api/health`; readiness: `GET /api/ready` (DB + Redis)
 - **Security headers**: every route is wrapped by `kernel.securityHeaders`, so even 401/404 carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN` (same-origin PDF preview must keep working) and `Referrer-Policy: strict-origin-when-cross-origin`. The SPA shell gets the full policy — CSP, `frame-ancestors 'none'`, `Permissions-Policy` — from nginx (`deploy/docker/nginx.admin*.conf`); add new headers there, not in handlers.
+- **Any route change must update the golden file**: adding/removing/modifying a route (including the `Platform` flag, permission code, method, path) requires the matching line in
+  `internal/kernel/testdata/routes.golden` — the auth column is `platform` / the permission code, or `-` when unauthenticated —
+  then run `go test ./internal/kernel -run TestRoutesGolden`. A missed sync fails the golden test in CI.
+  Keep the golden file on **LF** line endings; do not let editors introduce CRLF.
 
 ## Frontend boundaries
 

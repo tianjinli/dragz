@@ -10,12 +10,7 @@ import (
 
 // schema_migration is the core ledger. Plugin migrations keep their own table.
 // The runner creates this one itself so the first file does not have to.
-const createSchemaMigrationSQL = `
-CREATE TABLE IF NOT EXISTS schema_migration (
-  version VARCHAR(128) PRIMARY KEY,
-  checksum CHAR(64) NOT NULL,
-  applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-)`
+var createSchemaMigrationSQL = sqlQuery("StmtCreateSchemaMigration")
 
 // applyCoreMigrations brings migrations/*.sql up to the files in this binary.
 //
@@ -39,7 +34,7 @@ func (r *PluginRepository) applyCoreMigrations(ctx context.Context, conn *sql.Co
 	}
 	if len(applied) == 0 {
 		var ready bool
-		if err := conn.QueryRowContext(ctx, `SELECT to_regclass('public.sys_user') IS NOT NULL`).Scan(&ready); err != nil {
+		if err := conn.QueryRowContext(ctx, sqlQuery("applyCoreMigrationsSelect")).Scan(&ready); err != nil {
 			return fmt.Errorf("detect core schema: %w", err)
 		}
 		if ready {
@@ -62,7 +57,7 @@ func (r *PluginRepository) applyCoreMigrations(ctx context.Context, conn *sql.Co
 			return fmt.Errorf("apply schema migration %s: %w", file.Version, err)
 		}
 		if _, err := conn.ExecContext(ctx,
-			`INSERT INTO schema_migration (version, checksum) VALUES ($1, $2)`,
+			sqlQuery("applyCoreMigrationsInsertSchemaMigration"),
 			file.Version, file.Checksum,
 		); err != nil {
 			return fmt.Errorf("record schema migration %s: %w", file.Version, err)
@@ -72,7 +67,7 @@ func (r *PluginRepository) applyCoreMigrations(ctx context.Context, conn *sql.Co
 }
 
 func loadSchemaMigrations(ctx context.Context, conn *sql.Conn) (map[string]string, error) {
-	rows, err := conn.QueryContext(ctx, `SELECT version, checksum FROM schema_migration`)
+	rows, err := conn.QueryContext(ctx, sqlQuery("loadSchemaMigrationsSelectSchemaMigration"))
 	if err != nil {
 		return nil, fmt.Errorf("load schema_migration: %w", err)
 	}
@@ -99,7 +94,7 @@ func baselineSchemaMigrations(ctx context.Context, conn *sql.Conn, files []migra
 	defer func() { _ = tx.Rollback() }()
 	for _, file := range files {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO schema_migration (version, checksum) VALUES ($1, $2)`,
+			sqlQuery("baselineSchemaMigrationsInsertSchemaMigration"),
 			file.Version, file.Checksum,
 		); err != nil {
 			return fmt.Errorf("baseline schema migration %s: %w", file.Version, err)

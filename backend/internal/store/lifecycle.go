@@ -171,37 +171,25 @@ func (r *TenantRepository) SignupTenant(ctx context.Context, in SignupInput) (Si
 	}
 	out := SignupResult{TenantCode: code, TenantName: name}
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		if err := tx.QueryRowContext(ctx, `
-INSERT INTO sys_tenant (code, name, enabled, slug)
-VALUES ($1, $2, TRUE, $3)
-RETURNING id`, code, name, SlugFromCode(code)).Scan(&out.TenantID); err != nil {
+		if err := tx.QueryRowContext(ctx, sqlQuery("SignupTenantInsertSysTenant"), code, name, SlugFromCode(code)).Scan(&out.TenantID); err != nil {
 			return wrapDuplicate(err)
 		}
 		provision, err := provisionTenant(ctx, tx, out.TenantID, ProvisionPlan{Code: in.PlanCode, Trial: true})
 		if err != nil {
 			return err
 		}
-		if err := tx.QueryRowContext(ctx, `
-INSERT INTO sys_user (username, password_hash, nickname, email, mobile, enabled, must_change_password)
-VALUES ($1, $2, $3, $4, $5, TRUE, FALSE)
-RETURNING id`, username, in.PasswordHash, Nickname, in.Email, in.Mobile).Scan(&out.UserID); err != nil {
+		if err := tx.QueryRowContext(ctx, sqlQuery("SignupTenantInsertSysUser"), username, in.PasswordHash, Nickname, in.Email, in.Mobile).Scan(&out.UserID); err != nil {
 			return wrapDuplicate(err)
 		}
-		if _, err := tx.ExecContext(ctx, `
-INSERT INTO sys_tenant_member (tenant_id, user_id, is_tenant_admin, enabled)
-VALUES ($1, $2, TRUE, TRUE)`, out.TenantID, out.UserID); err != nil {
+		if _, err := tx.ExecContext(ctx, sqlQuery("SignupTenantInsertSysTenantMember"), out.TenantID, out.UserID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `
-INSERT INTO sys_user_role (tenant_id, user_id, role_id, created_by)
-VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, role_id) DO NOTHING`,
+		if _, err := tx.ExecContext(ctx, sqlQuery("SignupTenantInsertSysUserRole"),
 			out.TenantID, out.UserID, provision.adminRoleID, actorID(ctx)); err != nil {
 			return err
 		}
 		// The owner occupies one seat from the moment the tenant exists.
-		_, err = tx.ExecContext(ctx, `
-UPDATE sys_tenant_quota SET used_value = 1, updated_at = NOW()
-WHERE tenant_id = $1 AND quota_key = 'seats'`, out.TenantID)
+		_, err = tx.ExecContext(ctx, sqlQuery("SignupTenantUpdateSysTenantQuota"), out.TenantID)
 		return err
 	})
 	if err != nil {
@@ -241,10 +229,7 @@ func provisionTenant(ctx context.Context, tx *Tx, tenantID uint64, plan Provisio
 	// Administrator role. Plan-bounded menu grants are inserted here rather
 	// than derived at request time: permissions are role_menu button rows, so
 	// an empty grant set would leave the tenant owner unable to do anything.
-	err = tx.QueryRowContext(ctx, `
-INSERT INTO sys_role (tenant_id, code, name, data_scope, sort, enabled, is_system, remark)
-VALUES ($1, 'tenant_admin', '租户管理员', 0, 0, TRUE, TRUE, '租户内置管理员角色')
-RETURNING id`, tenantID).Scan(&out.adminRoleID)
+	err = tx.QueryRowContext(ctx, sqlQuery("provisionTenantInsertSysRole"), tenantID).Scan(&out.adminRoleID)
 	if err != nil {
 		return out, err
 	}
@@ -267,13 +252,13 @@ RETURNING id`, tenantID).Scan(&out.adminRoleID)
 func resolveProvisionPlanID(ctx context.Context, tx *Tx, in ProvisionPlan) (uint64, error) {
 	if in.ID != 0 {
 		var id uint64
-		err := tx.QueryRowContext(ctx, `SELECT id FROM sys_plan WHERE id = $1 AND enabled = TRUE`, in.ID).Scan(&id)
+		err := tx.QueryRowContext(ctx, sqlQuery("resolveProvisionPlanIDSelectSysPlan"), in.ID).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, ErrNotFound
 		}
 		return id, err
 	}
-	query := `SELECT id FROM sys_plan WHERE enabled = TRUE`
+	query := sqlQuery("resolveProvisionPlanIDSelectSysPlan2")
 	args := []any{}
 	if code := strings.TrimSpace(in.Code); code != "" {
 		query += ` AND code = $1`
@@ -285,8 +270,7 @@ func resolveProvisionPlanID(ctx context.Context, tx *Tx, in ProvisionPlan) (uint
 	if errors.Is(err, sql.ErrNoRows) && len(args) > 0 {
 		// The requested plan is gone or disabled: fall back to the default plan
 		// so a signup is not lost to a stale plan code.
-		err = tx.QueryRowContext(ctx, `
-SELECT id FROM sys_plan WHERE enabled = TRUE ORDER BY sort, id LIMIT 1`).Scan(&id)
+		err = tx.QueryRowContext(ctx, sqlQuery("resolveProvisionPlanIDSelectSysPlan3")).Scan(&id)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		// The platform has no active plan yet (a fresh database before the seed
@@ -317,10 +301,7 @@ func provisionSubscription(ctx context.Context, tx *Tx, tenantID, planID uint64,
 		status = SubscriptionTrial
 		trialEnds = sql.NullTime{Time: time.Now().Add(14 * 24 * time.Hour), Valid: true}
 	}
-	if _, err := tx.ExecContext(ctx, `
-INSERT INTO sys_tenant_subscription
-  (tenant_id, plan_id, status, trial_ends_at, ended_at, plan_version_id, plan_snapshot)
-VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+	if _, err := tx.ExecContext(ctx, sqlQuery("provisionSubscriptionInsertSysTenantSubscription"),
 		tenantID, planID, status, trialEnds, endedAt, versionID, string(snapshot)); err != nil {
 		return err
 	}
@@ -335,8 +316,7 @@ func planSnapshotFor(ctx context.Context, tx *Tx, planID uint64) (uint64, []byte
 		name    string
 		version int
 	)
-	if err := tx.QueryRowContext(ctx, `
-SELECT code, name, version FROM sys_plan WHERE id = $1`, planID).Scan(&code, &name, &version); err != nil {
+	if err := tx.QueryRowContext(ctx, sqlQuery("planSnapshotForSelectSysPlan"), planID).Scan(&code, &name, &version); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, nil, ErrNotFound
 		}
@@ -347,14 +327,9 @@ SELECT code, name, version FROM sys_plan WHERE id = $1`, planID).Scan(&code, &na
 		return 0, nil, err
 	}
 	var versionID uint64
-	err = tx.QueryRowContext(ctx, `
-INSERT INTO sys_plan_version (plan_id, version, snapshot)
-VALUES ($1, $2, $3::jsonb)
-ON CONFLICT (plan_id, version) DO NOTHING
-RETURNING id`, planID, version, string(snapshot)).Scan(&versionID)
+	err = tx.QueryRowContext(ctx, sqlQuery("planSnapshotForInsertSysPlanVersion"), planID, version, string(snapshot)).Scan(&versionID)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = tx.QueryRowContext(ctx, `
-SELECT id FROM sys_plan_version WHERE plan_id = $1 AND version = $2`, planID, version).Scan(&versionID)
+		err = tx.QueryRowContext(ctx, sqlQuery("planSnapshotForSelectSysPlanVersion"), planID, version).Scan(&versionID)
 	}
 	if err != nil {
 		return 0, nil, err
@@ -364,9 +339,7 @@ SELECT id FROM sys_plan_version WHERE plan_id = $1 AND version = $2`, planID, ve
 
 // buildPlanSnapshot freezes the plan and its entitlements into JSON.
 func buildPlanSnapshot(ctx context.Context, tx *Tx, planID uint64, code, name string, version int) ([]byte, error) {
-	rows, err := tx.QueryContext(ctx, `
-SELECT entitlement_key, entitlement_value FROM sys_plan_entitlement
-WHERE plan_id = $1 ORDER BY entitlement_key`, planID)
+	rows, err := tx.QueryContext(ctx, sqlQuery("buildPlanSnapshotSelectSysPlanEntitlement"), planID)
 	if err != nil {
 		return nil, err
 	}
@@ -414,11 +387,7 @@ func applySnapshotQuotas(ctx context.Context, tx *Tx, tenantID uint64, snapshot 
 		if !ok {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, `
-INSERT INTO sys_tenant_quota (tenant_id, quota_key, limit_value, used_value)
-VALUES ($1, $2, $3, 0)
-ON CONFLICT (tenant_id, quota_key) DO UPDATE
-SET limit_value = EXCLUDED.limit_value, updated_at = NOW()`,
+		if _, err := tx.ExecContext(ctx, sqlQuery("applySnapshotQuotasInsertSysTenantQuota"),
 			tenantID, quotaKey, limit); err != nil {
 			return err
 		}
@@ -461,13 +430,7 @@ func createInviteTx(ctx context.Context, tx *Tx, in InviteInput) (Invite, string
 	var invite Invite
 	// Reject when the address already belongs to a member of this tenant.
 	var alreadyMember bool
-	if err := tx.QueryRowContext(ctx, `
-SELECT EXISTS (
-  SELECT 1
-  FROM sys_user u
-  INNER JOIN sys_tenant_member m ON m.user_id = u.id AND m.tenant_id = $1
-  WHERE lower(u.email) = lower($2) AND u.deleted_at IS NULL
-)`, in.TenantID, email).Scan(&alreadyMember); err != nil {
+	if err := tx.QueryRowContext(ctx, sqlQuery("createInviteTxSelectSysUser"), in.TenantID, email).Scan(&alreadyMember); err != nil {
 		return Invite{}, "", err
 	}
 	if alreadyMember {
@@ -475,9 +438,7 @@ SELECT EXISTS (
 	}
 	// Re-inviting the same address replaces the previous link instead of
 	// leaving two valid tokens for one seat.
-	if _, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant_invite SET status = 'revoked', updated_by = $3
-WHERE tenant_id = $1 AND lower(email) = lower($2) AND status = 'pending' AND $2 <> ''`,
+	if _, err := tx.ExecContext(ctx, sqlQuery("createInviteTxUpdateSysTenantInvite"),
 		in.TenantID, email, in.InvitedBy); err != nil {
 		return Invite{}, "", err
 	}
@@ -519,13 +480,7 @@ WHERE tenant_id = $1 AND lower(email) = lower($2) AND status = 'pending' AND $2 
 		}
 	}
 	var invitedUser sql.NullInt64
-	err = tx.QueryRowContext(ctx, `
-INSERT INTO sys_tenant_invite
-  (tenant_id, email, invited_user_id, role_ids, department_id, position_ids, is_tenant_admin, token_hash, status, invited_by, expires_at,
-   created_by, updated_by)
-VALUES ($1, $2, $3, $4::bigint[], $5, $6::bigint[], $7, $8, 'pending', $9, $10, $9, $9)
-RETURNING id, tenant_id, email, COALESCE(invited_user_id, 0), role_ids, department_id, position_ids, is_tenant_admin, status,
-          invited_by, expires_at, accepted_by, accepted_at, created_at`,
+	err = tx.QueryRowContext(ctx, sqlQuery("createInviteTxInsertSysTenantInvite"),
 		in.TenantID, email, invitedUser, pq.Array(int64Array(roleIDs)), department, pq.Array(int64Array(in.PositionIDs)), admin,
 		HashInviteToken(token), in.InvitedBy, time.Now().Add(ttl)).
 		Scan(&invite.ID, &invite.TenantID, &invite.Email, &invite.InvitedUserID, pq.Array(&invite.RoleIDs), &department,
@@ -548,9 +503,7 @@ RETURNING id, tenant_id, email, COALESCE(invited_user_id, 0), role_ids, departme
 
 func assertInviteDepartmentEnabled(ctx context.Context, tx *Tx, tenantID, departmentID uint64) error {
 	var enabled bool
-	err := tx.QueryRowContext(ctx, `
-SELECT enabled FROM sys_department
-WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
+	err := tx.QueryRowContext(ctx, sqlQuery("assertInviteDepartmentEnabledSelectSysDepartment"),
 		departmentID, tenantID).Scan(&enabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrRelationOutOfTenant
@@ -566,9 +519,7 @@ WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
 
 func assertInviteRoleEnabled(ctx context.Context, tx *Tx, tenantID, roleID uint64) error {
 	var enabled bool
-	err := tx.QueryRowContext(ctx, `
-SELECT enabled FROM sys_role
-WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
+	err := tx.QueryRowContext(ctx, sqlQuery("assertInviteRoleEnabledSelectSysRole"),
 		roleID, tenantID).Scan(&enabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrRelationOutOfTenant
@@ -584,9 +535,7 @@ WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
 
 func assertInvitePositionEnabled(ctx context.Context, tx *Tx, tenantID, positionID uint64) error {
 	var enabled bool
-	err := tx.QueryRowContext(ctx, `
-SELECT enabled FROM sys_position
-WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
+	err := tx.QueryRowContext(ctx, sqlQuery("assertInvitePositionEnabledSelectSysPosition"),
 		positionID, tenantID).Scan(&enabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrRelationOutOfTenant
@@ -607,11 +556,7 @@ WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
 func assertInviteRefsEnabled(ctx context.Context, tx *Tx, invite Invite) error {
 	var enabled bool
 	if invite.DepartmentID != nil && *invite.DepartmentID > 0 {
-		if err := tx.QueryRowContext(ctx, `
-SELECT EXISTS (
-  SELECT 1 FROM sys_department
-  WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND enabled = TRUE
-)`, *invite.DepartmentID, invite.TenantID).Scan(&enabled); err != nil {
+		if err := tx.QueryRowContext(ctx, sqlQuery("assertInviteRefsEnabledSelectSysDepartment"), *invite.DepartmentID, invite.TenantID).Scan(&enabled); err != nil {
 			return err
 		}
 		if !enabled {
@@ -622,11 +567,7 @@ SELECT EXISTS (
 		if roleID <= 0 {
 			continue
 		}
-		if err := tx.QueryRowContext(ctx, `
-SELECT EXISTS (
-  SELECT 1 FROM sys_role
-  WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND enabled = TRUE
-)`, roleID, invite.TenantID).Scan(&enabled); err != nil {
+		if err := tx.QueryRowContext(ctx, sqlQuery("assertInviteRefsEnabledSelectSysRole"), roleID, invite.TenantID).Scan(&enabled); err != nil {
 			return err
 		}
 		if !enabled {
@@ -637,11 +578,7 @@ SELECT EXISTS (
 		if positionID <= 0 {
 			continue
 		}
-		if err := tx.QueryRowContext(ctx, `
-SELECT EXISTS (
-  SELECT 1 FROM sys_position
-  WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND enabled = TRUE
-)`, positionID, invite.TenantID).Scan(&enabled); err != nil {
+		if err := tx.QueryRowContext(ctx, sqlQuery("assertInviteRefsEnabledSelectSysPosition"), positionID, invite.TenantID).Scan(&enabled); err != nil {
 			return err
 		}
 		if !enabled {
@@ -680,37 +617,14 @@ func (r *TenantRepository) ListInvites(ctx context.Context, tenantID uint64, fil
 		total int64
 	)
 	err := r.sessionTx(ctx, func(ctx context.Context, tx *Tx) error {
-		if _, err := tx.ExecContext(ctx, `
-DELETE FROM sys_tenant_invite
-WHERE tenant_id = $1
-  AND created_at < NOW() - INTERVAL '90 days'
-  AND status IN ('expired', 'revoked', 'accepted')`, tenantID); err != nil {
+		if _, err := tx.ExecContext(ctx, sqlQuery("ListInvitesDeleteSysTenantInvite"), tenantID); err != nil {
 			return err
 		}
-		if err := tx.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM sys_tenant_invite i
-WHERE i.tenant_id = $1
-  AND ($2 = '' OR i.status = $2)
-  AND ($3 = '' OR i.email ILIKE '%' || $3 || '%')`,
+		if err := tx.QueryRowContext(ctx, sqlQuery("ListInvitesSelectSysTenantInvite"),
 			tenantID, filter.Status, filter.Keyword).Scan(&total); err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `
-SELECT i.id, i.tenant_id, i.email, COALESCE(i.invited_user_id, 0), i.role_ids, i.department_id, i.position_ids, i.is_tenant_admin,
-       i.status, i.invited_by, i.expires_at, i.accepted_by, i.accepted_at, i.created_at,
-       i.delivery_status, i.delivered_at, i.delivery_error,
-       COALESCE((SELECT string_agg(r.name, ',' ORDER BY r.code) FROM sys_role r
-                 WHERE r.id = ANY(i.role_ids) AND r.tenant_id = i.tenant_id AND r.deleted_at IS NULL), '') AS role_names,
-       COALESCE((SELECT d.name FROM sys_department d
-                 WHERE d.id = i.department_id AND d.tenant_id = i.tenant_id AND d.deleted_at IS NULL LIMIT 1), '') AS department_name,
-       COALESCE((SELECT string_agg(p.name, ',' ORDER BY p.code) FROM sys_position p
-                 WHERE p.id = ANY(i.position_ids) AND p.tenant_id = i.tenant_id AND p.deleted_at IS NULL), '') AS position_names
-FROM sys_tenant_invite i
-WHERE i.tenant_id = $1
-  AND ($2 = '' OR i.status = $2)
-  AND ($3 = '' OR i.email ILIKE '%' || $3 || '%')
-ORDER BY i.id DESC
-LIMIT $4 OFFSET $5`, tenantID, filter.Status, filter.Keyword, pageSize, (page-1)*pageSize)
+		rows, err := tx.QueryContext(ctx, sqlQuery("ListInvitesSelectSysRole"), tenantID, filter.Status, filter.Keyword, pageSize, (page-1)*pageSize)
 		if err != nil {
 			return err
 		}
@@ -737,12 +651,7 @@ func (r *TenantRepository) MarkInviteDelivery(ctx context.Context, inviteID uint
 		errMsg = errMsg[:500]
 	}
 	return r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		_, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant_invite
-SET delivery_status = $2,
-    delivered_at = CASE WHEN $2 = $3 THEN NOW() ELSE delivered_at END,
-    delivery_error = $4
-WHERE id = $1`, inviteID, status, InviteMailSent, errMsg)
+		_, err := tx.ExecContext(ctx, sqlQuery("MarkInviteDeliveryUpdateSysTenantInvite"), inviteID, status, InviteMailSent, errMsg)
 		return err
 	})
 }
@@ -751,9 +660,7 @@ WHERE id = $1`, inviteID, status, InviteMailSent, errMsg)
 func (r *TenantRepository) RevokeInvite(ctx context.Context, tenantID, inviteID uint64) error {
 	var affected int64
 	err := r.sessionTx(ctx, func(ctx context.Context, tx *Tx) error {
-		result, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant_invite SET status = 'revoked', updated_by = $3
-WHERE id = $1 AND tenant_id = $2 AND status = 'pending'`, inviteID, tenantID, actorID(ctx))
+		result, err := tx.ExecContext(ctx, sqlQuery("RevokeInviteUpdateSysTenantInvite"), inviteID, tenantID, actorID(ctx))
 		if err != nil {
 			return err
 		}
@@ -774,12 +681,7 @@ WHERE id = $1 AND tenant_id = $2 AND status = 'pending'`, inviteID, tenantID, ac
 func (r *TenantRepository) InviteByToken(ctx context.Context, token string) (Invite, error) {
 	var invite Invite
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		row := tx.QueryRowContext(ctx, `
-SELECT i.id, i.tenant_id, t.name, i.email, COALESCE(i.invited_user_id, 0), i.role_ids, i.department_id, i.position_ids, i.is_tenant_admin,
-       i.status, i.invited_by, i.expires_at, i.accepted_by, i.accepted_at, i.created_at
-FROM sys_tenant_invite i
-INNER JOIN sys_tenant t ON t.id = i.tenant_id
-WHERE i.token_hash = $1`, HashInviteToken(token))
+		row := tx.QueryRowContext(ctx, sqlQuery("InviteByTokenSelectSysTenantInvite"), HashInviteToken(token))
 		var err error
 		invite, err = scanInviteWithTenant(row)
 		return err
@@ -794,17 +696,11 @@ WHERE i.token_hash = $1`, HashInviteToken(token))
 // empty string rather than an error: the landing page degrades gracefully.
 func (r *TenantRepository) InviteNames(ctx context.Context, invite Invite) (inviter string, roles []string, department string, err error) {
 	err = r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		_ = tx.QueryRowContext(ctx, `
-SELECT COALESCE(NULLIF(u.nickname, ''), u.username)
-FROM sys_user u
-WHERE u.id = $1 AND u.deleted_at IS NULL`, invite.InvitedBy).Scan(&inviter)
+		_ = tx.QueryRowContext(ctx, sqlQuery("InviteNamesSelectSysUser"), invite.InvitedBy).Scan(&inviter)
 
 		roleIDs := make([]int64, 0, len(invite.RoleIDs))
 		roleIDs = append(roleIDs, invite.RoleIDs...)
-		rows, qErr := tx.QueryContext(ctx, `
-SELECT name FROM sys_role
-WHERE tenant_id = $1 AND id = ANY($2) AND deleted_at IS NULL
-ORDER BY sort, id`, invite.TenantID, pq.Array(roleIDs))
+		rows, qErr := tx.QueryContext(ctx, sqlQuery("InviteNamesSelectSysRole"), invite.TenantID, pq.Array(roleIDs))
 		if qErr != nil {
 			return qErr
 		}
@@ -822,9 +718,7 @@ ORDER BY sort, id`, invite.TenantID, pq.Array(roleIDs))
 		}
 
 		if invite.DepartmentID != nil && *invite.DepartmentID != 0 {
-			_ = tx.QueryRowContext(ctx, `
-SELECT name FROM sys_department
-WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL`,
+			_ = tx.QueryRowContext(ctx, sqlQuery("InviteNamesSelectSysDepartment"),
 				invite.TenantID, *invite.DepartmentID).Scan(&department)
 		}
 		return nil
@@ -842,9 +736,7 @@ func departmentIfEnabled(ctx context.Context, tx *Tx, tenantID uint64, departmen
 		return departmentID, nil
 	}
 	var enabled bool
-	err := tx.QueryRowContext(ctx, `
-SELECT enabled FROM sys_department
-WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, int64(*departmentID), tenantID).Scan(&enabled)
+	err := tx.QueryRowContext(ctx, sqlQuery("departmentIfEnabledSelectSysDepartment"), int64(*departmentID), tenantID).Scan(&enabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -865,13 +757,7 @@ WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, int64(*departmentID), 
 func (r *TenantRepository) AcceptInvite(ctx context.Context, token string, userID uint64, userEmail string) (Invite, error) {
 	var invite Invite
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		row := tx.QueryRowContext(ctx, `
-SELECT i.id, i.tenant_id, t.name, i.email, COALESCE(i.invited_user_id, 0), i.role_ids, i.department_id, i.position_ids, i.is_tenant_admin,
-       i.status, i.invited_by, i.expires_at, i.accepted_by, i.accepted_at, i.created_at
-FROM sys_tenant_invite i
-INNER JOIN sys_tenant t ON t.id = i.tenant_id
-WHERE i.token_hash = $1
-FOR UPDATE OF i`, HashInviteToken(token))
+		row := tx.QueryRowContext(ctx, sqlQuery("AcceptInviteSelectSysTenantInvite"), HashInviteToken(token))
 		var err error
 		invite, err = scanInviteWithTenant(row)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -906,10 +792,7 @@ FOR UPDATE OF i`, HashInviteToken(token))
 		}
 		// Re-check membership: the seat is only consumed for a new member.
 		var member bool
-		if err := tx.QueryRowContext(ctx, `
-SELECT EXISTS (
-  SELECT 1 FROM sys_tenant_member WHERE tenant_id = $1 AND user_id = $2
-)`, invite.TenantID, userID).Scan(&member); err != nil {
+		if err := tx.QueryRowContext(ctx, sqlQuery("AcceptInviteSelectSysTenantMember"), invite.TenantID, userID).Scan(&member); err != nil {
 			return err
 		}
 		if !member {
@@ -921,19 +804,12 @@ SELECT EXISTS (
 			if deptErr != nil {
 				return deptErr
 			}
-			if _, err := tx.ExecContext(ctx, `
-INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, enabled,
-  created_by, updated_by)
-VALUES ($1, $2, $3, $4, TRUE, $5, $5)`,
+			if _, err := tx.ExecContext(ctx, sqlQuery("AcceptInviteInsertSysTenantMember"),
 				invite.TenantID, userID, nullableUint64(department), admin, userID); err != nil {
 				return err
 			}
 			for _, roleID := range invite.RoleIDs {
-				if _, err := tx.ExecContext(ctx, `
-INSERT INTO sys_user_role (tenant_id, user_id, role_id, created_by)
-SELECT $1, $2, id, $4 FROM sys_role
-WHERE id = $3 AND tenant_id = $1 AND deleted_at IS NULL AND enabled = TRUE
-ON CONFLICT (user_id, role_id) DO NOTHING`,
+				if _, err := tx.ExecContext(ctx, sqlQuery("AcceptInviteInsertSysUserRole"),
 					invite.TenantID, userID, roleID, userID); err != nil {
 					return err
 				}
@@ -947,10 +823,7 @@ ON CONFLICT (user_id, role_id) DO NOTHING`,
 				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant_invite
-SET status = 'accepted', accepted_by = $2, accepted_at = NOW(), updated_by = $2
-WHERE id = $1 AND status = 'pending'`, invite.ID, userID); err != nil {
+		if _, err := tx.ExecContext(ctx, sqlQuery("AcceptInviteUpdateSysTenantInvite"), invite.ID, userID); err != nil {
 			return err
 		}
 		invite.Status = InviteAccepted
@@ -995,13 +868,7 @@ func (r *TenantRepository) RegisterAndAcceptInvite(ctx context.Context, in Regis
 	}
 	var out RegisterInviteResult
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		row := tx.QueryRowContext(ctx, `
-SELECT i.id, i.tenant_id, t.name, i.email, COALESCE(i.invited_user_id, 0), i.role_ids, i.department_id, i.position_ids, i.is_tenant_admin,
-       i.status, i.invited_by, i.expires_at, i.accepted_by, i.accepted_at, i.created_at
-FROM sys_tenant_invite i
-INNER JOIN sys_tenant t ON t.id = i.tenant_id
-WHERE i.token_hash = $1
-FOR UPDATE OF i`, HashInviteToken(in.Token))
+		row := tx.QueryRowContext(ctx, sqlQuery("RegisterAndAcceptInviteSelectSysTenantInvite"), HashInviteToken(in.Token))
 		invite, err := scanInviteWithTenant(row)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrInviteInvalid
@@ -1025,20 +892,14 @@ FOR UPDATE OF i`, HashInviteToken(in.Token))
 			return ErrInviteUserMismatch
 		}
 		var existingID uint64
-		err = tx.QueryRowContext(ctx, `
-SELECT id FROM sys_user
-WHERE lower(email) = lower($1) AND deleted_at IS NULL
-LIMIT 1`, email).Scan(&existingID)
+		err = tx.QueryRowContext(ctx, sqlQuery("RegisterAndAcceptInviteSelectSysUser"), email).Scan(&existingID)
 		if err == nil {
 			return ErrInviteEmailRegistered
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if err := tx.QueryRowContext(ctx, `
-INSERT INTO sys_user (username, password_hash, nickname, email, enabled, must_change_password)
-VALUES ($1, $2, $3, $4, TRUE, FALSE)
-RETURNING id`, username, in.PasswordHash, Nickname, email).Scan(&out.UserID); err != nil {
+		if err := tx.QueryRowContext(ctx, sqlQuery("RegisterAndAcceptInviteInsertSysUser"), username, in.PasswordHash, Nickname, email).Scan(&out.UserID); err != nil {
 			return wrapDuplicate(err)
 		}
 		out.Username = username
@@ -1052,19 +913,12 @@ RETURNING id`, username, in.PasswordHash, Nickname, email).Scan(&out.UserID); er
 		if deptErr != nil {
 			return deptErr
 		}
-		if _, err := tx.ExecContext(ctx, `
-INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, enabled,
-  created_by, updated_by)
-VALUES ($1, $2, $3, $4, TRUE, $5, $5)`,
+		if _, err := tx.ExecContext(ctx, sqlQuery("RegisterAndAcceptInviteInsertSysTenantMember"),
 			invite.TenantID, out.UserID, nullableUint64(department), invite.IsTenantAdmin, out.UserID); err != nil {
 			return err
 		}
 		for _, roleID := range invite.RoleIDs {
-			if _, err := tx.ExecContext(ctx, `
-INSERT INTO sys_user_role (tenant_id, user_id, role_id, created_by)
-SELECT $1, $2, id, $4 FROM sys_role
-WHERE id = $3 AND tenant_id = $1 AND deleted_at IS NULL AND enabled = TRUE
-ON CONFLICT (user_id, role_id) DO NOTHING`,
+			if _, err := tx.ExecContext(ctx, sqlQuery("RegisterAndAcceptInviteInsertSysUserRole"),
 				invite.TenantID, out.UserID, roleID, out.UserID); err != nil {
 				return err
 			}
@@ -1077,10 +931,7 @@ ON CONFLICT (user_id, role_id) DO NOTHING`,
 		if err := applyInvitePositions(ctx, tx, invite.TenantID, out.UserID, invite.PositionIDs); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant_invite
-SET status = 'accepted', accepted_by = $2, accepted_at = NOW(), updated_by = $2
-WHERE id = $1 AND status = 'pending'`, invite.ID, out.UserID); err != nil {
+		if _, err := tx.ExecContext(ctx, sqlQuery("RegisterAndAcceptInviteUpdateSysTenantInvite"), invite.ID, out.UserID); err != nil {
 			return err
 		}
 		return nil
@@ -1093,9 +944,7 @@ WHERE id = $1 AND status = 'pending'`, invite.ID, out.UserID); err != nil {
 func (r *TenantRepository) ExpireInvites(ctx context.Context) (int64, error) {
 	var affected int64
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		result, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant_invite SET status = 'expired'
-WHERE status = 'pending' AND expires_at <= NOW()`)
+		result, err := tx.ExecContext(ctx, sqlQuery("ExpireInvitesUpdateSysTenantInvite"))
 		if err != nil {
 			return err
 		}
@@ -1126,46 +975,7 @@ func (r *TenantRepository) ListMembers(ctx context.Context, tenantID uint64, sco
 		}
 	}
 	err := r.sessionTx(ctx, func(ctx context.Context, tx *Tx) error {
-		rows, err := tx.QueryContext(ctx, `
-SELECT m.user_id, u.username, u.nickname, u.email, u.mobile, u.avatar_file_id, m.department_id,
-       m.is_tenant_admin, m.enabled, m.created_at,
-       COALESCE((
-         SELECT string_agg(r.code, ',' ORDER BY r.code)
-         FROM sys_user_role ur
-         INNER JOIN sys_role r ON r.id = ur.role_id AND r.deleted_at IS NULL
-         WHERE ur.user_id = m.user_id AND ur.tenant_id = m.tenant_id
-       ), '') AS role_codes,
-       COALESCE((
-         SELECT string_agg(r.name, ',' ORDER BY r.code)
-         FROM sys_user_role ur
-         INNER JOIN sys_role r ON r.id = ur.role_id AND r.deleted_at IS NULL
-         WHERE ur.user_id = m.user_id AND ur.tenant_id = m.tenant_id
-       ), '') AS role_names,
-       COALESCE((
-         SELECT d.name
-         FROM sys_department d
-         WHERE d.id = m.department_id AND d.tenant_id = m.tenant_id AND d.deleted_at IS NULL
-         LIMIT 1
-       ), '') AS dept_name,
-       COALESCE((
-         SELECT string_agg(p.name, ',' ORDER BY p.code)
-         FROM sys_user_position up
-         INNER JOIN sys_position p ON p.id = up.position_id AND p.deleted_at IS NULL
-         WHERE up.user_id = m.user_id AND up.tenant_id = m.tenant_id
-       ), '') AS post_names,
-       COALESCE((
-         SELECT string_agg(p.id::text, ',' ORDER BY p.code)
-         FROM sys_user_position up
-         INNER JOIN sys_position p ON p.id = up.position_id AND p.deleted_at IS NULL
-         WHERE up.user_id = m.user_id AND up.tenant_id = m.tenant_id
-       ), '') AS post_ids
-FROM sys_tenant_member m
-INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
-WHERE m.tenant_id = $1
-  AND ($2::boolean
-       OR ($3::bigint IS NOT NULL AND m.user_id = $3::bigint)
-       OR m.department_id = ANY($4::bigint[]))
-ORDER BY m.created_at DESC, m.user_id DESC`,
+		rows, err := tx.QueryContext(ctx, sqlQuery("ListMembersSelectSysUserRole"),
 			tenantID, scopeAll, selfUserID, pq.Array(departmentIDs))
 		if err != nil {
 			return err
@@ -1228,9 +1038,7 @@ func (r *TenantRepository) UpdateMember(ctx context.Context, tenantID, userID ui
 		}
 		var currentlyAdmin bool
 		var currentDepartment sql.NullInt64
-		if err := tx.QueryRowContext(ctx, `
-SELECT is_tenant_admin, department_id FROM sys_tenant_member
-WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&currentlyAdmin, &currentDepartment); err != nil {
+		if err := tx.QueryRowContext(ctx, sqlQuery("UpdateMemberSelectSysTenantMember"), tenantID, userID).Scan(&currentlyAdmin, &currentDepartment); err != nil {
 			return err
 		}
 		if currentlyAdmin {
@@ -1243,9 +1051,7 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&currentlyAdmin, 
 			}
 		}
 		if in.Enabled != nil {
-			if _, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant_member SET enabled = $3, updated_at = NOW(), updated_by = $4
-WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID, *in.Enabled, actorID(ctx)); err != nil {
+			if _, err := tx.ExecContext(ctx, sqlQuery("UpdateMemberUpdateSysTenantMember"), tenantID, userID, *in.Enabled, actorID(ctx)); err != nil {
 				return err
 			}
 			if !*in.Enabled {
@@ -1259,9 +1065,7 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID, *in.Enabled, actorID(c
 		}
 		if in.IsTenantAdmin != nil {
 			admin := *in.IsTenantAdmin
-			if _, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant_member SET is_tenant_admin = $3, updated_at = NOW(), updated_by = $4
-WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID, admin, actorID(ctx)); err != nil {
+			if _, err := tx.ExecContext(ctx, sqlQuery("UpdateMemberUpdateSysTenantMember2"), tenantID, userID, admin, actorID(ctx)); err != nil {
 				return err
 			}
 		}
@@ -1276,9 +1080,7 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID, admin, actorID(ctx)); 
 					return err
 				}
 			}
-			if _, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant_member SET department_id = $3, updated_at = NOW(), updated_by = $4
-WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID, *in.DepartmentID, actorID(ctx)); err != nil {
+			if _, err := tx.ExecContext(ctx, sqlQuery("UpdateMemberUpdateSysTenantMember3"), tenantID, userID, *in.DepartmentID, actorID(ctx)); err != nil {
 				return err
 			}
 		}
@@ -1302,8 +1104,7 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID, *in.DepartmentID, acto
 					return fmt.Errorf("%w: position %d", ErrPositionDisabled, id)
 				}
 			}
-			if _, err := tx.ExecContext(ctx, `
-DELETE FROM sys_user_position WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID); err != nil {
+			if _, err := tx.ExecContext(ctx, sqlQuery("UpdateMemberDeleteSysUserPosition"), tenantID, userID); err != nil {
 				return err
 			}
 			if err := applyInvitePositions(ctx, tx, tenantID, userID, in.PositionIDs); err != nil {
@@ -1315,9 +1116,7 @@ DELETE FROM sys_user_position WHERE tenant_id = $1 AND user_id = $2`, tenantID, 
 			// simultaneous promote+roles (or flag-still-on strip) cannot drop
 			// the built-in admin role during DELETE+INSERT.
 			var admin bool
-			if err := tx.QueryRowContext(ctx, `
-SELECT is_tenant_admin FROM sys_tenant_member
-WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&admin); err != nil {
+			if err := tx.QueryRowContext(ctx, sqlQuery("UpdateMemberSelectSysTenantMember2"), tenantID, userID).Scan(&admin); err != nil {
 				return err
 			}
 			if in.IsTenantAdmin != nil {
@@ -1350,16 +1149,11 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&admin); err != n
 					return fmt.Errorf("%w: role %d", ErrRoleDisabled, id)
 				}
 			}
-			if _, err := tx.ExecContext(ctx, `
-DELETE FROM sys_user_role WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID); err != nil {
+			if _, err := tx.ExecContext(ctx, sqlQuery("UpdateMemberDeleteSysUserRole"), tenantID, userID); err != nil {
 				return err
 			}
 			for _, roleID := range roleIDs {
-				if _, err := tx.ExecContext(ctx, `
-INSERT INTO sys_user_role (tenant_id, user_id, role_id, created_by)
-SELECT $1, $2, id, $4 FROM sys_role
-WHERE id = $3 AND tenant_id = $1 AND deleted_at IS NULL
-ON CONFLICT (user_id, role_id) DO NOTHING`, tenantID, userID, roleID, actorID(ctx)); err != nil {
+				if _, err := tx.ExecContext(ctx, sqlQuery("UpdateMemberInsertSysUserRole"), tenantID, userID, roleID, actorID(ctx)); err != nil {
 					return err
 				}
 			}
@@ -1367,9 +1161,7 @@ ON CONFLICT (user_id, role_id) DO NOTHING`, tenantID, userID, roleID, actorID(ct
 		// Flag and role stay coupled: admins always keep tenant_admin (even if
 		// roleIds omitted it); non-admins never keep it after demotion.
 		var admin bool
-		if err := tx.QueryRowContext(ctx, `
-SELECT is_tenant_admin FROM sys_tenant_member
-WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&admin); err != nil {
+		if err := tx.QueryRowContext(ctx, sqlQuery("UpdateMemberSelectSysTenantMember3"), tenantID, userID).Scan(&admin); err != nil {
 			return err
 		}
 		return syncTenantAdminRoleGrant(ctx, tx, tenantID, userID, admin)
@@ -1408,9 +1200,7 @@ func removeMemberTx(ctx context.Context, tx *Tx, tenantID, userID uint64) error 
 		return err
 	}
 	var admin bool
-	if err := tx.QueryRowContext(ctx, `
-SELECT is_tenant_admin FROM sys_tenant_member
-WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&admin); err != nil {
+	if err := tx.QueryRowContext(ctx, sqlQuery("removeMemberTxSelectSysTenantMember"), tenantID, userID).Scan(&admin); err != nil {
 		return err
 	}
 	if admin {
@@ -1418,16 +1208,13 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&admin); err != n
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `
-DELETE FROM sys_user_role WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID); err != nil {
+	if _, err := tx.ExecContext(ctx, sqlQuery("removeMemberTxDeleteSysUserRole"), tenantID, userID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `
-DELETE FROM sys_user_position WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID); err != nil {
+	if _, err := tx.ExecContext(ctx, sqlQuery("removeMemberTxDeleteSysUserPosition"), tenantID, userID); err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, `
-DELETE FROM sys_tenant_member WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID)
+	result, err := tx.ExecContext(ctx, sqlQuery("removeMemberTxDeleteSysTenantMember"), tenantID, userID)
 	if err != nil {
 		return err
 	}
@@ -1438,17 +1225,10 @@ DELETE FROM sys_tenant_member WHERE tenant_id = $1 AND user_id = $2`, tenantID, 
 	if affected != 1 {
 		return ErrNotFound
 	}
-	if _, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant_quota
-SET used_value = GREATEST(used_value - 1, 0), updated_at = NOW()
-WHERE tenant_id = $1 AND quota_key = 'seats'`, tenantID); err != nil {
+	if _, err := tx.ExecContext(ctx, sqlQuery("removeMemberTxUpdateSysTenantQuota"), tenantID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant_invite SET status = 'revoked', updated_by = $3
-WHERE tenant_id = $1 AND status = 'pending'
-  AND (invited_user_id = $2
-       OR (email <> '' AND lower(email) = (SELECT lower(email) FROM sys_user WHERE id = $2)))`,
+	if _, err := tx.ExecContext(ctx, sqlQuery("removeMemberTxUpdateSysTenantInvite"),
 		tenantID, userID, actorID(ctx)); err != nil {
 		return err
 	}
@@ -1470,11 +1250,7 @@ DELETE FROM `+table+` WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID);
 // revokeTenantSessions revokes the account's refresh tokens for one tenant
 // without touching its sessions in other tenants.
 func revokeTenantSessions(ctx context.Context, tx *Tx, tenantID, userID uint64, reason string) error {
-	_, err := tx.ExecContext(ctx, `
-UPDATE sys_refresh_token
-SET revoked_at = COALESCE(revoked_at, NOW()),
-    revoke_reason = CASE WHEN revoked_at IS NULL THEN $3 ELSE revoke_reason END
-WHERE user_id = $1 AND tenant_id = $2 AND revoked_at IS NULL`, userID, tenantID, reason)
+	_, err := tx.ExecContext(ctx, sqlQuery("revokeTenantSessionsUpdateSysRefreshToken"), userID, tenantID, reason)
 	return err
 }
 
@@ -1483,15 +1259,13 @@ WHERE user_id = $1 AND tenant_id = $2 AND revoked_at IS NULL`, userID, tenantID,
 // different members in the same tenant queue behind each other and the
 // last-admin check stays valid.
 func lockTenantMembership(ctx context.Context, tx *Tx, tenantID uint64) error {
-	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(tenantID))
+	_, err := tx.ExecContext(ctx, sqlQuery("lockTenantMembershipSelect"), int64(tenantID))
 	return err
 }
 
 func lockMember(ctx context.Context, tx *Tx, tenantID, userID uint64) error {
 	var id uint64
-	err := tx.QueryRowContext(ctx, `
-SELECT user_id FROM sys_tenant_member
-WHERE tenant_id = $1 AND user_id = $2 FOR UPDATE`, tenantID, userID).Scan(&id)
+	err := tx.QueryRowContext(ctx, sqlQuery("lockMemberSelectSysTenantMember"), tenantID, userID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -1504,10 +1278,7 @@ WHERE tenant_id = $1 AND user_id = $2 FOR UPDATE`, tenantID, userID).Scan(&id)
 // use.
 func ensureOtherAdmin(ctx context.Context, tx *Tx, tenantID, userID uint64) error {
 	var others int
-	if err := tx.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM sys_tenant_member m
-INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL AND u.enabled = TRUE
-WHERE m.tenant_id = $1 AND m.user_id <> $2 AND m.enabled = TRUE AND m.is_tenant_admin = TRUE`,
+	if err := tx.QueryRowContext(ctx, sqlQuery("ensureOtherAdminSelectSysTenantMember"),
 		tenantID, userID).Scan(&others); err != nil {
 		return err
 	}
@@ -1538,28 +1309,24 @@ func guardLastTenantAdmin(ctx context.Context, tx *Tx, tenantID, userID uint64) 
 	// refusing profile edits or a repeated disable would just get in the way
 	// of fixing the situation.
 	var enabled bool
-	if err := tx.QueryRowContext(ctx, `
-SELECT enabled FROM sys_user WHERE id = $1 AND deleted_at IS NULL`, userID).Scan(&enabled); err != nil {
+	if err := tx.QueryRowContext(ctx, sqlQuery("guardLastTenantAdminSelectSysUser"), userID).Scan(&enabled); err != nil {
 		return err
 	}
 	if !enabled {
 		return nil
 	}
-	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.rls_bypass', $1, true)`, "true"); err != nil {
+	if _, err := tx.ExecContext(ctx, sqlQuery("guardLastTenantAdminSelect"), "true"); err != nil {
 		return err
 	}
 	defer func() {
-		_, _ = tx.ExecContext(ctx, `SELECT set_config('app.rls_bypass', $1, true)`, "false")
+		_, _ = tx.ExecContext(ctx, sqlQuery("guardLastTenantAdminSelect2"), "false")
 	}()
 
 	// Lock every tenancy where the account is an active administrator (plus
 	// the caller's tenant when it is a real tenancy) so a concurrent demote
 	// elsewhere cannot race past the stranded check. Ordered by tenant_id to
 	// avoid deadlock. tenant 0 is the platform view, not a membership key.
-	rows, err := tx.QueryContext(ctx, `
-SELECT tenant_id FROM sys_tenant_member
-WHERE user_id = $1 AND enabled = TRUE AND is_tenant_admin = TRUE
-ORDER BY tenant_id`, userID)
+	rows, err := tx.QueryContext(ctx, sqlQuery("guardLastTenantAdminSelectSysTenantMember"), userID)
 	if err != nil {
 		return err
 	}
@@ -1595,16 +1362,7 @@ ORDER BY tenant_id`, userID)
 	}
 
 	var stranded int
-	if err := tx.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM sys_tenant_member m
-WHERE m.user_id = $1 AND m.enabled = TRUE AND m.is_tenant_admin = TRUE
-  AND NOT EXISTS (
-    SELECT 1 FROM sys_tenant_member m2
-    INNER JOIN sys_user u2 ON u2.id = m2.user_id
-         AND u2.deleted_at IS NULL AND u2.enabled = TRUE
-    WHERE m2.tenant_id = m.tenant_id AND m2.user_id <> m.user_id
-      AND m2.enabled = TRUE AND m2.is_tenant_admin = TRUE
-  )`, userID).Scan(&stranded); err != nil {
+	if err := tx.QueryRowContext(ctx, sqlQuery("guardLastTenantAdminSelectSysTenantMember2"), userID).Scan(&stranded); err != nil {
 		return err
 	}
 	if stranded > 0 {
@@ -1619,9 +1377,7 @@ func consumeSeat(ctx context.Context, tx *Tx, tenantID uint64) error {
 		used  uint64
 		limit uint64
 	)
-	err := tx.QueryRowContext(ctx, `
-SELECT used_value, limit_value FROM sys_tenant_quota
-WHERE tenant_id = $1 AND quota_key = 'seats' FOR UPDATE`, tenantID).Scan(&used, &limit)
+	err := tx.QueryRowContext(ctx, sqlQuery("consumeSeatSelectSysTenantQuota"), tenantID).Scan(&used, &limit)
 	if errors.Is(err, sql.ErrNoRows) {
 		// No seats quota: the plan does not limit members.
 		return nil
@@ -1632,9 +1388,7 @@ WHERE tenant_id = $1 AND quota_key = 'seats' FOR UPDATE`, tenantID).Scan(&used, 
 	if limit != 0 && used >= limit {
 		return ErrQuotaExceeded
 	}
-	_, err = tx.ExecContext(ctx, `
-UPDATE sys_tenant_quota SET used_value = used_value + 1, updated_at = NOW()
-WHERE tenant_id = $1 AND quota_key = 'seats'`, tenantID)
+	_, err = tx.ExecContext(ctx, sqlQuery("consumeSeatUpdateSysTenantQuota"), tenantID)
 	return err
 }
 
@@ -1650,13 +1404,7 @@ func (r *TenantRepository) AddUsage(ctx context.Context, tenantID uint64, quotaK
 	}
 	var used uint64
 	err := r.sessionTx(ctx, func(ctx context.Context, tx *Tx) error {
-		return tx.QueryRowContext(ctx, `
-INSERT INTO sys_usage_counter (tenant_id, quota_key, period_key, used_value)
-VALUES ($1, $2, $3, $4)
-ON CONFLICT (tenant_id, quota_key, period_key) DO UPDATE
-SET used_value = sys_usage_counter.used_value + EXCLUDED.used_value,
-    updated_at = NOW()
-RETURNING used_value`, tenantID, quotaKey, periodKey, amount).Scan(&used)
+		return tx.QueryRowContext(ctx, sqlQuery("AddUsageInsertSysUsageCounter"), tenantID, quotaKey, periodKey, amount).Scan(&used)
 	})
 	return used, err
 }
@@ -1665,9 +1413,7 @@ RETURNING used_value`, tenantID, quotaKey, periodKey, amount).Scan(&used)
 func (r *TenantRepository) Usage(ctx context.Context, tenantID uint64, quotaKey, periodKey string) (uint64, error) {
 	var used uint64
 	err := r.sessionTx(ctx, func(ctx context.Context, tx *Tx) error {
-		return tx.QueryRowContext(ctx, `
-SELECT used_value FROM sys_usage_counter
-WHERE tenant_id = $1 AND quota_key = $2 AND period_key = $3`,
+		return tx.QueryRowContext(ctx, sqlQuery("UsageSelectSysUsageCounter"),
 			tenantID, quotaKey, periodKey).Scan(&used)
 	})
 	return used, err
@@ -1679,8 +1425,7 @@ func (r *TenantRepository) QuotaLimit(ctx context.Context, tenantID uint64, quot
 	var limit uint64
 	found := false
 	err := r.sessionTx(ctx, func(ctx context.Context, tx *Tx) error {
-		err := tx.QueryRowContext(ctx, `
-SELECT limit_value FROM sys_tenant_quota WHERE tenant_id = $1 AND quota_key = $2`,
+		err := tx.QueryRowContext(ctx, sqlQuery("QuotaLimitSelectSysTenantQuota"),
 			tenantID, quotaKey).Scan(&limit)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
@@ -1877,11 +1622,7 @@ func applyInvitePositions(ctx context.Context, tx *Tx, tenantID, userID uint64, 
 		}
 		// enabled = TRUE: a position disabled after the invite was issued must not
 		// become a new association at acceptance time; it is skipped silently.
-		if _, err := tx.ExecContext(ctx, `
-INSERT INTO sys_user_position (tenant_id, user_id, position_id, created_by)
-SELECT $1, $2, id, $4 FROM sys_position
-WHERE id = $3 AND tenant_id = $1 AND deleted_at IS NULL AND enabled = TRUE
-ON CONFLICT (user_id, position_id) DO NOTHING`,
+		if _, err := tx.ExecContext(ctx, sqlQuery("applyInvitePositionsInsertSysUserPosition"),
 			tenantID, userID, positionID, actorID(ctx)); err != nil {
 			return err
 		}
@@ -1906,21 +1647,7 @@ func (r *TenantRepository) ListInviteCandidates(ctx context.Context, tenantID ui
 	keyword = strings.TrimSpace(keyword)
 	var items []InviteCandidate
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		rows, err := tx.QueryContext(ctx, `
-SELECT u.id, u.username, COALESCE(u.nickname, ''), COALESCE(u.email, '')
-FROM sys_user u
-WHERE u.deleted_at IS NULL AND u.enabled = TRUE
-  AND NOT EXISTS (
-    SELECT 1 FROM sys_tenant_member m
-    WHERE m.tenant_id = $1 AND m.user_id = u.id
-  )
-  AND (
-    $2 = '' OR u.username ILIKE '%' || $2 || '%'
-    OR COALESCE(u.nickname, '') ILIKE '%' || $2 || '%'
-    OR COALESCE(u.email, '') ILIKE '%' || $2 || '%'
-  )
-ORDER BY u.username
-LIMIT $3`, tenantID, keyword, limit)
+		rows, err := tx.QueryContext(ctx, sqlQuery("ListInviteCandidatesSelectSysUser"), tenantID, keyword, limit)
 		if err != nil {
 			return err
 		}
@@ -1948,19 +1675,14 @@ func (r *TenantRepository) NotifyInviteUser(ctx context.Context, inviteTenantID,
 	bizID := strconv.FormatUint(inviteID, 10)
 	return r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		var existingID int64
-		err := tx.QueryRowContext(ctx, `
-SELECT id FROM sys_notification
-WHERE user_id = $1 AND biz_type = 'tenant_invite' AND biz_id = $2
-LIMIT 1`, userID, bizID).Scan(&existingID)
+		err := tx.QueryRowContext(ctx, sqlQuery("NotifyInviteUserSelectSysNotification"), userID, bizID).Scan(&existingID)
 		if err == nil {
 			return nil
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `
-INSERT INTO sys_notification (tenant_id, user_id, channel, title, content, biz_type, biz_id)
-VALUES ($1, $2, 'invite', $3, $4, 'tenant_invite', $5)`,
+		_, err = tx.ExecContext(ctx, sqlQuery("NotifyInviteUserInsertSysNotification"),
 			inviteTenantID, userID, title, content, bizID)
 		return err
 	})

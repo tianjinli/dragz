@@ -70,10 +70,7 @@ func RoleBypassesRLS(ctx context.Context, db *DB) (bool, string, error) {
 	}
 	var role string
 	var bypasses bool
-	err := db.QueryRowContext(ctx, `
-SELECT rolname, (rolsuper OR rolbypassrls)
-FROM pg_roles
-WHERE rolname = current_user`).Scan(&role, &bypasses)
+	err := db.QueryRowContext(ctx, sqlQuery("RoleBypassesRLSSelectPgRoles")).Scan(&role, &bypasses)
 	return bypasses, role, err
 }
 
@@ -158,10 +155,10 @@ func setTenantSession(ctx context.Context, tx *sql.Tx) error {
 	if ctxkey.RLSBypassFrom(ctx) {
 		bypass = "true"
 	}
-	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.tenant_id', $1, true)`, strconv.FormatUint(tenantID, 10)); err != nil {
+	if _, err := tx.ExecContext(ctx, sqlQuery("setTenantSessionSelect"), strconv.FormatUint(tenantID, 10)); err != nil {
 		return fmt.Errorf("set app.tenant_id: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.rls_bypass', $1, true)`, bypass); err != nil {
+	if _, err := tx.ExecContext(ctx, sqlQuery("setTenantSessionSelect2"), bypass); err != nil {
 		return fmt.Errorf("set app.rls_bypass: %w", err)
 	}
 	return nil

@@ -29,9 +29,7 @@ func (r *AuthRepository) RecordPageView(ctx context.Context, in PageViewInput) e
 	if strings.HasPrefix(path, "/auth/") || path == "/auth" {
 		return nil
 	}
-	_, err := DBTX(ctx, r.db).ExecContext(ctx, `
-INSERT INTO sys_page_view (tenant_id, user_id, path, ip, user_agent)
-VALUES ($1, $2, $3, $4, $5)`,
+	_, err := DBTX(ctx, r.db).ExecContext(ctx, sqlQuery("RecordPageViewInsertSysPageView"),
 		in.TenantID,
 		in.UserID,
 		path,

@@ -45,17 +45,7 @@ func tenantAdminPageCodes() []string {
 // fallback list. Used on boot so a plan edit (or an upgrade) cannot leave a
 // tenant with platform or menu-management rights.
 func syncTenantAdminRoleMenus(ctx context.Context, tx *Tx) error {
-	rows, err := tx.QueryContext(ctx, `
-SELECT r.id, r.tenant_id,
-       COALESCE((
-         SELECT s.plan_id FROM sys_tenant_subscription s
-         WHERE s.tenant_id = r.tenant_id AND s.status IN ('trial', 'active', 'overdue')
-         ORDER BY s.id DESC
-         LIMIT 1
-       ), 0)
-FROM sys_role r
-WHERE r.code = 'tenant_admin' AND r.deleted_at IS NULL
-ORDER BY r.tenant_id`)
+	rows, err := tx.QueryContext(ctx, sqlQuery("syncTenantAdminRoleMenusSelectSysTenantSubscription"))
 	if err != nil {
 		return fmt.Errorf("list tenant_admin roles: %w", err)
 	}
@@ -114,16 +104,10 @@ func grantTenantAdminRoleMenus(ctx context.Context, tx *Tx, tenantID, roleID, pl
 
 // replaceTenantAdminRoleMenus converges one role onto the given bound.
 func replaceTenantAdminRoleMenus(ctx context.Context, tx *Tx, tenantID, roleID uint64, bound []uint64) error {
-	if _, err := tx.ExecContext(ctx, `
-DELETE FROM sys_role_menu rm
-WHERE rm.role_id = $1
-  AND NOT (rm.menu_id = ANY($2::bigint[]))`, roleID, pq.Array(bound)); err != nil {
+	if _, err := tx.ExecContext(ctx, sqlQuery("replaceTenantAdminRoleMenusDeleteSysRoleMenu"), roleID, pq.Array(bound)); err != nil {
 		return fmt.Errorf("revoke tenant_admin menus outside plan: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `
-INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
-SELECT $1, $2, unnest($3::bigint[])
-ON CONFLICT (role_id, menu_id) DO NOTHING`, tenantID, roleID, pq.Array(bound)); err != nil {
+	if _, err := tx.ExecContext(ctx, sqlQuery("replaceTenantAdminRoleMenusInsertSysRoleMenu"), tenantID, roleID, pq.Array(bound)); err != nil {
 		return fmt.Errorf("grant tenant_admin plan menus for role %d: %w", roleID, err)
 	}
 	return nil

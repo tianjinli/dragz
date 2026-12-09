@@ -94,23 +94,15 @@ func RunHandler(ctx context.Context, env HandlerEnv, job store.ScheduledJob) (st
 	case "cleanup.refresh_tokens":
 		err = runPlatformScope(ctx, env.DB, func(tx *store.Tx) error {
 			var txErr error
-			result, txErr = tx.ExecContext(ctx, `DELETE FROM sys_refresh_token
-      WHERE id IN (
-        SELECT id FROM sys_refresh_token
-        WHERE expires_at < `+cutoff+`
-           OR (revoked_at IS NOT NULL AND revoked_at < `+cutoff+`)
-        LIMIT 10000
-      )`)
+			result, txErr = tx.ExecContext(ctx, fmt.Sprintf(sqlQuery("RunHandlerDeleteSysRefreshToken"), cutoff, cutoff))
 			return txErr
 		})
 	case "cleanup.audit_logs":
 		total := int64(0)
 		if err := runPlatformScope(ctx, env.DB, func(tx *store.Tx) error {
 			for _, query := range []string{
-				`DELETE FROM sys_login_log WHERE id IN (
-        SELECT id FROM sys_login_log WHERE created_at < ` + cutoff + ` LIMIT 10000)`,
-				`DELETE FROM sys_operation_log WHERE id IN (
-        SELECT id FROM sys_operation_log WHERE created_at < ` + cutoff + ` LIMIT 10000)`,
+				fmt.Sprintf(sqlQuery("RunHandlerDeleteSysLoginLog"), cutoff),
+				fmt.Sprintf(sqlQuery("RunHandlerDeleteSysOperationLog"), cutoff),
 			} {
 				deleted, deleteErr := tx.ExecContext(ctx, query)
 				if deleteErr != nil {
@@ -127,13 +119,7 @@ func RunHandler(ctx context.Context, env HandlerEnv, job store.ScheduledJob) (st
 	case "cleanup.failed_uploads":
 		err = runPlatformScope(ctx, env.DB, func(tx *store.Tx) error {
 			var txErr error
-			result, txErr = tx.ExecContext(ctx, `UPDATE sys_file SET deleted_at = NOW(), status = 'purged'
-      WHERE id IN (
-        SELECT id FROM sys_file
-        WHERE status = 'failed' AND deleted_at IS NULL
-          AND created_at < `+cutoff+`
-        LIMIT 10000
-      )`)
+			result, txErr = tx.ExecContext(ctx, fmt.Sprintf(sqlQuery("RunHandlerUpdateSysFile"), cutoff))
 			return txErr
 		})
 	case "cleanup.storage_test_files":
@@ -155,12 +141,7 @@ func RunHandler(ctx context.Context, env HandlerEnv, job store.ScheduledJob) (st
 		// path, so without this handler the table only ever grows.
 		err = runPlatformScope(ctx, env.DB, func(tx *store.Tx) error {
 			var txErr error
-			result, txErr = tx.ExecContext(ctx, `DELETE FROM sys_scheduled_job_log
-      WHERE id IN (
-        SELECT id FROM sys_scheduled_job_log
-        WHERE started_at < `+cutoff+`
-        LIMIT 10000
-      )`)
+			result, txErr = tx.ExecContext(ctx, fmt.Sprintf(sqlQuery("RunHandlerDeleteSysScheduledJobLog"), cutoff))
 			return txErr
 		})
 	case "notice.publish_due":
@@ -170,15 +151,7 @@ func RunHandler(ctx context.Context, env HandlerEnv, job store.ScheduledJob) (st
 		// but recipients still expect someone in the 发布人 column.
 		err = runPlatformScope(ctx, env.DB, func(tx *store.Tx) error {
 			var txErr error
-			result, txErr = tx.ExecContext(ctx, `UPDATE sys_notice
-      SET status = 'published', published_by = created_by,
-          notified_at = NULL, updated_by = created_by
-      WHERE id IN (
-        SELECT id FROM sys_notice
-        WHERE deleted_at IS NULL AND status = 'draft'
-          AND publish_at IS NOT NULL AND publish_at <= NOW()
-        LIMIT 1000
-      )`)
+			result, txErr = tx.ExecContext(ctx, sqlQuery("RunHandlerUpdateSysNotice"))
 			return txErr
 		})
 	case "notice.notify_due":

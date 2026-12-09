@@ -40,10 +40,10 @@ type TenantDepartmentSnapshot struct {
 
 // TenantRoleSnapshot is one live role in an export.
 type TenantRoleSnapshot struct {
-	ID     uint64 `json:"id"`
-	Code   string `json:"code"`
-	Name   string `json:"name"`
-	Enabled bool `json:"enabled"`
+	ID      uint64 `json:"id"`
+	Code    string `json:"code"`
+	Name    string `json:"name"`
+	Enabled bool   `json:"enabled"`
 }
 
 // TenantSubscriptionSnapshot is the latest subscription row, including a
@@ -77,14 +77,7 @@ func (r *TenantRepository) ExportTenant(ctx context.Context, tenantID uint64) (T
 			return err
 		}
 		snap.Tenant = tenant
-		members, err := tx.QueryContext(ctx, `
-SELECT m.user_id, COALESCE(u.username, ''), COALESCE(u.nickname, ''),
-       m.department_id, m.is_tenant_admin, m.enabled
-FROM sys_tenant_member m
-LEFT JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
-WHERE m.tenant_id = $1
-ORDER BY m.user_id
-LIMIT $2`, tenantID, tenantExportLimit)
+		members, err := tx.QueryContext(ctx, sqlQuery("ExportTenantSelectSysTenantMember"), tenantID, tenantExportLimit)
 		if err != nil {
 			return err
 		}
@@ -107,12 +100,7 @@ LIMIT $2`, tenantID, tenantExportLimit)
 		if err := members.Err(); err != nil {
 			return err
 		}
-		departments, err := tx.QueryContext(ctx, `
-SELECT id, code, name, parent_id, enabled
-FROM sys_department
-WHERE tenant_id = $1 AND deleted_at IS NULL
-ORDER BY id
-LIMIT $2`, tenantID, tenantExportLimit)
+		departments, err := tx.QueryContext(ctx, sqlQuery("ExportTenantSelectSysDepartment"), tenantID, tenantExportLimit)
 		if err != nil {
 			return err
 		}
@@ -128,12 +116,7 @@ LIMIT $2`, tenantID, tenantExportLimit)
 		if err := departments.Err(); err != nil {
 			return err
 		}
-		roles, err := tx.QueryContext(ctx, `
-SELECT id, code, name, enabled
-FROM sys_role
-WHERE tenant_id = $1 AND deleted_at IS NULL
-ORDER BY id
-LIMIT $2`, tenantID, tenantExportLimit)
+		roles, err := tx.QueryContext(ctx, sqlQuery("ExportTenantSelectSysRole"), tenantID, tenantExportLimit)
 		if err != nil {
 			return err
 		}
@@ -156,12 +139,7 @@ LIMIT $2`, tenantID, tenantExportLimit)
 			trialEndsAt sql.NullTime
 			graceEndsAt sql.NullTime
 		)
-		err = tx.QueryRowContext(ctx, `
-SELECT id, plan_id, status, started_at, ended_at, trial_ends_at, grace_ends_at
-FROM sys_tenant_subscription
-WHERE tenant_id = $1
-ORDER BY id DESC
-LIMIT 1`, tenantID).Scan(&sub.ID, &sub.PlanID, &sub.Status, &startedAt, &endedAt, &trialEndsAt, &graceEndsAt)
+		err = tx.QueryRowContext(ctx, sqlQuery("ExportTenantSelectSysTenantSubscription"), tenantID).Scan(&sub.ID, &sub.PlanID, &sub.Status, &startedAt, &endedAt, &trialEndsAt, &graceEndsAt)
 		if errorsIsNoRows(err) {
 			return nil
 		}
@@ -191,14 +169,7 @@ func (r *TenantRepository) ScheduleTenantPurge(ctx context.Context, tenantID uin
 	}
 	var affected int64
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		result, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant
-SET purge_status = 'pending_delete',
-    purge_after = NOW() + make_interval(days => $2),
-    enabled = FALSE,
-    updated_at = NOW(),
-    updated_by = $3
-WHERE id = $1 AND deleted_at IS NULL AND purge_status <> 'purged'`, tenantID, days, actorID(ctx))
+		result, err := tx.ExecContext(ctx, sqlQuery("ScheduleTenantPurgeUpdateSysTenant"), tenantID, days, actorID(ctx))
 		if err != nil {
 			return err
 		}
@@ -220,17 +191,7 @@ WHERE id = $1 AND deleted_at IS NULL AND purge_status <> 'purged'`, tenantID, da
 func (r *TenantRepository) CancelTenantPurge(ctx context.Context, tenantID uint64) error {
 	var affected int64
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		result, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant
-SET purge_status = '',
-    purge_after = NULL,
-    updated_at = NOW(),
-    updated_by = $2
-WHERE id = $1
-  AND deleted_at IS NULL
-  AND purge_status = 'pending_delete'
-  AND purge_after IS NOT NULL
-  AND purge_after > NOW()`, tenantID, actorID(ctx))
+		result, err := tx.ExecContext(ctx, sqlQuery("CancelTenantPurgeUpdateSysTenant"), tenantID, actorID(ctx))
 		if err != nil {
 			return err
 		}
@@ -239,8 +200,7 @@ WHERE id = $1
 			return err
 		}
 		var exists bool
-		if err := tx.QueryRowContext(ctx, `
-SELECT EXISTS (SELECT 1 FROM sys_tenant WHERE id = $1 AND deleted_at IS NULL)`, tenantID).Scan(&exists); err != nil {
+		if err := tx.QueryRowContext(ctx, sqlQuery("CancelTenantPurgeSelectSysTenant"), tenantID).Scan(&exists); err != nil {
 			return err
 		}
 		if !exists {
@@ -257,15 +217,7 @@ SELECT EXISTS (SELECT 1 FROM sys_tenant WHERE id = $1 AND deleted_at IS NULL)`, 
 func (r *TenantRepository) PurgeDueTenants(ctx context.Context) (int, error) {
 	var purged int
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		rows, err := tx.QueryContext(ctx, `
-SELECT id
-FROM sys_tenant
-WHERE deleted_at IS NULL
-  AND purge_status = 'pending_delete'
-  AND purge_after IS NOT NULL
-  AND purge_after <= NOW()
-  AND id <> 1
-ORDER BY id`)
+		rows, err := tx.QueryContext(ctx, sqlQuery("PurgeDueTenantsSelectSysTenant"))
 		if err != nil {
 			return err
 		}
@@ -305,39 +257,39 @@ ORDER BY id`)
 // grants and the remaining junction rows are deleted too — a purged tenant
 // must not leave rows that only a platform view (rls_bypass) can ever reach.
 var purgeTenantStatements = []string{
-	`UPDATE sys_department SET deleted_at = NOW(), updated_at = NOW() WHERE tenant_id = $1 AND deleted_at IS NULL`,
-	`UPDATE sys_role SET deleted_at = NOW(), updated_at = NOW() WHERE tenant_id = $1 AND deleted_at IS NULL`,
-	`UPDATE sys_position SET deleted_at = NOW(), updated_at = NOW() WHERE tenant_id = $1 AND deleted_at IS NULL`,
-	`DELETE FROM sys_user_role WHERE tenant_id = $1`,
-	`DELETE FROM sys_role_menu WHERE tenant_id = $1`,
-	`DELETE FROM sys_role_department WHERE tenant_id = $1`,
-	`DELETE FROM sys_user_position WHERE tenant_id = $1`,
-	`DELETE FROM sys_notice_read WHERE tenant_id = $1`,
-	`DELETE FROM sys_file_reference WHERE tenant_id = $1`,
-	`UPDATE sys_notice SET deleted_at = NOW(), updated_at = NOW() WHERE tenant_id = $1 AND deleted_at IS NULL`,
-	`UPDATE sys_file SET deleted_at = NOW(), updated_at = NOW(), status = 'purged' WHERE tenant_id = $1 AND deleted_at IS NULL`,
-	`DELETE FROM sys_notification WHERE tenant_id = $1`,
-	`DELETE FROM sys_outbox WHERE tenant_id = $1`,
-	`DELETE FROM sys_tenant_member WHERE tenant_id = $1`,
-	`DELETE FROM sys_tenant_subscription WHERE tenant_id = $1`,
-	`DELETE FROM sys_tenant_quota WHERE tenant_id = $1`,
-	`DELETE FROM sys_tenant_domain WHERE tenant_id = $1`,
-	`DELETE FROM sys_tenant_config WHERE tenant_id = $1`,
+	sqlQuery("PurgeDueTenantsUpdateSysDepartment"),
+	sqlQuery("PurgeDueTenantsUpdateSysRole"),
+	sqlQuery("PurgeDueTenantsUpdateSysPosition"),
+	sqlQuery("PurgeDueTenantsDeleteSysUserRole"),
+	sqlQuery("PurgeDueTenantsDeleteSysRoleMenu"),
+	sqlQuery("PurgeDueTenantsDeleteSysRoleDepartment"),
+	sqlQuery("PurgeDueTenantsDeleteSysUserPosition"),
+	sqlQuery("PurgeDueTenantsDeleteSysNoticeRead"),
+	sqlQuery("PurgeDueTenantsDeleteSysFileReference"),
+	sqlQuery("PurgeDueTenantsUpdateSysNotice"),
+	sqlQuery("PurgeDueTenantsUpdateSysFile"),
+	sqlQuery("PurgeDueTenantsDeleteSysNotification"),
+	sqlQuery("PurgeDueTenantsDeleteSysOutbox"),
+	sqlQuery("PurgeDueTenantsDeleteSysTenantMember"),
+	sqlQuery("PurgeDueTenantsDeleteSysTenantSubscription"),
+	sqlQuery("PurgeDueTenantsDeleteSysTenantQuota"),
+	sqlQuery("PurgeDueTenantsDeleteSysTenantDomain"),
+	sqlQuery("PurgeDueTenantsDeleteSysTenantConfig"),
 	// AUDIT-TENANT-002 leftovers: audit/ops logs, invitations, tokens, usage
 	// counters and impersonation grants. All hard deletes: they are append-only
 	// or session state, and a purged tenant id can never come back.
-	`DELETE FROM sys_login_log WHERE tenant_id = $1`,
-	`DELETE FROM sys_operation_log WHERE tenant_id = $1`,
-	`DELETE FROM sys_config_log WHERE tenant_id = $1`,
-	`DELETE FROM sys_mail_log WHERE tenant_id = $1`,
-	`DELETE FROM sys_page_view WHERE tenant_id = $1`,
-	`DELETE FROM sys_tenant_invite WHERE tenant_id = $1`,
-	`DELETE FROM sys_refresh_token WHERE tenant_id = $1`,
-	`DELETE FROM sys_usage_counter WHERE tenant_id = $1`,
-	`DELETE FROM sys_tenant_impersonation WHERE tenant_id = $1`,
+	sqlQuery("PurgeDueTenantsDeleteSysLoginLog"),
+	sqlQuery("PurgeDueTenantsDeleteSysOperationLog"),
+	sqlQuery("PurgeDueTenantsDeleteSysConfigLog"),
+	sqlQuery("PurgeDueTenantsDeleteSysMailLog"),
+	sqlQuery("PurgeDueTenantsDeleteSysPageView"),
+	sqlQuery("PurgeDueTenantsDeleteSysTenantInvite"),
+	sqlQuery("PurgeDueTenantsDeleteSysRefreshToken"),
+	sqlQuery("PurgeDueTenantsDeleteSysUsageCounter"),
+	sqlQuery("PurgeDueTenantsDeleteSysTenantImpersonation"),
 	// Builtin plugin tables (sys_example_item) always exist: builtin plugins
 	// cannot be uninstalled, so no to_regclass guard is needed.
-	`DELETE FROM sys_example_item WHERE tenant_id = $1`,
+	sqlQuery("PurgeDueTenantsDeleteSysExampleItem"),
 }
 
 func purgeTenantData(ctx context.Context, tx *Tx, tenantID uint64) error {
@@ -349,10 +301,7 @@ func purgeTenantData(ctx context.Context, tx *Tx, tenantID uint64) error {
 			return err
 		}
 	}
-	result, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant
-SET deleted_at = NOW(), purge_status = 'purged', enabled = FALSE, updated_at = NOW()
-WHERE id = $1 AND id <> 1 AND deleted_at IS NULL`, tenantID)
+	result, err := tx.ExecContext(ctx, sqlQuery("purgeTenantDataUpdateSysTenant"), tenantID)
 	if err != nil {
 		return err
 	}

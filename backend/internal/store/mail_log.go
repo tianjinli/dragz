@@ -74,9 +74,7 @@ func (r *TenantRepository) LogMail(ctx context.Context, in MailLogInput) error {
 	message := truncate(strings.TrimSpace(in.Error), 1000)
 
 	return r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		_, err := tx.ExecContext(ctx, `
-INSERT INTO sys_mail_log (tenant_id, source, recipient, subject, content, status, error)
-VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		_, err := tx.ExecContext(ctx, sqlQuery("LogMailInsertSysMailLog"),
 			in.TenantID, source, recipient, subject, content, status, message,
 		)
 		return err
@@ -102,20 +100,11 @@ func (r *TenantRepository) ListMailLogs(ctx context.Context, filter MailLogFilte
 	}
 
 	var total int64
-	if err := db.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM sys_mail_log
-WHERE ($1 = '' OR recipient ILIKE $1 OR subject ILIKE $1 OR content ILIKE $1)
-  AND ($2 = '' OR status = $2)`, pattern, status).Scan(&total); err != nil {
+	if err := db.QueryRowContext(ctx, sqlQuery("ListMailLogsSelectSysMailLog"), pattern, status).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count mail logs: %w", err)
 	}
 
-	rows, err := db.QueryContext(ctx, `
-SELECT id, tenant_id, source, recipient, subject, content, status, error, created_at
-FROM sys_mail_log
-WHERE ($1 = '' OR recipient ILIKE $1 OR subject ILIKE $1 OR content ILIKE $1)
-  AND ($2 = '' OR status = $2)
-ORDER BY created_at DESC, id DESC
-LIMIT $3 OFFSET $4`,
+	rows, err := db.QueryContext(ctx, sqlQuery("ListMailLogsSelectSysMailLog2"),
 		pattern, status, pageSize, (page-1)*pageSize)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list mail logs: %w", err)

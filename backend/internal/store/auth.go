@@ -633,15 +633,7 @@ func (r *AuthRepository) Menus(ctx context.Context, userID uint64, superAdmin bo
 	return ensureWorkbenchMenu(ctx, r, menus)
 }
 
-const workbenchMenuSQL = `
-SELECT id, parent_id, type, name, code, route_path, component, redirect, icon, sort
-FROM sys_menu
-WHERE code = 'dashboard'
-  AND deleted_at IS NULL
-  AND enabled = TRUE
-  AND visible = TRUE
-  AND type <> 'button'
-LIMIT 1`
+var workbenchMenuSQL = sqlQuery("MenusSelectSysMenu")
 
 // ensureWorkbenchMenu prepends the workbench page when role grants or the plan
 // bound omitted it. No-op when the row is already present or the menu is off.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
 	sqlcstore "dragz-admin/backend/internal/store/sqlc"
 )
@@ -95,17 +96,7 @@ func (r *TenantRepository) ReplaceTenantSubscription(ctx context.Context, tenant
 			if err := retireOtherActive(ctx, tx, tenantID, 0, status); err != nil {
 				return err
 			}
-			if err := tx.QueryRowContext(ctx, `
-INSERT INTO sys_tenant_subscription (
-  tenant_id, plan_id, status, grace_ends_at, ended_at,
-  plan_version_id, plan_snapshot, created_by, updated_by
-) VALUES (
-  $1, $2, $3,
-  CASE WHEN $3 = 'overdue' THEN NOW() + INTERVAL '7 days' ELSE NULL END,
-  CASE WHEN $3 = 'cancelled' THEN NOW() ELSE NULL END,
-  $4, $5::jsonb, $6, $6
-)
-RETURNING id`, tenantID, planID, status, versionID, string(snapshot), actorID(ctx)).Scan(&id); err != nil {
+			if err := tx.QueryRowContext(ctx, sqlQuery("ReplaceTenantSubscriptionInsertSysTenantSubscription"), tenantID, planID, status, versionID, string(snapshot), actorID(ctx)).Scan(&id); err != nil {
 				return err
 			}
 			if err := syncTenantGateFromSubscription(ctx, tx, tenantID, status); err != nil {
@@ -196,9 +187,7 @@ func syncTenantGateFromSubscription(ctx context.Context, tx *Tx, tenantID uint64
 	default:
 		return nil
 	}
-	_, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant SET enabled = $2, updated_at = NOW()
-WHERE id = $1 AND deleted_at IS NULL`, tenantID, enabled)
+	_, err := tx.ExecContext(ctx, sqlQuery("syncTenantGateFromSubscriptionUpdateSysTenant"), tenantID, enabled)
 	return err
 }
 
@@ -210,10 +199,10 @@ type openSubscription struct {
 
 func requireTenantAndPlan(ctx context.Context, tx *Tx, tenantID, planID uint64) error {
 	var tenantExists, planExists bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sys_tenant WHERE id = $1 AND deleted_at IS NULL)`, tenantID).Scan(&tenantExists); err != nil {
+	if err := tx.QueryRowContext(ctx, sqlQuery("requireTenantAndPlanSelectSysTenant"), tenantID).Scan(&tenantExists); err != nil {
 		return err
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sys_plan WHERE id = $1)`, planID).Scan(&planExists); err != nil {
+	if err := tx.QueryRowContext(ctx, sqlQuery("requireTenantAndPlanSelectSysPlan"), planID).Scan(&planExists); err != nil {
 		return err
 	}
 	if !tenantExists || !planExists {
@@ -224,12 +213,7 @@ func requireTenantAndPlan(ctx context.Context, tx *Tx, tenantID, planID uint64) 
 
 func loadOpenSubscription(ctx context.Context, tx *Tx, tenantID uint64) (openSubscription, error) {
 	var row openSubscription
-	err := tx.QueryRowContext(ctx, `
-SELECT id, plan_id, status
-FROM sys_tenant_subscription
-WHERE tenant_id = $1 AND status IN ('trial', 'active', 'overdue')
-ORDER BY id DESC
-LIMIT 1`, tenantID).Scan(&row.ID, &row.PlanID, &row.Status)
+	err := tx.QueryRowContext(ctx, sqlQuery("loadOpenSubscriptionSelectSysTenantSubscription"), tenantID).Scan(&row.ID, &row.PlanID, &row.Status)
 	return row, err
 }
 
@@ -239,10 +223,7 @@ func retireOtherActive(ctx context.Context, tx *Tx, tenantID, keepID uint64, sta
 	if status != SubscriptionActive {
 		return nil
 	}
-	_, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant_subscription
-SET status = 'cancelled', ended_at = COALESCE(ended_at, NOW()), updated_at = NOW(), updated_by = $3
-WHERE tenant_id = $1 AND status = 'active' AND id <> $2`, tenantID, keepID, actorID(ctx))
+	_, err := tx.ExecContext(ctx, sqlQuery("retireOtherActiveUpdateSysTenantSubscription"), tenantID, keepID, actorID(ctx))
 	return err
 }
 
@@ -252,10 +233,7 @@ func updateSubscriptionRowWithPlan(ctx context.Context, tx *Tx, id, planID uint6
 	if err := updateSubscriptionRow(ctx, tx, id, planID, status); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant_subscription
-SET plan_version_id = $2, plan_snapshot = $3::jsonb
-WHERE id = $1`, id, versionID, string(snapshot))
+	_, err := tx.ExecContext(ctx, sqlQuery("updateSubscriptionRowWithPlanUpdateSysTenantSubscription"), id, versionID, string(snapshot))
 	return err
 }
 
@@ -264,23 +242,7 @@ WHERE id = $1`, id, versionID, string(snapshot))
 // Returning to active or trial clears ended_at and grace_ends_at so the
 // hourly job does not immediately send the row back to overdue or cancelled.
 func updateSubscriptionRow(ctx context.Context, tx *Tx, id, planID uint64, status string) error {
-	_, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant_subscription
-SET plan_id = $2,
-    status = $3,
-    grace_ends_at = CASE
-      WHEN $3 = 'overdue' THEN COALESCE(grace_ends_at, NOW() + INTERVAL '7 days')
-      WHEN $3 IN ('active', 'trial') THEN NULL
-      ELSE grace_ends_at
-    END,
-    ended_at = CASE
-      WHEN $3 = 'cancelled' THEN COALESCE(ended_at, NOW())
-      WHEN $3 IN ('active', 'trial') THEN NULL
-      ELSE ended_at
-    END,
-    updated_at = NOW(),
-    updated_by = $4
-WHERE id = $1`, id, planID, status, actorID(ctx))
+	_, err := tx.ExecContext(ctx, sqlQuery("updateSubscriptionRowUpdateSysTenantSubscription"), id, planID, status, actorID(ctx))
 	return err
 }
 
@@ -327,12 +289,7 @@ func reconcileMove(ctx context.Context, tx *Tx, from, to, where string, suspend 
 	if !ValidSubscriptionTransition(from, to) {
 		return 0, ErrInvalidSubscriptionTransition
 	}
-	rows, err := tx.QueryContext(ctx, `
-SELECT id, tenant_id
-FROM sys_tenant_subscription
-WHERE `+where+`
-ORDER BY id
-FOR UPDATE`)
+	rows, err := tx.QueryContext(ctx, fmt.Sprintf(sqlQuery("ReconcileMoveSelectSysTenantSubscription"), where))
 	if err != nil {
 		return 0, err
 	}
@@ -357,19 +314,7 @@ FOR UPDATE`)
 	}
 	moved := 0
 	for _, row := range due {
-		res, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant_subscription
-SET status = $2,
-    grace_ends_at = CASE
-      WHEN $2 = 'overdue' THEN COALESCE(grace_ends_at, NOW() + INTERVAL '7 days')
-      ELSE grace_ends_at
-    END,
-    ended_at = CASE
-      WHEN $2 = 'cancelled' THEN COALESCE(ended_at, NOW())
-      ELSE ended_at
-    END,
-    updated_at = NOW()
-WHERE id = $1 AND status = $3`, row.id, to, from)
+		res, err := tx.ExecContext(ctx, sqlQuery("reconcileMoveUpdateSysTenantSubscription"), row.id, to, from)
 		if err != nil {
 			return moved, err
 		}
@@ -381,9 +326,7 @@ WHERE id = $1 AND status = $3`, row.id, to, from)
 			continue
 		}
 		if suspend {
-			if _, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant SET enabled = FALSE, updated_at = NOW()
-WHERE id = $1 AND deleted_at IS NULL`, row.tenantID); err != nil {
+			if _, err := tx.ExecContext(ctx, sqlQuery("reconcileMoveUpdateSysTenant"), row.tenantID); err != nil {
 				return moved, err
 			}
 		}

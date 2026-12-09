@@ -54,11 +54,11 @@ type Position struct {
 
 // SavePositionInput is the payload shared by create and update.
 type SavePositionInput struct {
-	Code   string
-	Name   string
-	Sort   int
+	Code    string
+	Name    string
+	Sort    int
 	Enabled bool
-	Remark string
+	Remark  string
 }
 
 // ListDepartments returns the whole department tree flat, with a human-readable ancestor path for the tree column.
@@ -174,9 +174,7 @@ func (r *AuthRepository) UpdateDepartment(ctx context.Context, departmentID uint
 		return err
 	}
 	var oldLeader sql.NullInt64
-	if err := r.db.QueryRowContext(ctx, `
-SELECT leader_user_id FROM sys_department
-WHERE id = $1 AND deleted_at IS NULL`, int64(departmentID)).Scan(&oldLeader); err != nil {
+	if err := r.db.QueryRowContext(ctx, sqlQuery("UpdateDepartmentSelectSysDepartment"), int64(departmentID)).Scan(&oldLeader); err != nil {
 		return err
 	}
 	preserveLeader := oldLeader.Valid && input.LeaderUserID != nil &&
@@ -325,9 +323,7 @@ func (r *AuthRepository) validateDepartmentLeader(ctx context.Context, q *sqlcst
 		return nil
 	}
 	var userEnabled bool
-	err = r.db.QueryRowContext(ctx, `
-SELECT enabled FROM sys_user
-WHERE id = $1 AND deleted_at IS NULL`, *leaderUserID).Scan(&userEnabled)
+	err = r.db.QueryRowContext(ctx, sqlQuery("validateDepartmentLeaderSelectSysUser"), *leaderUserID).Scan(&userEnabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrDepartmentLeaderInvalid
 	}
@@ -351,10 +347,7 @@ func assertDepartmentChainEnabled(ctx context.Context, tx *Tx, parentID uint64) 
 	chain := strings.Split(parent.Ancestors, ",")
 	chain = append(chain, strconv.FormatUint(parentID, 10))
 	var disabled int64
-	if err := tx.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM sys_department
-WHERE deleted_at IS NULL AND enabled = FALSE
-  AND id = ANY(string_to_array($1, ',')::bigint[])`, strings.Join(chain, ",")).Scan(&disabled); err != nil {
+	if err := tx.QueryRowContext(ctx, sqlQuery("assertDepartmentChainEnabledSelectSysDepartment"), strings.Join(chain, ",")).Scan(&disabled); err != nil {
 		return err
 	}
 	if disabled > 0 || !parent.Enabled {

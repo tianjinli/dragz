@@ -112,6 +112,7 @@ GET|/api/system/menus|system:menu:query|-|protected
 POST|/api/system/menus|platform|system:menu:manage|protected
 PUT|/api/system/menus/:id|platform|system:menu:manage|protected
 PUT|/api/system/menus/:id/enabled|platform|system:menu:manage|protected
+PUT|/api/system/menus/:id/visible|platform|system:menu:manage|protected
 DELETE|/api/system/menus/:id|platform|system:menu:manage|protected
 GET|/api/system/translations|platform|-|protected
 GET|/api/system/translations/candidates|platform|-|protected

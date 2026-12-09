@@ -372,14 +372,7 @@ func addTenantMember(ctx context.Context, tx *Tx, tenantID, userID uint64, depar
 	// ON CONFLICT must not flip enabled: a retried create (or linking an
 	// existing account) would otherwise silently re-enable a membership an
 	// administrator had disabled on the member page.
-	_, err := tx.ExecContext(ctx, `
-INSERT INTO sys_tenant_member (tenant_id, user_id, department_id, is_tenant_admin, enabled,
-  created_by, updated_by)
-VALUES ($1, $2, $3, FALSE, TRUE, $4, $4)
-ON CONFLICT (tenant_id, user_id) DO UPDATE
-SET department_id = EXCLUDED.department_id,
-    updated_at = NOW(),
-    updated_by = EXCLUDED.updated_by`,
+	_, err := tx.ExecContext(ctx, sqlQuery("addTenantMemberInsertSysTenantMember"),
 		tenantID, userID, ptrUint64Null(departmentID), actorID(ctx))
 	return err
 }
@@ -447,9 +440,7 @@ func (r *AuthRepository) UpdateUser(ctx context.Context, userID uint64, input Sa
 	// empty the sidebar.
 	if tenantID, ok := ctxkey.TenantIDFrom(ctx); ok && tenantID != 0 {
 		var admin bool
-		err := tx.QueryRowContext(ctx, `
-SELECT is_tenant_admin FROM sys_tenant_member
-WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&admin)
+		err := tx.QueryRowContext(ctx, sqlQuery("UpdateUserSelectSysTenantMember"), tenantID, userID).Scan(&admin)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
@@ -465,9 +456,7 @@ WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&admin)
 	tenantID, _ := ctxkey.TenantIDFrom(ctx)
 	if tenantID != 0 && input.DepartmentID != nil && *input.DepartmentID > 0 {
 		var oldDepartment sql.NullInt64
-		if err := tx.QueryRowContext(ctx, `
-SELECT department_id FROM sys_tenant_member
-WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID).Scan(&oldDepartment); err != nil &&
+		if err := tx.QueryRowContext(ctx, sqlQuery("UpdateUserSelectSysTenantMember2"), tenantID, userID).Scan(&oldDepartment); err != nil &&
 			!errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
@@ -730,7 +719,7 @@ func addedIDs(newIDs, oldIDs []uint64) []uint64 {
 func columnEnabled(ctx context.Context, tx *Tx, table string, id uint64) (bool, error) {
 	var enabled bool
 	err := tx.QueryRowContext(ctx,
-		`SELECT enabled FROM `+table+` WHERE id = $1 AND deleted_at IS NULL`, int64(id)).Scan(&enabled)
+		fmt.Sprintf(sqlQuery("ColumnEnabledSelect"), table), int64(id)).Scan(&enabled)
 	return enabled, err
 }
 
@@ -801,9 +790,7 @@ func assertDepartmentsEnabledDiff(ctx context.Context, tx *Tx, departmentIDs, pr
 
 // memberRoleIDs lists the role ids a member of one tenant currently holds.
 func memberRoleIDs(ctx context.Context, tx *Tx, tenantID, userID uint64) ([]uint64, error) {
-	rows, err := tx.QueryContext(ctx, `
-SELECT role_id FROM sys_user_role
-WHERE tenant_id = $1 AND user_id = $2 ORDER BY role_id`, tenantID, userID)
+	rows, err := tx.QueryContext(ctx, sqlQuery("memberRoleIDsSelectSysUserRole"), tenantID, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -821,9 +808,7 @@ WHERE tenant_id = $1 AND user_id = $2 ORDER BY role_id`, tenantID, userID)
 
 // memberPositionIDs lists the position ids a member of one tenant currently holds.
 func memberPositionIDs(ctx context.Context, tx *Tx, tenantID, userID uint64) ([]uint64, error) {
-	rows, err := tx.QueryContext(ctx, `
-SELECT position_id FROM sys_user_position
-WHERE tenant_id = $1 AND user_id = $2 ORDER BY position_id`, tenantID, userID)
+	rows, err := tx.QueryContext(ctx, sqlQuery("memberPositionIDsSelectSysUserPosition"), tenantID, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -850,7 +835,8 @@ func int64SliceToUint64(values []int64) []uint64 {
 	return out
 }
 
-func distinctIDs(values []uint64) []uint64 {	seen := make(map[uint64]struct{}, len(values))
+func distinctIDs(values []uint64) []uint64 {
+	seen := make(map[uint64]struct{}, len(values))
 	result := make([]uint64, 0, len(values))
 	for _, value := range values {
 		if value == 0 {

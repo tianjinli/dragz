@@ -183,13 +183,7 @@ func (r *TenantRepository) ResolveByHost(ctx context.Context, host string) (uint
 		found bool
 	)
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		row := tx.QueryRowContext(ctx, `
-SELECT t.id, t.slug, t.name
-FROM sys_tenant_domain d
-INNER JOIN sys_tenant t ON t.id = d.tenant_id
-WHERE (d.host = $1 OR d.host LIKE $1 || ':%'
-       OR d.host = '[' || $1 || ']' OR d.host LIKE '[' || $1 || ']:%')
-  AND d.verified_at IS NOT NULL AND t.deleted_at IS NULL`, host)
+		row := tx.QueryRowContext(ctx, sqlQuery("ResolveByHostSelectSysTenantDomain"), host)
 		matched, scanErr := scanResolvedTenant(row)
 		if scanErr == nil {
 			id, slug, name, found = matched.id, matched.slug, matched.name, true
@@ -202,10 +196,7 @@ WHERE (d.host = $1 OR d.host LIKE $1 || ':%'
 		if !ok {
 			return nil
 		}
-		row = tx.QueryRowContext(ctx, `
-SELECT id, slug, name
-FROM sys_tenant
-WHERE slug = $1 AND deleted_at IS NULL`, label)
+		row = tx.QueryRowContext(ctx, sqlQuery("ResolveByHostSelectSysTenant"), label)
 		matched, scanErr = scanResolvedTenant(row)
 		if scanErr == sql.ErrNoRows {
 			return nil
@@ -248,9 +239,7 @@ func scanResolvedTenant(scanner interface{ Scan(...any) error }) (resolvedTenant
 func (r *TenantRepository) SetSlug(ctx context.Context, tenantID uint64, slug string) error {
 	var affected int64
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		result, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant SET slug = $2, updated_at = NOW(), updated_by = $3
-WHERE id = $1 AND deleted_at IS NULL`, tenantID, slug, actorID(ctx))
+		result, err := tx.ExecContext(ctx, sqlQuery("SetSlugUpdateSysTenant"), tenantID, slug, actorID(ctx))
 		if err != nil {
 			return wrapDuplicate(err)
 		}
@@ -278,11 +267,7 @@ func (r *TenantRepository) ListDomains(ctx context.Context, tenantID uint64) ([]
 			}
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `
-SELECT id, tenant_id, host, verified_at, is_primary, created_at
-FROM sys_tenant_domain
-WHERE tenant_id = $1
-ORDER BY id`, tenantID)
+		rows, err := tx.QueryContext(ctx, sqlQuery("ListDomainsSelectSysTenantDomain"), tenantID)
 		if err != nil {
 			return err
 		}
@@ -319,10 +304,7 @@ func (r *TenantRepository) AddDomain(ctx context.Context, tenantID uint64, host 
 		if !exists {
 			return ErrNotFound
 		}
-		row := tx.QueryRowContext(ctx, `
-INSERT INTO sys_tenant_domain (tenant_id, host, created_by, updated_by)
-VALUES ($1, $2, $3, $3)
-RETURNING id, tenant_id, host, verified_at, is_primary, created_at`, tenantID, host, actorID(ctx))
+		row := tx.QueryRowContext(ctx, sqlQuery("AddDomainInsertSysTenantDomain"), tenantID, host, actorID(ctx))
 		scanned, scanErr := scanTenantDomain(row)
 		if scanErr != nil {
 			return wrapDuplicate(scanErr)
@@ -337,10 +319,7 @@ RETURNING id, tenant_id, host, verified_at, is_primary, created_at`, tenantID, h
 func (r *TenantRepository) MarkDomainVerified(ctx context.Context, tenantID, domainID uint64) error {
 	var affected int64
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		result, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant_domain
-SET verified_at = NOW(), updated_at = NOW(), updated_by = $3
-WHERE id = $1 AND tenant_id = $2`, domainID, tenantID, actorID(ctx))
+		result, err := tx.ExecContext(ctx, sqlQuery("MarkDomainVerifiedUpdateSysTenantDomain"), domainID, tenantID, actorID(ctx))
 		if err != nil {
 			return err
 		}
@@ -369,14 +348,7 @@ func (r *TenantRepository) InviteHost(ctx context.Context, tenantID uint64) (str
 	}
 	var host string
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		row := tx.QueryRowContext(ctx, `
-SELECT host
-FROM sys_tenant_domain
-WHERE tenant_id = $1
-ORDER BY is_primary DESC,
-         (verified_at IS NOT NULL) DESC,
-         id
-LIMIT 1`, tenantID)
+		row := tx.QueryRowContext(ctx, sqlQuery("InviteHostSelectSysTenantDomain"), tenantID)
 		scanErr := row.Scan(&host)
 		if scanErr == nil {
 			return nil
@@ -385,8 +357,7 @@ LIMIT 1`, tenantID)
 			return scanErr
 		}
 		var slug string
-		if err := tx.QueryRowContext(ctx, `
-SELECT slug FROM sys_tenant WHERE id = $1 AND deleted_at IS NULL`, tenantID).Scan(&slug); err != nil {
+		if err := tx.QueryRowContext(ctx, sqlQuery("InviteHostSelectSysTenant"), tenantID).Scan(&slug); err != nil {
 			if err == sql.ErrNoRows {
 				return nil
 			}
@@ -409,8 +380,7 @@ SELECT slug FROM sys_tenant WHERE id = $1 AND deleted_at IS NULL`, tenantID).Sca
 func (r *TenantRepository) RemoveDomain(ctx context.Context, tenantID, domainID uint64) error {
 	var affected int64
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		result, err := tx.ExecContext(ctx, `
-DELETE FROM sys_tenant_domain WHERE id = $1 AND tenant_id = $2`, domainID, tenantID)
+		result, err := tx.ExecContext(ctx, sqlQuery("RemoveDomainDeleteSysTenantDomain"), domainID, tenantID)
 		if err != nil {
 			return err
 		}
@@ -428,10 +398,7 @@ DELETE FROM sys_tenant_domain WHERE id = $1 AND tenant_id = $2`, domainID, tenan
 
 func tenantExists(ctx context.Context, tx *Tx, tenantID uint64) (bool, error) {
 	var exists bool
-	err := tx.QueryRowContext(ctx, `
-SELECT EXISTS (
-  SELECT 1 FROM sys_tenant WHERE id = $1 AND deleted_at IS NULL
-)`, tenantID).Scan(&exists)
+	err := tx.QueryRowContext(ctx, sqlQuery("tenantExistsSelectSysTenant"), tenantID).Scan(&exists)
 	return exists, err
 }
 

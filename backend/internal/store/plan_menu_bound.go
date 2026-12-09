@@ -26,51 +26,7 @@ import (
 // plan that names them is a misconfiguration, not an entitlement: excluding the
 // subtree here means the binding grants nothing, and the boot-time
 // tenant_admin sync also revokes a grant that predates this rule.
-const menuBoundSQL = `
-WITH RECURSIVE
-platform_tree AS (
-  SELECT id FROM sys_menu WHERE code = 'platform' AND deleted_at IS NULL
-  UNION ALL
-  SELECT child.id FROM sys_menu child
-  INNER JOIN platform_tree parent ON child.parent_id = parent.id
-  WHERE child.deleted_at IS NULL
-),
-plan_roots AS (
-  SELECT m.id, m.parent_id
-  FROM sys_plan_menu pm
-  INNER JOIN sys_menu m ON m.id = pm.menu_id
-  WHERE pm.plan_id = $1
-    AND m.deleted_at IS NULL
-    AND m.id NOT IN (SELECT id FROM platform_tree)
-),
-fallback_roots AS (
-  SELECT m.id, m.parent_id FROM sys_menu m
-  WHERE m.deleted_at IS NULL AND m.code = ANY($2)
-    AND m.id NOT IN (SELECT id FROM platform_tree)
-    AND NOT EXISTS (SELECT 1 FROM plan_roots)
-),
-roots AS (
-  SELECT id, parent_id FROM plan_roots
-  UNION
-  SELECT id, parent_id FROM fallback_roots
-),
-descendants AS (
-  SELECT id, parent_id FROM roots
-  UNION
-  SELECT m.id, m.parent_id FROM sys_menu m
-  INNER JOIN descendants d ON m.parent_id = d.id
-  WHERE m.deleted_at IS NULL
-),
-ancestors AS (
-  SELECT id, parent_id FROM roots
-  UNION
-  SELECT m.id, m.parent_id FROM sys_menu m
-  INNER JOIN ancestors a ON m.id = a.parent_id
-  WHERE m.deleted_at IS NULL AND a.parent_id <> 0
-)
-SELECT id FROM descendants
-UNION
-SELECT id FROM ancestors`
+var menuBoundSQL = sqlQuery("StmtWithSysMenu")
 
 // rowQuerier is the read surface shared by *DB and *Tx, so the bound can be
 // resolved inside a provisioning transaction or from a pooled handle.
@@ -103,11 +59,7 @@ func resolveMenuBound(ctx context.Context, q rowQuerier, planID uint64) ([]uint6
 // the built-in fallback rather than a plan it no longer pays for.
 func openPlanID(ctx context.Context, db *DB, tenantID uint64) (uint64, error) {
 	var planID uint64
-	err := db.QueryRowContext(ctx, `
-SELECT plan_id FROM sys_tenant_subscription
-WHERE tenant_id = $1 AND status IN ('trial', 'active', 'overdue')
-ORDER BY id DESC
-LIMIT 1`, tenantID).Scan(&planID)
+	err := db.QueryRowContext(ctx, sqlQuery("openPlanIDSelectSysTenantSubscription"), tenantID).Scan(&planID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
@@ -175,9 +127,7 @@ func boundPermissionCodes(ctx context.Context, q rowQuerier, bound map[uint64]st
 	for id := range bound {
 		ids = append(ids, int64(id))
 	}
-	rows, err := q.QueryContext(ctx, `
-SELECT code FROM sys_menu
-WHERE id = ANY($1::bigint[]) AND type = 'button' AND deleted_at IS NULL`, pq.Array(ids))
+	rows, err := q.QueryContext(ctx, sqlQuery("boundPermissionCodesSelectSysMenu"), pq.Array(ids))
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +146,7 @@ WHERE id = ANY($1::bigint[]) AND type = 'button' AND deleted_at IS NULL`, pq.Arr
 // replacePlanMenus rewrites a plan's binding. Ids are validated by the caller;
 // duplicates and unknown rows collapse onto the primary key.
 func replacePlanMenus(ctx context.Context, tx *Tx, planID uint64, menuIDs []uint64) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sys_plan_menu WHERE plan_id = $1`, planID); err != nil {
+	if _, err := tx.ExecContext(ctx, sqlQuery("replacePlanMenusDeleteSysPlanMenu"), planID); err != nil {
 		return err
 	}
 	if len(menuIDs) == 0 {
@@ -205,10 +155,7 @@ func replacePlanMenus(ctx context.Context, tx *Tx, planID uint64, menuIDs []uint
 		}
 		return nil
 	}
-	_, err := tx.ExecContext(ctx, `
-INSERT INTO sys_plan_menu (plan_id, menu_id)
-SELECT $1, unnest($2::bigint[])
-ON CONFLICT (plan_id, menu_id) DO NOTHING`, planID, pq.Array(menuIDs))
+	_, err := tx.ExecContext(ctx, sqlQuery("replacePlanMenusInsertSysPlanMenu"), planID, pq.Array(menuIDs))
 	if err := wrapPlanMenuConstraint(err); err != nil {
 		return err
 	}
@@ -240,22 +187,7 @@ func pruneGrantsOutsideBound(ctx context.Context, tx *Tx, planID uint64) error {
 	for _, id := range boundIDs {
 		kept = append(kept, int64(id))
 	}
-	_, err = tx.ExecContext(ctx, `
-DELETE FROM sys_role_menu rm
-USING sys_role r
-WHERE r.id = rm.role_id
-  AND r.deleted_at IS NULL
-  AND rm.menu_id <> ALL($1::bigint[])
-  AND r.tenant_id IN (
-    SELECT s.tenant_id FROM sys_tenant_subscription s
-    WHERE s.status IN ('trial', 'active', 'overdue')
-      AND s.plan_id = $2
-      AND s.id = (
-        SELECT MAX(s2.id) FROM sys_tenant_subscription s2
-        WHERE s2.tenant_id = s.tenant_id
-          AND s2.status IN ('trial', 'active', 'overdue')
-      )
-  )`, pq.Array(kept), planID)
+	_, err = tx.ExecContext(ctx, sqlQuery("pruneGrantsOutsideBoundDeleteSysRoleMenu"), pq.Array(kept), planID)
 	return err
 }
 
@@ -289,19 +221,13 @@ func pruneTenantGrantsOutsideBound(ctx context.Context, tx *Tx, tenantID, planID
 	for _, id := range boundIDs {
 		kept = append(kept, int64(id))
 	}
-	_, err = tx.ExecContext(ctx, `
-DELETE FROM sys_role_menu rm
-USING sys_role r
-WHERE r.id = rm.role_id
-  AND r.tenant_id = $2
-  AND rm.menu_id <> ALL($1::bigint[])`, pq.Array(kept), tenantID)
+	_, err = tx.ExecContext(ctx, sqlQuery("pruneTenantGrantsOutsideBoundDeleteSysRoleMenu"), pq.Array(kept), tenantID)
 	return err
 }
 
 // listPlanMenuIDs returns the menu ids currently bound to a plan.
 func listPlanMenuIDs(ctx context.Context, tx *Tx, planID uint64) ([]uint64, error) {
-	rows, err := tx.QueryContext(ctx, `
-SELECT menu_id FROM sys_plan_menu WHERE plan_id = $1 ORDER BY menu_id`, planID)
+	rows, err := tx.QueryContext(ctx, sqlQuery("listPlanMenuIDsSelectSysPlanMenu"), planID)
 	if err != nil {
 		return nil, err
 	}
@@ -335,9 +261,7 @@ func validatePlanMenus(ctx context.Context, tx *Tx, menuIDs, preserved []uint64)
 	if len(menuIDs) == 0 {
 		return nil
 	}
-	rows, err := tx.QueryContext(ctx, `
-SELECT id FROM sys_menu
-WHERE id = ANY($1::bigint[]) AND deleted_at IS NULL`, pq.Array(menuIDs))
+	rows, err := tx.QueryContext(ctx, sqlQuery("validatePlanMenusSelectSysMenu"), pq.Array(menuIDs))
 	if err != nil {
 		return err
 	}
@@ -371,12 +295,7 @@ WHERE id = ANY($1::bigint[]) AND deleted_at IS NULL`, pq.Array(menuIDs))
 	if len(added) == 0 {
 		return nil
 	}
-	assignableRows, err := tx.QueryContext(ctx, `
-SELECT m.id FROM sys_menu m
-LEFT JOIN sys_plugin p ON p.plugin_id = m.plugin_id
-WHERE m.id = ANY($1::bigint[]) AND m.deleted_at IS NULL
-  AND m.enabled = TRUE
-  AND (m.plugin_id = '' OR COALESCE(p.enabled, FALSE))`, pq.Array(added))
+	assignableRows, err := tx.QueryContext(ctx, sqlQuery("validatePlanMenusSelectSysMenu2"), pq.Array(added))
 	if err != nil {
 		return err
 	}
@@ -407,15 +326,7 @@ func platformMenuIDs(ctx context.Context, tx *Tx, menuIDs []uint64) ([]uint64, e
 	if len(menuIDs) == 0 {
 		return nil, nil
 	}
-	rows, err := tx.QueryContext(ctx, `
-WITH RECURSIVE platform_tree AS (
-  SELECT id FROM sys_menu WHERE code = 'platform' AND deleted_at IS NULL
-  UNION ALL
-  SELECT child.id FROM sys_menu child
-  INNER JOIN platform_tree parent ON child.parent_id = parent.id
-  WHERE child.deleted_at IS NULL
-)
-SELECT id FROM platform_tree WHERE id = ANY($1::bigint[])`, pq.Array(menuIDs))
+	rows, err := tx.QueryContext(ctx, sqlQuery("platformMenuIDsWithSysMenu"), pq.Array(menuIDs))
 	if err != nil {
 		return nil, err
 	}

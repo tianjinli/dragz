@@ -13,10 +13,7 @@ const tenantAdminRoleCode = "tenant_admin"
 
 func tenantAdminRoleID(ctx context.Context, tx *Tx, tenantID uint64) (uint64, error) {
 	var id uint64
-	err := tx.QueryRowContext(ctx, `
-SELECT id FROM sys_role
-WHERE tenant_id = $1 AND code = $2 AND deleted_at IS NULL
-LIMIT 1`, tenantID, tenantAdminRoleCode).Scan(&id)
+	err := tx.QueryRowContext(ctx, sqlQuery("tenantAdminRoleIDSelectSysRole"), tenantID, tenantAdminRoleCode).Scan(&id)
 	if err == nil {
 		return id, nil
 	}
@@ -36,29 +33,16 @@ LIMIT 1`, tenantID, tenantAdminRoleCode).Scan(&id)
 // them would leave the administrator with an empty sidebar.
 func createTenantAdminRole(ctx context.Context, tx *Tx, tenantID uint64) (uint64, error) {
 	var id uint64
-	err := tx.QueryRowContext(ctx, `
-INSERT INTO sys_role (tenant_id, code, name, data_scope, sort, status, is_system, remark)
-VALUES ($1, $2, '租户管理员', 0, 0, 1, TRUE, '租户内置管理员角色')
-ON CONFLICT DO NOTHING
-RETURNING id`, tenantID, tenantAdminRoleCode).Scan(&id)
+	err := tx.QueryRowContext(ctx, sqlQuery("createTenantAdminRoleInsertSysRole"), tenantID, tenantAdminRoleCode).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		// A concurrent transaction inserted it first; adopt that row.
-		err = tx.QueryRowContext(ctx, `
-SELECT id FROM sys_role
-WHERE tenant_id = $1 AND code = $2 AND deleted_at IS NULL
-LIMIT 1`, tenantID, tenantAdminRoleCode).Scan(&id)
+		err = tx.QueryRowContext(ctx, sqlQuery("createTenantAdminRoleSelectSysRole"), tenantID, tenantAdminRoleCode).Scan(&id)
 	}
 	if err != nil {
 		return 0, err
 	}
 	var planID uint64
-	if err := tx.QueryRowContext(ctx, `
-SELECT COALESCE((
-  SELECT s.plan_id FROM sys_tenant_subscription s
-  WHERE s.tenant_id = $1 AND s.status IN ('trial', 'active', 'overdue')
-  ORDER BY s.id DESC
-  LIMIT 1
-), 0)`, tenantID).Scan(&planID); err != nil {
+	if err := tx.QueryRowContext(ctx, sqlQuery("createTenantAdminRoleSelectSysTenantSubscription"), tenantID).Scan(&planID); err != nil {
 		return 0, err
 	}
 	if err := grantTenantAdminRoleMenus(ctx, tx, tenantID, id, planID); err != nil {
@@ -75,10 +59,7 @@ func ensureTenantAdminRole(ctx context.Context, tx *Tx, tenantID, userID uint64)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `
-INSERT INTO sys_user_role (tenant_id, user_id, role_id, created_by)
-VALUES ($1, $2, $3, $4)
-ON CONFLICT (user_id, role_id) DO NOTHING`,
+	_, err = tx.ExecContext(ctx, sqlQuery("ensureTenantAdminRoleInsertSysUserRole"),
 		tenantID, userID, roleID, actorID(ctx))
 	return err
 }
@@ -93,9 +74,7 @@ func revokeTenantAdminRole(ctx context.Context, tx *Tx, tenantID, userID uint64)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `
-DELETE FROM sys_user_role
-WHERE tenant_id = $1 AND user_id = $2 AND role_id = $3`,
+	_, err = tx.ExecContext(ctx, sqlQuery("revokeTenantAdminRoleDeleteSysUserRole"),
 		tenantID, userID, roleID)
 	return err
 }

@@ -36,7 +36,7 @@ func (l *postgresScheduleLock) Acquire(ctx context.Context) error {
 	l.mu.Unlock()
 	for {
 		var acquired bool
-		if err := conn.QueryRowContext(ctx, `SELECT pg_try_advisory_lock($1)`, schedulerAdvisoryLockKey).Scan(&acquired); err != nil {
+		if err := conn.QueryRowContext(ctx, sqlQuery("AcquireSelect"), schedulerAdvisoryLockKey).Scan(&acquired); err != nil {
 			l.mu.Lock()
 			l.conn = nil
 			l.mu.Unlock()
@@ -68,12 +68,7 @@ func (l *postgresScheduleLock) Check(ctx context.Context) error {
 		return sql.ErrConnDone
 	}
 	var held bool
-	if err := conn.QueryRowContext(ctx, `
-SELECT EXISTS (
-  SELECT 1 FROM pg_locks
-  WHERE locktype = 'advisory' AND pid = pg_backend_pid()
-    AND classid = 0 AND objid = $1::oid
-)`, schedulerAdvisoryLockKey).Scan(&held); err != nil {
+	if err := conn.QueryRowContext(ctx, sqlQuery("CheckSelectPgLocks"), schedulerAdvisoryLockKey).Scan(&held); err != nil {
 		return fmt.Errorf("check scheduler lock: %w", err)
 	}
 	if !held {
@@ -90,7 +85,7 @@ func (l *postgresScheduleLock) Release() error {
 	if conn == nil {
 		return nil
 	}
-	_, lockErr := conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock($1)`, schedulerAdvisoryLockKey)
+	_, lockErr := conn.ExecContext(context.Background(), sqlQuery("ReleaseSelect"), schedulerAdvisoryLockKey)
 	closeErr := conn.Close()
 	if lockErr != nil {
 		return lockErr

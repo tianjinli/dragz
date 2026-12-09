@@ -16,12 +16,12 @@ import (
 
 // PlatformTenant is one sys_tenant row as the operator console lists it.
 type PlatformTenant struct {
-	ID     uint64 `json:"id"`
-	Code   string `json:"code"`
-	Name   string `json:"name"`
-	Enabled bool `json:"enabled"`
-	Remark string `json:"remark"`
-	Slug   string `json:"slug"`
+	ID      uint64 `json:"id"`
+	Code    string `json:"code"`
+	Name    string `json:"name"`
+	Enabled bool   `json:"enabled"`
+	Remark  string `json:"remark"`
+	Slug    string `json:"slug"`
 	// Domains is every custom host bound to the tenant, oldest first. slug is
 	// the primary label and stays in its own field; the console merges both.
 	Domains     []string   `json:"domains"`
@@ -149,10 +149,7 @@ func (r *TenantRepository) sessionTx(ctx context.Context, fn func(context.Contex
 func (r *TenantRepository) Exists(ctx context.Context, tenantID uint64) (bool, error) {
 	var found bool
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		err := tx.QueryRowContext(ctx, `
-SELECT EXISTS (
-  SELECT 1 FROM sys_tenant WHERE id = $1 AND deleted_at IS NULL
-)`, tenantID).Scan(&found)
+		err := tx.QueryRowContext(ctx, sqlQuery("ExistsSelectSysTenant"), tenantID).Scan(&found)
 		return err
 	})
 	return found, err
@@ -161,21 +158,7 @@ SELECT EXISTS (
 // platformTenantSelect is the console row shape: the tenant, its open
 // subscription and the seat quota. LATERAL keeps it to one row per tenant even
 // though history holds many subscriptions.
-const platformTenantSelect = `
-SELECT t.id, t.code, t.name, t.enabled, t.remark, t.created_at, t.purge_after, t.purge_status, t.slug,
-       COALESCE(sub.plan_id, 0), COALESCE(p.name, ''), COALESCE(sub.status, ''),
-       COALESCE(sub.ended_at, sub.trial_ends_at), sub.trial_ends_at,
-       COALESCE(q.used_value, 0), COALESCE(q.limit_value, 0)
-FROM sys_tenant t
-LEFT JOIN LATERAL (
-  SELECT plan_id, status, trial_ends_at, ended_at
-  FROM sys_tenant_subscription
-  WHERE tenant_id = t.id AND status IN ('trial', 'active', 'overdue')
-  ORDER BY id DESC
-  LIMIT 1
-) sub ON TRUE
-LEFT JOIN sys_plan p ON p.id = sub.plan_id
-LEFT JOIN sys_tenant_quota q ON q.tenant_id = t.id AND q.quota_key = 'seats'`
+var platformTenantSelect = sqlQuery("ExistsSelectSysTenant2")
 
 // ListPlatformTenants returns one page of live tenants, oldest id first.
 // keyword matches code or name; empty means no filter. enabledFilter nil means
@@ -192,11 +175,7 @@ func (r *TenantRepository) ListPlatformTenants(ctx context.Context, keyword stri
 		enabledSet = true
 	}
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		if err := tx.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM sys_tenant
-WHERE deleted_at IS NULL
-  AND ($1 = '' OR code ILIKE $2 OR name ILIKE $2)
-  AND (NOT $3::boolean OR enabled = $4)`,
+		if err := tx.QueryRowContext(ctx, sqlQuery("ListPlatformTenantsSelectSysTenant"),
 			keyword, pattern, enabledSet, enabledValue).Scan(&out.Total); err != nil {
 			return err
 		}
@@ -245,10 +224,7 @@ func fillTenantDomains(ctx context.Context, tx *Tx, items []PlatformTenant) erro
 		ids[i] = items[i].ID
 		index[items[i].ID] = i
 	}
-	rows, err := tx.QueryContext(ctx, `
-SELECT tenant_id, host FROM sys_tenant_domain
-WHERE tenant_id = ANY($1::bigint[])
-ORDER BY tenant_id, id`, pq.Array(ids))
+	rows, err := tx.QueryContext(ctx, sqlQuery("fillTenantDomainsSelectSysTenantDomain"), pq.Array(ids))
 	if err != nil {
 		return err
 	}
@@ -323,10 +299,7 @@ func (r *TenantRepository) CreatePlatformTenant(ctx context.Context, in CreatePl
 	}
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		var id uint64
-		err := tx.QueryRowContext(ctx, `
-INSERT INTO sys_tenant (code, name, enabled, slug, remark, created_by, updated_by)
-VALUES ($1, $2, $3, $4, $5, $6, $6)
-RETURNING id`, in.Code, in.Name, enabled, in.Slug, in.Remark, actorID(ctx)).Scan(&id)
+		err := tx.QueryRowContext(ctx, sqlQuery("CreatePlatformTenantInsertSysTenant"), in.Code, in.Name, enabled, in.Slug, in.Remark, actorID(ctx)).Scan(&id)
 		if err != nil {
 			return wrapDuplicate(err)
 		}
@@ -358,27 +331,7 @@ func (r *TenantRepository) UpdatePlatformTenant(ctx context.Context, tenantID ui
 	enabled := in.Enabled
 	var item PlatformTenant
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		result, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant
-SET name = $2,
-    remark = $3,
-    slug = $4,
-    enabled = $5::boolean,
-    purge_status = CASE
-      WHEN $5::boolean = TRUE AND purge_status = 'pending_delete'
-           AND purge_after IS NOT NULL AND purge_after > NOW()
-        THEN ''
-      ELSE purge_status
-    END,
-    purge_after = CASE
-      WHEN $5::boolean = TRUE AND purge_status = 'pending_delete'
-           AND purge_after IS NOT NULL AND purge_after > NOW()
-        THEN NULL
-      ELSE purge_after
-    END,
-    updated_at = NOW(),
-    updated_by = $6
-WHERE id = $1 AND deleted_at IS NULL`,
+		result, err := tx.ExecContext(ctx, sqlQuery("UpdatePlatformTenantUpdateSysTenant"),
 			tenantID, in.Name, in.Remark, in.Slug, enabled, actorID(ctx))
 		if err != nil {
 			return wrapDuplicate(err)
@@ -408,10 +361,7 @@ WHERE id = $1 AND deleted_at IS NULL`,
 func (r *TenantRepository) UpdatePlatformTenantStatus(ctx context.Context, tenantID uint64, enabled bool) (purgeCancelled bool, err error) {
 	err = r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		var pending bool
-		if err := tx.QueryRowContext(ctx, `
-SELECT purge_status = 'pending_delete'
-FROM sys_tenant
-WHERE id = $1 AND deleted_at IS NULL`, tenantID).Scan(&pending); err != nil {
+		if err := tx.QueryRowContext(ctx, sqlQuery("UpdatePlatformTenantStatusSelectSysTenant"), tenantID).Scan(&pending); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
@@ -420,20 +370,7 @@ WHERE id = $1 AND deleted_at IS NULL`, tenantID).Scan(&pending); err != nil {
 		// Enabling always cancels a scheduled purge, even when purge_after has
 		// already passed but tenant.purge_due has not run yet. Otherwise the row
 		// would be enabled and still be destroyed on the next purge tick.
-		result, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant
-SET enabled = $2::boolean,
-    purge_status = CASE
-      WHEN $2::boolean = TRUE AND purge_status = 'pending_delete' THEN ''
-      ELSE purge_status
-    END,
-    purge_after = CASE
-      WHEN $2::boolean = TRUE AND purge_status = 'pending_delete' THEN NULL
-      ELSE purge_after
-    END,
-    updated_at = NOW(),
-    updated_by = $3
-WHERE id = $1 AND deleted_at IS NULL`, tenantID, enabled, actorID(ctx))
+		result, err := tx.ExecContext(ctx, sqlQuery("UpdatePlatformTenantStatusUpdateSysTenant"), tenantID, enabled, actorID(ctx))
 		if err != nil {
 			return err
 		}
@@ -457,13 +394,7 @@ func (r *TenantRepository) ListPlatformPlans(ctx context.Context, keyword string
 	pattern := "%" + keyword + "%"
 	var items []PlatformPlan
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		rows, err := tx.QueryContext(ctx, `
-SELECT p.id, p.code, p.name, p.remark, p.enabled, p.sort, p.created_at,
-       COALESCE(e.entitlement_key, ''), COALESCE(e.entitlement_value, '')
-FROM sys_plan p
-LEFT JOIN sys_plan_entitlement e ON e.plan_id = p.id
-WHERE $1 = '' OR p.code ILIKE $2 OR p.name ILIKE $2
-ORDER BY p.sort, p.id, e.entitlement_key`, keyword, pattern)
+		rows, err := tx.QueryContext(ctx, sqlQuery("ListPlatformPlansSelectSysPlan"), keyword, pattern)
 		if err != nil {
 			return err
 		}
@@ -505,8 +436,7 @@ ORDER BY p.sort, p.id, e.entitlement_key`, keyword, pattern)
 		if err := rows.Close(); err != nil {
 			return err
 		}
-		menuRows, err := tx.QueryContext(ctx, `
-SELECT plan_id, menu_id FROM sys_plan_menu ORDER BY plan_id, menu_id`)
+		menuRows, err := tx.QueryContext(ctx, sqlQuery("ListPlatformPlansSelectSysPlanMenu"))
 		if err != nil {
 			return err
 		}
@@ -564,10 +494,7 @@ func (r *TenantRepository) CreatePlatformPlan(ctx context.Context, in PlanWrite)
 	var item PlatformPlan
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		var id uint64
-		err := tx.QueryRowContext(ctx, `
-INSERT INTO sys_plan (code, name, remark, enabled, sort, created_by, updated_by)
-VALUES ($1, $2, $3, $4, $5, $6, $6)
-RETURNING id`, in.Code, in.Name, remark, enabled, sort, actorID(ctx)).Scan(&id)
+		err := tx.QueryRowContext(ctx, sqlQuery("CreatePlatformPlanInsertSysPlan"), in.Code, in.Name, remark, enabled, sort, actorID(ctx)).Scan(&id)
 		if err != nil {
 			return wrapDuplicate(err)
 		}
@@ -607,16 +534,7 @@ func (r *TenantRepository) UpdatePlatformPlan(ctx context.Context, planID uint64
 	}
 	var item PlatformPlan
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		result, err := tx.ExecContext(ctx, `
-UPDATE sys_plan
-SET code = $2,
-    name = $3,
-    remark = COALESCE($4::varchar, remark),
-    enabled = COALESCE($5::boolean, enabled),
-    sort = COALESCE($6::int, sort),
-    updated_at = NOW(),
-    updated_by = $7
-WHERE id = $1`, planID, in.Code, in.Name, remark, enabled, sort, actorID(ctx))
+		result, err := tx.ExecContext(ctx, sqlQuery("UpdatePlatformPlanUpdateSysPlan"), planID, in.Code, in.Name, remark, enabled, sort, actorID(ctx))
 		if err != nil {
 			return wrapDuplicate(err)
 		}
@@ -672,34 +590,10 @@ WHERE id = $1`, planID, in.Code, in.Name, remark, enabled, sort, actorID(ctx))
 // the pages the plan now has. The bound is resolved after the binding rewrite,
 // so these statements see the new catalogue.
 func propagatePlan(ctx context.Context, tx *Tx, planID uint64) error {
-	if _, err := tx.ExecContext(ctx, `
-INSERT INTO sys_tenant_quota (tenant_id, quota_key, limit_value, used_value)
-SELECT s.tenant_id, substring(e.entitlement_key FROM 7), e.entitlement_value::bigint, 0
-FROM sys_tenant_subscription s
-INNER JOIN sys_plan_entitlement e ON e.plan_id = s.plan_id
-WHERE s.plan_id = $1
-  AND s.status IN ('trial', 'active', 'overdue')
-  AND e.entitlement_key LIKE 'quota.%'
-  AND e.entitlement_value ~ '^[0-9]+$'
-  AND substring(e.entitlement_key FROM 7) <> ''
-ON CONFLICT (tenant_id, quota_key) DO UPDATE
-SET limit_value = EXCLUDED.limit_value, updated_at = NOW()`, planID); err != nil {
+	if _, err := tx.ExecContext(ctx, sqlQuery("propagatePlanInsertSysTenantQuota"), planID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `
-DELETE FROM sys_tenant_quota q
-USING sys_tenant_subscription s
-WHERE s.plan_id = $1
-  AND s.status IN ('trial', 'active', 'overdue')
-  AND q.tenant_id = s.tenant_id
-  AND q.quota_key <> ALL (
-    SELECT substring(e.entitlement_key FROM 7)
-    FROM sys_plan_entitlement e
-    WHERE e.plan_id = $1
-      AND e.entitlement_key LIKE 'quota.%'
-      AND e.entitlement_value ~ '^[0-9]+$'
-      AND substring(e.entitlement_key FROM 7) <> ''
-  )`, planID); err != nil {
+	if _, err := tx.ExecContext(ctx, sqlQuery("propagatePlanDeleteSysTenantQuota"), planID); err != nil {
 		return err
 	}
 
@@ -707,31 +601,10 @@ WHERE s.plan_id = $1
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `
-DELETE FROM sys_role_menu rm
-USING sys_role r
-WHERE r.id = rm.role_id
-  AND r.deleted_at IS NULL
-  AND r.code <> 'super_admin'
-  AND r.tenant_id IN (
-    SELECT s.tenant_id FROM sys_tenant_subscription s
-    WHERE s.plan_id = $1 AND s.status IN ('trial', 'active', 'overdue')
-  )
-  AND NOT (rm.menu_id = ANY($2::bigint[]))`, planID, pq.Array(bound)); err != nil {
+	if _, err := tx.ExecContext(ctx, sqlQuery("propagatePlanDeleteSysRoleMenu"), planID, pq.Array(bound)); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `
-INSERT INTO sys_role_menu (tenant_id, role_id, menu_id)
-SELECT r.tenant_id, r.id, a.id
-FROM sys_role r
-CROSS JOIN unnest($2::bigint[]) AS a(id)
-WHERE r.code = 'tenant_admin'
-  AND r.deleted_at IS NULL
-  AND r.tenant_id IN (
-    SELECT s.tenant_id FROM sys_tenant_subscription s
-    WHERE s.plan_id = $1 AND s.status IN ('trial', 'active', 'overdue')
-  )
-ON CONFLICT (role_id, menu_id) DO NOTHING`, planID, pq.Array(bound)); err != nil {
+	if _, err := tx.ExecContext(ctx, sqlQuery("propagatePlanInsertSysRoleMenu"), planID, pq.Array(bound)); err != nil {
 		return err
 	}
 	return nil
@@ -746,10 +619,7 @@ func bumpPlanVersion(ctx context.Context, tx *Tx, planID uint64) error {
 		code    string
 		name    string
 	)
-	if err := tx.QueryRowContext(ctx, `
-UPDATE sys_plan SET version = version + 1, updated_at = NOW(), updated_by = $2
-WHERE id = $1
-RETURNING version, code, name`, planID, actorID(ctx)).Scan(&version, &code, &name); err != nil {
+	if err := tx.QueryRowContext(ctx, sqlQuery("bumpPlanVersionUpdateSysPlan"), planID, actorID(ctx)).Scan(&version, &code, &name); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -759,10 +629,7 @@ RETURNING version, code, name`, planID, actorID(ctx)).Scan(&version, &code, &nam
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `
-INSERT INTO sys_plan_version (plan_id, version, snapshot, created_by)
-VALUES ($1, $2, $3::jsonb, $4)
-ON CONFLICT (plan_id, version) DO NOTHING`, planID, version, string(snapshot), actorID(ctx))
+	_, err = tx.ExecContext(ctx, sqlQuery("bumpPlanVersionInsertSysPlanVersion"), planID, version, string(snapshot), actorID(ctx))
 	return err
 }
 
@@ -770,9 +637,7 @@ ON CONFLICT (plan_id, version) DO NOTHING`, planID, version, string(snapshot), a
 func (r *TenantRepository) UpdatePlatformPlanStatus(ctx context.Context, planID uint64, enabled bool) error {
 	var affected int64
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		result, err := tx.ExecContext(ctx, `
-UPDATE sys_plan SET enabled = $2, updated_at = NOW(), updated_by = $3
-WHERE id = $1`, planID, enabled, actorID(ctx))
+		result, err := tx.ExecContext(ctx, sqlQuery("UpdatePlatformPlanStatusUpdateSysPlan"), planID, enabled, actorID(ctx))
 		if err != nil {
 			return err
 		}
@@ -796,7 +661,7 @@ WHERE id = $1`, planID, enabled, actorID(ctx))
 // (a feature flag, say) must survive a save that never showed it.
 func replacePlanEntitlements(ctx context.Context, tx *Tx, planID uint64, items []PlanEntitlement) error {
 	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM sys_plan_entitlement WHERE plan_id = $1 AND entitlement_key LIKE 'quota.%'`,
+		sqlQuery("replacePlanEntitlementsDeleteSysPlanEntitlement"),
 		planID); err != nil {
 		return err
 	}
@@ -804,12 +669,7 @@ func replacePlanEntitlements(ctx context.Context, tx *Tx, planID uint64, items [
 		if item.Key == "" {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, `
-INSERT INTO sys_plan_entitlement (plan_id, entitlement_key, entitlement_value, created_by, updated_by)
-VALUES ($1, $2, $3, $4, $4)
-ON CONFLICT (plan_id, entitlement_key) DO UPDATE
-SET entitlement_value = EXCLUDED.entitlement_value, updated_at = NOW(),
-  updated_by = EXCLUDED.updated_by`,
+		if _, err := tx.ExecContext(ctx, sqlQuery("replacePlanEntitlementsInsertSysPlanEntitlement"),
 			planID, item.Key, item.Value, actorID(ctx)); err != nil {
 			return err
 		}
@@ -818,13 +678,7 @@ SET entitlement_value = EXCLUDED.entitlement_value, updated_at = NOW(),
 }
 
 func loadPlatformPlan(ctx context.Context, tx *Tx, planID uint64) (PlatformPlan, error) {
-	rows, err := tx.QueryContext(ctx, `
-SELECT p.id, p.code, p.name, p.remark, p.enabled, p.sort, p.created_at,
-       COALESCE(e.entitlement_key, ''), COALESCE(e.entitlement_value, '')
-FROM sys_plan p
-LEFT JOIN sys_plan_entitlement e ON e.plan_id = p.id
-WHERE p.id = $1
-ORDER BY e.entitlement_key`, planID)
+	rows, err := tx.QueryContext(ctx, sqlQuery("loadPlatformPlanSelectSysPlan"), planID)
 	if err != nil {
 		return PlatformPlan{}, err
 	}
@@ -855,8 +709,7 @@ ORDER BY e.entitlement_key`, planID)
 	if err := rows.Close(); err != nil {
 		return PlatformPlan{}, err
 	}
-	menuRows, err := tx.QueryContext(ctx, `
-SELECT menu_id FROM sys_plan_menu WHERE plan_id = $1 ORDER BY menu_id`, planID)
+	menuRows, err := tx.QueryContext(ctx, sqlQuery("loadPlatformPlanSelectSysPlanMenu"), planID)
 	if err != nil {
 		return PlatformPlan{}, err
 	}
@@ -906,7 +759,7 @@ func scanPlatformTenant(scanner interface{ Scan(...any) error }) (PlatformTenant
 // callers that may hit that case use requirePlanAssignable instead.
 func requireEnabledPlan(ctx context.Context, tx *Tx, planID uint64) error {
 	var enabled bool
-	if err := tx.QueryRowContext(ctx, `SELECT enabled FROM sys_plan WHERE id = $1`, planID).Scan(&enabled); err != nil {
+	if err := tx.QueryRowContext(ctx, sqlQuery("requireEnabledPlanSelectSysPlan"), planID).Scan(&enabled); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -950,11 +803,7 @@ func replaceOpenSubscription(ctx context.Context, tx *Tx, tenantID, planID uint6
 	open, err := loadOpenSubscription(ctx, tx, tenantID)
 	if errors.Is(err, sql.ErrNoRows) {
 		var id uint64
-		if err := tx.QueryRowContext(ctx, `
-INSERT INTO sys_tenant_subscription (
-  tenant_id, plan_id, status, ended_at, plan_version_id, plan_snapshot, created_by, updated_by
-) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $7)
-RETURNING id`, tenantID, planID, SubscriptionActive, ended, versionID, string(snapshot), actorID(ctx)).Scan(&id); err != nil {
+		if err := tx.QueryRowContext(ctx, sqlQuery("replaceOpenSubscriptionInsertSysTenantSubscription"), tenantID, planID, SubscriptionActive, ended, versionID, string(snapshot), actorID(ctx)).Scan(&id); err != nil {
 			return 0, err
 		}
 		if err := applyPlanQuotas(ctx, sqlcstore.New(tx), tenantID, planID); err != nil {
@@ -965,11 +814,7 @@ RETURNING id`, tenantID, planID, SubscriptionActive, ended, versionID, string(sn
 	if err != nil {
 		return 0, err
 	}
-	if _, err := tx.ExecContext(ctx, `
-UPDATE sys_tenant_subscription
-SET plan_id = $2, status = $3, ended_at = $4, trial_ends_at = NULL, grace_ends_at = NULL,
-    plan_version_id = $5, plan_snapshot = $6::jsonb, updated_at = NOW(), updated_by = $7
-WHERE id = $1`, open.ID, planID, SubscriptionActive, ended, versionID, string(snapshot), actorID(ctx)); err != nil {
+	if _, err := tx.ExecContext(ctx, sqlQuery("replaceOpenSubscriptionUpdateSysTenantSubscription"), open.ID, planID, SubscriptionActive, ended, versionID, string(snapshot), actorID(ctx)); err != nil {
 		return 0, err
 	}
 	if err := applyPlanQuotas(ctx, sqlcstore.New(tx), tenantID, planID); err != nil {
@@ -1054,17 +899,13 @@ func (r *TenantRepository) InsertImpersonation(ctx context.Context, tenantID, ac
 	var id uint64
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		var exists bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sys_tenant WHERE id = $1 AND deleted_at IS NULL)`, tenantID).Scan(&exists); err != nil {
+		if err := tx.QueryRowContext(ctx, sqlQuery("InsertImpersonationSelectSysTenant"), tenantID).Scan(&exists); err != nil {
 			return err
 		}
 		if !exists {
 			return ErrNotFound
 		}
-		return tx.QueryRowContext(ctx, `
-INSERT INTO sys_tenant_impersonation
-  (tenant_id, actor_user_id, target_user_id, reason, expires_at, created_by)
-VALUES ($1, $2, $2, $3, $4, $2)
-RETURNING id`, tenantID, actorUserID, reason, expiresAt).Scan(&id)
+		return tx.QueryRowContext(ctx, sqlQuery("InsertImpersonationInsertSysTenantImpersonation"), tenantID, actorUserID, reason, expiresAt).Scan(&id)
 	})
 	return id, err
 }

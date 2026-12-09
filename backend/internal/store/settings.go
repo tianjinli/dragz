@@ -843,7 +843,7 @@ func (r *AuthRepository) DeleteStorageConfig(ctx context.Context, storageID uint
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.rls_bypass', 'true', true)`); err != nil {
+	if _, err := tx.ExecContext(ctx, sqlQuery("DeleteStorageConfigSelect")); err != nil {
 		return err
 	}
 	q := r.qtx(tx)
@@ -863,7 +863,7 @@ func (r *AuthRepository) DeleteStorageConfig(ctx context.Context, storageID uint
 	if affected != 1 {
 		return ErrNotFound
 	}
-	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.rls_bypass', 'false', true)`); err != nil {
+	if _, err := tx.ExecContext(ctx, sqlQuery("DeleteStorageConfigSelect2")); err != nil {
 		return err
 	}
 	return tx.Commit()

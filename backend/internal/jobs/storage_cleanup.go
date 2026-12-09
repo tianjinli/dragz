@@ -49,9 +49,7 @@ func cleanupStorageTestFiles(ctx context.Context, db *store.DB, repo *store.Auth
 	var purged int64
 	if db != nil {
 		if err := runPlatformScope(ctx, db, func(tx *store.Tx) error {
-			res, err := tx.ExecContext(ctx, `UPDATE sys_file SET deleted_at = NOW(), status = 'purged'
-			WHERE deleted_at IS NULL AND status IN ('ready', 'failed')
-			  AND object_key LIKE '_storage-test/%' AND created_at < $1`, before)
+			res, err := tx.ExecContext(ctx, sqlQuery("cleanupStorageTestFilesUpdateSysFile"), before)
 			if err != nil {
 				return fmt.Errorf("purge storage test file records failed: %w", err)
 			}
