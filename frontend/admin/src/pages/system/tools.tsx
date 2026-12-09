@@ -608,7 +608,6 @@ export function JobPage() {
           {
             key: "handler",
             label: t("system.tools.handler"),
-            placeholder: t("system.tools.allHandlers"),
             type: "select",
             width: 280,
             options: handlers.map((handler) => ({ label: handler, value: handler })),
@@ -616,7 +615,6 @@ export function JobPage() {
           {
             key: "enabled",
             label: t("common.status"),
-            placeholder: t("system.tools.allStatuses"),
             type: "select",
             options: [
               { label: t("common.enabled"), value: true },
@@ -1013,7 +1011,6 @@ function JobLogList({ id, name, handler, payload, refreshKey }: {
         {
           key: "status",
           label: t("system.tools.executionStatus"),
-          placeholder: t("system.tools.allStatuses"),
           type: "select",
           options: [
             { label: t("common.success"), value: "true" },

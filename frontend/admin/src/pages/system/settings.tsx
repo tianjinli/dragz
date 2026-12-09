@@ -47,6 +47,7 @@ import {
 } from "@/utils/config-form-validation";
 import { NumberStepper } from "@/components/NumberStepper";
 import { ResourceCrudPage, isEnabled } from "@/components/ResourceCrudPage";
+import { SwitchSettingRow } from "@/components/SwitchSettingRow";
 import { SCROLL_TO_FIRST_ERROR } from "@/constants/forms";
 import { normalizeListColumns } from "@/utils/table-columns";
 import {
@@ -974,12 +975,13 @@ function ConfigField({
   let control: ReactNode;
   if (type === "boolean") {
     control = (
-      <Switch
+      <SwitchSettingRow
         aria-label={label}
         checked={parseBooleanConfigValue(value)}
-        checkedChildren={t("common.enabled")}
+        descriptionOff={t("crud.switchDisabledSummary")}
+        descriptionOn={t("crud.switchEnabledSummary")}
         id={inputId}
-        unCheckedChildren={t("common.disabled")}
+        title={label}
         onChange={(checked) => onChange(String(checked))}
       />
     );
@@ -1090,15 +1092,31 @@ function ConfigField({
       />
     );
   }
+  if (type === "boolean") {
+    return (
+      <div className="config-form-field config-form-field--wide config-form-field--switch">
+        <div className="config-form-control">
+          {control}
+          {fieldExtra ? (
+            <div className="config-form-extra">{fieldExtra}</div>
+          ) : null}
+          {error ? (
+            <div className="config-form-error" role="alert">
+              {error}
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className={`config-form-field${key === "mail.smtp.encryption" ? " config-form-field--wide" : ""}`}
     >
       <div className="config-form-label-wrap">
         <label className="config-form-label" htmlFor={inputId}>
-          {type !== "boolean" &&
-          key !== "mail.smtp.testTo" &&
-          !CONFIG_NO_REQUIRED_KEYS.has(key) ? (
+          {key !== "mail.smtp.testTo" && !CONFIG_NO_REQUIRED_KEYS.has(key) ? (
             <span aria-hidden className="config-form-required">*</span>
           ) : null}
           {label}

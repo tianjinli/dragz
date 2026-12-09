@@ -50,6 +50,7 @@ import {
   type MenuTreeNode,
 } from "@/utils/menuTree";
 import { formatDateTime } from "@/utils/format-time";
+import { allFieldPlaceholder } from "@/utils/placeholders";
 import { normalizeListColumns } from "@/utils/table-columns";
 import { SuperAdminDenied } from "./super-admin";
 
@@ -405,7 +406,7 @@ function PlanCatalog() {
                 <Select
                   allowClear
                   options={ENABLED_OPTIONS()}
-                  placeholder={t("common.status")}
+                  placeholder={allFieldPlaceholder(t("common.status"))}
                   style={{ width: 120 }}
                   value={enabledDraft}
                   onChange={(value) => setEnabledDraft(value)}

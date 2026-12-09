@@ -65,6 +65,7 @@ import {
 import { hasAccessByCodes } from "@/stores/access";
 import { usePreferencesStore } from "@/stores/preferences";
 import { displayText, EMPTY_CELL } from "@/utils/display";
+import { allFieldPlaceholder } from "@/utils/placeholders";
 import { normalizeListColumns } from "@/utils/table-columns";
 import { hasRichTextContent, sanitizeRichText } from "@/utils/rich-text";
 import { iconNode } from "@/router/menu-utils";
@@ -1784,7 +1785,7 @@ export function ResourceCrudPage({
     <Select
       allowClear
       options={ENABLED_OPTIONS()}
-      placeholder={t("common.status")}
+      placeholder={allFieldPlaceholder(t("common.status"))}
       style={{ width: 120 }}
       value={isStagedSearch ? searchEnabledFilter : enabledFilter}
       onChange={(value) => {
@@ -1873,7 +1874,7 @@ export function ResourceCrudPage({
         allowClear
         key={filter.key}
         options={filter.options}
-        placeholder={filter.placeholder || filter.label}
+        placeholder={allFieldPlaceholder(filter.label)}
         style={{ width: filter.width || 140 }}
         value={
           (isStagedSearch ? searchFilterValues : filterValues)[filter.key]

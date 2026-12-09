@@ -43,6 +43,7 @@ import { TableActionGroup, actionColumnWidth } from "@/components/TableActionGro
 import { TablePanel } from "@/components/TablePanel";
 import { useAccessStore } from "@/stores/access";
 import { getScheduledPurgeDays } from "@/stores/system-config";
+import { allFieldPlaceholder } from "@/utils/placeholders";
 import { normalizeListColumns } from "@/utils/table-columns";
 import { formatDateTime } from "@/utils/format-time";
 import { SuperAdminDenied } from "./super-admin";
@@ -487,7 +488,7 @@ function TenantConsole() {
                 <Select
                   allowClear
                   options={ENABLED_OPTIONS()}
-                  placeholder={t("common.status")}
+                  placeholder={allFieldPlaceholder(t("common.status"))}
                   style={{ width: 120 }}
                   value={enabledDraft}
                   onChange={(value) => setEnabledDraft(value)}

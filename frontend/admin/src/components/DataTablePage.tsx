@@ -21,6 +21,7 @@ import type { Dayjs } from "dayjs";
 import { RotateCcw, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ResourceRecord } from "@/api/system";
+import { allFieldPlaceholder } from "@/utils/placeholders";
 import { normalizeListColumns } from "@/utils/table-columns";
 import { TablePanel } from "./TablePanel";
 import { Page } from "./Page";
@@ -280,7 +281,7 @@ export function DataTablePage({
           aria-label={filter.label}
           key={`${filter.key}-${searchFilterEpoch}`}
           options={filter.options}
-          placeholder={filter.placeholder || filter.label}
+          placeholder={allFieldPlaceholder(filter.label)}
           style={{ width: filter.width || 160 }}
           value={searchFilterValues[filter.key] as
             | string

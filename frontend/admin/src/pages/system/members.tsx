@@ -48,6 +48,7 @@ import { TablePanel } from '@/components/TablePanel';
 import { useAccessStore } from '@/stores/access';
 import { DEFAULT_INVITE_TTL_HOURS, useSystemConfigStore } from '@/stores/system-config';
 import { formatDateTime } from '@/utils/format-time';
+import { allFieldPlaceholder } from '@/utils/placeholders';
 import { normalizeListColumns } from '@/utils/table-columns';
 
 interface InviteFormValues {
@@ -506,7 +507,7 @@ export function MemberPage() {
                 <TreeSelect
                   allowClear
                   classNames={{ popup: { root: 'department-tree-select-dropdown' } }}
-                  placeholder={t('system.members.department')}
+                  placeholder={allFieldPlaceholder(t('system.members.department'))}
                   showSearch
                   style={{ width: 220 }}
                   treeData={deptTreeData}
@@ -524,7 +525,7 @@ export function MemberPage() {
                     { label: t('common.enabled'), value: true },
                     { label: t('common.disabled'), value: false },
                   ]}
-                  placeholder={t('common.status')}
+                  placeholder={allFieldPlaceholder(t('common.status'))}
                   style={{ width: 120 }}
                   value={draft.enabled}
                   onChange={(value) => setDraft((prev) => ({ ...prev, enabled: value }))}

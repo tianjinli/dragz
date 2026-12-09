@@ -8,6 +8,7 @@ import { Page } from '@/components/Page';
 import { TablePanel } from '@/components/TablePanel';
 import { dictionaryLabelMap, useDictionaryValues } from '@/hooks/useDictionary';
 import { formatDateTime } from '@/utils/format-time';
+import { allFieldPlaceholder } from '@/utils/placeholders';
 import { normalizeListColumns } from '@/utils/table-columns';
 
 interface MailLogFilters {
@@ -108,7 +109,7 @@ export function MailLogPage() {
                 <Select
                   allowClear
                   options={statusOptions}
-                  placeholder={t('common.status')}
+                  placeholder={allFieldPlaceholder(t('common.status'))}
                   style={{ width: 140 }}
                   value={draft.status}
                   onChange={(value: string | undefined) =>

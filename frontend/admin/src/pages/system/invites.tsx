@@ -8,6 +8,7 @@ import { Page } from '@/components/Page';
 import { TableActionGroup, actionColumnWidth } from '@/components/TableActionGroup';
 import { TablePanel } from '@/components/TablePanel';
 import { formatDateTime } from '@/utils/format-time';
+import { allFieldPlaceholder } from '@/utils/placeholders';
 import { normalizeListColumns } from '@/utils/table-columns';
 
 interface InviteFilters {
@@ -116,7 +117,7 @@ export function InvitePage() {
                 <Select
                   allowClear
                   options={statusOptions}
-                  placeholder={t('common.status')}
+                  placeholder={allFieldPlaceholder(t('common.status'))}
                   style={{ width: 140 }}
                   value={draft.status}
                   onChange={(value: InviteStatus | undefined) =>

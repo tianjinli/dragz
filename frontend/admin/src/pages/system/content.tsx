@@ -200,6 +200,8 @@ export function NoticePage() {
       key: "isPinned",
       label: t("system.content.isPinned"),
       type: "switch",
+      switchDescriptionOn: t("system.content.isPinnedOn"),
+      switchDescriptionOff: t("system.content.isPinnedOff"),
     },
     {
       key: "publishAt",
@@ -337,7 +339,6 @@ export function NoticePage() {
           {
             key: "status",
             label: t("common.status"),
-            placeholder: t("system.content.allStatuses"),
             options: [
               { label: statusLabels.draft, value: "draft" },
               { label: statusLabels.published, value: "published" },
@@ -348,7 +349,6 @@ export function NoticePage() {
           {
             key: "noticeType",
             label: t("common.type"),
-            placeholder: t("system.content.allTypes"),
             options: [
               { label: t("system.content.announcement"), value: "announcement" },
               { label: t("system.content.notification"), value: "notification" },
@@ -357,7 +357,6 @@ export function NoticePage() {
           {
             key: "priority",
             label: t("system.content.priority"),
-            placeholder: t("system.content.allPriorities"),
             options: [
               { label: t("system.content.priorityNormal"), value: "normal" },
               { label: t("system.content.priorityImportant"), value: "important" },
@@ -664,7 +663,6 @@ export function MyMessagesPage() {
             key: "kind",
             label: t("common.type"),
             type: "select",
-            placeholder: t("system.content.allTypes"),
             options: [
               { label: t("system.content.inboxNotices"), value: "announcement" },
               {
