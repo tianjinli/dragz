@@ -58,6 +58,11 @@ func resolveTenant(appCtx *app.Context, next http.HandlerFunc) http.HandlerFunc 
 			return
 		}
 		reqCtx := ctxkey.WithTenantID(r.Context(), tenantID)
+		// Work that reads committed rows (permission policy reloads) cannot run
+		// inside the handler: this hook has not committed the request yet, so a
+		// reader on another connection still sees the previous row values.
+		afterCommit := &ctxkey.AfterCommitHooks{}
+		reqCtx = ctxkey.WithAfterCommit(reqCtx, afterCommit)
 		// AUDIT-500R-001: the outcome holder lets the audit middleware record
 		// the business verdict (commit vs rollback) instead of the handler's
 		// optimistic status code. It stays false until the commit succeeds.
@@ -66,6 +71,7 @@ func resolveTenant(appCtx *app.Context, next http.HandlerFunc) http.HandlerFunc 
 		if appCtx.DB == nil {
 			outcome.Committed = true
 			next(w, r.WithContext(reqCtx))
+			afterCommit.Run()
 			return
 		}
 		tx, err := appCtx.DB.BeginTx(reqCtx, nil)
@@ -94,6 +100,7 @@ func resolveTenant(appCtx *app.Context, next http.HandlerFunc) http.HandlerFunc 
 			return
 		}
 		outcome.Committed = true
+		afterCommit.Run()
 	}
 }
 

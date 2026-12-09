@@ -48,6 +48,7 @@ import {
 import { NumberStepper } from "@/components/NumberStepper";
 import { ResourceCrudPage, isEnabled } from "@/components/ResourceCrudPage";
 import { SwitchSettingRow } from "@/components/SwitchSettingRow";
+import { TableEllipsisTip } from "@/components/TableEllipsisTip";
 import { SCROLL_TO_FIRST_ERROR } from "@/constants/forms";
 import { normalizeListColumns } from "@/utils/table-columns";
 import {
@@ -576,9 +577,12 @@ export function DictionaryPage() {
                   >
                     <div className="dictionary-type-main">
                       <div className="dictionary-type-name-line">
-                        <Tooltip title={row.remark ? String(row.remark) : undefined}>
-                          <span className="dictionary-type-name">{String(row.name ?? "")}</span>
-                        </Tooltip>
+                        <TableEllipsisTip
+                          className="dictionary-type-name"
+                          title={String(row.name ?? "")}
+                        >
+                          {String(row.name ?? "")}
+                        </TableEllipsisTip>
                         {row.isSystem ? (
                           <Tag className="dictionary-system-tag" color="blue">
                             {t("system.settings.dict.builtin")}

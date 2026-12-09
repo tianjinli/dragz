@@ -584,7 +584,9 @@
       "routePathHint": "以 / 开头为站内路由，以 http(s):// 开头为外部链接；新建时将根据路径自动填写菜单编码。",
       "routePathInvalid": "路由路径须以 / 或 http:// 或 https:// 开头",
       "icon": "图标",
-      "disableCascadeHint": "停用「{{name}}」将同时停用其全部下级部门；重新启用父部门不会自动恢复子部门，需要逐级手动启用。"
+      "disableCascadeHint": "停用「{{name}}」将同时停用其全部下级部门；重新启用父部门不会自动恢复子部门，需要逐级手动启用。",
+      "positionDisableHint": "停用「{{name}}」后将不能再分配给新成员或新邀请；当前已有 {{count}} 名成员挂在该岗位上，停用不会解除他们的岗位，可随时重新启用。",
+      "positionInactiveHint": "该岗位已停用：不再接受新分配，已分配的成员保留。"
     },
     "security": {
       "onlineUser": "在线用户",

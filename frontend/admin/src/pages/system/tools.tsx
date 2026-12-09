@@ -35,6 +35,7 @@ import {
 } from "@/components/DataTablePage";
 import { FormDrawer } from "@/components/FormDrawer";
 import { isEnabled } from "@/components/ResourceCrudPage";
+import { TableEllipsisTip } from "@/components/TableEllipsisTip";
 import { SCROLL_TO_FIRST_ERROR } from "@/constants/forms";
 
 const JOB_LOG_PATH = "/operations/job-logs";
@@ -638,9 +639,9 @@ export function JobPage() {
                   ? value
                   : JSON.stringify(value);
               return (
-                <Typography.Text code title={text}>
-                  {text}
-                </Typography.Text>
+                <TableEllipsisTip title={text}>
+                  <Typography.Text code>{text}</Typography.Text>
+                </TableEllipsisTip>
               );
             },
           },
@@ -1048,9 +1049,9 @@ function JobLogList({ id, name, handler, payload, refreshKey }: {
           render: () => {
             const text = payload == null || payload === "" ? "{}" : JSON.stringify(payload);
             return (
-              <Typography.Text code title={text}>
-                {text}
-              </Typography.Text>
+              <TableEllipsisTip title={text}>
+                <Typography.Text code>{text}</Typography.Text>
+              </TableEllipsisTip>
             );
           },
         },

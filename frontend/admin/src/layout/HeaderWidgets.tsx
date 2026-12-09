@@ -25,6 +25,7 @@ import { useNavigate } from 'react-router-dom';
 import { getMyNoticeApi, type ResourceRecord } from '@/api/system';
 import { NoticeDetailDrawer } from '@/components/NoticeDetailDrawer';
 import { DefaultAvatar } from '@/components/DefaultAvatar';
+import { TableEllipsisTip } from '@/components/TableEllipsisTip';
 import { ThemeModeButton } from '@/components/ThemeModeButton';
 import { UserAvatar } from '@/components/UserAvatar';
 import { LOCALE_CODES } from '@/constants/locales';
@@ -335,14 +336,14 @@ export function HeaderWidgets({
             />
             <div className="notification-item-body">
               <div className="notification-item-row notification-item-publisher-row">
-                <span className="notification-item-publisher" title={publisherName}>
+                <TableEllipsisTip className="notification-item-publisher" title={publisherName}>
                   {publisherName}
-                </span>
+                </TableEllipsisTip>
               </div>
               <div className="notification-item-row notification-item-title-row">
-                <span className="notification-item-title" title={item.title}>
+                <TableEllipsisTip className="notification-item-title" title={item.title}>
                   {item.title}
-                </span>
+                </TableEllipsisTip>
               </div>
               <div className="notification-item-time">{formatDateTime(item.at)}</div>
             </div>
@@ -609,9 +610,13 @@ export function HeaderWidgets({
                     type="button"
                   >
                     <span className="tenant-inline-item-meta">
-                      <span className="tenant-inline-item-name" title={displayName}>{displayName}</span>
+                      <TableEllipsisTip className="tenant-inline-item-name" title={displayName}>
+                        {displayName}
+                      </TableEllipsisTip>
                       {item.code && item.code !== displayName ? (
-                        <span className="tenant-inline-item-code" title={item.code}>{item.code}</span>
+                        <TableEllipsisTip className="tenant-inline-item-code" title={item.code}>
+                          {item.code}
+                        </TableEllipsisTip>
                       ) : null}
                     </span>
                     {active ? <Check className="tenant-inline-item-check" size={14} /> : null}
@@ -729,9 +734,15 @@ export function HeaderWidgets({
               <UserAvatar key={user?.avatar || 'profile'} name={nickname} size={32} src={user?.avatar} />
               <div className="user-dropdown-meta">
                 <div className="user-dropdown-name">
-                  <span className="user-dropdown-name-text" title={nickname}>{nickname}</span>
+                  <TableEllipsisTip className="user-dropdown-name-text" title={nickname}>
+                    {nickname}
+                  </TableEllipsisTip>
                 </div>
-                {description ? <div className="user-dropdown-desc" title={description}>{description}</div> : null}
+                {description ? (
+                  <TableEllipsisTip className="user-dropdown-desc" title={description}>
+                    {description}
+                  </TableEllipsisTip>
+                ) : null}
               </div>
             </div>
             {menu}

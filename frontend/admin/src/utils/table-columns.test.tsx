@@ -1,3 +1,5 @@
+import { render } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import {
   getColumnKey,
@@ -6,6 +8,12 @@ import {
   toAntdColumnFixed,
   withStableColumnKeys,
 } from './table-columns';
+
+function cellText(node: unknown): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  const { container } = render(<>{node as ReactNode}</>);
+  return container.textContent ?? '';
+}
 
 describe('isActionsColumn', () => {
   it('matches key actions or title 操作 without dataIndex', () => {
@@ -18,13 +26,22 @@ describe('isActionsColumn', () => {
   });
 });
 
+function headerText(node: unknown): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  const { container } = render(<>{node as ReactNode}</>);
+  return container.querySelector('.table-panel-ellipsis-tip')?.textContent
+    ?? container.textContent
+    ?? '';
+}
+
 describe('normalizeListColumns', () => {
   it('pins the actions column to the end with a default width', () => {
     const columns = normalizeListColumns([
       { title: '名称', dataIndex: 'name' },
       { title: '操作', render: () => null },
     ]);
-    expect(columns[1]).toMatchObject({ title: '操作', fixed: 'end', width: 140, align: 'center' });
+    expect(columns[1]).toMatchObject({ fixed: 'end', width: 140, align: 'center' });
+    expect(headerText(columns[1].title)).toBe('操作');
   });
 
   it('preserves an existing fixed/width on actions and maps right to end', () => {
@@ -47,15 +64,23 @@ describe('normalizeListColumns', () => {
     expect(columns[0]).toMatchObject({ key: 'name' });
   });
 
-  it('centers data cells and ellipsizes text columns with hover title', () => {
+  it('centers data cells and uses truncated-only tips (no native title)', () => {
     const columns = normalizeListColumns([{ title: '名称', dataIndex: 'name' }]);
     expect(columns[0]).toMatchObject({
       align: 'center',
-      ellipsis: { showTitle: true },
+      ellipsis: { showTitle: false },
     });
+    const { container } = render(<>{columns[0].render?.('Acme', {}, 0)}</>);
+    expect(container.querySelector('.table-panel-ellipsis-tip')).toHaveTextContent('Acme');
   });
 
-  it('defaults ellipsis.showTitle for text and width-constrained rendered columns', () => {
+  it('wraps string headers with the same truncated-only tip as cells', () => {
+    const columns = normalizeListColumns([{ title: '部门名称', dataIndex: 'name' }]);
+    const { container } = render(<>{columns[0].title as ReactNode}</>);
+    expect(container.querySelector('.table-panel-ellipsis-tip')).toHaveTextContent('部门名称');
+  });
+
+  it('defaults ellipsis.showTitle false for text and width-constrained rendered columns', () => {
     const columns = normalizeListColumns([
       { title: '名称', dataIndex: 'name' },
       { title: '编码', dataIndex: 'code', width: 60, render: () => null },
@@ -63,12 +88,12 @@ describe('normalizeListColumns', () => {
     ]);
     expect(columns[0]).toMatchObject({
       align: 'center',
-      ellipsis: { showTitle: true },
+      ellipsis: { showTitle: false },
     });
     expect(columns[1]).toMatchObject({
       align: 'center',
       width: 60,
-      ellipsis: { showTitle: true },
+      ellipsis: { showTitle: false },
     });
     expect(columns[2]).toMatchObject({
       align: 'center',
@@ -101,24 +126,24 @@ describe('normalizeListColumns', () => {
 
   it('formats timestamp columns as yyyy-MM-dd HH:mm:ss', () => {
     const columns = normalizeListColumns([{ title: '时间', dataIndex: 'createdAt' }]);
-    const render = columns[0].render as (value: unknown) => string;
-    expect(render('2026-09-01T10:00:00+08:00')).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
-    expect(render(null)).toBe('—');
+    const render = columns[0].render as (value: unknown) => unknown;
+    expect(cellText(render('2026-09-01T10:00:00+08:00'))).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    expect(cellText(render(null))).toBe('—');
   });
 
   it('shows an em dash for empty non-timestamp cells', () => {
     const columns = normalizeListColumns([{ title: '名称', dataIndex: 'name' }]);
-    const render = columns[0].render as (value: unknown) => string;
-    expect(render(null)).toBe('—');
-    expect(render('')).toBe('—');
-    expect(render('Acme')).toBe('Acme');
+    const render = columns[0].render as (value: unknown) => unknown;
+    expect(cellText(render(null))).toBe('—');
+    expect(cellText(render(''))).toBe('—');
+    expect(cellText(render('Acme'))).toBe('Acme');
   });
 
   it('keeps an explicit render on timestamp columns', () => {
     const render = () => 'custom';
     const columns = normalizeListColumns([{ title: '时间', dataIndex: 'createdAt', render }]);
     const normalized = columns[0].render as (value: unknown) => unknown;
-    expect(normalized('2026-09-01T10:00:00+08:00')).toBe('custom');
+    expect(cellText(normalized('2026-09-01T10:00:00+08:00'))).toBe('custom');
   });
 
   it('shows an em dash when a custom render yields nothing', () => {
@@ -130,17 +155,18 @@ describe('normalizeListColumns', () => {
     const department = columns[0].render as (value: unknown, row: unknown) => unknown;
     const code = columns[1].render as (value: unknown) => unknown;
     const remark = columns[2].render as (value: unknown) => unknown;
-    expect(department(undefined, { departmentName: '' })).toBe('—');
-    expect(code('')).toBe('—');
-    expect(remark(null)).toBe('—');
+    expect(cellText(department(undefined, { departmentName: '' }))).toBe('—');
+    expect(cellText(code(''))).toBe('—');
+    expect(cellText(remark(null))).toBe('—');
   });
 
-  it('leaves a non-empty custom render untouched', () => {
+  it('wraps plain-text custom renders with the truncated-only tip', () => {
     const columns = normalizeListColumns([
       { title: '状态', dataIndex: 'state', render: (value: unknown) => `[${String(value)}]` },
     ]);
-    const render = columns[0].render as (value: unknown) => unknown;
-    expect(render('on')).toBe('[on]');
+    const cellRender = columns[0].render as (value: unknown) => unknown;
+    const { container } = render(<>{cellRender('on')}</>);
+    expect(container.querySelector('.table-panel-ellipsis-tip')).toHaveTextContent('[on]');
   });
 });
 

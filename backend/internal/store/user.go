@@ -38,6 +38,18 @@ type NamedRef struct {
 	Name string `json:"name"`
 }
 
+// PositionRef is a position reference that travels with its enabled flag.
+// A position's enabled is an assignability switch, not a revoke: a disabled
+// position stays assigned to the members who already hold it, so list and
+// profile payloads carry the flag and the UI marks it inactive. Dropping the
+// row instead would hide a fact the delete guard still counts.
+type PositionRef struct {
+	ID      uint64 `json:"id"`
+	Code    string `json:"code"`
+	Name    string `json:"name"`
+	Enabled bool   `json:"enabled"`
+}
+
 // UserListItem is one row of the user list.
 type UserListItem struct {
 	ID                 uint64     `json:"id"`

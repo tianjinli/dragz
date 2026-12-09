@@ -1,14 +1,18 @@
 package httpapi
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/zeromicro/go-zero/core/logx"
+
 	"dragz-admin/backend/internal/app"
 	"dragz-admin/backend/internal/httpapi/logic"
+	"dragz-admin/backend/internal/pkg/ctxkey"
 	apierrors "dragz-admin/backend/internal/pkg/errors"
 	"dragz-admin/backend/internal/store"
 )
@@ -194,10 +198,13 @@ func updateRoleStatusHandler(ctx *app.Context) http.HandlerFunc {
 			writeRBACError(w, r, err, "subjects.role")
 			return
 		}
-		if err := logic.NewRBACLogic(logicContext(ctx)).AfterRoleGrantsChanged(r.Context()); err != nil {
-			fail(w, r, http.StatusInternalServerError, 50000, "errors.internal")
-			return
-		}
+		// Enabling a role also has to drop the per-user cache: a request made
+		// while the role was disabled cached an empty role set, which would keep
+		// every holder denied until the TTL expires.
+		tenantID, _ := ctxkey.TenantIDFrom(r.Context())
+		reloadAuthorizationAfterCommit(ctx, r, func() {
+			ctx.InvalidateTenantPermissionCache(tenantID)
+		})
 		ok(w, r, map[string]bool{"success": true})
 	}
 }
@@ -244,12 +251,31 @@ func saveRoleGrantsHandler(ctx *app.Context) http.HandlerFunc {
 			writeRBACError(w, r, err, "subjects.role")
 			return
 		}
-		if err := logic.NewRBACLogic(logicContext(ctx)).AfterRoleGrantsChanged(r.Context()); err != nil {
-			fail(w, r, http.StatusInternalServerError, 50000, "errors.internal")
-			return
-		}
+		// Grant rows are written in the request transaction too; reloading here
+		// would load the previous grants and leave the change inactive.
+		reloadAuthorizationAfterCommit(ctx, r, nil)
 		ok(w, r, map[string]bool{"success": true})
 	}
+}
+
+// reloadAuthorizationAfterCommit reloads Casbin policies once the tenant hook
+// commits the request. A reload reads committed rows, so running it inside the
+// handler sees the pre-mutation state and silently keeps stale permissions.
+// Callers without a managed transaction (tests, public paths) reload at once.
+func reloadAuthorizationAfterCommit(ctx *app.Context, r *http.Request, before func()) {
+	run := func() {
+		if before != nil {
+			before()
+		}
+		if err := ctx.AfterRoleGrantsChanged(context.Background()); err != nil {
+			logx.Errorf("reload authorization after request commit: %v", err)
+		}
+	}
+	if hooks := ctxkey.AfterCommitFrom(r.Context()); hooks != nil {
+		hooks.Do(run)
+		return
+	}
+	run()
 }
 
 func listMenuResourcesHandler(ctx *app.Context) http.HandlerFunc {

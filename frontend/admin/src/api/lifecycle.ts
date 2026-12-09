@@ -1,5 +1,5 @@
 import { apiDelete, apiGet, apiPost, apiPut } from './request';
-import type { PagedResult } from '@/types';
+import type { PagedResult, PositionRef } from '@/types';
 
 /**
  * Tenant lifecycle: self-service signup, invitations, membership and the
@@ -75,6 +75,8 @@ export interface Invite {
   roleNames?: string[];
   departmentName?: string;
   positionNames?: string[];
+  /** Same set with the enabled flag; a disabled position still rides on the invite. */
+  positionRefs?: PositionRef[];
 }
 
 export interface InviteCandidate {
@@ -127,6 +129,8 @@ export interface Member {
   roleNames?: string[];
   postNames?: string[];
   positionIds?: number[];
+  /** Same set with the enabled flag; disabled positions render as inactive. */
+  postRefs?: PositionRef[];
   createdAt: string;
 }
 

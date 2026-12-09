@@ -74,6 +74,7 @@ import {
   ValidatedFormItem,
 } from "./FormItemLabel";
 import { SwitchSettingRow } from "./SwitchSettingRow";
+import { TableEllipsisTip } from "./TableEllipsisTip";
 import { FormDrawer } from "./FormDrawer";
 import { IconPicker } from "./IconPicker";
 import { NumberStepper } from "./NumberStepper";
@@ -1632,8 +1633,8 @@ export function ResourceCrudPage({
               },
             };
           }
-          // Official Column ellipsis for layout; Ant Design Tooltip for the tip UI.
-          // Trigger must be width-bound or getBoundingClientRect spills into the next column.
+          // Official Column ellipsis for layout; tip only when truncated
+          // (same pattern as 部门管理 → 部门名称).
           if (column.iconDataIndex) {
             const { iconDataIndex, ...rest } = column;
             return {
@@ -1645,12 +1646,10 @@ export function ResourceCrudPage({
                 // Flex BFC (no width:100%) stays on one line with floated expand
                 // icons and shrinks so .table-panel-ellipsis-tip can show “…”.
                 return (
-                  <Tooltip placement="top" title={name === EMPTY_CELL ? undefined : name}>
-                    <span className="menu-name-cell">
-                      {icon ? iconNode(icon) : null}
-                      <span className="table-panel-ellipsis-tip">{name}</span>
-                    </span>
-                  </Tooltip>
+                  <span className="menu-name-cell">
+                    {icon ? iconNode(icon) : null}
+                    <TableEllipsisTip title={name}>{name}</TableEllipsisTip>
+                  </span>
                 );
               },
             };
@@ -1660,11 +1659,7 @@ export function ResourceCrudPage({
             ellipsis: { showTitle: false },
             render: (value: unknown) => {
               const text = displayText(value);
-              return (
-                <Tooltip placement="top" title={text === EMPTY_CELL ? undefined : text}>
-                  <span className="table-panel-ellipsis-tip">{text}</span>
-                </Tooltip>
-              );
+              return <TableEllipsisTip title={text}>{text}</TableEllipsisTip>;
             },
           };
         }),

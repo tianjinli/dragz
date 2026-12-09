@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRef, StrictMode } from 'react';
 import type { TableRef } from 'antd/es/table';
 
+import { normalizeListColumns } from '@/utils/table-columns';
 import {
   TablePanel,
   decideAutoScrollY,
@@ -150,20 +151,23 @@ describe('TablePanel (antd sticky Table)', () => {
     expect(container.querySelector('.ant-pagination-options')).not.toBeNull();
   });
 
-  it('ellipsis showTitle tip matches the truncated cell text on tree rows', () => {
+  it('uses truncated-only ellipsis tips on tree rows (no native title)', () => {
     const longName = '超长部门名称用于验证省略号与 tips 对应关系';
     const { container } = render(
       <TablePanel
         rowKey="id"
         dataSource={[{ id: 1, name: longName, children: [{ id: 2, name: '子部门' }] }]}
-        columns={[{ title: '名称', dataIndex: 'name', width: 120, ellipsis: { showTitle: true } }]}
+        columns={normalizeListColumns([
+          { title: '名称', dataIndex: 'name', width: 120 },
+        ])}
         pagination={false}
       />,
     );
     const firstCell = container.querySelector('.ant-table-tbody tr.ant-table-row > td:first-child');
     expect(firstCell).not.toBeNull();
     expect(firstCell).toHaveClass('ant-table-cell-ellipsis');
-    expect(firstCell).toHaveAttribute('title', longName);
+    expect(firstCell).not.toHaveAttribute('title');
+    expect(firstCell!.querySelector('.table-panel-ellipsis-tip')).toHaveTextContent(longName);
     expect(firstCell!.querySelector('.ant-table-row-expand-icon')).not.toBeNull();
     expect(firstCell!.textContent).toContain(longName);
   });

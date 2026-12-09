@@ -210,9 +210,10 @@ describe('HeaderWidgets notifications', () => {
       const currentItem = within(list).getByText('默认租户').closest('.tenant-inline-item') as HTMLElement;
       expect(currentItem).toHaveClass('is-current');
       expect(currentItem.querySelector('.tenant-inline-item-check')).not.toBeNull();
-      // Full names/codes are exposed on hover when the fixed-width row truncates them.
-      expect(within(list).getByText('默认租户')).toHaveAttribute('title', '默认租户');
-      expect(within(list).getByText('default')).toHaveAttribute('title', 'default');
+      // 名称/编码截断时才显示提示，未截断时悬停保持安静。
+      expect(within(list).getByText('默认租户')).toHaveClass('table-panel-ellipsis-tip');
+      expect(within(list).getByText('默认租户')).not.toHaveAttribute('title');
+      expect(within(list).getByText('default')).not.toHaveAttribute('title');
 
       fireEvent.click(within(list).getByText('其他租户'));
       await waitFor(() => expect(switchTenant).toHaveBeenCalledWith(2));

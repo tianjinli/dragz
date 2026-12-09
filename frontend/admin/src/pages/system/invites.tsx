@@ -5,8 +5,10 @@ import { useTranslation } from 'react-i18next';
 import { listInvites, revokeInvite, type Invite, type InviteStatus } from '@/api/lifecycle';
 import { ListPagePanel } from '@/components/ListPagePanel';
 import { Page } from '@/components/Page';
+import { PositionTags } from '@/components/PositionTags';
 import { TableActionGroup, actionColumnWidth } from '@/components/TableActionGroup';
 import { TablePanel } from '@/components/TablePanel';
+import type { PositionRef } from '@/types';
 import { formatDateTime } from '@/utils/format-time';
 import { allFieldPlaceholder } from '@/utils/placeholders';
 import { normalizeListColumns } from '@/utils/table-columns';
@@ -22,6 +24,16 @@ interface InviteQuery extends InviteFilters {
 }
 
 const EMPTY_FILTERS: InviteFilters = { keyword: '', status: undefined };
+
+/**
+ * Positions on one invite row. positionRefs carries the enabled flag, so a
+ * position disabled after the invite was issued still shows up — marked as
+ * inactive — instead of silently disappearing from the audit record.
+ */
+function invitePositions(row: Invite): PositionRef[] {
+  if (row.positionRefs?.length) return row.positionRefs;
+  return (row.positionNames ?? []).filter(Boolean).map((name) => ({ name }));
+}
 
 /**
  * 邀请记录 lives under 运维审计: it answers "who was invited and what
@@ -179,17 +191,9 @@ export function InvitePage() {
                 title: t('system.members.post'),
                 key: 'post',
                 width: 180,
-                render: (_: unknown, row: Invite) => {
-                  const names = (row.positionNames ?? []).filter(Boolean);
-                  if (!names.length) return null;
-                  return (
-                    <Space size={4} wrap>
-                      {names.map((name) => (
-                        <Tag key={name}>{name}</Tag>
-                      ))}
-                    </Space>
-                  );
-                },
+                render: (_: unknown, row: Invite) => (
+                  <PositionTags items={invitePositions(row)} />
+                ),
               },
               {
                 title: t('system.members.expiresAt'),

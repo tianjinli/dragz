@@ -334,7 +334,19 @@ export const PositionPage = resource(() => ({
     enabledField(),
     { key: "remark", label: i18n.t("common.remark"), type: "textarea" },
   ],
-  options: { paged: true, searchMode: "submit" },
+  options: {
+    paged: true,
+    searchMode: "submit",
+    // Disabling a position never detaches the members who already hold it, so
+    // the confirm names that non-effect instead of warning about a cascade.
+    statusSwitchConfirm: (record, nextChecked) =>
+      nextChecked
+        ? null
+        : i18n.t("system.org.positionDisableHint", {
+            name: String(record.name ?? record.code ?? record.id),
+            count: Number(record.userCount ?? 0),
+          }),
+  },
 }));
 const menuTypeLabels = (): Record<string, string> => ({
   directory: i18n.t("system.org.menuType.directory"),

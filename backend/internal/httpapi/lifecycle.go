@@ -726,8 +726,71 @@ func listInvitesHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
+		positionIDs := make([]uint64, 0, len(items)*2)
+		for _, item := range items {
+			for _, id := range item.PositionIDs {
+				if id > 0 {
+					positionIDs = append(positionIDs, uint64(id))
+				}
+			}
+		}
+		if len(positionIDs) > 0 {
+			refs, refErr := ctx.Auth.PositionRefsByIDs(r.Context(), positionIDs)
+			if refErr != nil {
+				fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
+				return
+			}
+			for i := range items {
+				items[i].PositionRefs = positionRefsOf(refs, items[i].PositionIDs)
+			}
+		}
 		ok(w, r, map[string]any{"items": items, "total": total, "page": page, "pageSize": pageSize})
 	}
+}
+
+// positionRefsOf projects a row's position ids onto the resolved refs, keeping
+// the order the list query returned. Unknown ids (a row purged mid-flight) are
+// skipped; disabled ones are not, because the caller still references them.
+func positionRefsOf(refs map[uint64]store.PositionRef, ids []int64) []store.PositionRef {
+	if len(ids) == 0 {
+		return nil
+	}
+	out := make([]store.PositionRef, 0, len(ids))
+	for _, id := range ids {
+		if id <= 0 {
+			continue
+		}
+		if ref, ok := refs[uint64(id)]; ok {
+			out = append(out, ref)
+		}
+	}
+	return out
+}
+
+// attachMemberPositionRefs adds the enabled flag to each member's positions in
+// one batch query. It runs in the handler because the store keeps member rows
+// free of display concerns; the request transaction is still open here, so the
+// refs and the rows come from the same snapshot.
+func attachMemberPositionRefs(ctx context.Context, auth store.AuthStore, items []store.Member) error {
+	ids := make([]uint64, 0, len(items)*2)
+	for _, item := range items {
+		for _, id := range item.PositionIDs {
+			if id > 0 {
+				ids = append(ids, uint64(id))
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	refs, err := auth.PositionRefsByIDs(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for i := range items {
+		items[i].PostRefs = positionRefsOf(refs, items[i].PositionIDs)
+	}
+	return nil
 }
 
 func deleteInviteHandler(ctx *app.Context) http.HandlerFunc {
@@ -764,6 +827,10 @@ func listMembersHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		items, err := ctx.Tenants.ListMembers(r.Context(), tenantID, &scope)
 		if err != nil {
+			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
+			return
+		}
+		if err := attachMemberPositionRefs(r.Context(), ctx.Auth, items); err != nil {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}

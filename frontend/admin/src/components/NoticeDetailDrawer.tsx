@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
-import { Drawer, Tag, theme, Tooltip } from "antd";
+import { Drawer, Tag, theme } from "antd";
 import { useTranslation } from "react-i18next";
 import {
   listDepartmentsApi,
@@ -8,6 +8,7 @@ import {
   type ResourceRecord,
 } from "@/api/system";
 import { NoticePriorityTag } from "@/components/NoticePriorityTag";
+import { TableEllipsisTip } from "@/components/TableEllipsisTip";
 import { RichTextContent } from "@/components/RichTextEditor";
 import { formatDateTime } from "@/utils/format-time";
 import { normalizeNoticeType } from "@/utils/notice";
@@ -17,7 +18,6 @@ const NOTICE_DETAIL_LABEL_WIDTH = 108;
 interface NoticeDetailCell {
   label: string;
   value: ReactNode;
-  labelTooltip?: string;
 }
 
 export function NoticeDetailTable({
@@ -107,8 +107,15 @@ export function NoticeDetailTable({
       },
       {
         label: t("system.content.targetType"),
-        value: targetTypeLabel,
-        labelTooltip: targetNamesText || undefined,
+        value: targetNamesText ? (
+          <span style={{ flex: "1 1 auto", minWidth: 0 }}>
+            <TableEllipsisTip title={`${targetTypeLabel}：${targetNamesText}`}>
+              {`${targetTypeLabel}：${targetNamesText}`}
+            </TableEllipsisTip>
+          </span>
+        ) : (
+          targetTypeLabel
+        ),
       },
     ],
   ];
@@ -179,13 +186,7 @@ export function NoticeDetailTable({
                   borderLeft: cellIndex === 0 ? undefined : vertical,
                 }}
               >
-                {cell.labelTooltip ? (
-                  <Tooltip title={cell.labelTooltip}>
-                    <span style={{ cursor: "default" }}>{cell.label}</span>
-                  </Tooltip>
-                ) : (
-                  cell.label
-                )}
+                {cell.label}
               </div>
               <div style={{ ...cellStyle, borderLeft: vertical }}>
                 {cell.value}

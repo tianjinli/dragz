@@ -51,6 +51,9 @@ describe('ResizableTable (TanStack column sizing)', () => {
   it('renders headers, cells and one handle per resizable column', () => {
     const { container } = render(<ResizableTable columns={columns} data={data} />);
     expect(container.querySelector('.ant-table-thead')?.textContent).toContain('用户名');
+    expect(
+      container.querySelector('.ant-table-thead .table-panel-ellipsis-tip'),
+    ).toHaveTextContent('用户名');
     expect(screen.getByText('张三')).toBeInTheDocument();
     expect(screen.getByText('zhangsan@example.com')).toBeInTheDocument();
     expect(headerHandle(container, NAME_HANDLE_LABEL)).toBeInTheDocument();

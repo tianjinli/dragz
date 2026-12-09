@@ -249,6 +249,11 @@ writing code:
 
 - Menu: hides the sidebar entry only; permission codes are still granted.
 - Role: disappears from permission queries immediately, which revokes it.
+- Position: an assignability switch only. A disabled position cannot be given to
+  a new member or invite, while the members who already hold it keep it: member
+  lists and the profile keep showing it, marked "disabled". It grants nothing,
+  so disabling never revokes authority, and deleting it still requires zero
+  references.
 - Dictionary item: refused while business rows still reference the value; a
   dictionary type is refused while any of its values is still referenced.
 - Dictionary type: consumers receive no options at all.

@@ -87,6 +87,9 @@ type Invite struct {
 	RoleNames      []string `json:"roleNames"`
 	DepartmentName string   `json:"departmentName"`
 	PositionNames  []string `json:"positionNames"`
+	// PositionRefs mirrors PositionNames with id and enabled so the audit list
+	// can mark a position disabled after the invite was issued.
+	PositionRefs []PositionRef `json:"positionRefs"`
 }
 
 // Invite delivery statuses, written by the async invite mail sender.
@@ -119,21 +122,25 @@ type InviteInput struct {
 
 // Member is one membership row joined with the global account.
 type Member struct {
-	UserID        uint64    `json:"userId"`
-	Username      string    `json:"username"`
-	Nickname      string    `json:"nickname"`
-	Email         string    `json:"email"`
-	Mobile        string    `json:"mobile"`
-	AvatarFileID  *uint64   `json:"avatarFileId"`
-	DepartmentID  *uint64   `json:"departmentId,omitempty"`
-	DeptName      string    `json:"deptName"`
-	IsTenantAdmin bool      `json:"isTenantAdmin"`
-	Enabled       bool      `json:"enabled"`
-	RoleCodes     []string  `json:"roleCodes"`
-	RoleNames     []string  `json:"roleNames"`
-	PostNames     []string  `json:"postNames"`
-	PositionIDs   []int64   `json:"positionIds"`
-	CreatedAt     time.Time `json:"createdAt"`
+	UserID        uint64   `json:"userId"`
+	Username      string   `json:"username"`
+	Nickname      string   `json:"nickname"`
+	Email         string   `json:"email"`
+	Mobile        string   `json:"mobile"`
+	AvatarFileID  *uint64  `json:"avatarFileId"`
+	DepartmentID  *uint64  `json:"departmentId,omitempty"`
+	DeptName      string   `json:"deptName"`
+	IsTenantAdmin bool     `json:"isTenantAdmin"`
+	Enabled       bool     `json:"enabled"`
+	RoleCodes     []string `json:"roleCodes"`
+	RoleNames     []string `json:"roleNames"`
+	PostNames     []string `json:"postNames"`
+	PositionIDs   []int64  `json:"positionIds"`
+	// PostRefs mirrors PostNames with id and enabled. A disabled position is
+	// still held by the member, so the list shows it as inactive instead of
+	// omitting it (see PositionRef).
+	PostRefs  []PositionRef `json:"postRefs"`
+	CreatedAt time.Time     `json:"createdAt"`
 }
 
 // MemberUpdate carries the fields a caller may change. nil means "leave it".

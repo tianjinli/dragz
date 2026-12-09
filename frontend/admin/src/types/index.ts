@@ -7,6 +7,13 @@ export interface ApiEnvelope<T> { code: number; data: T; message: string }
 export interface PagedResult<T> { items: T[]; page: number; pageSize: number; total: number }
 export interface ListQuery { keyword?: string; page?: number; pageSize?: number; [key: string]: unknown }
 
+/**
+ * A position reference with its enabled flag. A disabled position stays
+ * assigned to the members who already hold it (enabled only stops new
+ * assignments), so lists render it as inactive instead of hiding it.
+ */
+export interface PositionRef { id?: number; name?: string; enabled?: boolean }
+
 export interface RouteMeta {
   icon?: string; order?: number; title?: string;
 }
@@ -36,6 +43,8 @@ export interface AdminUserInfo {
   passwordChangedAt?: string | null;
   /** Position names in the request language, preset data like roleNames. */
   positionNames?: string[];
+  /** Same set with the enabled flag so a disabled position shows as inactive. */
+  positions?: PositionRef[];
 }
 export interface TabDefinition {
   icon?: string; key: string;

@@ -79,6 +79,10 @@ type profileResponse struct {
 	LastLoginAt        *time.Time      `json:"lastLoginAt"`
 	PasswordChangedAt  *time.Time      `json:"passwordChangedAt"`
 	PositionNames      []string        `json:"positionNames"`
+	// Positions carries the same set with the enabled flag: a disabled position
+	// is still held by the member, so the profile shows it as inactive instead
+	// of dropping it. PositionNames stays for callers that only need the text.
+	Positions []store.PositionRef `json:"positions"`
 }
 
 // nullTimePtr renders an optional timestamp as null instead of a zero date.
@@ -389,8 +393,8 @@ func profileHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		positions = localizePreset(r, ctx.Auth, positions,
-			func(position store.NamedRef) []string { return []string{"post." + position.Code} },
-			func(position *store.NamedRef, values map[string]string) {
+			func(position store.PositionRef) []string { return []string{"post." + position.Code} },
+			func(position *store.PositionRef, values map[string]string) {
 				if s, ok := values["post."+position.Code]; ok {
 					position.Name = s
 				}
@@ -424,6 +428,7 @@ func profileHandler(ctx *app.Context) http.HandlerFunc {
 			Enabled: user.Enabled, CreatedAt: user.CreatedAt, UpdatedAt: user.UpdatedAt,
 			LastLoginAt: nullTimePtr(user.LastLoginAt), PasswordChangedAt: nullTimePtr(user.PasswordChangedAt),
 			PositionNames: positionNames,
+			Positions:     positions,
 		})
 	}
 }

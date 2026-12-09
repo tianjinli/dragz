@@ -222,10 +222,9 @@ func (q *Queries) ListUserPermissionCodes(ctx context.Context, arg ListUserPermi
 }
 
 const listUserPositions = `-- name: ListUserPositions :many
-SELECT p.code, p.name FROM sys_position p
+SELECT p.id, p.code, p.name, p.enabled FROM sys_position p
 INNER JOIN sys_user_position up ON up.position_id = p.id
 WHERE up.user_id = $1
-  AND p.enabled = TRUE
   AND p.deleted_at IS NULL
   AND (p.tenant_id = $2 OR up.tenant_id = $2)
 ORDER BY p.sort, p.id
@@ -237,12 +236,17 @@ type ListUserPositionsParams struct {
 }
 
 type ListUserPositionsRow struct {
-	Code string `json:"code"`
-	Name string `json:"name"`
+	ID      int64  `json:"id"`
+	Code    string `json:"code"`
+	Name    string `json:"name"`
+	Enabled bool   `json:"enabled"`
 }
 
-// Same shape as ListUserRoles: the code keys the preset translation
-// (post.<code>) and the name is the source-language fallback.
+// Unlike roles, positions are not filtered by enabled. A role's enabled flag
+// revokes authority, so hiding it is correct; a position's flag only stops new
+// assignments while the existing assignment stays on the member. The profile
+// therefore keeps showing it, with enabled travelling along so the UI can mark
+// it inactive instead of silently dropping a fact.
 func (q *Queries) ListUserPositions(ctx context.Context, arg ListUserPositionsParams) ([]ListUserPositionsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listUserPositions, arg.UserID, arg.TenantID)
 	if err != nil {
@@ -252,7 +256,12 @@ func (q *Queries) ListUserPositions(ctx context.Context, arg ListUserPositionsPa
 	items := []ListUserPositionsRow{}
 	for rows.Next() {
 		var i ListUserPositionsRow
-		if err := rows.Scan(&i.Code, &i.Name); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Name,
+			&i.Enabled,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

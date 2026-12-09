@@ -453,6 +453,27 @@ func (r *AuthRepository) ListPositions(ctx context.Context, keyword string, enab
 	return items, total, nil
 }
 
+// PositionRefsByIDs resolves the positions behind a page of members or
+// invites. Disabled rows are included on purpose: the list has to show them as
+// inactive, not drop a tag that the delete guard still counts. Ids that no
+// longer resolve are simply absent from the result.
+func (r *AuthRepository) PositionRefsByIDs(ctx context.Context, ids []uint64) (map[uint64]PositionRef, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := r.queries.ListPositionRefsByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	refs := make(map[uint64]PositionRef, len(rows))
+	for _, row := range rows {
+		refs[uint64(row.ID)] = PositionRef{
+			ID: uint64(row.ID), Code: row.Code, Name: row.Name, Enabled: row.Enabled,
+		}
+	}
+	return refs, nil
+}
+
 // CreatePosition inserts a position and reports a code clash as ErrDuplicateEntry.
 func (r *AuthRepository) CreatePosition(ctx context.Context, input SavePositionInput) (uint64, error) {
 	id, err := r.queries.CreatePosition(ctx, sqlcstore.CreatePositionParams{

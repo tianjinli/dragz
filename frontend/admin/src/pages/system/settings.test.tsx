@@ -310,8 +310,11 @@ describe('DictionaryPage preview', () => {
     render(<StrictMode><DictionaryPage /></StrictMode>);
     const typeRow = (await findDictionaryType('性别')).closest('.dictionary-type-row');
     expect(typeRow).not.toBeNull();
-    fireEvent.mouseOver(within(typeRow!).getByText('性别'));
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('字典备注');
+    // 名称提示仅在文本被截断时出现；未截断时悬停不应弹出常显提示。
+    const typeName = within(typeRow!).getByText('性别');
+    expect(typeName).toHaveClass('table-panel-ellipsis-tip');
+    fireEvent.mouseOver(typeName);
+    expect(screen.queryByRole('tooltip')).toBeNull();
 
     fireEvent.click(within(typeRow!).getByRole('button', { name: '预览' }));
 

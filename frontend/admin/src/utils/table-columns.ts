@@ -1,7 +1,22 @@
+import { createElement, type ReactNode } from 'react';
 import type { TableColumnGroupType, TableColumnType, TableColumnsType } from 'antd';
+import { TableEllipsisTip } from '@/components/TableEllipsisTip';
 import i18n from '@/i18n';
 import { displayText, EMPTY_CELL } from '@/utils/display';
 import { formatDateTime, isDateTimeField } from '@/utils/format-time';
+
+function ellipsisTextCell(text: string): ReactNode {
+  return createElement(TableEllipsisTip, { title: text }, text);
+}
+
+/** Same truncated-only tip as cells, for string/number column headers. */
+function ellipsisHeaderTitle<T>(
+  title: TableColumnType<T>['title'],
+): TableColumnType<T>['title'] {
+  if (typeof title !== 'string' && typeof title !== 'number') return title;
+  const text = String(title);
+  return createElement(TableEllipsisTip, { title: text }, text);
+}
 
 type AnyColumn<T> = TableColumnGroupType<T> | TableColumnType<T>;
 
@@ -43,13 +58,12 @@ function isBlankRender(output: unknown): boolean {
  * cell blank when the value is missing, which reads as a loading glitch.
  */
 function withEmptyFallback<T>(
-  render: TableColumnType<T>['render'],
-): TableColumnType<T>['render'] {
-  if (typeof render !== 'function') return render;
+  render: NonNullable<TableColumnType<T>['render']>,
+): NonNullable<TableColumnType<T>['render']> {
   return ((value: unknown, record: T, index: number) => {
-    const output = (render as (v: unknown, r: T, i: number) => unknown)(value, record, index);
+    const output = render(value, record, index);
     return isBlankRender(output) ? EMPTY_CELL : output;
-  }) as TableColumnType<T>['render'];
+  }) as NonNullable<TableColumnType<T>['render']>;
 }
 
 /** Stable key for column order / width / drag identity. */
@@ -93,15 +107,18 @@ export function withStableColumnKeys<T>(columns: TableColumnsType<T>): TableColu
  */
 export function normalizeListColumns<T>(columns: TableColumnsType<T>): TableColumnsType<T> {
   return withStableColumnKeys(
-    columns.map((col) => {
+    columns.map((col, index) => {
       if (!col || typeof col !== 'object') return col;
       if (isGroupColumn(col)) {
         const group = col as TableColumnGroupType<T>;
         return { ...group, children: normalizeListColumns(group.children) as TableColumnGroupType<T>['children'] };
       }
       const column = { ...(col as TableColumnType<T>) };
-      if (isActionsColumn(column)) {
-        column.key = column.key ?? 'actions';
+      // Detect actions before key/title mutation (title match needs a string title).
+      const actions = isActionsColumn(column);
+      // Resolve key while title is still a string; header tip wrap follows below.
+      column.key = column.key ?? (actions ? 'actions' : getColumnKey(column, index));
+      if (actions) {
         column.fixed = toAntdColumnFixed(column.fixed) ?? 'end';
         column.width = column.width ?? 140;
         column.align = column.align ?? 'center';
@@ -145,28 +162,55 @@ export function normalizeListColumns<T>(columns: TableColumnsType<T>): TableColu
         const statusControl =
           (dataKey === 'enabled' || dataKey === 'status') &&
           column.render != null;
-        if (
+        if (column.ellipsis === true) {
+          // Boolean true would use the native cell `title`; force the same
+          // truncated-only Ant tip used by 部门名称.
+          column.ellipsis = { showTitle: false };
+        } else if (
           column.ellipsis === undefined &&
           !statusControl &&
           (column.render == null || column.width != null)
         ) {
-          // Official Column ellipsis; ResourceCrudPage overlays Tooltip + showTitle:false.
-          column.ellipsis = { showTitle: true };
+          // Layout ellipsis only; tip UI is TableEllipsisTip (truncated-only).
+          column.ellipsis = { showTitle: false };
+        } else if (
+          column.ellipsis &&
+          typeof column.ellipsis === 'object' &&
+          (column.ellipsis as { showTitle?: boolean }).showTitle !== false
+        ) {
+          column.ellipsis = { ...column.ellipsis, showTitle: false };
         }
-        if (column.render == null) {
+        const render = column.render;
+        if (render == null) {
           column.render = isDateTimeField(column.dataIndex)
             ? // Uniform time display via system.dateTimeFormat (default: yyyy-MM-dd HH:mm:ss).
-              (value: unknown) =>
-                value == null || value === ''
-                  ? EMPTY_CELL
-                  : formatDateTime(value as string | number | Date)
+              (value: unknown) => {
+                const text =
+                  value == null || value === ''
+                    ? EMPTY_CELL
+                    : formatDateTime(value as string | number | Date);
+                return ellipsisTextCell(text);
+              }
             : // Missing scalar values show an em dash in every list table.
-              (value: unknown) => displayText(value);
+              (value: unknown) => ellipsisTextCell(displayText(value));
+        } else if (!statusControl && column.ellipsis !== false) {
+          // Custom renders: wrap plain text/number so truncated cells get the
+          // same tip; leave React elements (Switch, Tag, NameTags, …) alone.
+          const inner = withEmptyFallback(render);
+          column.render = (value, record, index) => {
+            const content = inner(value, record, index);
+            if (typeof content === 'string' || typeof content === 'number') {
+              return ellipsisTextCell(displayText(content));
+            }
+            return content;
+          };
         } else {
           // Custom renders fall back to the em dash too, never to an empty cell.
-          column.render = withEmptyFallback(column.render);
+          column.render = withEmptyFallback(render);
         }
       }
+      // Headers match cells: tip only when the title is horizontally truncated.
+      column.title = ellipsisHeaderTitle(column.title);
       return column as AnyColumn<T>;
     }),
   );

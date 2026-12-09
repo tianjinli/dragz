@@ -24,7 +24,8 @@ type AuthStore interface {
 	ForceLogoutUser(ctx context.Context, userID uint64) error
 	UserRoleIDs(ctx context.Context, userID, tenantID uint64) ([]uint64, error)
 	UserRoles(ctx context.Context, userID uint64) ([]UserRole, error)
-	UserPositions(ctx context.Context, userID uint64) ([]NamedRef, error)
+	UserPositions(ctx context.Context, userID uint64) ([]PositionRef, error)
+	PositionRefsByIDs(ctx context.Context, ids []uint64) (map[uint64]PositionRef, error)
 	DepartmentRef(ctx context.Context, departmentID sql.NullInt64) (NamedRef, error)
 	PermissionCodes(ctx context.Context, userID uint64, superAdmin bool) ([]string, error)
 	Menus(ctx context.Context, userID uint64, superAdmin bool) ([]Menu, error)

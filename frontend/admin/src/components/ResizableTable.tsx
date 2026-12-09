@@ -10,6 +10,7 @@ import {
   type Header,
   type Row,
 } from '@tanstack/react-table';
+import { TableEllipsisTip } from '@/components/TableEllipsisTip';
 
 type AnyHeader<TData> = Header<TData, unknown>;
 type ResizeHandleTitleProps<TData> = { header: AnyHeader<TData> };
@@ -71,9 +72,17 @@ function HeaderTitle<TData extends object>({ header }: ResizeHandleTitleProps<TD
   const content = header.isPlaceholder
     ? null
     : flexRender(header.column.columnDef.header, header.getContext());
+  const label =
+    typeof content === 'string' || typeof content === 'number' ? (
+      <TableEllipsisTip className="resizable-th-label" title={String(content)}>
+        {String(content)}
+      </TableEllipsisTip>
+    ) : (
+      <span className="resizable-th-label">{content}</span>
+    );
   return (
     <span className="resizable-th-inner">
-      <span className="resizable-th-label">{content}</span>
+      {label}
       <ResizeHandle header={header} />
     </span>
   );

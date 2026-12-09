@@ -662,6 +662,18 @@
   overflow: hidden;
   vertical-align: middle;
 }
+/* Header titles share the cell truncated-only tip; let the title flex child shrink. */
+.fit-list .ant-table-thead .ant-table-column-title,
+.table-card .ant-table-thead .ant-table-column-title {
+  min-width: 0;
+  overflow: hidden;
+}
+.fit-list .ant-table-thead .ant-table-column-title .table-panel-ellipsis-tip,
+.table-card .ant-table-thead .ant-table-column-title .table-panel-ellipsis-tip,
+.fit-list .ant-table-thead > tr > th > .table-panel-ellipsis-tip,
+.table-card .ant-table-thead > tr > th > .table-panel-ellipsis-tip {
+  max-width: 100%;
+}
 .fit-list .table-panel-wrap-cell {
   display: block;
   max-height: 40px;
@@ -701,6 +713,12 @@
 }
 .list-tag-overflow {
   cursor: default;
+}
+/* 失效引用的标签：虚线边框 + 次要色。停用只挡新分配，已在岗的引用仍要看得见，
+   所以用“标注”而不是“隐藏”；标签文字里的 `· 已停用` 由组件补。 */
+.ant-tag.tag-inactive {
+  border-style: dashed;
+  color: var(--text-secondary, #8c8c8c);
 }
 /* 悬浮提示里的隐藏项沿用单元格内同样的彩色标签，而不是纯文本。 */
 .list-tag-tooltip {

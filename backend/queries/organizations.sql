@@ -86,6 +86,14 @@ WHERE p.deleted_at IS NULL
   AND (sqlc.narg('keyword_pattern')::text IS NULL OR (p.name LIKE sqlc.narg('keyword_pattern') OR p.code LIKE sqlc.narg('keyword_pattern')))
   AND (sqlc.narg('enabled')::boolean IS NULL OR p.enabled = sqlc.narg('enabled'));
 
+-- name: ListPositionRefsByIDs :many
+-- Batch resolve the positions behind a page of members or invites, including
+-- disabled ones: a disabled position is still assigned, and the list has to
+-- show it as inactive rather than drop the tag.
+SELECT p.id, p.code, p.name, p.enabled FROM sys_position p
+WHERE p.id = ANY(sqlc.arg(position_ids)::bigint[]) AND p.deleted_at IS NULL
+ORDER BY p.sort, p.id;
+
 -- name: ListPositionsFiltered :many
 SELECT p.id, p.code, p.name, p.sort, p.enabled, p.remark,
   (SELECT COUNT(*) FROM sys_user_position up INNER JOIN sys_user u ON u.id = up.user_id

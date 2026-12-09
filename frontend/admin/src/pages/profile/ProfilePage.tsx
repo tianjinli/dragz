@@ -15,6 +15,8 @@ import { uploadAvatarApi } from '@/api/auth';
 import { AvatarCropModal } from '@/components/AvatarCropModal';
 import { avatarInitial } from '@/components/UserAvatar';
 import { Page } from '@/components/Page';
+import { positionLabel } from '@/components/PositionTags';
+import { TableEllipsisTip } from '@/components/TableEllipsisTip';
 import { useAccessStore } from '@/stores/access';
 import { useAuthStore } from '@/stores/auth';
 import { formatDateTime } from '@/utils/format-time';
@@ -74,8 +76,16 @@ export function ProfilePage() {
   };
 
   const roleText = user?.roleNames?.length ? user.roleNames.join(t('pages.profile.roleSeparator')) : '—';
-  const positionText = user?.positionNames?.length
-    ? user.positionNames.join(t('pages.profile.roleSeparator'))
+  // Positions arrive with their enabled flag so a disabled one is marked, not
+  // dropped: disabling a position does not take it off the members who hold it.
+  const positionRefs = user?.positions?.length
+    ? user.positions
+    : (user?.positionNames ?? []).map((name) => ({ name }));
+  const positionText = positionRefs.length
+    ? positionRefs
+        .map((ref) => positionLabel(ref, t('common.disabledOption')))
+        .filter(Boolean)
+        .join(t('pages.profile.roleSeparator'))
     : '—';
 
   const facts = [
@@ -129,7 +139,9 @@ export function ProfilePage() {
                   </span>
                   {label}
                 </dt>
-                <dd title={value}>{value}</dd>
+                <dd>
+                  <TableEllipsisTip title={value}>{value}</TableEllipsisTip>
+                </dd>
               </div>
             ))}
           </dl>

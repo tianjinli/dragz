@@ -5,6 +5,7 @@ package ctxkey
 import (
 	"context"
 	"database/sql"
+	"sync"
 )
 
 // key is an unexported type so a context key from this package can never
@@ -41,7 +42,46 @@ const (
 	// transaction reaches a verdict. The audit middleware reads it after the
 	// whole chain unwinds (AUDIT-500R-001).
 	TxOutcome
+	// AfterCommit holds the *AfterCommitHooks the tenant hook runs once the
+	// request transaction commits. Work that reads committed rows (permission
+	// policy reloads) must be deferred here: the hook opens the transaction
+	// around the handler, so inside the handler the mutation is still invisible
+	// to a reader on another connection.
+	AfterCommit
 )
+
+// AfterCommitHooks collects work that may only run after the request
+// transaction commits. Rollback paths simply drop the holder, so a failed
+// request never applies side effects that depend on its writes.
+type AfterCommitHooks struct {
+	mu    sync.Mutex
+	hooks []func()
+}
+
+// Do registers fn to run after a successful commit. A nil holder is a no-op.
+func (h *AfterCommitHooks) Do(fn func()) {
+	if h == nil || fn == nil {
+		return
+	}
+	h.mu.Lock()
+	h.hooks = append(h.hooks, fn)
+	h.mu.Unlock()
+}
+
+// Run executes every registered hook once. It is called by the tenant hook
+// after a successful commit; hooks are cleared so a retry cannot run twice.
+func (h *AfterCommitHooks) Run() {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	hooks := h.hooks
+	h.hooks = nil
+	h.mu.Unlock()
+	for _, fn := range hooks {
+		fn()
+	}
+}
 
 // TxVerdict records how the request transaction ended. The tenant hook owns
 // the transaction and writes the verdict; the audit middleware reads it from
@@ -176,6 +216,22 @@ func TxOutcomeFrom(ctx context.Context) *TxVerdict {
 	}
 	outcome, _ := ctx.Value(TxOutcome).(*TxVerdict)
 	return outcome
+}
+
+// WithAfterCommit stores the post-commit hook holder for this request.
+func WithAfterCommit(ctx context.Context, hooks *AfterCommitHooks) context.Context {
+	return context.WithValue(ctx, AfterCommit, hooks)
+}
+
+// AfterCommitFrom reports the post-commit holder. nil means no request
+// transaction is managed by the tenant hook; callers should run their side
+// effect immediately in that case.
+func AfterCommitFrom(ctx context.Context) *AfterCommitHooks {
+	if ctx == nil {
+		return nil
+	}
+	hooks, _ := ctx.Value(AfterCommit).(*AfterCommitHooks)
+	return hooks
 }
 
 // MustChangePasswordFrom reports the flag stored by WithMustChangePassword.

@@ -22,6 +22,7 @@ import {
   type DashboardSummary,
 } from '@/api/system';
 import { Page } from '@/components/Page';
+import { TableEllipsisTip } from '@/components/TableEllipsisTip';
 import { UserAvatar } from '@/components/UserAvatar';
 import { flattenMenus } from '@/router/menu-utils';
 import { useAccessStore } from '@/stores/access';
@@ -402,9 +403,12 @@ function RecentUsers({ logins }: { logins: DashboardLoginRecord[] }) {
     <div className="dashboard-recent-users">
       {logins.map((row, index) => (
         <div className="dashboard-recent-row" key={String(row.id ?? `${row.username}-${row.createdAt}`)}>
-          <span className="dashboard-recent-name" title={row.nickname || row.username}>
+          <TableEllipsisTip
+            className="dashboard-recent-name"
+            title={row.nickname || row.username || '—'}
+          >
             {row.nickname || row.username || '—'}
-          </span>
+          </TableEllipsisTip>
           <span className="dashboard-recent-ip">{row.ip || '—'}</span>
           <span className="dashboard-recent-time">
             {row.createdAt ? dayjs(row.createdAt).format('MM-DD HH:mm') : '—'}

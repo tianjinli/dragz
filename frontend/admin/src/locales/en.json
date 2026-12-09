@@ -584,7 +584,9 @@
       "routePathHint": "Start with / for an internal route, or with http(s):// for an external link. The menu code is auto-filled from the path on create.",
       "routePathInvalid": "Route path must start with / or http:// or https://",
       "icon": "Icon",
-      "disableCascadeHint": "Disabling \"{{name}}\" also disables all of its sub-departments. Re-enabling the parent does not restore them; each child must be re-enabled manually."
+      "disableCascadeHint": "Disabling \"{{name}}\" also disables all of its sub-departments. Re-enabling the parent does not restore them; each child must be re-enabled manually.",
+      "positionDisableHint": "Disabling \"{{name}}\" stops new assignments to members and invites. The {{count}} members currently assigned keep the position, and you can re-enable it at any time.",
+      "positionInactiveHint": "This position is disabled: it accepts no new assignments, and the members who already hold it keep it."
     },
     "security": {
       "onlineUser": "Online Users",

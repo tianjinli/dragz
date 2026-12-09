@@ -498,19 +498,22 @@ func (r *AuthRepository) UserRoles(ctx context.Context, userID uint64) ([]UserRo
 	return roles, nil
 }
 
-// UserPositions lists the positions assigned to one user. Same contract as
-// UserRoles: the code keys the preset translation ("post.<code>") and the name
-// is the source-language fallback.
-func (r *AuthRepository) UserPositions(ctx context.Context, userID uint64) ([]NamedRef, error) {
+// UserPositions lists the positions assigned to one user, disabled included.
+// The code keys the preset translation ("post.<code>") and the name is the
+// source-language fallback. enabled is carried along because a disabled
+// position is still held by the member (see PositionRef).
+func (r *AuthRepository) UserPositions(ctx context.Context, userID uint64) ([]PositionRef, error) {
 	rows, err := r.queries.ListUserPositions(ctx, sqlcstore.ListUserPositionsParams{
 		UserID: userID, TenantID: requestTenantID(ctx),
 	})
 	if err != nil {
 		return nil, err
 	}
-	positions := make([]NamedRef, 0, len(rows))
+	positions := make([]PositionRef, 0, len(rows))
 	for _, row := range rows {
-		positions = append(positions, NamedRef{Code: row.Code, Name: row.Name})
+		positions = append(positions, PositionRef{
+			ID: uint64(row.ID), Code: row.Code, Name: row.Name, Enabled: row.Enabled,
+		})
 	}
 	return positions, nil
 }

@@ -34,6 +34,8 @@ import { UserAvatarCell } from '@/components/UserAvatar';
 import { InviteIssuedModal } from '@/components/InviteIssuedModal';
 import { ListPagePanel } from '@/components/ListPagePanel';
 import { Page } from '@/components/Page';
+import { PositionTags } from '@/components/PositionTags';
+import type { PositionRef } from '@/types';
 import {
   buildSelectTree,
   isEnabled,
@@ -120,6 +122,16 @@ async function loadAllPositions(): Promise<ResourceRecord[]> {
 /** True when a request failed with 403 (missing permission), not a network hiccup. */
 function isForbidden(err: unknown): boolean {
   return Boolean(err && typeof err === 'object' && (err as { response?: { status?: number } }).response?.status === 403);
+}
+
+/**
+ * Positions for one member row. The API sends postRefs (id + enabled) so a
+ * disabled position shows as inactive; older payloads and test fixtures only
+ * carry postNames, which still render as plain tags instead of an empty cell.
+ */
+function memberPositions(row: Member): PositionRef[] {
+  if (row.postRefs?.length) return row.postRefs;
+  return (row.postNames ?? []).map((name) => ({ name }));
 }
 
 /**
@@ -617,17 +629,9 @@ export function MemberPage() {
                 title: t('system.members.post'),
                 key: 'post',
                 width: 180,
-                render: (_: unknown, row: Member) => {
-                  const names = row.postNames ?? [];
-                  if (!names.length) return '—';
-                  return (
-                    <Space size={4} wrap>
-                      {names.map((name) => (
-                        <Tag key={name}>{name}</Tag>
-                      ))}
-                    </Space>
-                  );
-                },
+                render: (_: unknown, row: Member) => (
+                  <PositionTags items={memberPositions(row)} />
+                ),
               },
               {
                 title: t('common.status'),

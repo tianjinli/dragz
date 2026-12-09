@@ -20,12 +20,14 @@ WHERE ur.user_id = sqlc.arg(user_id)
 ORDER BY r.sort, r.id;
 
 -- name: ListUserPositions :many
--- Same shape as ListUserRoles: the code keys the preset translation
--- (post.<code>) and the name is the source-language fallback.
-SELECT p.code, p.name FROM sys_position p
+-- Unlike roles, positions are not filtered by enabled. A role's enabled flag
+-- revokes authority, so hiding it is correct; a position's flag only stops new
+-- assignments while the existing assignment stays on the member. The profile
+-- therefore keeps showing it, with enabled travelling along so the UI can mark
+-- it inactive instead of silently dropping a fact.
+SELECT p.id, p.code, p.name, p.enabled FROM sys_position p
 INNER JOIN sys_user_position up ON up.position_id = p.id
 WHERE up.user_id = sqlc.arg(user_id)
-  AND p.enabled = TRUE
   AND p.deleted_at IS NULL
   AND (p.tenant_id = sqlc.arg(tenant_id) OR up.tenant_id = sqlc.arg(tenant_id))
 ORDER BY p.sort, p.id;

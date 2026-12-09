@@ -199,6 +199,23 @@ func (c *Context) InvalidateUserPermissionCache(userID uint64) {
 	}
 }
 
+// InvalidateTenantPermissionCache drops every cached role list of one tenant.
+// A role status flip changes which roles UserRoleIDs returns, so a user whose
+// cache was filled while the role was disabled would keep getting an empty
+// role set — and therefore be denied — after the role is enabled again until
+// the TTL expires. Status flips are rare, so clearing the tenant namespace is
+// cheaper than tracking every holder of the role.
+func (c *Context) InvalidateTenantPermissionCache(tenantID uint64) {
+	if c.Cache == nil || tenantID == 0 {
+		return
+	}
+	keys, err := c.Cache.Keys(PermissionCacheKeyPattern(tenantID))
+	if err != nil || len(keys) == 0 {
+		return
+	}
+	_, _ = c.Cache.Del(keys...)
+}
+
 // AfterRoleGrantsChanged reloads the policies and drops the cache of the given users. It is the single entry point every grant mutation calls.
 func (c *Context) AfterRoleGrantsChanged(ctx context.Context, userIDs ...uint64) error {
 	if err := c.ReloadAuthorization(ctx); err != nil {

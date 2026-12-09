@@ -9,6 +9,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 const countDepartmentChildrenAndUsers = `-- name: CountDepartmentChildrenAndUsers :one
@@ -265,6 +267,50 @@ func (q *Queries) ListDepartmentsFiltered(ctx context.Context, arg ListDepartmen
 			&i.Sort,
 			&i.Enabled,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPositionRefsByIDs = `-- name: ListPositionRefsByIDs :many
+SELECT p.id, p.code, p.name, p.enabled FROM sys_position p
+WHERE p.id = ANY($1::bigint[]) AND p.deleted_at IS NULL
+ORDER BY p.sort, p.id
+`
+
+type ListPositionRefsByIDsRow struct {
+	ID      int64  `json:"id"`
+	Code    string `json:"code"`
+	Name    string `json:"name"`
+	Enabled bool   `json:"enabled"`
+}
+
+// Batch resolve the positions behind a page of members or invites, including
+// disabled ones: a disabled position is still assigned, and the list has to
+// show it as inactive rather than drop the tag.
+func (q *Queries) ListPositionRefsByIDs(ctx context.Context, positionIds []uint64) ([]ListPositionRefsByIDsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPositionRefsByIDs, pq.Array(positionIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPositionRefsByIDsRow{}
+	for rows.Next() {
+		var i ListPositionRefsByIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Name,
+			&i.Enabled,
 		); err != nil {
 			return nil, err
 		}
