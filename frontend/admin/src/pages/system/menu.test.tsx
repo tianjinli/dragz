@@ -158,15 +158,15 @@ describe('MenuPage', () => {
     mockMenus();
     const { container } = render(<StrictMode><MenuPage /></StrictMode>);
 
-    expect(await screen.findByText('Workbench')).toBeInTheDocument();
+    expect(await screen.findByText('Dashboard')).toBeInTheDocument();
     expect(screen.queryByText('工作台')).toBeNull();
     // Codes absent from the locale pack keep their stored Chinese name.
     expect(screen.getByText('外部文档')).toBeInTheDocument();
 
     await expand(container, '组织权限');
-    expect(await screen.findByText('User Management')).toBeInTheDocument();
-    await expand(container, 'User Management');
-    expect(await screen.findByText('Create User')).toBeInTheDocument();
+    expect(await screen.findByText('Users')).toBeInTheDocument();
+    await expand(container, 'Users');
+    expect(await screen.findByText('Add User')).toBeInTheDocument();
     await i18n.changeLanguage('zh-CN');
   });
 

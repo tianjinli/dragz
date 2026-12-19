@@ -207,12 +207,12 @@
     "rangeSeparator": "至",
     "selectPlaceholder": "请选择{{label}}",
     "mailUnconfigured": "邮件服务未配置，请先在「配置管理 → 邮件配置」中添加默认账号",
-    "mailGuardTitle": "邮件服务未配置",
+    "mailGuardTitle": "邮件服务暂不可用",
     "mailGuardGoConfigure": "去配置邮件",
-    "mailGuardHint": "配置完成后会自动返回并继续当前操作。若你没有配置权限，请联系管理员添加默认账号。",
+    "mailGuardHint": "配置完成后将自动继续当前操作。",
     "mailGuardReason": {
-      "invite": "邀请成员需要通过邮件发送邀请链接，请先添加一个默认邮件账号。",
-      "createTenant": "新建租户会向管理员发送开通邮件，请先添加一个默认邮件账号。",
+      "invite": "当前平台尚未配置可用的默认邮件账号，暂时无法发送成员邀请邮件。请联系平台管理员配置并启用默认邮件账号。",
+      "createTenant": "当前平台尚未配置可用的默认邮件账号，暂时无法发送租户开通邮件。请联系平台管理员配置并启用默认邮件账号。",
       "sendTest": "发送测试邮件需要一个默认邮件账号，请先添加后再试。",
       "editEmail": "修改绑定邮箱需要邮件验证码，请先添加一个默认邮件账号。"
     }

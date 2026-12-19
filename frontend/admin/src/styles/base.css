@@ -961,3 +961,16 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
   .config-form-grid { grid-template-columns: 1fr; }
 }
 /* 必选取值下拉框：分段选择器，配色与圆角跟随主题（选中背景由 ConfigProvider Segmented token 提供），按钮宽度按文字自适应 */
+
+/* 邮件守卫弹窗：标题左侧「邮件+感叹号」图标 */
+.mail-guard-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.mail-guard-title-icon {
+  width: 1.25em;
+  height: 1.25em;
+  color: #faad14;
+  flex-shrink: 0;
+}

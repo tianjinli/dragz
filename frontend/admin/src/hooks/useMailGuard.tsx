@@ -6,7 +6,30 @@ import { getMailStatusApi } from '@/api/system';
 import { hasAccessByCodes } from '@/stores/access';
 import { useMailConfigured } from './useMailConfigured';
 
-/** Capability to create a default SMTP account, i.e. to resolve the guide. */
+/** Envelope-with-exclamation icon shown left of the mail guard title. */
+function MailExclamationIcon() {
+  return (
+    <svg
+      aria-hidden
+      className="mail-guard-title-icon"
+      fill="none"
+      viewBox="0 0 24 24"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <path
+        d="M3 5h14a1 1 0 0 1 1 1v6.5h-2V7.4l-6 4.2-6-4.2V17h9v2H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm7 4.6 5.6-3.9H4.4L10 9.6Z"
+        fill="currentColor"
+      />
+      <path
+        d="M19.5 13.5c.55 0 1 .45 1 1v4a1 1 0 0 1-2 0v-4c0-.55.45-1 1-1Zm0 8.2a1.15 1.15 0 1 1 0-2.3 1.15 1.15 0 0 1 0 2.3Z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Capability to create a default SMTP account, i.e. to resolve the guide. */
 export const MAIL_CONFIG_CREATE_CODE = 'system:config:mail:create';
 /**
  * Deep link that lands on the mail-config tab. Must use the menu route path,
@@ -146,7 +169,12 @@ export function useMailGuard({ action, onResume }: UseMailGuardOptions) {
       onCancel={closeGuide}
       onOk={canConfigure ? goConfigure : closeGuide}
       open={guideOpen}
-      title={t('common.mailGuardTitle')}
+      title={
+        <span className="mail-guard-title">
+          <MailExclamationIcon />
+          <span>{t('common.mailGuardTitle')}</span>
+        </span>
+      }
     >
       <p>{t(REASON_KEYS[action])}</p>
       <p className="mail-guard-hint">{t('common.mailGuardHint')}</p>

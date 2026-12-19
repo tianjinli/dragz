@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Button, Form, Input, Modal, Tooltip, message } from 'antd';
+import { Button, Form, Input, Modal, message } from 'antd';
 import { KeyRound, Mail, Pencil, Smartphone } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { sendContactCodeApi, updateEmailApi } from '@/api/auth';
-import { useMailGuard } from '@/hooks/useMailGuard';
+import { useMailConfigured } from '@/hooks/useMailConfigured';
 import { useAuthStore } from '@/stores/auth';
 import type { AdminUserInfo } from '@/types';
 import { emailError } from '@/utils/user-validation';
@@ -35,16 +35,9 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
   const [sending, setSending] = useState(false);
   const [saving, setSaving] = useState(false);
   const [cooldown, setCooldown] = useState(0);
-  // Guard the email-edit action: editing needs a verification code, so with no
-  // default SMTP account we show the mail-config guide and resume on return.
-  const { mailConfigured, request: requestEditEmail, modal: mailGuardModal } = useMailGuard({
-    action: 'editEmail',
-    onResume: () => {
-      setPasswordOpen(false);
-      setEmailOpen(true);
-      form.setFieldsValue({ code: '', target: user.email || '' });
-    },
-  });
+  // Editing email needs a verification code. Without a default SMTP account
+  // the service is unavailable, so the edit button is simply disabled.
+  const mailConfigured = useMailConfigured();
 
   useEffect(() => {
     if (cooldown <= 0) return undefined;
@@ -117,16 +110,15 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
                 <div className="settings-security-hint">{t('pages.profile.emailMailUnconfigured')}</div>
               ) : null}
             </div>
-            <Tooltip title={t('pages.profile.editEmail')}>
-              <button
-                aria-label={t('pages.profile.editEmail')}
-                className="settings-security-edit"
-                onClick={() => requestEditEmail(openEmail)}
-                type="button"
-              >
-                <Pencil size={15} strokeWidth={1.75} />
-              </button>
-            </Tooltip>
+            <button
+              aria-label={t('pages.profile.editEmail')}
+              className={`settings-security-edit${mailConfigured ? '' : ' is-disabled'}`}
+              disabled={!mailConfigured}
+              onClick={openEmail}
+              type="button"
+            >
+              <Pencil size={15} strokeWidth={1.75} />
+            </button>
           </li>
           <li className="settings-security-item">
             <span aria-hidden="true" className="settings-security-icon">
@@ -139,16 +131,14 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
               </div>
               <div className="settings-security-hint">{t('pages.profile.mobileAdminOnly')}</div>
             </div>
-            <Tooltip title={t('pages.profile.mobileAdminOnly')}>
-              <button
-                aria-label={t('pages.profile.editMobile')}
-                className="settings-security-edit is-disabled"
-                disabled
-                type="button"
-              >
-                <Pencil size={15} strokeWidth={1.75} />
-              </button>
-            </Tooltip>
+            <button
+              aria-label={t('pages.profile.editMobile')}
+              className="settings-security-edit is-disabled"
+              disabled
+              type="button"
+            >
+              <Pencil size={15} strokeWidth={1.75} />
+            </button>
           </li>
           <li className="settings-security-item">
             <span aria-hidden="true" className="settings-security-icon">
@@ -237,7 +227,6 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
       >
         <PasswordForm onCancel={() => setPasswordOpen(false)} user={user} />
       </Modal>
-      {mailGuardModal}
     </SettingsSection>
   );
 }

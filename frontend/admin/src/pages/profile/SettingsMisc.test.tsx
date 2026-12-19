@@ -105,31 +105,17 @@ describe('profile account security settings', () => {
     expect(await within(dialog).findByText('请输入新邮件')).toBeInTheDocument();
   });
 
-  it('shows a hint and opens the mail-config guide when mail is unconfigured', async () => {
+  it('disables the email edit button when mail is unconfigured', async () => {
     mailStatus.configured = false;
     render(<PasswordSettings user={user} />);
 
     expect(await screen.findByText('暂未开通邮件服务，请联系管理员修改')).toBeInTheDocument();
     const editEmail = screen.getByRole('button', { name: '修改邮箱' });
-    expect(editEmail).not.toBeDisabled();
-    expect(editEmail.className).not.toContain('is-disabled');
+    expect(editEmail).toBeDisabled();
+    expect(editEmail.className).toContain('is-disabled');
     fireEvent.click(editEmail);
-    expect(await screen.findByText('邮件服务未配置')).toBeInTheDocument();
-    expect(screen.queryByLabelText('新邮箱')).toBeNull();
-  });
-
-  it('does not show the mail-unconfigured text in the dialog when mail becomes unconfigured after opening', async () => {
-    vi.mocked(getMailStatusApi)
-      .mockResolvedValueOnce({ configured: true })
-      .mockResolvedValueOnce({ configured: false });
-    render(<PasswordSettings user={user} />);
-
-    fireEvent.click(screen.getByRole('button', { name: '修改邮箱' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(
-      within(dialog).queryByText('邮件服务未配置，请先在「配置管理 → 邮件配置」中添加默认账号'),
-    ).toBeNull();
-    expect(within(dialog).getByRole('button', { name: '获取验证码' })).toBeDisabled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('邮件服务未配置')).toBeNull();
   });
 
   it('opens the password form in a modal', async () => {

@@ -207,12 +207,12 @@
     "rangeSeparator": "to",
     "selectPlaceholder": "Select {{label}}",
     "mailUnconfigured": "Mail is not configured; add a default account under Settings → Mail first",
-    "mailGuardTitle": "Mail is not configured",
+    "mailGuardTitle": "Mail service is temporarily unavailable",
     "mailGuardGoConfigure": "Configure mail",
-    "mailGuardHint": "Once configured, you will return here automatically and continue. If you cannot configure mail, ask an administrator to add a default account.",
+    "mailGuardHint": "The current operation will resume automatically once mail is configured.",
     "mailGuardReason": {
-      "invite": "Inviting members sends an invitation email, so a default mail account is required first.",
-      "createTenant": "Creating a tenant sends an activation email to the administrator, so a default mail account is required first.",
+      "invite": "No default mail account is configured on this platform, so the member invitation email cannot be sent. Please contact the platform administrator to configure and enable a default mail account.",
+      "createTenant": "No default mail account is configured on this platform, so the tenant activation email cannot be sent. Please contact the platform administrator to configure and enable a default mail account.",
       "sendTest": "Sending a test email requires a default mail account. Add one first, then try again.",
       "editEmail": "Changing your email needs a verification code, so a default mail account is required first."
     }
