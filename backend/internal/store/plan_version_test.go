@@ -120,9 +120,11 @@ func TestListPlanVersionsMissingPlan(t *testing.T) {
 // v1 with its menu binding and creator, and an entitlement edit bumps it to v2
 // while keeping the menu binding in the new snapshot.
 //
-// Skipped unless DRAGZ_VERIFY_DSN points at a disposable database. The
-// repository opens its own platform transaction, so the rows are cleaned up
-// explicitly rather than rolled back with the test.
+// Skipped unless DRAGZ_VERIFY_DSN points at a disposable database. Each
+// repository call opens its own platform transaction, so the probe shape lives
+// in session TEMP tables rather than a rolled-back transaction: they shadow a
+// migrated schema when one is present, work against an empty database, and
+// vanish when the pool's single connection closes.
 func TestPlanVersionsRecordCatalogChanges(t *testing.T) {
 	dsn := os.Getenv("DRAGZ_VERIFY_DSN")
 	if dsn == "" {
@@ -134,10 +136,18 @@ func TestPlanVersionsRecordCatalogChanges(t *testing.T) {
 		t.Fatalf("open: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	repo := NewTenantRepository(db)
+
+	// TEMP tables are per session; pin the pool to one connection so every
+	// platform transaction lands on the session that created them.
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	db.SetConnMaxLifetime(0)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
+
+	preparePlanVersionProbe(t, ctx, db)
+	repo := NewTenantRepository(db)
 
 	var (
 		menuID   uint64
@@ -170,21 +180,6 @@ func TestPlanVersionsRecordCatalogChanges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreatePlatformPlan: %v", err)
 	}
-	t.Cleanup(func() {
-		_ = repo.platformTx(context.Background(), func(ctx context.Context, tx *Tx) error {
-			for _, stmt := range []string{
-				`DELETE FROM sys_plan_version WHERE plan_id = $1`,
-				`DELETE FROM sys_plan_entitlement WHERE plan_id = $1`,
-				`DELETE FROM sys_plan_menu WHERE plan_id = $1`,
-				`DELETE FROM sys_plan WHERE id = $1`,
-			} {
-				if _, err := tx.ExecContext(ctx, stmt, plan.ID); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-	})
 
 	if plan.Version != 1 {
 		t.Fatalf("created version = %d, want 1", plan.Version)
@@ -345,5 +340,109 @@ func TestListPlanVersionsBackfillsLegacyPlan(t *testing.T) {
 	}
 	if item.Seats != 25 || len(item.Menus) != 1 || item.Menus[0] != 9 {
 		t.Fatalf("backfill snapshot = %+v", item)
+	}
+}
+
+// preparePlanVersionProbe builds the minimal catalogue the plan version flow
+// reads (plan, entitlements, menu binding, versions, and the tenant tables the
+// propagation step touches), and seeds one dashboard menu and one operator.
+// The tables are TEMP on purpose: pg_temp resolves ahead of public, so the test
+// needs no migrated schema and leaves no rows behind.
+func preparePlanVersionProbe(t *testing.T, ctx context.Context, db *DB) {
+	t.Helper()
+	for _, statement := range []string{
+		`CREATE TEMP TABLE sys_menu (
+		   id BIGSERIAL PRIMARY KEY,
+		   parent_id BIGINT NOT NULL DEFAULT 0,
+		   type VARCHAR(16) NOT NULL,
+		   name VARCHAR(128) NOT NULL,
+		   code VARCHAR(128) NOT NULL,
+		   plugin_id VARCHAR(16) NOT NULL DEFAULT '',
+		   enabled BOOLEAN NOT NULL DEFAULT TRUE,
+		   deleted_at TIMESTAMPTZ NULL
+		 )`,
+		`CREATE TEMP TABLE sys_plugin (
+		   plugin_id VARCHAR(16) PRIMARY KEY,
+		   enabled BOOLEAN NOT NULL DEFAULT TRUE
+		 )`,
+		`CREATE TEMP TABLE sys_user (
+		   id BIGSERIAL PRIMARY KEY,
+		   username VARCHAR(64) NOT NULL,
+		   nickname VARCHAR(128) NOT NULL DEFAULT ''
+		 )`,
+		`CREATE TEMP TABLE sys_plan (
+		   id BIGSERIAL PRIMARY KEY,
+		   code VARCHAR(64) NOT NULL,
+		   name VARCHAR(128) NOT NULL,
+		   remark VARCHAR(500) NOT NULL DEFAULT '',
+		   enabled BOOLEAN NOT NULL DEFAULT TRUE,
+		   sort INT NOT NULL DEFAULT 0,
+		   version INT NOT NULL DEFAULT 1,
+		   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		   created_by BIGINT NOT NULL DEFAULT 0,
+		   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		   updated_by BIGINT NOT NULL DEFAULT 0,
+		   UNIQUE (code)
+		 )`,
+		`CREATE TEMP TABLE sys_plan_version (
+		   id BIGSERIAL PRIMARY KEY,
+		   plan_id BIGINT NOT NULL,
+		   version INT NOT NULL,
+		   snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+		   created_by BIGINT NOT NULL DEFAULT 0,
+		   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		   UNIQUE (plan_id, version)
+		 )`,
+		`CREATE TEMP TABLE sys_plan_entitlement (
+		   id BIGSERIAL PRIMARY KEY,
+		   plan_id BIGINT NOT NULL,
+		   entitlement_key VARCHAR(128) NOT NULL,
+		   entitlement_value TEXT NOT NULL DEFAULT '',
+		   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		   created_by BIGINT NOT NULL DEFAULT 0,
+		   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		   updated_by BIGINT NOT NULL DEFAULT 0,
+		   UNIQUE (plan_id, entitlement_key)
+		 )`,
+		`CREATE TEMP TABLE sys_plan_menu (
+		   plan_id BIGINT NOT NULL,
+		   menu_id BIGINT NOT NULL,
+		   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		   created_by BIGINT NOT NULL DEFAULT 0,
+		   PRIMARY KEY (plan_id, menu_id)
+		 )`,
+		`CREATE TEMP TABLE sys_tenant_subscription (
+		   id BIGSERIAL PRIMARY KEY,
+		   tenant_id BIGINT NOT NULL,
+		   plan_id BIGINT NOT NULL,
+		   status VARCHAR(32) NOT NULL DEFAULT 'active'
+		 )`,
+		`CREATE TEMP TABLE sys_tenant_quota (
+		   tenant_id BIGINT NOT NULL,
+		   quota_key VARCHAR(128) NOT NULL,
+		   limit_value BIGINT NOT NULL,
+		   used_value BIGINT NOT NULL DEFAULT 0,
+		   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		   updated_by BIGINT NOT NULL DEFAULT 0,
+		   PRIMARY KEY (tenant_id, quota_key)
+		 )`,
+		`CREATE TEMP TABLE sys_role (
+		   id BIGSERIAL PRIMARY KEY,
+		   tenant_id BIGINT NOT NULL,
+		   code VARCHAR(64) NOT NULL,
+		   deleted_at TIMESTAMPTZ NULL
+		 )`,
+		`CREATE TEMP TABLE sys_role_menu (
+		   tenant_id BIGINT NOT NULL DEFAULT 0,
+		   role_id BIGINT NOT NULL,
+		   menu_id BIGINT NOT NULL,
+		   PRIMARY KEY (role_id, menu_id)
+		 )`,
+		`INSERT INTO sys_menu (parent_id, type, name, code) VALUES (0, 'page', 'Dashboard', 'dashboard')`,
+		`INSERT INTO sys_user (username, nickname) VALUES ('probe', '')`,
+	} {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatalf("prepare plan version probe: %v\nstatement: %s", err, statement)
+		}
 	}
 }
