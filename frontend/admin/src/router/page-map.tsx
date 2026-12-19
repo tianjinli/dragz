@@ -1,0 +1,37 @@
+import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
+
+type LazyPage = LazyExoticComponent<ComponentType>;
+const named = <T extends object, K extends keyof T>(
+  loader: () => Promise<T>,
+  name: K,
+): LazyPage => lazy(async () => ({ default: (await loader())[name] as unknown as ComponentType }));
+
+export const pageMap: Record<string, LazyPage> = {
+  '/dashboard/analytics/index': named(() => import('@/pages/dashboard/AnalyticsPage'), 'AnalyticsPage'),
+  '/dashboard/index': named(() => import('@/pages/dashboard/AnalyticsPage'), 'AnalyticsPage'),
+  '/system/user/index': named(() => import('@/pages/system/users'), 'UserPage'),
+  '/system/member/index': named(() => import('@/pages/system/members'), 'MemberPage'),
+  '/system/invite/index': named(() => import('@/pages/system/invites'), 'InvitePage'),
+  '/system/mail-log/index': named(() => import('@/pages/system/mail-log'), 'MailLogPage'),
+  '/system/tenant-config/index': named(() => import('@/pages/system/tenant-config'), 'TenantConfigPage'),
+  '/system/role/index': named(() => import('@/pages/system/roles'), 'RolePage'),
+  '/system/department/index': named(() => import('@/pages/system/departments'), 'DepartmentPage'),
+  '/system/position/index': named(() => import('@/pages/system/positions'), 'PositionPage'),
+  '/system/menu/index': named(() => import('@/pages/system/menus'), 'MenuPage'),
+  '/system/dict/index': named(() => import('@/pages/system/dictionary'), 'DictionaryPage'),
+  '/system/config/index': named(() => import('@/pages/system/config'), 'ConfigPage'),
+  '/system/plugin/index': named(() => import('@/pages/system/plugins'), 'PluginPage'),
+  '/example/index': named(() => import('@/pages/example'), 'ExamplePage'),
+  '/platform/tenants/index': named(() => import('@/pages/platform/tenants'), 'PlatformTenantsPage'),
+  '/platform/plans/index': named(() => import('@/pages/platform/plans'), 'PlatformPlansPage'),
+  '/system/notice/index': named(() => import('@/pages/system/notices'), 'NoticePage'),
+  // Inbox is opened from the header bell (/messages/mine), not a sidebar menu.
+  '/system/message/index': named(() => import('@/pages/system/my-messages'), 'MyMessagesPage'),
+  '/system/file/index': named(() => import('@/pages/system/files'), 'FilePage'),
+  '/system/security/online-user': named(() => import('@/pages/system/online-users'), 'OnlineUserPage'),
+  '/system/log/login': named(() => import('@/pages/system/login-logs'), 'LoginLogPage'),
+  '/system/log/operation': named(() => import('@/pages/system/operation-logs'), 'OperationLogPage'),
+  '/system/job/index': named(() => import('@/pages/system/jobs'), 'JobPage'),
+  '/system/job/log/index': named(() => import('@/pages/system/job-logs'), 'JobLogPage'),
+  '/profile/index': named(() => import('@/pages/profile/ProfilePage'), 'ProfilePage'),
+};

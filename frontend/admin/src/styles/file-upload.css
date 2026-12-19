@@ -1,0 +1,480 @@
+/* 上传文件弹窗：现代简洁风格，颜色全部取自主题变量以自动适配深浅色。 */
+
+/* antd v6 的弹窗外壳类名是 .ant-modal-container（不是 v5 的 -content），
+   标题与关闭按钮都挂在容器上，这里清零容器内边距后由 header/body 各自控制。 */
+.upload-modal .ant-modal-container {
+  padding: 0;
+  border-radius: calc(var(--radius, 0.5rem) + 0.5rem);
+  box-shadow: 0 18px 60px rgb(0 0 0 / 18%), 0 2px 10px rgb(0 0 0 / 8%);
+  overflow: hidden;
+}
+
+/* 标题栏单行布局：标题垂直居中，右侧留出关闭按钮的位置。 */
+.upload-modal .ant-modal-header {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  margin-block-end: 0;
+  padding: 14px 56px 14px 20px;
+  border-block-end: 1px solid var(--border);
+}
+
+.upload-modal .ant-modal-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+}
+
+/* 关闭按钮与 56px 标题栏垂直居中（32px 按钮 → top = (56 - 32) / 2）。 */
+.upload-modal .ant-modal-close {
+  top: 12px;
+  inset-inline-end: 14px;
+}
+
+.upload-modal .ant-modal-body {
+  padding: 16px 20px 20px;
+}
+
+.upload-modal__body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ---------- 上传区 ---------- */
+
+.upload-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 172px;
+  padding: 24px 16px;
+  border: 1.5px dashed var(--border);
+  border-radius: calc(var(--radius, 0.5rem) + 0.25rem);
+  background: color-mix(in srgb, var(--surface-soft) 70%, transparent);
+  color: var(--text);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease;
+}
+
+.upload-dropzone:hover,
+.upload-dropzone--active {
+  border-color: var(--primary, #1677ff);
+  background: color-mix(in srgb, var(--primary, #1677ff) 8%, var(--surface));
+}
+
+.upload-dropzone--active {
+  transform: scale(1.005);
+}
+
+.upload-dropzone__icon {
+  color: var(--primary, #1677ff);
+  margin-block-end: 4px;
+}
+
+.upload-dropzone__hint {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.upload-dropzone__sub {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+/* ---------- 汇总栏 ---------- */
+
+.upload-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* ---------- 文件列表 ---------- */
+
+.upload-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 2px 2px 4px;
+  list-style: none;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.upload-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius, 0.5rem);
+  background: var(--surface);
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.upload-row:hover {
+  border-color: color-mix(in srgb, var(--primary, #1677ff) 32%, var(--border));
+  background: color-mix(in srgb, var(--primary, #1677ff) 4%, var(--surface));
+}
+
+.upload-thumb {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: calc(var(--radius, 0.5rem) - 2px);
+  background: color-mix(in srgb, var(--primary, #1677ff) 10%, var(--surface-soft));
+  color: var(--primary, #1677ff);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  overflow: hidden;
+}
+
+.upload-thumb--image {
+  background: var(--surface-soft);
+}
+
+.upload-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.upload-row__main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.upload-row__name-line {
+  display: inline-flex;
+  align-items: baseline;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.upload-row__name {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: start;
+}
+
+.upload-row__name--editable {
+  cursor: text;
+  border-block-end: 1px dashed transparent;
+  transition: border-color 0.16s ease;
+}
+
+.upload-row__name--editable:hover {
+  border-block-end-color: var(--primary, #1677ff);
+}
+
+.upload-row__ext {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.upload-row__input {
+  width: min(240px, 60%);
+  min-width: 80px;
+  padding: 2px 6px;
+  border: 1px solid var(--primary, #1677ff);
+  border-radius: calc(var(--radius, 0.5rem) - 3px);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  outline: none;
+}
+
+.upload-row__meta {
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.upload-row__reason {
+  color: #e5484d;
+  font-weight: 600;
+}
+
+[data-theme='dark'] .upload-row__reason {
+  color: #ff6b6b;
+}
+
+.upload-row__progress {
+  height: 3px;
+  margin-block-start: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary, #1677ff) 16%, var(--surface-soft));
+  overflow: hidden;
+}
+
+.upload-row__progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary, #1677ff);
+  transition: width 0.15s linear;
+}
+
+.upload-row__side {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ---------- 状态标签 ---------- */
+
+.upload-badge {
+  display: inline-flex;
+  align-items: center;
+  min-width: 58px;
+  justify-content: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.upload-badge--pending {
+  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 14%, transparent);
+}
+
+.upload-badge--uploading {
+  color: #1677ff;
+  background: color-mix(in srgb, #1677ff 14%, transparent);
+}
+
+.upload-badge--done {
+  color: #16a34a;
+  background: color-mix(in srgb, #16a34a 14%, transparent);
+}
+
+.upload-badge--error {
+  color: #e5484d;
+  background: color-mix(in srgb, #e5484d 14%, transparent);
+}
+
+[data-theme='dark'] .upload-badge--uploading {
+  color: #69b1ff;
+}
+
+[data-theme='dark'] .upload-badge--done {
+  color: #5ee08a;
+}
+
+[data-theme='dark'] .upload-badge--error {
+  color: #ff7875;
+}
+
+/* ---------- 底部按钮 ---------- */
+
+.upload-modal__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* ---------- 完成提示（底部浮层） ---------- */
+
+.upload-toast {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 36px;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  margin-inline: auto;
+  padding: 11px 14px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius, 0.5rem) + 0.25rem);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13.5px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 16%);
+  animation: upload-toast-in 0.22s ease-out;
+}
+
+.upload-toast__check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #16a34a;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.upload-toast__close {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+@keyframes upload-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ---------- 键盘焦点 ---------- */
+
+.upload-dropzone:focus-visible,
+.upload-row__name:focus-visible,
+.upload-row__input:focus-visible,
+.upload-toast__close:focus-visible {
+  outline: 2px solid var(--primary, #1677ff);
+  outline-offset: 2px;
+}
+
+/* ---------- 手机适配 ---------- */
+
+@media (max-width: 560px) {
+  .upload-list {
+    max-height: 40vh;
+  }
+
+  .upload-row {
+    gap: 8px;
+    padding: 8px;
+  }
+
+  .upload-thumb {
+    width: 36px;
+    height: 36px;
+  }
+
+  .upload-badge {
+    min-width: 50px;
+    padding-inline: 7px;
+    font-size: 11px;
+  }
+
+  .upload-dropzone {
+    min-height: 150px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .upload-dropzone,
+  .upload-row,
+  .upload-row__progress > span,
+  .upload-toast {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* 文件管理列表：第一列「预览」单元格（可点击的 40px 缩略图/类型徽标） */
+.file-preview-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--radius, 0.5rem) - 4px);
+  background: transparent;
+  cursor: pointer;
+  vertical-align: middle;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.file-preview-cell:hover {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary, #1677ff) 35%, transparent);
+}
+
+.file-preview-cell:focus-visible {
+  outline: 2px solid var(--primary, #1677ff);
+  outline-offset: 2px;
+}
+
+.file-thumb {
+  flex: 0 0 auto;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: 40px;
+  height: 40px;
+  border-radius: calc(var(--radius, 0.5rem) - 4px);
+  background: color-mix(in srgb, var(--primary, #1677ff) 10%, var(--surface-soft));
+  color: var(--primary, #1677ff);
+  overflow: hidden;
+}
+
+.file-thumb--image {
+  background: var(--surface-soft);
+}
+
+.file-thumb__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.file-thumb__icon {
+  flex: 0 0 auto;
+}
+
+.file-thumb__ext {
+  max-width: 36px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+}

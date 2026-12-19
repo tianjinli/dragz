@@ -1,0 +1,43 @@
+# --- editors / tooling / all dot-directories ---
+.*/
+!/.github/
+
+# --- dependencies ---
+node_modules/
+.pnpm-store/
+
+# --- build output ---
+dist/
+coverage/
+*.tsbuildinfo
+backend/bin/
+backend/data/
+backend/logs/
+.gocache/
+
+# --- local scratch ---
+.codex-tmp/
+.review-worktrees/
+_attic*/
+data/uploads/
+*.log
+.trae/
+.workbuddy/
+.workbuddy-ai/
+
+# --- local dev runtime (host-run services) ---
+.runlogs/
+backend/.runlogs/
+backend/etc/*.local.yaml
+
+# --- secrets / env ---
+.env
+.env.local
+.env.*.local
+deploy/.env
+deploy/.env.prod
+# Machine-specific port remap (see deploy/compose/ports.override.example.yml).
+deploy/ports.override.yml
+deploy/compose/ports.override.yml
+# Stray file from a mistaken shell redirect to `nul` on Windows.
+/nul

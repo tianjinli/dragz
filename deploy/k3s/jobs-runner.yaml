@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jobs-runner
+  namespace: dragz-prod
+  labels:
+    app: jobs-runner
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: jobs-runner
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: jobs-runner
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /api/metrics
+        prometheus.io/port: "8890"
+    spec:
+      terminationGracePeriodSeconds: 330
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: hub-registry
+      containers:
+        - name: jobs-runner
+          image: hub.cszqq.top/dragz/jobs-runner:v1.0.3
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8890
+          envFrom:
+            - secretRef:
+                name: dragz-app-secrets
+          volumeMounts:
+            - name: config
+              mountPath: /app/etc/jobs-runner.yaml
+              subPath: jobs-runner.yaml
+              readOnly: true
+            - name: uploads
+              mountPath: /app/data/uploads
+          readinessProbe:
+            httpGet:
+              path: /api/ready
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: 300m
+              memory: 384Mi
+      volumes:
+        - name: config
+          configMap:
+            name: dragz-config
+        - name: uploads
+          hostPath:
+            path: /data/dragz/uploads
+            type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jobs-runner
+  namespace: dragz-prod
+spec:
+  selector:
+    app: jobs-runner
+  ports:
+    - name: http
+      port: 8890
+      targetPort: http

@@ -1,0 +1,44 @@
+Name: jobs-runner
+Host: 0.0.0.0
+Port: 8890
+
+AllowDevSecrets: true
+
+Database:
+  Driver: postgres
+  # Three identities, one job each — see deploy/postgres-init.sql.
+  # DataSource must NOT be a superuser or have BYPASSRLS: either one silently
+  # disables row-level security, which is the whole tenant boundary.
+  DataSource: postgres://dragz_app:dragz_app@postgres:5432/dragz_admin?sslmode=disable
+  MigrateDataSource: postgres://dragz_migrate:dragz_migrate@postgres:5432/dragz_admin?sslmode=disable
+  PlatformDataSource: postgres://dragz_platform:dragz_platform@postgres:5432/dragz_admin?sslmode=disable
+
+Redis:
+  Host: redis:6379
+  Type: node
+
+Asynq:
+  Concurrency: 10
+  Queues:
+    platform: 10
+  ShutdownTimeoutSeconds: 60
+
+Metrics:
+  Enabled: true
+
+Auth:
+  AccessSecret: development-only-replace-before-production-123456
+  AccessExpire: 900
+  RefreshExpire: 604800
+  Issuer: dragz-admin
+  RefreshCookieName: ua_refresh_token
+  CookieSecure: false
+  CookieDomain: ""
+
+Bootstrap:
+  AdminUsername: admin
+  # Must equal the password hashed in migrations/001_system_init.sql (Dragz123).
+  AdminPassword: Dragz123
+
+Security:
+  ConfigMasterKey: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=

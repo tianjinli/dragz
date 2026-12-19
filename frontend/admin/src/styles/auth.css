@@ -1,0 +1,2323 @@
+.auth-shell {
+  /* 验证码弹框宽 360、左右 padding 12，滑块内容区为 336 */
+  --auth-control-width: 336px;
+  /* 分栏表单半区的接缝色/渐变/文字色,随主题切换,融合带引用同一接缝色 */
+  --auth-form-seam: #eef5ff;
+  --auth-form-mid: #e3eeff;
+  --auth-form-end: #d9e9ff;
+  --auth-form-ink: #1f2937;
+  /* 锁定倒计时的警示色：琥珀色，区别于红色的「报错」语义 */
+  --auth-lock-accent: #b45309;
+  --auth-lock-tint: #f59e0b;
+  position: relative;
+  display: flex;
+  min-height: 100vh;
+  flex: 1;
+  overflow-x: hidden;
+  user-select: none;
+  background: var(--surface);
+  color: var(--text);
+}
+
+[data-theme='dark'] .auth-shell {
+  --auth-form-seam: #09090b;
+  --auth-form-mid: #0c0c11;
+  --auth-form-end: #101017;
+  --auth-form-ink: var(--text);
+  --auth-lock-accent: #fbbf24;
+  --auth-lock-tint: #fcd34d;
+}
+
+.auth-logo-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 42px;
+}
+
+.auth-logo-mark img {
+  display: block;
+  width: 42px;
+  height: 42px;
+}
+
+.auth-logo-mark span {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.auth-toolbar {
+  position: absolute;
+  top: 16px;
+  right: 8px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  height: 42px;
+  gap: 2px;
+}
+
+.auth-toolbar-grouped {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  height: auto;
+  padding: 4px 12px;
+  border-radius: 24px;
+  overflow: visible;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.auth-toolbar-desktop {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  overflow: visible;
+}
+
+.auth-icon-button {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.auth-icon-button:hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.auth-color-toggle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  overflow: visible;
+}
+
+.auth-color-presets {
+  display: flex;
+  align-items: center;
+  width: 0;
+  max-width: 0;
+  overflow-x: clip;
+  overflow-y: visible;
+  padding-block: 8px;
+  padding-inline: 3px 0;
+  margin-block: -8px;
+  margin-inline: -3px 0;
+  transition: width 0.5s ease, max-width 0.5s ease;
+}
+
+.auth-color-toggle:hover .auth-color-presets {
+  width: 211px;
+  max-width: 211px;
+}
+
+.auth-color-presets button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  margin-right: 6px;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: transform .15s ease;
+}
+
+.auth-color-presets button:hover {
+  transform: scale(1.15);
+  z-index: 2;
+}
+
+.auth-color-presets button.selected {
+  outline: none;
+}
+
+.auth-layout-button,
+.auth-layout-button svg {
+  color: color-mix(in srgb, var(--text) 62%, transparent);
+}
+
+.auth-palette-button,
+.auth-palette-button svg {
+  color: var(--primary);
+}
+
+.auth-intro-panel {
+  position: relative;
+  display: none;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.auth-intro-bg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background-color: var(--surface-soft);
+}
+
+/* 去除静态网格，改用两团缓慢漂移的主色光晕，让介绍侧背景持续流动。 */
+.auth-intro-bg::before {
+  content: '';
+  position: absolute;
+  inset: -30%;
+  background:
+    radial-gradient(ellipse 42% 38% at 30% 34%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 70%),
+    radial-gradient(ellipse 40% 42% at 72% 68%, color-mix(in srgb, var(--primary) 14%, transparent), transparent 72%);
+  animation: auth-intro-glow 12s ease-in-out infinite alternate;
+}
+
+@keyframes auth-intro-glow {
+  from { transform: translate3d(-4%, -3%, 0) scale(1); }
+  to { transform: translate3d(5%, 4%, 0) scale(1.14); }
+}
+
+[data-theme='dark'] .auth-intro-bg {
+  background-color: #070709;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-intro-bg::before {
+    animation: none;
+  }
+}
+
+.login-background {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(154deg, #07070915 30%, color-mix(in srgb, var(--primary) 30%, transparent) 48%, #07070915 64%);
+  filter: blur(100px);
+}
+
+[data-theme='dark'] .login-background {
+  background: linear-gradient(154deg, #07070915 30%, color-mix(in srgb, var(--primary) 20%, transparent) 48%, #07070915 64%);
+}
+
+.auth-intro-panel .login-background {
+  background:
+    radial-gradient(ellipse 52% 38% at 50% 52%, color-mix(in srgb, var(--primary) 14%, transparent), transparent 72%),
+    linear-gradient(154deg, transparent 32%, color-mix(in srgb, var(--primary) 16%, transparent) 50%, transparent 68%);
+  filter: blur(72px);
+}
+
+[data-theme='dark'] .auth-intro-panel .login-background {
+  background:
+    radial-gradient(ellipse 52% 38% at 50% 52%, color-mix(in srgb, var(--primary) 20%, transparent), transparent 72%),
+    linear-gradient(154deg, transparent 32%, color-mix(in srgb, var(--primary) 18%, transparent) 50%, transparent 68%);
+}
+
+.auth-intro-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin-right: 80px;
+  text-align: center;
+}
+
+/* 认证 toast：实色不透明，盖住登录滑块 / 登录按钮区域。
+   锚点区固定 38px，与轨道/按钮同高；长文案自下而上叠出锚点，不占文档流高度。 */
+.auth-toast-layer {
+  position: absolute;
+  z-index: 30;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  min-height: 38px;
+  max-height: 38px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.auth-toast-layer > .auth-toast {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+}
+
+.auth-toast-layer.is-lock {
+  z-index: 8;
+  pointer-events: auto;
+}
+
+.auth-toast {
+  --auth-toast-hold: 3000ms;
+  --auth-toast-accent: #64748b;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 38px;
+  height: auto;
+  padding: 0 14px 0 16px;
+  overflow: visible;
+  isolation: isolate;
+  border: 1px solid #1f2937;
+  border-radius: 8px;
+  opacity: 1;
+  color: #f8fafc;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  background: #0f172a;
+  box-shadow: 0 10px 24px rgb(15 23 42 / 28%);
+}
+
+.auth-toast.is-persistent {
+  animation: none;
+}
+
+.auth-toast-accent {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  background: var(--auth-toast-accent);
+  pointer-events: none;
+}
+
+.auth-toast.is-error {
+  --auth-toast-accent: #fb7185;
+  border-color: #9f1239;
+  background: #4c1220;
+  box-shadow: 0 10px 24px rgb(136 19 55 / 30%);
+}
+
+.auth-toast.is-success {
+  --auth-toast-accent: var(--primary);
+  border-color: color-mix(in srgb, var(--primary) 55%, #0f172a);
+  background: color-mix(in srgb, var(--primary) 22%, #0b1f18);
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--primary) 24%, transparent);
+}
+
+.auth-toast-icon-wrap {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #334155;
+  color: #fff;
+}
+
+.auth-toast.is-error .auth-toast-icon-wrap {
+  background: #e11d48;
+  color: #fff;
+}
+
+.auth-toast.is-success .auth-toast-icon-wrap {
+  background: var(--primary);
+  color: #fff;
+}
+
+.auth-toast-icon {
+  display: block;
+}
+
+.auth-toast-text {
+  position: relative;
+  z-index: 1;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 auto;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.auth-toast-progress {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  /* 倒计时结束后保持收尽，离开态不要弹回 100% */
+  transform: scaleX(0);
+  transform-origin: left center;
+  background: var(--auth-toast-accent);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .auth-toast.is-enter {
+    animation: auth-toast-rise 420ms cubic-bezier(0.22, 1.4, 0.36, 1) both;
+  }
+
+  .auth-toast.is-leave {
+    animation: auth-toast-sink 240ms ease-in both;
+  }
+
+  .auth-toast.is-enter .auth-toast-progress {
+    animation: auth-toast-progress var(--auth-toast-hold, 3000ms) linear forwards;
+  }
+
+  .auth-toast.is-leave .auth-toast-progress {
+    transform: scaleX(0);
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-toast-progress {
+    display: none;
+  }
+}
+
+@keyframes auth-toast-rise {
+  0% {
+    opacity: 1;
+    transform: translate(0, 4px) scale(0.98);
+  }
+
+  62% {
+    transform: translate(0, -1px) scale(1.01);
+  }
+
+  82% {
+    transform: translate(0, 0) scale(0.995);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+@keyframes auth-toast-sink {
+  from {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: translate(0, 8px) scale(0.98);
+  }
+}
+
+@keyframes auth-toast-progress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+/* 打字机逐字打印：完整文本常驻 DOM，动态 keyframes 由 TypewriterText 组件生成。 */
+.auth-typewriter {
+  position: relative;
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.auth-typewriter-text {
+  display: inline-block;
+}
+
+/* 光标绝对定位、跟随打字进度逐字右移，打完后停在末尾闪烁。 */
+.auth-typewriter-caret {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 2px;
+  height: 1.1em;
+  background: currentColor;
+  opacity: 0;
+  transform: translateY(-50%);
+}
+
+/* 内联 animation 优先级更高，这里用 !important 保证减少动态效果偏好下彻底关闭。 */
+@media (prefers-reduced-motion: reduce) {
+  .auth-typewriter-text,
+  .auth-typewriter-caret {
+    animation: none !important;
+  }
+
+  .auth-typewriter-text {
+    clip-path: none !important;
+  }
+
+  .auth-typewriter-caret {
+    display: none;
+  }
+}
+
+.auth-intro-content h2 {
+  margin: 24px 0 0;
+  font-size: clamp(20px, 2vw, 24px);
+  font-weight: 600;
+}
+
+.auth-intro-content p {
+  margin: 8px 0 0;
+  color: var(--muted);
+}
+
+.auth-intro-detail {
+  width: 100%;
+  max-width: 560px;
+}
+
+.auth-feature-grid {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.auth-feature-item {
+  display: flex;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  text-align: left;
+}
+
+.auth-feature-icon {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+}
+
+.auth-feature-item h3 {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 30px;
+}
+
+.auth-feature-item p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.auth-shell.is-split-layout .auth-intro-panel {
+  display: block;
+}
+
+.auth-shell.is-split-layout .auth-form-panel {
+  flex: 0 0 40%;
+  width: 40%;
+  min-height: 100vh;
+}
+
+/* 表单半区的渐变锚定接缝色,与介绍半区的融合带在接缝处同色相接 */
+.auth-shell.is-split-layout .auth-form-panel[data-side='left'] {
+  background:
+    radial-gradient(ellipse 70% 42% at 50% 108%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 72%),
+    linear-gradient(to left, var(--auth-form-seam) 0%, var(--auth-form-mid) 52%, var(--auth-form-end) 100%);
+}
+
+.auth-shell.is-split-layout .auth-form-panel[data-side='right'] {
+  background:
+    radial-gradient(ellipse 70% 42% at 50% 108%, color-mix(in srgb, var(--primary) 22%, transparent), transparent 72%),
+    linear-gradient(to right, var(--auth-form-seam) 0%, var(--auth-form-mid) 52%, var(--auth-form-end) 100%);
+}
+
+/* 介绍半区靠接缝一侧渐隐到表单半区的接缝色,左右背景融为一体 */
+.auth-shell.is-split-layout .auth-intro-panel::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: clamp(120px, 16vw, 260px);
+  pointer-events: none;
+}
+
+.auth-shell.is-split-layout .auth-intro-panel.is-left::after {
+  left: 0;
+  background: linear-gradient(to right, var(--auth-form-seam), transparent);
+}
+
+.auth-shell.is-split-layout .auth-intro-panel.is-right::after {
+  right: 0;
+  background: linear-gradient(to left, var(--auth-form-seam), transparent);
+}
+
+.auth-shell.is-split-layout .auth-form-panel .auth-logo-mark {
+  display: none;
+}
+
+.auth-intro-panel.is-right .auth-intro-content {
+  margin-right: 0;
+  margin-left: 80px;
+}
+
+.auth-intro-content .auth-logo-mark {
+  margin-bottom: 24px;
+  transform: scale(1.6);
+}
+
+.auth-slogan {
+  width: min(40%, 320px);
+  height: auto;
+  animation: auth-float 5s ease-in-out infinite;
+}
+
+@keyframes auth-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+
+.enter-x {
+  animation: auth-enter-x 0.5s ease both;
+}
+
+.enter-x-reverse {
+  animation: auth-enter-x-reverse 0.5s ease both;
+}
+
+@keyframes auth-enter-x {
+  from { opacity: 0; transform: translateX(-24px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes auth-enter-x-reverse {
+  from { opacity: 0; transform: translateX(24px); }
+  to { opacity: 1; transform: none; }
+}
+
+.auth-form-panel {
+  --auth-form-gutter: 1.25rem;
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 100vh;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 24px 56px;
+  background: var(--surface);
+}
+
+[data-theme='dark'] .auth-form-panel {
+  background: #09090b;
+}
+
+/* Split layouts: the form half carries its own tinted surface that follows the
+   active theme, anchored at the seam color shared with the intro blend strip. */
+.auth-shell.is-split-layout .auth-form-panel:not(.is-center) {
+  background-color: var(--auth-form-seam);
+  color: var(--auth-form-ink);
+}
+
+
+.auth-center-wrap {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 100vh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  /* 表单卡片上下与品牌标题/介绍文案之间留出呼吸空间，避免贴在一起 */
+  gap: 24px;
+  padding: 48px 24px;
+}
+
+.auth-center-bg {
+  position: absolute;
+  inset: 0;
+}
+
+.auth-center-wrap .auth-center-bg {
+  background:
+    radial-gradient(ellipse 38% 32% at 50% 45%, color-mix(in srgb, var(--primary) 20%, transparent), transparent 75%),
+    linear-gradient(154deg, #07070915 30%, color-mix(in srgb, var(--primary) 30%, transparent) 48%, #07070915 64%);
+}
+
+[data-theme='dark'] .auth-center-wrap .auth-center-bg {
+  background:
+    radial-gradient(ellipse 38% 32% at 50% 45%, color-mix(in srgb, var(--primary) 16%, transparent), transparent 75%),
+    linear-gradient(154deg, #07070915 30%, color-mix(in srgb, var(--primary) 20%, transparent) 48%, #07070915 64%);
+}
+
+.auth-center-intro {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 620px;
+  text-align: center;
+}
+
+.auth-center-brand {
+  position: relative;
+  z-index: 1;
+}
+
+.auth-center-brand .auth-logo-mark {
+  margin-bottom: 14px;
+  transform: scale(1.6);
+}
+
+.auth-center-brand h1 {
+  margin: 0;
+  font-size: clamp(22px, 2.6vw, 30px);
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+}
+
+.auth-center-intro p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.auth-feature-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.auth-feature-chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 75%, transparent);
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.auth-feature-chips svg {
+  color: var(--primary);
+}
+
+.auth-shell.is-center-layout .auth-form-card .auth-title .auth-logo-mark {
+  display: none;
+}
+
+.auth-shell.is-center-layout .auth-form-card .auth-title:not(:has(h2)) {
+  display: none;
+}
+
+/* 认证表单卡片：默认 / 居中为磨砂玻璃；分栏宽屏去卡，贴半区背景。 */
+.auth-form-card {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  width: calc(var(--auth-control-width) + 56px);
+  max-width: calc(100% - 32px);
+  min-height: auto;
+  padding: 24px 28px;
+  border: 1px solid color-mix(in srgb, var(--border) 48%, transparent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 55%) inset,
+    0 1px 2px rgb(15 23 42 / 4%),
+    0 12px 28px rgb(15 23 42 / 8%);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  backdrop-filter: blur(18px) saturate(1.15);
+}
+
+[data-theme='dark'] .auth-form-card {
+  background: rgb(22 22 26 / 78%);
+  border-color: rgb(255 255 255 / 10%);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 6%) inset,
+    0 16px 36px rgb(0 0 0 / 36%);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .auth-form-card {
+    background: color-mix(in srgb, var(--surface) 96%, #fff);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  [data-theme='dark'] .auth-form-card {
+    background: #16161a;
+  }
+}
+
+/* 分栏宽屏：半区本身已是板面，去掉卡片描边/底/投影，只保留内容节奏。
+   窄屏分栏会收起介绍区，仍用上面的磨砂卡压住纯色底。 */
+@media (min-width: 1024px) {
+  .auth-shell.is-split-layout .auth-form-card {
+    width: var(--auth-control-width);
+    max-width: 100%;
+    padding: 8px 0 0;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  [data-theme='dark'] .auth-shell.is-split-layout .auth-form-card {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
+}
+
+/* 居中布局直接挂 LoginFormPanel（.auth-form-card），不再包 AuthFormPanel */
+.auth-center-wrap > .auth-form-card {
+  position: relative;
+  z-index: 1;
+  width: calc(var(--auth-control-width) + 56px);
+  max-width: calc(100% - 32px);
+}
+
+.auth-form-content {
+  position: relative;
+  width: 100%;
+  max-width: var(--auth-control-width);
+}
+
+/* 表单入场：淡入 + 轻微上浮。分栏作用于表单内容，居中让标题/卡片/介绍错落浮现。 */
+@keyframes auth-form-enter {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: none; }
+}
+
+.auth-shell.is-split-layout .auth-form-content {
+  animation: auth-form-enter 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.auth-center-brand {
+  animation: auth-form-enter 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.auth-center-wrap > .auth-form-card,
+.auth-shell.is-split-layout .auth-form-card {
+  animation: auth-form-enter 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+}
+
+.auth-center-intro {
+  animation: auth-form-enter 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both;
+}
+
+@keyframes auth-field-shake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-6px); }
+  36% { transform: translateX(6px); }
+  54% { transform: translateX(-4px); }
+  72% { transform: translateX(4px); }
+}
+
+.auth-login-form .ant-form-item.is-shake-error .ant-form-item-control-input-content > .ant-input,
+.auth-login-form .ant-form-item.is-shake-error .ant-input-affix-wrapper {
+  animation: auth-field-shake 400ms ease;
+  border-color: #ef4444 !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #ef4444 22%, transparent) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-login-form .ant-form-item.is-shake-error .ant-form-item-control-input-content > .ant-input,
+  .auth-login-form .ant-form-item.is-shake-error .ant-input-affix-wrapper {
+    animation: none;
+  }
+
+  .auth-shell.is-split-layout .auth-form-content,
+  .auth-center-brand,
+  .auth-center-wrap > .auth-form-card,
+  .auth-shell.is-split-layout .auth-form-card,
+  .auth-center-intro {
+    animation: none;
+  }
+}
+
+/* 登录页入场编排：表单字段、功能卡片、工具栏、版权依次浮现；居中光晕缓慢呼吸。 */
+@media (prefers-reduced-motion: no-preference) {
+  .auth-login-form > * {
+    animation: auth-form-enter 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  .auth-login-form > *:nth-child(1) { animation-delay: 0.14s; }
+  .auth-login-form > *:nth-child(2) { animation-delay: 0.22s; }
+  .auth-login-form > *:nth-child(3) { animation-delay: 0.3s; }
+  .auth-login-form > *:nth-child(4) { animation-delay: 0.38s; }
+  .auth-login-form > *:nth-child(5) { animation-delay: 0.46s; }
+
+  .auth-feature-item {
+    animation: auth-form-enter 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    transition: transform 0.18s ease, border-color 0.18s ease;
+  }
+  .auth-feature-item:nth-child(1) { animation-delay: 0.28s; }
+  .auth-feature-item:nth-child(2) { animation-delay: 0.36s; }
+  .auth-feature-item:nth-child(3) { animation-delay: 0.44s; }
+  .auth-feature-item:nth-child(4) { animation-delay: 0.52s; }
+  .auth-feature-item:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+  }
+
+  .auth-toolbar {
+    animation: auth-form-enter 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.3s backwards;
+  }
+
+  .auth-page-copyright {
+    animation: auth-form-enter 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.5s backwards;
+  }
+
+  .auth-center-wrap .auth-center-bg {
+    animation: auth-glow-breathe 9s ease-in-out infinite alternate;
+  }
+
+  .auth-login-submit {
+    transition: transform 0.16s ease, box-shadow 0.2s ease;
+  }
+  .auth-login-submit:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px color-mix(in srgb, var(--primary) 30%, transparent);
+  }
+  .auth-login-submit:active:not(:disabled) {
+    transform: translateY(0);
+    box-shadow: 0 3px 10px color-mix(in srgb, var(--primary) 24%, transparent);
+  }
+}
+
+@keyframes auth-glow-breathe {
+  from { opacity: 0.72; }
+  to { opacity: 1; }
+}
+
+.auth-page-copyright {
+  position: absolute;
+  right: 0;
+  bottom: 8px;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  padding: 0 16px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+.auth-page-copyright .auth-copyright {
+  pointer-events: auto;
+}
+
+.auth-copyright {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.auth-copyright a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.auth-copyright a:hover {
+  color: var(--primary);
+}
+
+/* Match Vben auth-title: title block above form fields */
+.auth-title {
+  width: 100%;
+  margin: 0 0 14px;
+  text-align: center;
+}
+
+.auth-title .auth-logo-mark:not(:last-child) {
+  margin-bottom: 14px;
+}
+
+.auth-title h2 {
+  margin: 0 0 6px;
+  font-size: 1.875rem;
+  font-weight: 700;
+  line-height: 2.25rem;
+  letter-spacing: -0.025em;
+  color: var(--text);
+}
+
+.auth-title p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+@media (min-width: 1024px) {
+  .auth-title h2 {
+    font-size: 2.25rem;
+    line-height: 2.5rem;
+  }
+
+  .auth-title p {
+    font-size: 1rem;
+  }
+}
+
+.auth-login-form {
+  width: 100%;
+}
+
+.auth-login-form .ant-form-item {
+  margin-bottom: 14px;
+}
+
+/* Field errors surface as centered toast; hide inline form explains. */
+.auth-login-form .ant-form-item-explain,
+.auth-login-form .ant-form-item-additional {
+  display: none;
+}
+
+/* Ant Design 6 still injects `.ant-form-item-margin-offset` (negative margin-bottom)
+   to balance visible help text. With explain hidden, that offset collapses the 14px
+   field gap — disable it so error state matches idle vertical rhythm. */
+.auth-login-form .ant-form-item-margin-offset {
+  display: none !important;
+  height: 0 !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+}
+
+/* 校验态不改表单项外边距或控件占位高度 */
+.auth-login-form .ant-form-item,
+.auth-login-form .ant-form-item-with-help,
+.auth-login-form .ant-form-item-has-error,
+.auth-login-form .ant-form-item-has-warning {
+  margin-bottom: 14px;
+}
+
+.auth-login-form .ant-form-item .ant-form-item-control-input {
+  min-height: 38px;
+}
+
+/* Match username Input and password Input.Password chrome: one outer box.
+   Height/radius align with the slide track so the column reads as one stack. */
+.auth-login-form .ant-form-item-control-input-content > .ant-input,
+.auth-login-form .ant-input-affix-wrapper {
+  height: 38px;
+  min-height: 38px;
+  max-height: 38px;
+  border-radius: 8px;
+  border-color: color-mix(in srgb, var(--border) 68%, transparent);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+/* 密码框 suffix（显隐、清除）常驻占位，避免聚焦/有值时撑宽控件 */
+.auth-login-form .ant-input-affix-wrapper .ant-input-suffix {
+  flex: 0 0 22px;
+  width: 22px;
+  margin-inline-start: 4px;
+}
+
+/* 用户名纯 input 与 affix 内边距对齐，列宽不因 suffix 出现而变 */
+.auth-login-form .ant-form-item-control-input-content > .ant-input {
+  padding-inline-end: 26px;
+}
+
+.auth-login-form .ant-form-item-control-input-content > .ant-input:hover,
+.auth-login-form .ant-input-affix-wrapper:not(.ant-input-affix-wrapper-disabled):hover {
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+}
+
+.auth-login-form .ant-form-item-control-input-content > .ant-input:focus,
+.auth-login-form .ant-form-item-control-input-content > .ant-input:focus-within,
+.auth-login-form .ant-input-affix-wrapper-focused,
+.auth-login-form .ant-input-affix-wrapper:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+
+/* Affix wraps the real <input>; never let the inner field draw its own border/focus. */
+.auth-login-form .ant-input-affix-wrapper > input.ant-input {
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
+.auth-login-form .ant-input-affix-wrapper > input.ant-input:hover,
+.auth-login-form .ant-input-affix-wrapper > input.ant-input:focus {
+  border: 0;
+  box-shadow: none;
+  outline: none;
+}
+
+.auth-remember-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0;
+}
+
+/* 与输入框文字起点对齐（large Input 水平内边距 11px） */
+.auth-remember-row .ant-checkbox-wrapper {
+  margin-inline-start: 0;
+  padding-inline-start: 0;
+}
+
+.auth-login-form .auth-login-action {
+  width: 100%;
+  margin-top: 12px;
+}
+
+/* Toast anchors to the login control only (slider track or submit), not the outer row. */
+.auth-login-action-surface {
+  position: relative;
+  z-index: 0;
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  min-height: 38px;
+  max-height: 38px;
+  overflow: visible;
+}
+
+/* Track lives inside the action surface in the modal; keep spacing on the surface. */
+.auth-slide-captcha-board > .auth-login-action-surface {
+  margin-top: 8px;
+}
+
+.auth-slide-captcha.is-captcha .auth-slide-captcha-board > .auth-login-action-surface {
+  margin-top: 10px;
+}
+
+.auth-slide-captcha-board > .auth-login-action-surface .auth-slide-captcha-track {
+  margin-top: 0;
+}
+
+.auth-slide-captcha:not(:has(.auth-slide-captcha-stage)) .auth-slide-captcha-board > .auth-login-action-surface {
+  margin-top: 0;
+}
+
+.auth-login-action .auth-slide-captcha,
+.auth-login-action .auth-login-submit {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.auth-slide-captcha {
+  width: 100%;
+  /* 弹窗里的滑块由 portal 渲染到 body，不继承 .auth-shell 的禁选样式 */
+  -webkit-user-select: none;
+  user-select: none;
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .auth-slide-captcha {
+    animation: auth-captcha-reveal 160ms ease-out;
+  }
+}
+
+@keyframes auth-captcha-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Captcha mode mirrors tieba: rounded image, pill track, blue round arrow grip. */
+.auth-slide-captcha.is-captcha .auth-slide-captcha-stage {
+  border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface-soft) 88%, transparent);
+}
+
+.auth-slide-captcha.is-captcha .auth-slide-captcha-track {
+  height: 38px;
+  min-height: 38px;
+  max-height: 38px;
+  margin-top: 10px;
+  /* 边框画成内阴影，手柄才能贴齐轨道左/上/下沿，不留 1px 浅色边 */
+  border: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface-soft) 88%, transparent);
+}
+
+.auth-slide-captcha.is-captcha .auth-slide-captcha-fill {
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
+}
+
+.auth-slide-captcha.is-captcha .auth-slide-captcha-hint {
+  color: color-mix(in srgb, var(--text) 42%, transparent);
+  font-size: 0.8125rem;
+}
+
+/* 手柄样式统一在 .auth-slide-captcha-handle 定义，登录滑块与验证码滑块共用同一套外观 */
+
+/* 图片右下角悬浮工具条：刷新 / 关闭，鼠标移到图片上才显示 */
+.auth-slide-captcha-actions {
+  position: absolute;
+  z-index: 3;
+  right: 6px;
+  bottom: 6px;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.auth-slide-captcha-stage:hover .auth-slide-captcha-actions,
+.auth-slide-captcha-actions:focus-within {
+  opacity: 1;
+}
+
+.auth-slide-captcha-action {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: rgb(255 255 255 / 90%);
+  color: #475569;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 14%);
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+.auth-slide-captcha-action:hover:not(:disabled) {
+  color: var(--primary);
+}
+
+.auth-slide-captcha-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+@media (hover: none) {
+  .auth-slide-captcha-actions {
+    opacity: 1;
+  }
+}
+
+/* ===== 锁定倒计时：滑块 / 按钮整体切换为「倒计时面板」 ===== */
+
+.auth-login-action .auth-login-submit {
+  margin-top: 0;
+  height: 38px;
+  min-height: 38px;
+  max-height: 38px;
+  border-radius: 8px;
+}
+
+/* 按钮模式：锁定后不再只是变灰，而是换成琥珀色倒计时面板 */
+.auth-login-submit.is-locked,
+.auth-login-submit.is-locked:disabled {
+  position: relative;
+  height: 38px;
+  min-height: 38px;
+  max-height: 38px;
+  overflow: hidden;
+  border-color: color-mix(in srgb, var(--auth-lock-accent) 38%, transparent) !important;
+  background: color-mix(in srgb, var(--auth-lock-tint) 12%, var(--surface)) !important;
+  color: var(--auth-lock-accent) !important;
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.auth-login-submit-inner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  gap: 6px;
+}
+
+.auth-login-submit-inner svg {
+  flex-shrink: 0;
+}
+
+.auth-login-lock-text,
+.auth-lock-bar-text {
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-login-lock-text {
+  font-size: 0.8125rem;
+}
+
+/* 倒计时数字比说明文字更重、更宽，扫一眼就能读到剩余时间 */
+.auth-lock-time {
+  margin: 0 2px;
+  font-size: 1.12em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+/* 滑块模式：整条轨道就是锁定面板，盖住拖拽手势 */
+.auth-lock-bar {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 3px;
+  color: var(--auth-lock-accent);
+  pointer-events: none;
+}
+
+.auth-lock-bar svg {
+  flex-shrink: 0;
+}
+
+.auth-lock-bar-text {
+  font-size: 0.75rem;
+}
+
+/* 倒计时进度：剩余时间越少条越短；1s 线性过渡让时间可见地流走 */
+.auth-login-lock-progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5;
+  height: 3px;
+  width: 100%;
+  border-radius: 0 0 7px 7px;
+  transform-origin: left center;
+  transition: transform 1s linear, background 1s linear;
+  pointer-events: none;
+}
+
+.auth-slide-captcha-track.is-locked {
+  border-color: color-mix(in srgb, var(--auth-lock-accent) 34%, transparent);
+  background: color-mix(in srgb, var(--auth-lock-tint) 9%, var(--surface-soft));
+  cursor: not-allowed;
+}
+
+/* 锁定态去掉灰色禁用遮罩，也不再显示拖拽提示、进度填充和箭头手柄 */
+.auth-slide-captcha-track.is-locked::after,
+.auth-slide-captcha-track.is-locked .auth-slide-captcha-hint,
+.auth-slide-captcha-track.is-locked .auth-slide-captcha-fill,
+.auth-slide-captcha-track.is-locked .auth-slide-captcha-handle {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-login-lock-progress {
+    transition: none;
+  }
+}
+
+/* Secondary row under the signup/invite forms: "already have an account" plus
+   the link out. Centred so it reads as a footnote, not a second action. */
+.auth-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.auth-links a {
+  color: var(--primary);
+}
+
+/* Invitation landing: status tag + title, a structured summary card of the
+   offer (inviter / email / identity / department / expiry), then one action.
+   Every state shares the same skeleton so the page reads at a glance. */
+.auth-invite-card .auth-title {
+  margin-bottom: 10px;
+}
+
+.auth-invite-card .auth-title h2 {
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.auth-invite-card .auth-title p {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  word-break: break-all;
+}
+
+.auth-invite-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.auth-invite-back {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-inline-start: -6px;
+  border-radius: 8px;
+  color: var(--muted);
+  transition: background 0.2s, color 0.2s;
+}
+
+.auth-invite-back:hover {
+  background: var(--surface-soft);
+  color: var(--text);
+}
+
+.auth-invite-status {
+  flex: 0 0 auto;
+  margin-inline: auto 0;
+}
+
+.auth-invite-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.auth-invite-details {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  overflow: hidden;
+}
+
+.auth-invite-detail-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 14px;
+}
+
+.auth-invite-detail-row + .auth-invite-detail-row {
+  border-top: 1px solid var(--border);
+}
+
+.auth-invite-detail-row dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  width: 104px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.auth-invite-detail-row dt svg {
+  flex: none;
+  color: color-mix(in srgb, var(--text) 45%, transparent);
+}
+
+.auth-invite-detail-row dd {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 1;
+  margin: 0;
+  min-width: 0;
+}
+
+.auth-invite-detail-value {
+  color: var(--text);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.auth-invite-notice {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  color: var(--text);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+
+.auth-invite-notice.is-terminal {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--muted);
+}
+
+.auth-invite-notice.is-error {
+  background: color-mix(in srgb, var(--ant-color-error, #cf1322) 8%, transparent);
+  color: var(--ant-color-error, #cf1322);
+}
+
+.auth-invite-hint {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+
+.auth-invite-message {
+  margin: 0 0 20px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
+.auth-invite-message.is-error {
+  color: var(--ant-color-error, #cf1322);
+}
+
+.auth-invite-register {
+  margin-top: 4px;
+}
+
+.auth-invite-register .ant-form-item {
+  margin-bottom: 12px;
+}
+
+.auth-invite-register .ant-form-item-control-input {
+  min-height: 40px;
+}
+
+.auth-invite-card .auth-login-action-surface {
+  height: 40px;
+  min-height: 40px;
+  max-height: 40px;
+  margin-top: 4px;
+}
+
+.auth-invite-card .auth-login-submit {
+  height: 40px;
+  min-height: 40px;
+  max-height: 40px;
+  margin-top: 0;
+}
+
+/* 验证遮罩调淡：antd 默认 0.45 会把淡蓝表单压成脏灰，0.28 既能衬托弹窗，
+   又保留表单内容清晰可辨；居中布局没有介绍侧，同样适用。 */
+.auth-captcha-root .ant-modal-mask {
+  background: rgb(0 0 0 / 28%);
+}
+
+/* 分栏布局下把验证层整体收进表单所在那一列，弹窗显示在表单正上方。
+   遮罩也随之只覆盖表单侧，介绍侧不再被压暗，两侧各自完整、不再相互割裂。 */
+@media (min-width: 1024px) {
+  .auth-captcha-root--left .ant-modal-wrap,
+  .auth-captcha-root--left .ant-modal-mask {
+    right: auto;
+    width: 40%;
+  }
+
+  .auth-captcha-root--right .ant-modal-wrap,
+  .auth-captcha-root--right .ant-modal-mask {
+    left: 60%;
+    right: auto;
+    width: 40%;
+  }
+}
+
+/* ===== 验证码弹框：统一卡片外壳（标题栏 + 图片区 + 操作区） ===== */
+.auth-captcha-modal .ant-modal-container {
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 24px 64px -20px rgb(15 23 42 / 38%);
+}
+
+.auth-captcha-modal .ant-modal-header,
+.auth-captcha-modal .ant-modal-close {
+  display: none;
+}
+
+.auth-captcha-modal .ant-modal-body {
+  padding: 0;
+}
+
+.auth-captcha-shell {
+  display: flex;
+  flex-direction: column;
+}
+
+.auth-captcha-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 12px 12px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  background: color-mix(in srgb, var(--surface-soft) 50%, var(--surface));
+}
+
+.auth-captcha-head-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  place-items: center;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--primary) 14%, var(--surface));
+  color: var(--primary);
+}
+
+.auth-captcha-head-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.auth-captcha-head-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.auth-captcha-kind {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.auth-captcha-head-sub {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-captcha-head-actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.auth-captcha-icon-btn {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.auth-captcha-icon-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+
+.auth-captcha-icon-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.auth-captcha-body {
+  padding: 14px 16px 16px;
+}
+
+/* 图片区：统一 12px 圆角 + 主题描边，深浅色都跟随主题 */
+.auth-captcha-modal .auth-slide-captcha.is-captcha .auth-slide-captcha-stage,
+.auth-captcha-modal .auth-click-captcha-stage,
+.auth-captcha-modal .auth-rotate-captcha-stage {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+
+/* 旋转验证码用圆形取景，和圆形缩略块呼应 */
+.auth-captcha-modal .auth-rotate-captcha-stage {
+  border-radius: 50%;
+}
+
+.auth-captcha-modal .auth-rotate-captcha-thumb {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--surface) 85%, transparent), 0 4px 12px rgb(15 23 42 / 30%);
+}
+
+/* 滑块轨道：更柔和的底色与描边 */
+.auth-captcha-modal .auth-slide-captcha.is-captcha .auth-slide-captcha-track {
+  margin-top: 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface-soft) 70%, var(--surface));
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.auth-captcha-modal .auth-slide-captcha .auth-slide-captcha-hint {
+  color: color-mix(in srgb, var(--text) 46%, transparent);
+  font-size: 0.8125rem;
+}
+
+.auth-captcha-modal .auth-slide-captcha-handle {
+  border-radius: 10px;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--primary) 34%, transparent);
+}
+
+.auth-captcha-modal .auth-slide-captcha .auth-slide-captcha-handle.is-at-start {
+  border-radius: 0 10px 10px 0;
+}
+
+.auth-captcha-modal .auth-slide-captcha.is-captcha .auth-slide-captcha-fill {
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+}
+
+/* 点选提示行：缩略图 + 说明做成一条轻量提示条 */
+.auth-captcha-modal .auth-click-captcha {
+  gap: 10px;
+}
+
+.auth-captcha-modal .auth-click-captcha-instruction {
+  gap: 10px;
+  padding: 6px 10px 6px 6px;
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface-soft) 55%, transparent);
+  color: color-mix(in srgb, var(--text) 62%, transparent);
+  font-size: 0.75rem;
+}
+
+.auth-captcha-modal .auth-click-captcha-thumb {
+  height: 34px;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.auth-captcha-modal .auth-click-captcha-marker {
+  width: 22px;
+  height: 22px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--surface) 80%, transparent), 0 2px 6px rgb(15 23 42 / 30%);
+  font-size: 0.75rem;
+}
+
+/* 操作区：重置与确认同尺寸（点选验证码专用，旋转验证码松手即提交） */
+.auth-captcha-modal .auth-captcha-actions-row {
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.auth-captcha-modal .auth-captcha-btn-reset,
+.auth-captcha-modal .auth-captcha-btn-confirm {
+  flex: none;
+  min-width: 76px;
+}
+
+/* 状态层：半透明毛玻璃，验证中/通过都不再压暗整张图 */
+.auth-captcha-modal .auth-slide-captcha-status {
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  color: var(--text);
+  backdrop-filter: blur(6px);
+}
+
+.auth-captcha-modal .auth-slide-captcha-status.is-verifying {
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+}
+
+.auth-captcha-modal .auth-slide-captcha-status.is-success {
+  background: color-mix(in srgb, #16a34a 16%, var(--surface));
+  color: #16a34a;
+}
+
+.auth-captcha-modal .auth-slide-captcha-status.is-success svg {
+  color: #16a34a;
+}
+
+/* 失效层：同样换成主题化遮罩 */
+.auth-captcha-modal .auth-slide-captcha-expired {
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  color: var(--text);
+  backdrop-filter: blur(6px);
+}
+
+.auth-captcha-modal .auth-slide-captcha-expired-hint {
+  color: var(--muted);
+}
+
+/* 暗色卡片上 antd 默认的禁用文字几乎不可见，统一提到可读的灰度。 */
+.auth-captcha-modal .ant-btn:disabled,
+.auth-captcha-modal .ant-btn.ant-btn-disabled {
+  border-color: color-mix(in srgb, var(--text) 18%, transparent);
+  color: color-mix(in srgb, var(--text) 55%, transparent);
+}
+
+.auth-verify-card {
+  width: 100%;
+}
+
+/* 验证中/验证成功直接叠在拼图图片上，弹窗结构不跳动 */
+.auth-slide-captcha-status {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #f8fafc;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  backdrop-filter: blur(3px);
+}
+
+.auth-slide-captcha-status.is-verifying {
+  background: rgb(15 23 42 / 62%);
+}
+
+.auth-slide-captcha-status.is-success {
+  background: rgb(22 101 52 / 78%);
+}
+
+.auth-slide-captcha-status.is-success svg {
+  animation: auth-verify-pop 260ms ease-out;
+}
+
+.auth-slide-captcha-status-spin {
+  animation: auth-status-spin 900ms linear infinite;
+}
+
+@keyframes auth-status-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes auth-verify-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.auth-slide-captcha-board {
+  position: relative;
+}
+
+.auth-slide-captcha-expired {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: rgb(15 23 42 / 78%);
+  backdrop-filter: blur(3px);
+  color: #f8fafc;
+  cursor: pointer;
+}
+
+.auth-slide-captcha-expired svg {
+  transition: transform 240ms ease;
+}
+
+.auth-slide-captcha-expired:hover svg {
+  transform: rotate(90deg);
+}
+
+.auth-slide-captcha-expired-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.auth-slide-captcha-expired-hint {
+  font-size: 0.75rem;
+  color: rgb(248 250 252 / 65%);
+}
+
+.auth-slide-captcha-stage {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  border-radius: var(--radius);
+  background: #e2e8f0;
+  transition: border-color 160ms ease;
+}
+
+.auth-slide-captcha-bg,
+.auth-slide-captcha-piece {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+}
+
+.auth-slide-captcha-bg {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.auth-slide-captcha-piece {
+  z-index: 2;
+  filter: drop-shadow(0 2px 4px rgb(15 23 42 / 35%));
+}
+
+/* 点选验证码：缩略提示 + 主图点选序号 */
+.auth-click-captcha {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.auth-click-captcha-instruction {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: color-mix(in srgb, var(--text) 62%, transparent);
+  font-size: 0.75rem;
+}
+
+.auth-click-captcha-thumb {
+  height: 28px;
+  width: auto;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface-soft) 82%, transparent);
+}
+
+.auth-click-captcha-stage {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  border-radius: var(--radius);
+  background: #e2e8f0;
+  cursor: crosshair;
+}
+
+.auth-click-captcha-marker {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 1px 4px rgb(15 23 42 / 35%);
+  color: #fff;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+/* 旋转验证码：主图 + 圆形缩略图；角度由共用的拼图滑块控制 */
+.auth-rotate-captcha {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.auth-rotate-captcha-stage {
+  position: relative;
+  width: 220px;
+  max-width: 100%;
+  aspect-ratio: 1;
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  border-radius: var(--radius);
+  background: #e2e8f0;
+}
+
+.auth-rotate-captcha-thumb {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  width: 96px;
+  height: 96px;
+  margin: -48px 0 0 -48px;
+  border-radius: 50%;
+  filter: drop-shadow(0 2px 6px rgb(15 23 42 / 35%));
+  pointer-events: none;
+  transition: transform 80ms linear;
+}
+
+.auth-captcha-actions-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.auth-slide-captcha-loading {
+  display: flex;
+  height: 150px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface-soft) 80%, transparent);
+  color: color-mix(in srgb, var(--text) 55%, transparent);
+  font-size: 0.75rem;
+}
+
+.auth-slide-captcha-track {
+  position: relative;
+  width: 100%;
+  height: 38px;
+  min-height: 38px;
+  max-height: 38px;
+  margin-top: 8px;
+  overflow: hidden;
+  /* 用内阴影代替实体边框：手柄贴边时不露出轨道底色，高度也与输入框一致 */
+  border: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 58%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface-soft) 82%, transparent);
+  transition: box-shadow 160ms ease;
+}
+
+/* The whole track is the login button when captcha is off. Dimming only the
+   handle leaves half of the button looking live, so cover the full surface. */
+.auth-slide-captcha-track.is-disabled::after {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--surface) 58%, transparent);
+  cursor: not-allowed;
+}
+
+.auth-slide-captcha-track.is-disabled .auth-slide-captcha-handle:disabled {
+  opacity: 1;
+}
+
+/* 无验证码时滑块即登录入口，独占一行，无需与图片拉开间距 */
+.auth-slide-captcha:not(:has(.auth-slide-captcha-stage)) .auth-slide-captcha-track {
+  margin-top: 0;
+}
+
+.auth-slide-captcha.is-verifying .auth-slide-captcha-stage {
+  border-color: color-mix(in srgb, var(--primary) 55%, transparent);
+}
+
+.auth-slide-captcha.is-verifying .auth-slide-captcha-track {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 55%, transparent);
+}
+
+.auth-slide-captcha.is-error .auth-slide-captcha-stage {
+  border-color: #ef4444;
+}
+
+.auth-slide-captcha.is-error .auth-slide-captcha-track {
+  box-shadow: inset 0 0 0 1px #ef4444;
+  animation: auth-slide-shake 220ms ease-in-out;
+}
+
+.auth-slide-captcha.is-success .auth-slide-captcha-track {
+  box-shadow: inset 0 0 0 1px #22c55e;
+}
+
+@keyframes auth-slide-shake {
+  0%, 100% { transform: translateX(0); }
+  30% { transform: translateX(-3px); }
+  70% { transform: translateX(3px); }
+}
+
+.auth-slide-captcha-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
+  pointer-events: none;
+}
+
+.auth-slide-captcha-hint {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: color-mix(in srgb, var(--text) 55%, transparent);
+  font-size: 0.875rem;
+  pointer-events: none;
+}
+
+.auth-slide-captcha-hint.is-error {
+  color: #ef4444;
+  font-weight: 500;
+}
+
+/* 提示文案：一道窄光线从左到右扫过，每个字依次点亮一次 */
+@media (prefers-reduced-motion: no-preference) {
+  .auth-slide-captcha-hint.is-shimmer {
+    color: transparent;
+    background-image: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--text) 48%, transparent) 0%,
+      color-mix(in srgb, var(--text) 48%, transparent) 42%,
+      color-mix(in srgb, var(--primary) 70%, #fff) 48%,
+      #fff 50%,
+      color-mix(in srgb, var(--primary) 70%, #fff) 52%,
+      color-mix(in srgb, var(--text) 48%, transparent) 58%,
+      color-mix(in srgb, var(--text) 48%, transparent) 100%
+    );
+    background-size: 220% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    animation: auth-hint-ray 1.6s linear infinite;
+  }
+}
+
+@keyframes auth-hint-ray {
+  0% {
+    background-position: 100% 0;
+  }
+
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+/* 登录滑块与验证码滑块共用的手柄：百度式蓝色圆角按钮 + 白色右箭头 */
+.auth-slide-captcha-handle {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  width: 40px;
+  height: 38px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--primary);
+  color: #fff;
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--primary) 40%, transparent);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+/* 手柄停在左端时自身左角取直角，由轨道的 overflow 裁成同款圆角，
+   消除两个 8px 圆角叠放时露出的一丝轨道底色；拖离左端后恢复完整圆角 */
+.auth-slide-captcha .auth-slide-captcha-handle.is-at-start {
+  border-radius: 0 8px 8px 0;
+}
+
+.auth-slide-captcha-handle.is-dragging {
+  border: 0;
+  background: color-mix(in srgb, var(--primary) 82%, #000);
+  color: #fff;
+  cursor: grabbing;
+}
+
+.auth-slide-captcha-handle:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.auth-slide-captcha-handle.is-busy {
+  cursor: wait;
+  letter-spacing: 2px;
+}
+
+.auth-slide-captcha-handle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.auth-slide-captcha-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.auth-oauth-block {
+  margin-top: 12px;
+}
+
+.auth-oauth-block .ant-divider-inner-text {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.auth-oauth-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (min-width: 768px) {
+  .auth-toolbar-desktop {
+    display: flex;
+  }
+}
+
+@media (min-width: 1024px) {
+  .auth-intro-panel {
+    display: block;
+  }
+
+  .auth-form-panel:not(.is-center) {
+    --auth-panel-gutter: calc(var(--auth-form-gutter) * 2);
+    flex: 0 0 auto;
+    width: calc(28rem + 2 * var(--auth-panel-gutter));
+    max-width: calc(100% - 1.5rem);
+    padding-inline: var(--auth-panel-gutter);
+  }
+
+  .auth-toolbar {
+    top: 24px;
+  }
+
+}
+
+@media (max-width: 1023px) {
+  .auth-form-panel {
+    width: 100%;
+    padding-inline: 24px;
+  }
+
+  .auth-shell.is-split-layout .auth-intro-panel {
+    display: none;
+  }
+
+  .auth-shell.is-split-layout .auth-form-panel {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+
+  /* No intro half to contrast against at this width — follow the theme again. */
+  .auth-shell.is-split-layout .auth-form-panel:not(.is-center) {
+    background: var(--surface);
+    color: var(--text);
+  }
+
+  [data-theme='dark'] .auth-shell.is-split-layout .auth-form-panel:not(.is-center) {
+    background: #09090b;
+    color: var(--text);
+  }
+}
+
+@media (max-width: 480px) {
+  .auth-form-content {
+    max-width: none;
+  }
+
+  .auth-form-panel {
+    padding-inline: 16px;
+  }
+
+  .auth-center-wrap {
+    gap: 16px;
+    padding: 40px 16px 36px;
+  }
+
+  .auth-center-wrap > .auth-form-card {
+    max-width: calc(100% - 32px);
+  }
+
+  .auth-center-brand .auth-logo-mark {
+    transform: scale(1.4);
+  }
+
+  .auth-center-intro p {
+    font-size: 0.8125rem;
+  }
+}
