@@ -1,7 +1,7 @@
 // Command pack-plugin builds an independently deliverable plugin zip from a
 // plugin already present in the host tree (backend/plugins/<id> + admin pages).
 //
-//	go run ./cmd/pack-plugin -id example [-o dist/plugin-example-v0.1.0.zip]
+//	go run ./cmd/pack-plugin -id demo [-o dist/plugin-demo-v0.1.0.zip]
 package main
 
 import (

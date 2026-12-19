@@ -236,8 +236,6 @@ writing code:
 |---|---|---|
 | Enable/disable (`enabled` bool) | user, role, department, position, menu, dict_type, dict_item, storage_config, tenant, tenant_member, plan, scheduled_job, auth_provider | `FALSE` disabled / `TRUE` enabled. HTTP APIs use `enabled` in JSON and `PUT …/enabled`; list filters use `?enabled=true|false`. Jobs and auth providers default to disabled and must be enabled explicitly |
 | Lifecycle (string) | file (pending/ready/failed/recycled/purged), notice (draft/published/revoked), tenant_invite (pending/accepted/revoked/expired), mail_log (sent/failed/skipped), subscription (trial/active/overdue/cancelled) | Enforced by 092/055 CHECKs; never write an unknown value |
-| Lifecycle (string) | outbox (pending / sent / dead / processing) | Delivery state after 093; "pending" means waiting, not disabled |
-| Auxiliary | tenant.purge_status ('', pending_delete, purged) | Orthogonal to tenant.enabled: enabling a tenant cancels a pending purge |
 
 "Disable" does not mean the same thing everywhere:
 
@@ -255,7 +253,7 @@ writing code:
 - Storage config: the default backend cannot be disabled and a disabled backend
   cannot become default; toggling enabled and switching default are separate
   endpoints.
-- Tenant: members lose access; enabling also cancels a scheduled purge.
+- Tenant: members lose access.
   Subscription `cancelled` suspends the tenant (`enabled = FALSE`); moving back
   to `active`/`trial` restores `enabled = TRUE`.
 - Users vs members: the tenant-scoped user list shows active members only

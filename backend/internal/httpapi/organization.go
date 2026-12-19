@@ -23,11 +23,11 @@ type saveDepartmentRequest struct {
 }
 
 type savePositionRequest struct {
-	Code   string `json:"code"`
-	Name   string `json:"name"`
-	Sort   int    `json:"sort"`
-	Enabled bool  `json:"enabled"`
-	Remark string `json:"remark"`
+	Code    string `json:"code"`
+	Name    string `json:"name"`
+	Sort    int    `json:"sort"`
+	Enabled bool   `json:"enabled"`
+	Remark  string `json:"remark"`
 }
 
 func listDepartmentsHandler(ctx *app.Context) http.HandlerFunc {

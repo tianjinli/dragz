@@ -9,13 +9,14 @@
 //     shape the frontend consumes:
 //
 //     {
-//       "menu": { "<menu code>": "<en label>" },
-//       "perm": { "<perm code>": "<en label>" },
-//       "dict": { "<type code>": { "name": "<en>", "items": { "<value>": "<en>" } } }
+//     "menu": { "<menu code>": "<en label>" },
+//     "perm": { "<perm code>": "<en label>" },
+//     "dict": { "<type code>": { "name": "<en>", "items": { "<value>": "<en>" } } }
 //     }
 //
 //   - operation.module.* / operation.action.* are already code-defined in
 //     internal/auditlog; the table only held admin-edited overrides.
+//
 //   - role / dept / post / job / storage / plugin rows are reference material.
 //
 // Everything is additionally written to full-dump.json for audit.

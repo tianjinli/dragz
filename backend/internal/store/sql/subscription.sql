@@ -54,29 +54,3 @@ SET plan_id = $2,
     updated_at = NOW(),
     updated_by = $4
 WHERE id = $1
-
--- name: reconcileMoveUpdateSysTenantSubscription
-UPDATE sys_tenant_subscription
-SET status = $2,
-    grace_ends_at = CASE
-      WHEN $2 = 'overdue' THEN COALESCE(grace_ends_at, NOW() + INTERVAL '7 days')
-      ELSE grace_ends_at
-    END,
-    ended_at = CASE
-      WHEN $2 = 'cancelled' THEN COALESCE(ended_at, NOW())
-      ELSE ended_at
-    END,
-    updated_at = NOW()
-WHERE id = $1 AND status = $3
-
--- name: reconcileMoveUpdateSysTenant
-UPDATE sys_tenant SET enabled = FALSE, updated_at = NOW()
-WHERE id = $1 AND deleted_at IS NULL
-
-
--- name: ReconcileMoveSelectSysTenantSubscription
-SELECT id, tenant_id
-FROM sys_tenant_subscription
-WHERE %s
-ORDER BY id
-FOR UPDATE

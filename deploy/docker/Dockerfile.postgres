@@ -12,10 +12,11 @@
 # Build context: repository root (see docker-compose*.yml).
 FROM postgres:16-alpine
 
-# Every numbered migration, run in lexical order by initdb as the bootstrap
-# superuser. 001 creates the baseline schema; later files evolve it. admin-api
-# records the same files in schema_migration and applies only ones that are not
-# yet recorded, so a fresh volume still has to receive the full set here.
+# The numbered migrations (001 is the consolidated baseline; later files, if
+# any, evolve it), run in lexical order by initdb as the bootstrap superuser.
+# admin-api records the same files in schema_migration and applies only ones
+# that are not yet recorded, so a fresh volume still has to receive the full
+# set here.
 COPY backend/migrations/*.sql /docker-entrypoint-initdb.d/
 
 # Three runtime identities (dragz_app / dragz_migrate / dragz_platform), then

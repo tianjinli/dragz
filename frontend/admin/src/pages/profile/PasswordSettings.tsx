@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Button, Form, Input, Modal, Tooltip, message } from 'antd';
+import { Alert, Button, Form, Input, Modal, Tooltip, message } from 'antd';
 import { KeyRound, Mail, Pencil, Smartphone } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { sendContactCodeApi, updateEmailApi } from '@/api/auth';
+import { useMailConfigured } from '@/hooks/useMailConfigured';
 import { useAuthStore } from '@/stores/auth';
 import type { AdminUserInfo } from '@/types';
 import { emailError } from '@/utils/user-validation';
@@ -34,6 +35,7 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
   const [sending, setSending] = useState(false);
   const [saving, setSaving] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+  const mailConfigured = useMailConfigured(emailOpen);
 
   useEffect(() => {
     if (cooldown <= 0) return undefined;
@@ -165,6 +167,14 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
         title={t('pages.profile.editEmail')}
       >
         <Form form={form} layout="vertical" onFinish={() => void submitEmail()}>
+          {!mailConfigured ? (
+            <Alert
+              message={t('common.mailUnconfigured')}
+              showIcon
+              style={{ marginBottom: 12 }}
+              type="warning"
+            />
+          ) : null}
           <Form.Item
             label={t('pages.profile.newEmail')}
             name="target"
@@ -192,7 +202,11 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
               >
                 <Input autoComplete="one-time-code" maxLength={8} />
               </Form.Item>
-              <Button disabled={sending || cooldown > 0} loading={sending} onClick={() => void sendCode()}>
+              <Button
+                disabled={!mailConfigured || sending || cooldown > 0}
+                loading={sending}
+                onClick={() => void sendCode()}
+              >
                 {cooldown > 0
                   ? t('pages.profile.resendCode', { seconds: cooldown })
                   : t('pages.profile.sendCode')}

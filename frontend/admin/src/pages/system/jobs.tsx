@@ -35,6 +35,7 @@ import {
 import { FormDrawer } from "@/components/FormDrawer";
 import { isEnabled } from "@/components/ResourceCrudPage";
 import { TableEllipsisTip } from "@/components/TableEllipsisTip";
+import { jobLabel } from "@/utils/preset-labels";
 import { SCROLL_TO_FIRST_ERROR } from "@/constants/forms";
 
 const JOB_LOG_PATH = "/operations/job-logs";
@@ -623,7 +624,13 @@ export function JobPage() {
           },
         ]}
         columns={[
-          { title: t("system.tools.taskName"), dataIndex: "name" },
+          {
+            title: t("system.tools.taskName"),
+            dataIndex: "name",
+            width: 210,
+            render: (value: unknown, row: ResourceRecord) =>
+              jobLabel(row.handler, String(value ?? "")),
+          },
           // Keep the operator's wider handler column and compact cron column.
           { title: t("system.tools.handler"), dataIndex: "handler", width: 376 },
           { title: t("system.tools.cron"), dataIndex: "cronExpression", width: 128 },

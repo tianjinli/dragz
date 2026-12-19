@@ -10,7 +10,7 @@
 
 做成插件，而不是往 `internal/` 里塞：
 
-- 会**整块上下线**的功能（示例插件、某个业务模块）。
+- 会**整块上下线**的功能（某个业务模块）。
 - 拥有**自己的表**和**自己的菜单页面**。
 - 需要「出厂即暗、管理员打开才生效」的交付形态。
 
@@ -56,11 +56,11 @@ type Plugin struct{}
 
 func (Plugin) Meta() plugin.Meta {
     return plugin.Meta{
-        ID: "example", Name: "示例插件", Version: "0.1.0",
+        ID: "demo", Name: "演示插件", Version: "0.1.0",
         DependsOn: []string{"system"},   // 依赖的插件必须先初始化
         Order:     10,                   // 同层排序的 tiebreaker，无语义
-        DropTables: []string{"sys_example_item"}, // 卸载时 DROP 的表
-        Menus:     []plugin.Menu{{Code: "example_page", Name: "示例插件", /* 见第 6 节 */}},
+        DropTables: []string{"sys_demo_item"}, // 卸载时 DROP 的表
+        Menus:     []plugin.Menu{{Code: "demo_page", Name: "演示插件", /* 见第 6 节 */}},
         Builtin:   false,                // true = 不可停用
     }
 }
@@ -90,7 +90,7 @@ func (Plugin) Meta() plugin.Meta {
 func All() []plugin.Plugin {
     return []plugin.Plugin{
         system.Plugin{},
-        example.Plugin{},
+        demo.Plugin{},
         // scaffold:insert
     }
 }
@@ -126,10 +126,10 @@ plugin-<id>-v<semver>/
 
 ```bash
 # 从已接入主仓的插件打出交付包
-go run ./cmd/pack-plugin -id example -o dist/plugin-example-v0.1.0.zip
+go run ./cmd/pack-plugin -id demo -o dist/plugin-demo-v0.1.0.zip
 
 # 构建流水线选装：解包写入 plugins/、page-map、locales
-go run ./cmd/assemble-plugin -zip dist/plugin-example-v0.1.0.zip
+go run ./cmd/assemble-plugin -zip dist/plugin-demo-v0.1.0.zip
 # 已存在时覆盖：加 -force
 
 bash scripts/check-imports.sh
@@ -154,13 +154,13 @@ go run ./cmd/gen-api
 
 ```go
 ctx.Bus.Publish(r.Context(), eventbus.Event{
-    Name: "example.pinged", Source: "example", Payload: map[string]any{"pong": true},
+    Name: "demo.pinged", Source: "demo", Payload: map[string]any{"pong": true},
 })
 // 另一插件在初始化或首次请求时：
-ctx.Bus.Subscribe("example.pinged", func(ctx context.Context, ev eventbus.Event) error { ... })
+ctx.Bus.Subscribe("demo.pinged", func(ctx context.Context, ev eventbus.Event) error { ... })
 ```
 
-参考：`plugins/example` 的 ping 会发布 `example.pinged`。
+参考：`plugins/demo` 的 ping 会发布 `demo.pinged`。
 
 ## 5. 迁移
 
@@ -177,10 +177,10 @@ ctx.Bus.Subscribe("example.pinged", func(ctx context.Context, ev eventbus.Event)
 ```go
 Menus: []plugin.Menu{
     {
-        Code:      "example_page",     // sys_menu.code，全局唯一
-        Name:      "示例插件",          // 中文名，首次插入时写入
-        RoutePath: "/example",
-        Component: "/example/index",
+        Code:      "demo_page",        // sys_menu.code，全局唯一
+        Name:      "演示插件",          // 中文名，首次插入时写入
+        RoutePath: "/demo",
+        Component: "/demo/index",
         Icon:      "lucide:puzzle",
         Sort:      900,
         ParentCode: "",                // 空 = 顶级；也可以指向核心菜单
@@ -199,8 +199,6 @@ Menus: []plugin.Menu{
 
 为什么不再写在迁移里：迁移只跑一次，之后被 checksum 冻结，写错一个 id 就永久错下去（只能再补一个迁移去修，而旧行已经占了坑）。声明在每次启用时重放，改代码就修好了。
 
-> 历史遗留：`plugins/example/migrations/001_init.sql` 里还有一条硬编码 `id 1000` 的插入，为了不破坏 checksum 保持原样。声明同步会接管那一行（同 code、同 plugin_id），id 和授权都不变。新插件不要照抄它。
-
 ### 从旧写法迁移
 
 已有的插件如果菜单写在迁移的 `INSERT INTO sys_menu` 里，按插件在**目标库**里的状态分两种：
@@ -216,15 +214,15 @@ Menus: []plugin.Menu{
 
 ```go
 {
-    Method: http.MethodGet, Path: "/api/example/ping",
-    Permission: "example:ping",
-    MenuCode:   "example_page",   // 推导不出来时必须显式写
+    Method: http.MethodGet, Path: "/api/demo/ping",
+    Permission: "demo:ping",
+    MenuCode:   "demo_page",      // 推导不出来时必须显式写
     MenuName:   "连通性检查",
     Handler:    pingHandler,
 }
 ```
 
-推导规则：把权限码最后一段当动作丢掉，剩下的部分连字符转下划线，从长到短取第一个真实存在的非 button 菜单。`example:ping` 的候选只有 `example`，而页面码是 `example_page`，所以要显式声明。
+推导规则：把权限码最后一段当动作丢掉，剩下的部分连字符转下划线，从长到短取第一个真实存在的非 button 菜单。`demo:ping` 的候选只有 `demo`，而页面码是 `demo_page`，所以要显式声明。
 
 **核心插件的权限码解析不到页面会让启动失败**（这是编程错误）；**普通插件的会跳过并打日志**，等它的菜单建出来，启用时再补。
 

@@ -220,33 +220,6 @@ func (r *AuthRepository) PublishNotice(ctx context.Context, noticeID, publisherI
 	return nil
 }
 
-// PublishNoticeWithOutbox publishes the notice immediately and appends one
-// outbox row in the same transaction. tenantID 0 is stored as the default tenant.
-func (r *AuthRepository) PublishNoticeWithOutbox(ctx context.Context, noticeID, publisherID, tenantID uint64, eventType string, payload []byte) error {
-	if tenantID == 0 {
-		tenantID = 1
-	}
-	ctx = ctxkey.WithTenantID(ctx, tenantID)
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	affected, err := r.qtx(tx).PublishNotice(ctx, sqlcstore.PublishNoticeParams{
-		PublishedBy: sql.NullInt64{Int64: int64(publisherID), Valid: true}, ID: int64(noticeID),
-	})
-	if err != nil {
-		return err
-	}
-	if affected != 1 {
-		return ErrCannotPublish
-	}
-	if _, err := NewTenantRepository(r.db).InsertOutbox(ctxkey.WithTx(ctx, tx.Tx), tenantID, eventType, payload); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
 // ListDueNoticesForNotify returns published notices whose publish_at has arrived
 // but have not been pushed to their audience yet. Callers that scan every
 // tenant (the scheduled notifier) must pass ctxkey.WithRLSBypass.

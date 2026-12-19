@@ -26,10 +26,8 @@ type PlatformTenant struct {
 	Slug    string `json:"slug"`
 	// Domains is every custom host bound to the tenant, oldest first. slug is
 	// the primary label and stays in its own field; the console merges both.
-	Domains     []string   `json:"domains"`
-	CreatedAt   time.Time  `json:"createdAt"`
-	PurgeAfter  *time.Time `json:"purgeAfter,omitempty"`
-	PurgeStatus string     `json:"purgeStatus"`
+	Domains   []string  `json:"domains"`
+	CreatedAt time.Time `json:"createdAt"`
 
 	// Plan of the open subscription. Empty when the tenant has none, which the
 	// list renders as a dash rather than failing the query.
@@ -344,9 +342,8 @@ func (r *TenantRepository) CreatePlatformTenant(ctx context.Context, in CreatePl
 }
 
 // UpdatePlatformTenant writes the editable tenant fields and keeps the open
-// subscription on the chosen plan with the given expiry. Enabling the tenant
-// (status=1) also clears a future pending purge. A missing row is ErrNotFound;
-// a missing or disabled plan is ErrNotFound.
+// subscription on the chosen plan with the given expiry. A missing row is
+// ErrNotFound; a missing or disabled plan is ErrNotFound.
 func (r *TenantRepository) UpdatePlatformTenant(ctx context.Context, tenantID uint64, in UpdatePlatformTenantInput) (PlatformTenant, error) {
 	enabled := in.Enabled
 	var item PlatformTenant
@@ -374,22 +371,10 @@ func (r *TenantRepository) UpdatePlatformTenant(ctx context.Context, tenantID ui
 	return item, err
 }
 
-// UpdatePlatformTenantStatus sets enabled on a live tenant. Enabling the tenant
-// clears a future pending purge so "turn back on" means "stop the deletion".
-// A missing row is ErrNotFound. purgeCancelled is true when a pending purge was
-// cleared by this enable.
-func (r *TenantRepository) UpdatePlatformTenantStatus(ctx context.Context, tenantID uint64, enabled bool) (purgeCancelled bool, err error) {
-	err = r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		var pending bool
-		if err := tx.QueryRowContext(ctx, sqlQuery("UpdatePlatformTenantStatusSelectSysTenant"), tenantID).Scan(&pending); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return ErrNotFound
-			}
-			return err
-		}
-		// Enabling always cancels a scheduled purge, even when purge_after has
-		// already passed but tenant.purge_due has not run yet. Otherwise the row
-		// would be enabled and still be destroyed on the next purge tick.
+// UpdatePlatformTenantStatus sets enabled on a live tenant. A missing row is
+// ErrNotFound.
+func (r *TenantRepository) UpdatePlatformTenantStatus(ctx context.Context, tenantID uint64, enabled bool) error {
+	return r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		result, err := tx.ExecContext(ctx, sqlQuery("UpdatePlatformTenantStatusUpdateSysTenant"), tenantID, enabled, actorID(ctx))
 		if err != nil {
 			return err
@@ -401,10 +386,8 @@ func (r *TenantRepository) UpdatePlatformTenantStatus(ctx context.Context, tenan
 		if affected != 1 {
 			return ErrNotFound
 		}
-		purgeCancelled = pending && enabled
 		return nil
 	})
-	return purgeCancelled, err
 }
 
 // ListPlatformPlans returns every plan with its entitlement rows. keyword
@@ -848,24 +831,32 @@ func loadPlatformPlan(ctx context.Context, tx *Tx, planID uint64) (PlatformPlan,
 
 func scanPlatformTenant(scanner interface{ Scan(...any) error }) (PlatformTenant, error) {
 	var (
-		item       PlatformTenant
-		purgeAfter sql.NullTime
-		expiresAt  sql.NullTime
-		trialEnds  sql.NullTime
+		item      PlatformTenant
+		expiresAt sql.NullTime
+		trialEnds sql.NullTime
 	)
 	err := scanner.Scan(
 		&item.ID, &item.Code, &item.Name, &item.Enabled, &item.Remark, &item.CreatedAt,
-		&purgeAfter, &item.PurgeStatus, &item.Slug,
+		&item.Slug,
 		&item.PlanID, &item.PlanName, &item.SubscriptionStatus, &expiresAt, &trialEnds,
 		&item.SeatsUsed, &item.SeatsLimit,
 	)
 	if err != nil {
 		return PlatformTenant{}, err
 	}
-	item.PurgeAfter = nullTimePtr(purgeAfter)
 	item.ExpiresAt = nullTimePtr(expiresAt)
 	item.TrialEndsAt = nullTimePtr(trialEnds)
 	return item, nil
+}
+
+func loadPlatformTenant(ctx context.Context, tx *Tx, tenantID uint64) (PlatformTenant, error) {
+	row := tx.QueryRowContext(ctx, platformTenantSelect+`
+WHERE t.deleted_at IS NULL AND t.id = $1`, tenantID)
+	item, err := scanPlatformTenant(row)
+	if err == sql.ErrNoRows {
+		return PlatformTenant{}, ErrNotFound
+	}
+	return item, err
 }
 
 // replaceOpenSubscription points the tenant at planID with an active term that

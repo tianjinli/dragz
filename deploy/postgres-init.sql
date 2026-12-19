@@ -9,9 +9,9 @@
 --                   Every request runs here, so every tenant table is filtered.
 --   dragz_migrate   schema owner. Runs migrations; owns the tables so it can
 --                   evolve them. Still no BYPASSRLS.
---   dragz_platform  cross-tenant reads for the platform console, the outbox
---                   relay and the token lookup that runs before a tenant is
---                   known. The only role with BYPASSRLS.
+--   dragz_platform  cross-tenant reads for the platform console and the token
+--                   lookup that runs before a tenant is known. The only role
+--                   with BYPASSRLS.
 --
 -- Production must replace the passwords below. They are development defaults
 -- because /docker-entrypoint-initdb.d scripts run without access to the

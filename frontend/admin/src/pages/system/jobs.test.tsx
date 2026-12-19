@@ -392,7 +392,7 @@ describe('JobPage', () => {
 
   it('lays out the drawer vertically and surfaces cron help text', async () => {
     apiMocks.listJobsApi.mockResolvedValue({
-      handlers: ['outbox.publish', baseJobRow.handler],
+      handlers: [baseJobRow.handler],
       items: [],
     });
     render(<StrictMode><JobPage /></StrictMode>);

@@ -175,6 +175,10 @@ func (Unconfigured) Send(context.Context, Message) error {
 	return ErrUnconfigured
 }
 
+// Configured reports that this sender has no usable mail account, so callers
+// gating mail-only actions refuse before doing any work.
+func (Unconfigured) Configured(context.Context) bool { return false }
+
 // Send delivers msg through the configured account. It honors ctx
 // cancellation; net/smtp has no context support, so the dial and the
 // conversation run in a goroutine that is abandoned (not leaked: the

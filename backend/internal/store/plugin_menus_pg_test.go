@@ -178,13 +178,13 @@ func TestSyncPluginMenusTakesOverHardCodedRowAgainstPostgres(t *testing.T) {
 
 	setupMenuProbe(t, ctx, tx, "plugin_menu_takeover_probe")
 
-	// Exactly what plugins/example/migrations/001_init.sql leaves behind, plus
-	// the grant that makes the id worth preserving.
+	// Simulate a legacy plugin migration that wrote a menu row with a
+	// hard-coded id, plus the grant that makes the id worth preserving.
 	for _, statement := range []string{
 		`INSERT INTO sys_menu
 		   (id, type, name, code, route_path, component, icon, sort, plugin_id)
-		 VALUES (1000, 'page', '示例插件', 'example_page', '/example',
-		         '/example/index', 'lucide:box', 900, 'example')`,
+		 VALUES (1000, 'page', '演示插件', 'demo_page', '/demo',
+		         '/demo/index', 'lucide:box', 900, 'demo')`,
 		`INSERT INTO sys_role_menu (role_id, menu_id) VALUES (1, 1000)`,
 	} {
 		if _, err := tx.ExecContext(ctx, statement); err != nil {
@@ -193,34 +193,34 @@ func TestSyncPluginMenusTakesOverHardCodedRowAgainstPostgres(t *testing.T) {
 	}
 
 	declared := []menuperm.MenuNode{{
-		Code:      "example_page",
-		Name:      "示例插件",
-		RoutePath: "/example",
-		Component: "/example/index",
+		Code:      "demo_page",
+		Name:      "演示插件",
+		RoutePath: "/demo",
+		Component: "/demo/index",
 		Icon:      "lucide:box",
 		Sort:      900,
-		PluginID:  "example",
+		PluginID:  "demo",
 	}}
 	ordered, err := menuperm.OrderMenus(declared)
 	if err != nil {
 		t.Fatalf("order: %v", err)
 	}
-	if err := syncPluginMenus(ctx, tx, []string{"example"}, ordered); err != nil {
+	if err := syncPluginMenus(ctx, tx, []string{"demo"}, ordered); err != nil {
 		t.Fatalf("sync onto the hard-coded row: %v", err)
 	}
 
 	var count int
 	if err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM sys_menu WHERE code = 'example_page'`).Scan(&count); err != nil {
+		`SELECT COUNT(*) FROM sys_menu WHERE code = 'demo_page'`).Scan(&count); err != nil {
 		t.Fatalf("count: %v", err)
 	}
 	if count != 1 {
-		t.Fatalf("example_page rows = %d, want 1 (takeover, not a second row)", count)
+		t.Fatalf("demo_page rows = %d, want 1 (takeover, not a second row)", count)
 	}
 
 	var id int64
 	if err := tx.QueryRowContext(ctx,
-		`SELECT id FROM sys_menu WHERE code = 'example_page'`).Scan(&id); err != nil {
+		`SELECT id FROM sys_menu WHERE code = 'demo_page'`).Scan(&id); err != nil {
 		t.Fatalf("read id: %v", err)
 	}
 	if id != 1000 {

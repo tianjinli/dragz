@@ -205,7 +205,8 @@
     "updatedAt": "Updated at",
     "creator": "Created by",
     "rangeSeparator": "to",
-    "selectPlaceholder": "Select {{label}}"
+    "selectPlaceholder": "Select {{label}}",
+    "mailUnconfigured": "Mail is not configured; add a default account under Settings → Mail first"
   },
   "validation": {
     "username": "Username must be 4-64 characters, start with a letter, and contain only letters, digits and underscores",
@@ -324,11 +325,6 @@
       "offlineDesc": "Check your network connection and try again.",
       "comingSoonTitle": "Coming soon",
       "comingSoonDesc": "This feature is under construction."
-    },
-    "example": {
-      "title": "Example plugin",
-      "intro": "This page belongs to <tag>{{plugin}}</tag>. Its menus and permissions are created by the plugin's own migration files; while the plugin is disabled the backend prunes the menus and routes return 404.",
-      "ping": "Call /api/example/ping"
     },
     "dashboard": {
       "title": "Dashboard",
@@ -687,7 +683,6 @@
           "times": "times",
           "minutes": "min",
           "chars": "chars",
-          "days": "days",
           "hours": "hours"
         },
         "captchaTypes": {
@@ -708,7 +703,6 @@
         },
         "fieldExtras": {
           "inviteTtlHours": "Range: 1-720",
-          "scheduledPurgeDays": "Range: 1-730",
           "revokeWindowMinutes": "Counted from its publish time; 0 means no limit",
           "dateTimeFormat": "Display pattern for lists and messages; leave empty to use YYYY-MM-DD HH:mm:ss"
         },
@@ -998,6 +992,7 @@
       "disablePluginHint": "Disabling \"{{name}}\" immediately removes the plugin's pages and permissions from every tenant; re-enabling restores them.",
       "uninstalled": "Plugin uninstalled",
       "builtinCannotDisable": "Builtin plugins cannot be disabled",
+      "builtinCannotUninstall": "Builtin plugins cannot be uninstalled",
       "installFirst": "Install the plugin first",
       "disableFirst": "Disable the plugin first",
       "uninstallTitle": "Uninstall plugin \"{{name}}\"",
@@ -1263,7 +1258,6 @@
     "domain": "Domain",
     "domainHint": "IP, full subdomain or subdomain with optional port (Enter to add)",
     "domainInvalid": "Use an IP, domain or subdomain with an optional port (1-65535)",
-    "schedulePurgeConfirm": "This disables the tenant and schedules a purge in {{days}} days. You can cancel the purge, or turn the tenant back on to cancel it automatically.",
     "seats": "Seats",
     "seatsHint": "0 means unlimited",
     "seatsUnit": "users",
@@ -1275,17 +1269,7 @@
     "defaultTenantStatusLocked": "The default tenant's status cannot be changed",
     "plan": "Plan",
     "planRequired": "Select a plan",
-    "schedulePurge": "Schedule purge",
-    "schedulePurgeFor": "Schedule purge for \"{{name}}\"",
-    "purgeScheduled": "Purge scheduled",
-    "cancelPurge": "Cancel purge",
-    "cancelPurgeConfirm": "Cancel the scheduled purge of {{name}}? The tenant stays suspended until you turn it back on.",
-    "purgeCancelled": "Purge cancelled",
-    "purgeCancelledByEnable": "Tenant enabled and scheduled purge cancelled",
     "disableTenantHint": "Disabling \"{{name}}\" blocks every user of this tenant from accessing the system until it is re-enabled.",
-    "enableCancelsPurgeHint": "Enabling will cancel the scheduled purge",
-    "purgePending": "Pending delete",
-    "purgeAtTooltip": "Scheduled for {{time}}",
     "remark": "Remark",
     "planMenus": "Menus & buttons",
     "planMenusHint": "The bound menus are the tenant's upper limit: tenant_admin is granted them, and tenant-created roles can only pick inside them.",
@@ -1394,7 +1378,6 @@
   },
   "menu": {
     "dashboard": "Dashboard",
-    "example_page": "Example Plugin",
     "operations": "Ops & Audit",
     "platform": "Platform",
     "platform_plans": "Plans",
@@ -1425,22 +1408,18 @@
     "system_user": "Users"
   },
   "perm": {
-    "example:ping": "Ping Test",
     "platform:plan:create": "Add Plan",
     "platform:plan:query": "View Plans",
     "platform:plan:status": "Edit Plan Status",
     "platform:plan:update": "Edit Plan",
     "platform:tenant:add-domain": "Add Tenant Domain",
-    "platform:tenant:cancel-purge": "Cancel Tenant Purge",
     "platform:tenant:create": "Add Tenant",
     "platform:tenant:domains": "View Tenant Domains",
-    "platform:tenant:export": "Export Tenants",
     "platform:tenant:info": "Edit Tenant Info",
     "platform:tenant:manage": "Manage Tenants",
     "platform:tenant:query": "View Tenants",
     "platform:tenant:remove-domain": "Remove Tenant Domain",
     "platform:tenant:revoke-impersonation": "Stop Tenant Impersonation",
-    "platform:tenant:schedule-purge": "Schedule Tenant Purge",
     "platform:tenant:slug": "Edit Tenant Slug",
     "platform:tenant:subscription": "Edit Tenant Subscription",
     "platform:tenant:update": "Edit Tenant",
@@ -1563,6 +1542,13 @@
     "system:user:tenants": "View User Tenants",
     "system:user:update": "Edit User"
   },
+  "job.cleanup.refresh_tokens": "Clean up expired sessions",
+  "job.cleanup.audit_logs": "Clean up audit logs",
+  "job.cleanup.failed_uploads": "Clean up failed uploads",
+  "job.cleanup.storage_test_files": "Clean up storage test files",
+  "job.cleanup.orphan_files": "Clean up orphan files",
+  "job.notice.publish_due": "Publish scheduled notices",
+  "job.cleanup.job_logs": "Clean up job logs",
   "dict.mail_source": "Mail Source",
   "dict.mail_source.invite": "Invitation",
   "dict.mail_source.test": "Test email",

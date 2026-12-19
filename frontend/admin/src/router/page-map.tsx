@@ -21,7 +21,6 @@ export const pageMap: Record<string, LazyPage> = {
   '/system/dict/index': named(() => import('@/pages/system/dictionary'), 'DictionaryPage'),
   '/system/config/index': named(() => import('@/pages/system/config'), 'ConfigPage'),
   '/system/plugin/index': named(() => import('@/pages/system/plugins'), 'PluginPage'),
-  '/example/index': named(() => import('@/pages/example'), 'ExamplePage'),
   '/platform/tenants/index': named(() => import('@/pages/platform/tenants'), 'PlatformTenantsPage'),
   '/platform/plans/index': named(() => import('@/pages/platform/plans'), 'PlatformPlansPage'),
   '/system/notice/index': named(() => import('@/pages/system/notices'), 'NoticePage'),

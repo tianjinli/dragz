@@ -139,7 +139,7 @@ func findMatchingBrace(s string, openIdx int) (int, error) {
 	return -1, fmt.Errorf("unbalanced braces")
 }
 
-// componentToPageDir maps Meta.Menus Component "/example/index" → "example".
+// componentToPageDir maps a Menu Component such as "/system/user/index" → "system/user".
 func componentToPageDir(component string) (string, error) {
 	c := strings.Trim(component, "/")
 	if c == "" || strings.Contains(c, "..") {

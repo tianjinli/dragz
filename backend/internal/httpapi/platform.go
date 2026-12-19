@@ -133,6 +133,13 @@ func createPlatformTenantHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.email_invalid")
 			return
 		}
+		// Creating a tenant always mints an admin invite email; refuse when no
+		// usable default SMTP account exists so the invite is not silently
+		// skipped after the tenant and invite rows are written.
+		if !ctx.MailConfigured(r.Context()) {
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.mail_not_configured")
+			return
+		}
 		invitedBy, _ := currentUserID(r.Context())
 		result, err := ctx.Tenants.CreatePlatformTenant(r.Context(), store.CreatePlatformTenantInput{
 			Code: req.Code, Name: req.Name, Slug: slug, Remark: req.Remark,
@@ -241,19 +248,18 @@ func updatePlatformTenantStatusHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
-		purgeCancelled, err := ctx.Tenants.UpdatePlatformTenantStatus(r.Context(), id, req.Enabled)
-		if errors.Is(err, store.ErrNotFound) {
-			fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.tenant_not_found")
-			return
-		}
-		if err != nil {
+		if err := ctx.Tenants.UpdatePlatformTenantStatus(r.Context(), id, req.Enabled); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.tenant_not_found")
+				return
+			}
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
 		if !req.Enabled {
 			_ = ctx.WS.KickTenant(id)
 		}
-		ok(w, r, map[string]bool{"success": true, "purgeCancelled": purgeCancelled})
+		ok(w, r, map[string]bool{"success": true})
 	}
 }
 
@@ -442,11 +448,11 @@ type planEntitlementBody struct {
 }
 
 type planWriteBody struct {
-	Code   string  `json:"code"`
-	Name   string  `json:"name"`
-	Remark *string `json:"remark"`
-	Enabled *bool  `json:"enabled"`
-	Sort   *int    `json:"sort"`
+	Code    string  `json:"code"`
+	Name    string  `json:"name"`
+	Remark  *string `json:"remark"`
+	Enabled *bool   `json:"enabled"`
+	Sort    *int    `json:"sort"`
 	// Seats and StorageBytes are the two limits the form edits directly. A nil
 	// pointer leaves the stored entitlement alone; 0 means "not limited".
 	Seats        *uint64 `json:"seats"`

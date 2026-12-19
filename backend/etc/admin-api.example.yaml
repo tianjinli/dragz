@@ -20,8 +20,8 @@ Database:
   #   MigrateDataSource   the schema owner. Runs migrations; may create and
   #                       alter tables. Optional: falls back to DataSource.
   #   PlatformDataSource  the cross-tenant role. Used only by the platform
-  #                       console, the outbox relay, and the pre-login lookups
-  #                       that answer "which tenant is this token for". Optional:
+  #                       console and the pre-login lookups that answer
+  #                       "which tenant is this token for". Optional:
   #                       falls back to DataSource, which is correct only for
   #                       local development against a database without RLS.
   #

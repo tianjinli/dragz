@@ -6,29 +6,30 @@ import { useAccessStore } from "@/stores/access";
 
 const apiMocks = vi.hoisted(() => ({
   addTenantDomain: vi.fn(),
-  cancelTenantPurge: vi.fn(),
   createTenant: vi.fn(),
   listPlans: vi.fn(),
   listTenantDomains: vi.fn(),
   listTenants: vi.fn(),
   removeTenantDomain: vi.fn(),
-  scheduleTenantPurge: vi.fn(),
   updateTenant: vi.fn(),
   updateTenantEnabled: vi.fn(),
 }));
 
 vi.mock("@/api/platform", () => ({
   addTenantDomain: apiMocks.addTenantDomain,
-  cancelTenantPurge: apiMocks.cancelTenantPurge,
   createTenant: apiMocks.createTenant,
   listPlans: apiMocks.listPlans,
   listTenantDomains: apiMocks.listTenantDomains,
   listTenants: apiMocks.listTenants,
   removeTenantDomain: apiMocks.removeTenantDomain,
-  scheduleTenantPurge: apiMocks.scheduleTenantPurge,
   updateTenant: apiMocks.updateTenant,
   updateTenantEnabled: apiMocks.updateTenantEnabled,
   updateTenantStatus: apiMocks.updateTenantEnabled,
+}));
+
+vi.mock("@/api/system", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/system")>()),
+  getMailStatusApi: vi.fn().mockResolvedValue({ configured: true }),
 }));
 
 import { PlatformTenantsPage } from "./tenants";
@@ -155,85 +156,14 @@ describe("platform tenants page", () => {
     expect(cells[domainIndex].textContent).toBe("—");
   });
 
-  it("shows only edit and schedule-purge actions", async () => {
+  it("shows only the edit action", async () => {
     render(<PlatformTenantsPage />);
     await screen.findByText("Acme");
 
     expect(screen.getByRole("button", { name: /编辑|Edit/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /计划清除|Schedule purge/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /计划清除|Schedule purge/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /订阅|Subscription/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /模拟登录|Impersonate/i })).toBeNull();
-  });
-
-  it("schedules a purge from an inline popconfirm named after the tenant", async () => {
-    apiMocks.scheduleTenantPurge.mockResolvedValue({ success: true, days: 7 });
-    render(<PlatformTenantsPage />);
-    await screen.findByText("Acme");
-
-    fireEvent.click(screen.getByRole("button", { name: /计划清除|Schedule purge/i }));
-
-    expect(await screen.findByText("计划清除「Acme」")).toBeInTheDocument();
-    // The user-management delete dialog is a Popconfirm anchored to the row
-    // action, not a centred Modal.confirm.
-    expect(screen.queryByRole("dialog")).toBeNull();
-    const popover = document.querySelector(".ant-popover");
-    expect(popover).not.toBeNull();
-    expect(popover!.classList.contains("tenant-purge-popconfirm")).toBe(true);
-    // Ant Design inserts a space between two CJK characters in buttons.
-    fireEvent.click(
-      within(popover as HTMLElement).getByRole("button", { name: /确\s*定/ }),
-    );
-
-    await waitFor(() =>
-      expect(apiMocks.scheduleTenantPurge).toHaveBeenCalledWith(2, expect.any(Number)),
-    );
-  });
-
-  it("quotes the tenant name in the English schedule-purge title", async () => {
-    await i18n.changeLanguage("en-US");
-    render(<PlatformTenantsPage />);
-    await screen.findByText("Acme");
-
-    fireEvent.click(screen.getByRole("button", { name: /Schedule purge/i }));
-    expect(await screen.findByText('Schedule purge for "Acme"')).toBeInTheDocument();
-  });
-
-  it("has no purge column or tag when no purge is scheduled", async () => {
-    render(<PlatformTenantsPage />);
-    await screen.findByText("Acme");
-    expect(screen.queryByRole("columnheader", { name: "清除时间" })).toBeNull();
-    expect(screen.queryByText(/待清除|Pending/i)).toBeNull();
-    expect(screen.getByRole("button", { name: /计划清除|Schedule purge/i })).toBeInTheDocument();
-  });
-
-  it("shows a pending-delete tag beside the name with cancel and tooltip", async () => {
-    apiMocks.listTenants.mockResolvedValue({
-      items: [
-        {
-          ...tenant,
-          purgeStatus: "pending_delete",
-          purgeAfter: "2026-12-20T00:00:00+08:00",
-        },
-      ],
-      total: 1,
-      page: 1,
-      pageSize: 20,
-    });
-    render(<PlatformTenantsPage />);
-    const nameCell = (await screen.findByText("Acme")).closest("td");
-    expect(nameCell).not.toBeNull();
-    const tag = within(nameCell!).getByText(/待清除|Pending/i);
-    expect(tag).toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: "清除时间" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /计划清除|Schedule purge/i })).toBeNull();
-    expect(within(nameCell!).queryByRole("button", { name: /取消清除|Cancel purge/i })).toBeNull();
-    const cells = nameCell!.closest("tr")!.querySelectorAll("td");
-    expect(within(cells[cells.length - 1] as HTMLElement).getByRole("button", {
-      name: /取消清除|Cancel purge/i,
-    })).toBeInTheDocument();
-
-    fireEvent.mouseEnter(tag);
-    expect(await screen.findByText(/将于 .* 清除|Scheduled for /i)).toBeInTheDocument();
   });
 
   it("toggles status for a non-default tenant", async () => {
@@ -256,32 +186,6 @@ describe("platform tenants page", () => {
     // 等 Modal.confirm 自行卸载完成再结束用例：cleanup 与 antd 的异步卸载
     // 竞争同一棵 DOM 树会抛 NotFoundError，并阻断后续用例。
     await waitFor(() => expect(document.querySelector(".ant-modal-root")).toBeNull());
-  });
-
-  it("cancels a pending purge automatically when enabling a tenant", async () => {
-    apiMocks.listTenants.mockResolvedValue({
-      items: [
-        {
-          ...tenant,
-          enabled: false,
-          purgeStatus: "pending_delete",
-          purgeAfter: "2026-12-20T00:00:00+08:00",
-        },
-      ],
-      total: 1,
-      page: 1,
-      pageSize: 20,
-    });
-    apiMocks.updateTenantEnabled.mockResolvedValue({ success: true, purgeCancelled: true });
-    render(<PlatformTenantsPage />);
-    await screen.findByText("Acme");
-    const row = screen.getByText("Acme").closest("tr")!;
-    fireEvent.click(within(row).getByRole("switch"));
-    await waitFor(() =>
-      expect(apiMocks.updateTenantEnabled).toHaveBeenCalledWith(2, true),
-    );
-    expect(await screen.findByText(/已启用租户并取消计划清除|Tenant enabled and scheduled purge cancelled/i))
-      .toBeInTheDocument();
   });
 
   it("keeps the default tenant status locked", async () => {

@@ -190,12 +190,25 @@ describe('PluginPage', () => {
     render(<PluginPage />);
     await screen.findByText('示例插件');
 
-    // Builtin: no uninstall. Available: Install. Installed+disabled: Uninstall.
-    expect(screen.queryAllByRole('button', { name: '卸载' })).toHaveLength(1);
+    // Builtin: disabled Uninstall. Available: Install. Installed+disabled: Uninstall.
+    const uninstallButtons = screen
+      .getAllByRole('button', { name: '卸载' })
+      .filter((button) => !(button as HTMLButtonElement).disabled);
+    expect(uninstallButtons).toHaveLength(1);
     expect(screen.getByRole('button', { name: '安装' })).toBeTruthy();
-    expect((screen.getByRole('button', { name: '卸载' }) as HTMLButtonElement).disabled).toBe(
-      false,
-    );
+    expect((uninstallButtons[0] as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('shows a disabled uninstall action for the builtin system plugin', async () => {
+    apiMocks.listPluginsApi.mockResolvedValue([systemRow]);
+
+    render(<PluginPage />);
+    await screen.findByText('系统管理');
+
+    const uninstallButton = screen.getByRole('button', { name: '卸载' }) as HTMLButtonElement;
+    expect(uninstallButton.disabled).toBe(true);
+    fireEvent.click(uninstallButton);
+    expect(apiMocks.uninstallPluginApi).not.toHaveBeenCalled();
   });
 
   it('uninstalls after confirmation and refreshes the sidebar', async () => {
@@ -207,7 +220,9 @@ describe('PluginPage', () => {
     render(<PluginPage />);
     await screen.findByText('示例插件');
 
-    fireEvent.click(screen.getByRole('button', { name: '卸载' }));
+    fireEvent.click(
+      screen.getAllByRole('button', { name: '卸载' }).find((b) => !(b as HTMLButtonElement).disabled)!,
+    );
     // The modal arms only after the plugin id is typed verbatim.
     const confirmInput = await screen.findByPlaceholderText('demo');
     fireEvent.change(confirmInput, { target: { value: 'demo' } });
@@ -241,7 +256,9 @@ describe('PluginPage', () => {
     render(<PluginPage />);
     await screen.findByText('示例插件');
 
-    fireEvent.click(screen.getByRole('button', { name: '卸载' }));
+    fireEvent.click(
+      screen.getAllByRole('button', { name: '卸载' }).find((b) => !(b as HTMLButtonElement).disabled)!,
+    );
     const confirmInput = await screen.findByPlaceholderText('demo');
     fireEvent.change(confirmInput, { target: { value: 'demo' } });
     fireEvent.click(await screen.findByRole('button', { name: /确\s*认\s*卸\s*载/ }));
@@ -254,7 +271,9 @@ describe('PluginPage', () => {
     });
     // Still installed: the row keeps its uninstall action and the modal stays
     // open with the typed confirmation so the user can retry without retyping.
-    expect(screen.getByRole('button', { name: '卸载' })).toBeTruthy();
+    expect(
+      screen.getAllByRole('button', { name: '卸载' }).find((b) => !(b as HTMLButtonElement).disabled),
+    ).toBeTruthy();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect((screen.getByPlaceholderText('demo') as HTMLInputElement).value).toBe('demo');
     expect(loadAccess).not.toHaveBeenCalled();

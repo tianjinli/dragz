@@ -12,7 +12,6 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 
 	"dragz-admin/backend/internal/app"
-	"dragz-admin/backend/internal/pkg/ctxkey"
 	apierrors "dragz-admin/backend/internal/pkg/errors"
 	"dragz-admin/backend/internal/store"
 )
@@ -136,7 +135,6 @@ func publishNoticeHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		publisherID, _ := currentUserID(r.Context())
-		tenantID, _ := ctxkey.TenantIDFrom(r.Context())
 		current, err := ctx.Auth.NoticeDetail(r.Context(), id, publisherID)
 		if err != nil {
 			writeNoticeError(w, r, err)
@@ -149,8 +147,7 @@ func publishNoticeHandler(ctx *app.Context) http.HandlerFunc {
 		if !validateNoticeAudience(ctx, w, r, normalizeNoticeType(current.NoticeType), current.TargetType, current.TargetIDs) {
 			return
 		}
-		body, _ := json.Marshal(map[string]any{"noticeId": id, "publishedBy": publisherID})
-		if err := ctx.Auth.PublishNoticeWithOutbox(r.Context(), id, publisherID, tenantID, "notice.published", body); err != nil {
+		if err := ctx.Auth.PublishNotice(r.Context(), id, publisherID); err != nil {
 			writeNoticeError(w, r, err)
 			return
 		}

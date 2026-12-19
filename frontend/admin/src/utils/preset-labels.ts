@@ -28,6 +28,11 @@ export function permLabel(code: unknown, fallback: string): string {
   return presetLabel(typeof code === 'string' && code ? `perm.${code}` : '', fallback);
 }
 
+/** Name of a built-in scheduled job; `handler` is the stable job handler. */
+export function jobLabel(handler: unknown, fallback: string): string {
+  return presetLabel(typeof handler === 'string' && handler ? `job.${handler}` : '', fallback);
+}
+
 /** Name of a built-in dictionary type. Custom types keep their stored name. */
 export function dictTypeLabel(code: unknown, fallback: string, isSystem?: unknown): string {
   if (!isSystem) return fallback;

@@ -34,8 +34,8 @@ type Route struct {
 
 // Button is one sys_menu row to upsert.
 type Button struct {
-	Code string
-	Name string
+	Code      string
+	Name      string
 	Method    string
 	Path      string
 	PluginID  string
@@ -233,8 +233,6 @@ var splitGrantSources = map[string]string{
 	"system:plugin:install":   "system:plugin:manage",
 	// platform tenants / plans
 	"platform:tenant:subscription":         "platform:tenant:update",
-	"platform:tenant:schedule-purge":       "platform:tenant:update",
-	"platform:tenant:cancel-purge":         "platform:tenant:update",
 	"platform:tenant:slug":                 "platform:tenant:update",
 	"platform:tenant:add-domain":           "platform:tenant:update",
 	"platform:tenant:verify-domain":        "platform:tenant:update",
@@ -242,7 +240,6 @@ var splitGrantSources = map[string]string{
 	"platform:tenant:info":                 "platform:tenant:update",
 	"platform:tenant:domains":              "platform:tenant:query",
 	"platform:tenant:revoke-impersonation": "platform:tenant:manage",
-	"platform:tenant:export":               "platform:tenant:manage",
 	"platform:plan:status":                 "platform:plan:update",
 	// tenant membership / invites
 	"system:member:invite:create": "system:member:invite",
@@ -293,8 +290,6 @@ var actionTemplates = map[string]string{
 	"install":              "安装%s",
 	"uninstall":            "卸载%s",
 	"subscription":         "修改%s订阅",
-	"schedule-purge":       "安排%s销毁",
-	"cancel-purge":         "取消%s销毁",
 	"slug":                 "修改%s标识",
 	"add-domain":           "添加%s域名",
 	"verify-domain":        "验证%s域名",

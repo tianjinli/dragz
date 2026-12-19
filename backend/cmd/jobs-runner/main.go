@@ -18,8 +18,6 @@ import (
 	"dragz-admin/backend/internal/jobs/runner"
 	"dragz-admin/backend/internal/security"
 	"dragz-admin/backend/internal/store"
-	"dragz-admin/backend/internal/ws"
-	"dragz-admin/backend/platform/eventbus"
 )
 
 var configFile = flag.String("f", "etc/jobs-runner.yaml", "the config file")
@@ -50,13 +48,8 @@ func main() {
 	repo.SetPlatformDB(platformDB)
 	tenants := store.NewTenantRepository(db)
 	tenants.SetPlatformDB(platformDB)
-	hub, err := ws.NewHub(c.Redis.Host, c.Redis.Pass)
-	logx.Must(err)
-	defer hub.Close()
 	executor := jobs.NewExecutor(repo, db, secretBox).
-		WithWS(hub).
-		WithTenants(tenants).
-		WithBus(eventbus.New())
+		WithTenants(tenants)
 	r, err := runner.NewRunner(c, repo, executor, db)
 	logx.Must(err)
 

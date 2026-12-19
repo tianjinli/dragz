@@ -172,7 +172,8 @@ func TestShellUsesTransparentCanvasWithCenteredCard(t *testing.T) {
 	}
 }
 
-func TestRenderInviteTrustedURLAndJavascriptHref(t *testing.T) {	def, _ := Get(CodeTenantInvite)
+func TestRenderInviteTrustedURLAndJavascriptHref(t *testing.T) {
+	def, _ := Get(CodeTenantInvite)
 	_, htmlBody, _, err := Render("en", def, nil, map[string]string{
 		"site_name":   "Dragz",
 		"inviter":     "Alice",

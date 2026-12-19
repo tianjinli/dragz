@@ -4,7 +4,7 @@ SELECT EXISTS (
 )
 
 -- name: ExistsSelectSysTenant2
-SELECT t.id, t.code, t.name, t.enabled, t.remark, t.created_at, t.purge_after, t.purge_status, t.slug,
+SELECT t.id, t.code, t.name, t.enabled, t.remark, t.created_at, t.slug,
        COALESCE(sub.plan_id, 0), COALESCE(p.name, ''), COALESCE(sub.status, ''),
        COALESCE(sub.ended_at, sub.trial_ends_at), sub.trial_ends_at,
        COALESCE(q.used_value, 0), COALESCE(q.limit_value, 0)
@@ -41,38 +41,13 @@ SET name = $2,
     remark = $3,
     slug = $4,
     enabled = $5::boolean,
-    purge_status = CASE
-      WHEN $5::boolean = TRUE AND purge_status = 'pending_delete'
-           AND purge_after IS NOT NULL AND purge_after > NOW()
-        THEN ''
-      ELSE purge_status
-    END,
-    purge_after = CASE
-      WHEN $5::boolean = TRUE AND purge_status = 'pending_delete'
-           AND purge_after IS NOT NULL AND purge_after > NOW()
-        THEN NULL
-      ELSE purge_after
-    END,
     updated_at = NOW(),
     updated_by = $6
-WHERE id = $1 AND deleted_at IS NULL
-
--- name: UpdatePlatformTenantStatusSelectSysTenant
-SELECT purge_status = 'pending_delete'
-FROM sys_tenant
 WHERE id = $1 AND deleted_at IS NULL
 
 -- name: UpdatePlatformTenantStatusUpdateSysTenant
 UPDATE sys_tenant
 SET enabled = $2::boolean,
-    purge_status = CASE
-      WHEN $2::boolean = TRUE AND purge_status = 'pending_delete' THEN ''
-      ELSE purge_status
-    END,
-    purge_after = CASE
-      WHEN $2::boolean = TRUE AND purge_status = 'pending_delete' THEN NULL
-      ELSE purge_after
-    END,
     updated_at = NOW(),
     updated_by = $3
 WHERE id = $1 AND deleted_at IS NULL

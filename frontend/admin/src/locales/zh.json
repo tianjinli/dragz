@@ -205,7 +205,8 @@
     "updatedAt": "更新时间",
     "creator": "创建人",
     "rangeSeparator": "至",
-    "selectPlaceholder": "请选择{{label}}"
+    "selectPlaceholder": "请选择{{label}}",
+    "mailUnconfigured": "邮件服务未配置，请先在「配置管理 → 邮件配置」中添加默认账号"
   },
   "validation": {
     "username": "账号须为 4-64 位，字母开头，仅允许字母、数字、下划线",
@@ -324,11 +325,6 @@
       "offlineDesc": "请检查网络连接后重试。",
       "comingSoonTitle": "敬请期待",
       "comingSoonDesc": "功能正在加紧建设中。"
-    },
-    "example": {
-      "title": "示例插件",
-      "intro": "这是 <tag>{{plugin}}</tag> 的页面。它的菜单与权限由插件自己的迁移文件写入；插件停用时菜单会被后端裁掉，路由返回 404。",
-      "ping": "调用 /api/example/ping"
     },
     "dashboard": {
       "title": "工作台",
@@ -687,7 +683,6 @@
           "times": "次",
           "minutes": "分钟",
           "chars": "位",
-          "days": "天",
           "hours": "小时"
         },
         "captchaTypes": {
@@ -708,7 +703,6 @@
         },
         "fieldExtras": {
           "inviteTtlHours": "范围为 1-720",
-          "scheduledPurgeDays": "范围为 1-730",
           "revokeWindowMinutes": "从发布时间起算；0 表示不限时",
           "dateTimeFormat": "列表与消息时间展示格式；留空则使用 YYYY-MM-DD HH:mm:ss"
         },
@@ -998,6 +992,7 @@
       "disablePluginHint": "停用「{{name}}」后，该插件提供的页面和权限将立即对全部租户失效；重新启用后自动恢复。",
       "uninstalled": "插件已卸载",
       "builtinCannotDisable": "内置插件不可停用",
+      "builtinCannotUninstall": "内置插件不可卸载",
       "installFirst": "请先安装插件",
       "disableFirst": "请先停用插件",
       "uninstallTitle": "卸载插件「{{name}}」",
@@ -1263,7 +1258,6 @@
     "domain": "域名",
     "domainHint": "IP、完整子域名或子域名可选端口（回车添加）",
     "domainInvalid": "格式应为 IP、域名或子域名，可选端口（1–65535）",
-    "schedulePurgeConfirm": "确认后将停用该租户，并在 {{days}} 天后清除数据。期间可取消清除，或重新启用以自动取消清除。",
     "seats": "成员数",
     "seatsHint": "0 表示不限",
     "seatsUnit": "人",
@@ -1275,17 +1269,7 @@
     "defaultTenantStatusLocked": "默认租户状态不可修改",
     "plan": "套餐",
     "planRequired": "请选择套餐",
-    "schedulePurge": "计划清除",
-    "schedulePurgeFor": "计划清除「{{name}}」",
-    "purgeScheduled": "已计划清除",
-    "cancelPurge": "取消清除",
-    "cancelPurgeConfirm": "取消对 {{name}} 的计划清除？租户会保持停用，直到你重新启用。",
-    "purgeCancelled": "已取消清除",
-    "purgeCancelledByEnable": "已启用租户并取消计划清除",
     "disableTenantHint": "停用「{{name}}」后，该租户的全部用户将无法访问系统，直至重新启用。",
-    "enableCancelsPurgeHint": "启用后将自动取消计划清除",
-    "purgePending": "待清除",
-    "purgeAtTooltip": "将于 {{time}} 清除",
     "remark": "备注",
     "planMenus": "菜单与按钮",
     "planMenusHint": "套餐绑定的菜单是租户的权限上限：租户管理员默认获得这些菜单，租户自建角色只能在此范围内授权。",

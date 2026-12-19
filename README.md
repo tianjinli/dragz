@@ -17,13 +17,13 @@ A plugin-based admin foundation: **Go + go-zero + PostgreSQL + React**. Business
 | --- | --- |
 | ![Sign in](docs/screenshots/01-login.png) | ![Dashboard](docs/screenshots/02-dashboard.png) |
 
-| Users & departments | Menu tree |
+| Users | Menus |
 | --- | --- |
 | ![Users](docs/screenshots/03-users.png) | ![Menus](docs/screenshots/04-menu.png) |
 
-| Translation management | Creating a translation (only the Chinese is typed) |
+| Plugin management | Scheduled jobs |
 | --- | --- |
-| ![Translation](docs/screenshots/05-translation.png) | ![Automatic translation](docs/screenshots/06-translation-create.png) |
+| ![Plugins](docs/screenshots/05-plugins.png) | ![Scheduled jobs](docs/screenshots/06-jobs.png) |
 
 ## Layout
 
@@ -44,7 +44,7 @@ backend/
     jobs/             scheduled job contract and runner
     pkg/              error mapping, i18n, ctx keys, casbin wrapper
   platform/           platform capabilities (migrate engine, plugincenter)
-  plugins/            business plugins (system is core, example is the reference)
+  plugins/            business plugins (system is core)
   queries/            sqlc SQL sources
   schema/             table snapshot aligned with migrations
   migrations/         bootstrap scripts that run only on an empty database

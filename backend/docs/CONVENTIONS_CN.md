@@ -203,8 +203,6 @@
 |---|---|---|
 | 启停开关（`enabled` 布尔） | user、role、department、position、menu、dict_type、dict_item、storage_config、tenant、tenant_member、plan、scheduled_job、auth_provider | `FALSE` 停用 / `TRUE` 启用。HTTP API 用 JSON 字段 `enabled` 与 `PUT …/enabled`；列表筛选用 `?enabled=true|false`。job 与 auth_provider 默认停用，其余默认启用 |
 | 生命周期（字符串） | file（pending/ready/failed/recycled/purged）、notice（draft/published/revoked）、tenant_invite（pending/accepted/revoked/expired）、mail_log（sent/failed/skipped）、subscription（trial/active/overdue/cancelled） | 092/055 的 CHECK 兜底，禁止写入未知值 |
-| 生命周期（字符串） | outbox（pending / sent / dead / processing） | 093 后为投递状态；pending 是“待投递”，不是“停用” |
-| 辅助状态 | tenant.purge_status（''/pending_delete/purged） | 与 tenant.enabled 正交：启用租户会取消待清理 |
 
 同一个“停用”的效力并不相同，必须按实体理解：
 
@@ -217,7 +215,7 @@
 - 字典类型：停用后消费者拿不到任何选项。
 - 定时任务：只停止定时触发，手动执行仍然允许。
 - 存储配置：默认后端不能停用，停用的后端也不能被设为默认；切换默认与启停是独立接口。
-- 租户：`enabled = FALSE` 后成员无法进入；启用会同时取消待清理计划。
+- 租户：`enabled = FALSE` 后成员无法进入。
   订阅进入 `cancelled` 会挂起租户；回到 `active`/`trial` 会恢复 `enabled = TRUE`。
 - 用户管理 vs 成员管理：租户视图的用户列表只列“活跃成员”（`sys_tenant_member.enabled = TRUE`），
   禁用成员请在成员管理里查看和恢复；账号级的 `sys_user.enabled` 是全局状态，不能用来代替成员启停。

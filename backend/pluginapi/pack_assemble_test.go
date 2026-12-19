@@ -44,11 +44,11 @@ func All() []plugin.Plugin {
 	routerDir := filepath.Join(repo, "frontend", "admin", "src", "router")
 	mustMkdir(t, routerDir)
 	mustWrite(t, filepath.Join(routerDir, "page-map.tsx"), `export const pageMap = {
-  '/example/index': null,
+  '/legacy/index': null,
   '/profile/index': null,
 };
 `)
-	mustWrite(t, filepath.Join(routerDir, "page-map.test.tsx"), `const backendComponents=['/example/index'];
+	mustWrite(t, filepath.Join(routerDir, "page-map.test.tsx"), `const backendComponents=['/legacy/index'];
 `)
 
 	locDir := filepath.Join(repo, "frontend", "admin", "src", "locales")
@@ -114,16 +114,16 @@ func All() []plugin.Plugin {
 	mustMkdir(t, filepath.Join(repo2, "frontend", "admin", "src", "locales"))
 	mustWrite(t, filepath.Join(repo2, "frontend", "admin", "src", "locales", "en.json"), `{
   "pages": {
-    "example": {
-      "title": "Example"
+    "legacy": {
+      "title": "Legacy"
     }
   }
 }
 `)
 	mustWrite(t, filepath.Join(repo2, "frontend", "admin", "src", "locales", "zh.json"), `{
   "pages": {
-    "example": {
-      "title": "示例"
+    "legacy": {
+      "title": "遗留"
     }
   }
 }

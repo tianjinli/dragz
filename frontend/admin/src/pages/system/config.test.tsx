@@ -39,6 +39,7 @@ vi.mock('@/api/system', () => ({
   deleteDictionaryTypeApi: apiMocks.deleteDictionaryTypeApi,
   deleteResourceApi: vi.fn(),
   getMailTemplateContentApi: apiMocks.getMailTemplateContentApi,
+  getMailStatusApi: vi.fn().mockResolvedValue({ configured: true }),
   getResourceApi: vi.fn(),
   listConfigsApi: apiMocks.listConfigsApi,
   listDictionaryItemsApi: apiMocks.listDictionaryItemsApi,
@@ -94,7 +95,6 @@ describe('ConfigPage form layout', () => {
 
   const configRows = [
     { id: 1, group: 'security', name: '邀请成员链接有效期', key: 'security.inviteTtlHours', value: '72', valueType: 'number', remark: '邀请链接有效小时数' },
-    { id: 2, group: 'security', name: '租户计划清除期', key: 'system.scheduledPurgeDays', value: '30', valueType: 'number' },
     { id: 3, group: 'security', name: '登录密码最小长度', key: 'security.password.minLength', value: '8', valueType: 'number' },
   ];
 
@@ -119,13 +119,10 @@ describe('ConfigPage form layout', () => {
     const inviteField = await screen.findByLabelText('邀请成员链接有效期');
     expect(inviteField.closest('.ant-input-number')).toHaveTextContent('小时');
     expect(screen.getByText('范围为 1-720')).toBeInTheDocument();
-    expect(screen.getByText('范围为 1-730')).toBeInTheDocument();
     fireEvent.change(inviteField, { target: { value: '48' } });
-    fireEvent.change(screen.getByLabelText('租户计划清除期'), { target: { value: '14' } });
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
 
     await waitFor(() => expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('security.inviteTtlHours', '48'));
-    expect(apiMocks.updateConfigApi).toHaveBeenCalledWith('system.scheduledPurgeDays', '14');
     // 未改动的字段不应提交
     expect(apiMocks.updateConfigApi).not.toHaveBeenCalledWith('security.password.minLength', expect.anything());
   });

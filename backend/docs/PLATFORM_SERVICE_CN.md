@@ -158,7 +158,7 @@ err := h.SMS(tenantID).Send(ctx, phone, tplLogin, map[string]string{"code": code
 
 - **配额检查**：`period_key` 按场景周期（次数类用月 `202611`，字节类用月，AI Token 用月）。累加后 `used_value > limit` 则回滚本次计数并返回 `ErrQuotaExceeded`，HTTP 层映射为 `429 + code: SERVICE_QUOTA_EXCEEDED`，调用方据此渲染升级提示。
 - **限流**：进程内令牌桶 `map[tenantID+scene]*ratelimit.Bucket`，v1 只兜底（如短信 5 QPS/租户），不做分布式限流。
-- **主备切换**：Resolve 按 priority 取第一行；驱动 `Test()`/调用失败且 `last_health_ok=false` 时标记，下次 Resolve 跳过并告警（复用 018 的 outbox 通知机制即可）。
+- **主备切换**：Resolve 按 priority 取第一行；驱动 `Test()`/调用失败且 `last_health_ok=false` 时标记，下次 Resolve 跳过并告警。
 - **密钥**：`secret_enc` 走现有 `internal/security.SecretBox`，master key 来自启动配置；管理端 API 永不下发明文。
 
 ## 四、API 与菜单
@@ -194,5 +194,5 @@ err := h.SMS(tenantID).Send(ctx, phone, tplLogin, map[string]string{"code": code
 
 1. 共享 Key 被单租户打爆 → Hub 限流 + 供应商侧配额告警双保险。
 2. 平台表无 RLS，靠"租户 API 不暴露路由"约束 → 新增路由时不得在租户鉴权组里注册 servicehub 管理接口。
-3. 计量写库在请求路径上 → v1 同步 upsert 单行可接受；量级上来后改异步（缓冲 channel / outbox），Hub 内部切换，调用方无感。
+3. 计量写库在请求路径上 → v1 同步 upsert 单行可接受；量级上来后改异步（缓冲 channel / 独立队列），Hub 内部切换，调用方无感。
 4. 迁移期间 filestore 双配置源 → 兼容读一个版本后在 033 清理，避免长期双轨。

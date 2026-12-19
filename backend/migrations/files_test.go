@@ -7,8 +7,8 @@ func TestEmbeddedMigrationsAreOrderedAndUnique(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) < 2 {
-		t.Fatalf("expected the core migration set, got %d files", len(files))
+	if len(files) < 1 {
+		t.Fatalf("expected the core baseline migration, got %d files", len(files))
 	}
 	for i := 1; i < len(files); i++ {
 		if files[i].Version <= files[i-1].Version {

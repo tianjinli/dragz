@@ -438,24 +438,6 @@
         ]
       }
     },
-    "/api/example/ping": {
-      "get": {
-        "operationId": "get_api_example_ping",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "tags": [
-          "example"
-        ]
-      }
-    },
     "/api/health": {
       "get": {
         "operationId": "get_api_health",
@@ -640,24 +622,6 @@
         ]
       }
     },
-    "/api/platform/tenants/:id/cancel-purge": {
-      "post": {
-        "operationId": "post_api_platform_tenants__id_cancel-purge",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "tags": [
-          "system"
-        ]
-      }
-    },
     "/api/platform/tenants/:id/domains": {
       "get": {
         "operationId": "get_api_platform_tenants__id_domains",
@@ -746,45 +710,9 @@
         ]
       }
     },
-    "/api/platform/tenants/:id/export": {
-      "post": {
-        "operationId": "post_api_platform_tenants__id_export",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "tags": [
-          "system"
-        ]
-      }
-    },
     "/api/platform/tenants/:id/impersonate": {
       "post": {
         "operationId": "post_api_platform_tenants__id_impersonate",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/api/platform/tenants/:id/schedule-purge": {
-      "post": {
-        "operationId": "post_api_platform_tenants__id_schedule-purge",
         "responses": {
           "200": {
             "description": "OK"
@@ -1703,6 +1631,24 @@
     "/api/system/mail-logs": {
       "get": {
         "operationId": "get_api_system_mail-logs",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/mail-status": {
+      "get": {
+        "operationId": "get_api_system_mail-status",
         "responses": {
           "200": {
             "description": "OK"

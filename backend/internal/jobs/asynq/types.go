@@ -25,10 +25,6 @@ const (
 	TaskScheduledJob = "scheduled:job"
 	// TaskSchedulerSync is the task type that asks jobs-runner to re-read the job table after a CRUD change.
 	TaskSchedulerSync = "scheduler:reconcile"
-	// TaskOutboxRelay names the outbox relay. jobs-runner performs it as the
-	// scheduled handler outbox.publish (see internal/jobs), which is registered
-	// on TaskScheduledJob like every other maintenance job.
-	TaskOutboxRelay = "outbox.relay"
 	// PlatformQueue carries every scheduled job. Jobs are a platform catalog.
 	PlatformQueue = "platform"
 	// DefaultQueue is retained for older deployments that still declare it in

@@ -677,16 +677,16 @@ func menuNodes(pluginID string, menus []plugin.Menu) []menuperm.MenuNode {
 	nodes := make([]menuperm.MenuNode, 0, len(menus))
 	for _, menu := range menus {
 		nodes = append(nodes, menuperm.MenuNode{
-			Code:      menu.Code,
+			Code:       menu.Code,
 			ParentCode: menu.ParentCode,
-			Type:      menu.Type,
-			Name:      menu.Name,
-			RoutePath: menu.RoutePath,
-			Component: menu.Component,
-			Redirect:  menu.Redirect,
-			Icon:      menu.Icon,
-			Sort:      menu.Sort,
-			PluginID:  pluginID,
+			Type:       menu.Type,
+			Name:       menu.Name,
+			RoutePath:  menu.RoutePath,
+			Component:  menu.Component,
+			Redirect:   menu.Redirect,
+			Icon:       menu.Icon,
+			Sort:       menu.Sort,
+			PluginID:   pluginID,
 		})
 	}
 	return nodes

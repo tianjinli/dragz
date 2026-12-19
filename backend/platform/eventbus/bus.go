@@ -10,7 +10,7 @@ import (
 
 // Event is one message on the bus.
 type Event struct {
-	// Name is the event type, e.g. "example.pinged".
+	// Name is the event type, e.g. "system.user.created".
 	Name string
 	// Source is the producing plugin id (or "platform" / "system").
 	Source string

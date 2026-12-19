@@ -5,6 +5,7 @@ import type { MailTemplate, MailTemplateContent } from '@/api/system';
 import i18n from '@/i18n';
 
 const apiMocks = vi.hoisted(() => ({
+  getMailStatusApi: vi.fn().mockResolvedValue({ configured: true }),
   getMailTemplateContentApi: vi.fn(),
   listMailTemplatesApi: vi.fn(),
   previewMailTemplateApi: vi.fn(),

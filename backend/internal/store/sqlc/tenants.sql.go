@@ -8,73 +8,8 @@ package sqlcstore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"time"
 )
-
-const claimPendingOutbox = `-- name: ClaimPendingOutbox :many
-UPDATE sys_outbox
-SET status = 'processing', claimed_at = NOW(), claimed_by = $1
-WHERE id IN (
-  SELECT id FROM sys_outbox
-  WHERE status = 'pending' AND available_at <= NOW()
-  ORDER BY id
-  LIMIT $2
-  FOR UPDATE SKIP LOCKED
-)
-RETURNING id, tenant_id, event_type, payload, created_at
-`
-
-type ClaimPendingOutboxParams struct {
-	WorkerID  string `json:"worker_id"`
-	BatchSize int32  `json:"batch_size"`
-}
-
-type ClaimPendingOutboxRow struct {
-	ID        int64           `json:"id"`
-	TenantID  uint64          `json:"tenant_id"`
-	EventType string          `json:"event_type"`
-	Payload   json.RawMessage `json:"payload"`
-	CreatedAt time.Time       `json:"created_at"`
-}
-
-// Claiming, not listing. Two workers running the relay must never deliver the
-// same event twice, and a plain SELECT has no way to express that: both read
-// the same rows, both deliver, and the second MarkOutboxSent becomes a no-op
-// after the first worker has published it. FOR UPDATE SKIP LOCKED moves the row to
-// status 3 inside the same statement, so a concurrent worker skips it instead
-// of blocking on it.
-//
-// status 'processing'. A worker that dies mid-delivery leaves its row there;
-// ReclaimStaleOutbox puts it back after the lease expires.
-func (q *Queries) ClaimPendingOutbox(ctx context.Context, arg ClaimPendingOutboxParams) ([]ClaimPendingOutboxRow, error) {
-	rows, err := q.db.QueryContext(ctx, claimPendingOutbox, arg.WorkerID, arg.BatchSize)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ClaimPendingOutboxRow{}
-	for rows.Next() {
-		var i ClaimPendingOutboxRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.TenantID,
-			&i.EventType,
-			&i.Payload,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
 
 const countMembershipsForUser = `-- name: CountMembershipsForUser :one
 SELECT COUNT(*) FROM sys_tenant_member
@@ -348,25 +283,6 @@ func (q *Queries) ImpersonationGrantActive(ctx context.Context, arg Impersonatio
 	return column_1, err
 }
 
-const insertOutboxEvent = `-- name: InsertOutboxEvent :one
-INSERT INTO sys_outbox (tenant_id, event_type, payload)
-VALUES ($1, $2, $3::jsonb)
-RETURNING id
-`
-
-type InsertOutboxEventParams struct {
-	TenantID  uint64          `json:"tenant_id"`
-	EventType string          `json:"event_type"`
-	Payload   json.RawMessage `json:"payload"`
-}
-
-func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, insertOutboxEvent, arg.TenantID, arg.EventType, arg.Payload)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
 const listPlanQuotaEntitlements = `-- name: ListPlanQuotaEntitlements :many
 SELECT entitlement_key, entitlement_value
 FROM sys_plan_entitlement
@@ -498,65 +414,6 @@ func (q *Queries) ListTenantsForUser(ctx context.Context, userID uint64) ([]List
 		return nil, err
 	}
 	return items, nil
-}
-
-const markOutboxFailed = `-- name: MarkOutboxFailed :exec
-UPDATE sys_outbox SET
-  attempts = attempts + 1,
-  last_error = $1,
-  available_at = NOW() + make_interval(mins => LEAST(attempts + 1, 30)),
-  status = CASE WHEN attempts + 1 >= 8 THEN 'dead' ELSE 'pending' END,
-  claimed_at = NULL,
-  claimed_by = ''
-WHERE id = $2 AND status IN ('pending', 'processing')
-`
-
-type MarkOutboxFailedParams struct {
-	LastError string `json:"last_error"`
-	ID        int64  `json:"id"`
-}
-
-// attempts is the pre-update value. The next try waits min(attempts+1, 30)
-// minutes. The eighth failure (attempts+1 >= 8) dead-letters the row (status 'dead').
-// The claim is released in both cases so the row is immediately eligible once
-// its backoff elapses.
-func (q *Queries) MarkOutboxFailed(ctx context.Context, arg MarkOutboxFailedParams) error {
-	_, err := q.db.ExecContext(ctx, markOutboxFailed, arg.LastError, arg.ID)
-	return err
-}
-
-const markOutboxSent = `-- name: MarkOutboxSent :execrows
-UPDATE sys_outbox
-SET status = 'sent', sent_at = NOW(), claimed_at = NULL, claimed_by = ''
-WHERE id = $1 AND status IN ('pending', 'processing')
-`
-
-// status 'processing' is accepted because the sender is the worker that claimed the row.
-// A row already marked sent (status 'sent') is left alone, which is what makes a
-// duplicate call harmless.
-func (q *Queries) MarkOutboxSent(ctx context.Context, id int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, markOutboxSent, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const reclaimStaleOutbox = `-- name: ReclaimStaleOutbox :execrows
-UPDATE sys_outbox
-SET status = 'pending', claimed_at = NULL, claimed_by = ''
-WHERE status = 'processing'
-  AND claimed_at < NOW() - make_interval(secs => $1::int)
-`
-
-// Returns rows whose worker never reported back. The lease is generous enough
-// for a worker to publish and mark the event before it is reclaimed.
-func (q *Queries) ReclaimStaleOutbox(ctx context.Context, leaseSeconds int32) (int64, error) {
-	result, err := q.db.ExecContext(ctx, reclaimStaleOutbox, leaseSeconds)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const releaseQuota = `-- name: ReleaseQuota :exec

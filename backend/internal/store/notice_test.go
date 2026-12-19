@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -65,33 +64,6 @@ func TestBackfillLegacyNoticeNotified(t *testing.T) {
 	repo := NewAuthRepository(&DB{DB: db})
 	if err := repo.BackfillLegacyNoticeNotified(context.Background()); err != nil {
 		t.Fatalf("BackfillLegacyNoticeNotified: %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("sql expectations: %v", err)
-	}
-}
-
-func TestPublishNoticeWithOutboxEmitsEvent(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatalf("sqlmock: %v", err)
-	}
-	defer db.Close()
-
-	mock.ExpectBegin()
-	mock.ExpectExec(`SELECT set_config\('app\.tenant_id'`).WithArgs("7").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).WithArgs("false").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec(`UPDATE sys_notice SET status = 'published',.*publish_at = COALESCE\(publish_at, NOW\(\)\), published_by`).
-		WithArgs(sql.NullInt64{Int64: 4, Valid: true}, int64(9)).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectQuery(`INSERT INTO sys_outbox`).
-		WithArgs(uint64(7), "notice.published", json.RawMessage(`{"noticeId":9}`)).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(11)))
-	mock.ExpectCommit()
-
-	repo := NewAuthRepository(&DB{DB: db})
-	if err := repo.PublishNoticeWithOutbox(context.Background(), 9, 4, 7, "notice.published", []byte(`{"noticeId":9}`)); err != nil {
-		t.Fatalf("PublishNoticeWithOutbox: %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("sql expectations: %v", err)

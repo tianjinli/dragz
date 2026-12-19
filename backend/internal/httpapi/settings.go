@@ -150,6 +150,17 @@ func uploadLimitHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
+// mailStatusHandler reports whether a usable default SMTP account exists.
+// Login-only and permission-free like /system/configs/public and
+// /system/upload-limit: every signed-in page that offers a mail-only action
+// (email-change code, invite, template test) needs the flag to disable the
+// control up front instead of letting the server refuse the click.
+func mailStatusHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ok(w, r, map[string]bool{"configured": ctx.MailConfigured(r.Context())})
+	}
+}
+
 func updateConfigHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimSpace(pathvarValue(r, "key"))
@@ -221,8 +232,6 @@ func configValueErrorKey(metadata store.ConfigItem, key, value string) string {
 	}
 	minValue, maxValue, bounded := 0, 0, false
 	switch key {
-	case "system.scheduledPurgeDays":
-		minValue, maxValue, bounded = 1, 730, true
 	case "security.inviteTtlHours":
 		minValue, maxValue, bounded = 1, 720, true
 	case "notice.revokeWindowMinutes":

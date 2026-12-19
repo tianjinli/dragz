@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 
 	sqlcstore "dragz-admin/backend/internal/store/sqlc"
 )
@@ -239,98 +238,9 @@ func updateSubscriptionRowWithPlan(ctx context.Context, tx *Tx, id, planID uint6
 
 // updateSubscriptionRow writes status onto an existing row.
 // Becoming overdue starts a 7-day grace when grace_ends_at is still null.
-// Returning to active or trial clears ended_at and grace_ends_at so the
-// hourly job does not immediately send the row back to overdue or cancelled.
+// Returning to active or trial clears ended_at and grace_ends_at so the row
+// does not keep stale overdue/cancel timestamps.
 func updateSubscriptionRow(ctx context.Context, tx *Tx, id, planID uint64, status string) error {
 	_, err := tx.ExecContext(ctx, sqlQuery("updateSubscriptionRowUpdateSysTenantSubscription"), id, planID, status, actorID(ctx))
 	return err
-}
-
-// SubscriptionReconcileStats counts the lifecycle moves one reconcile pass made.
-type SubscriptionReconcileStats struct {
-	Overdue   int `json:"overdue"`
-	Cancelled int `json:"cancelled"`
-}
-
-// ReconcileSubscriptions applies due lifecycle moves with row-level security
-// bypassed.
-//
-//  1. trial whose trial_ends_at is past → overdue, grace_ends_at = NOW()+7 days if null
-//  2. active whose ended_at is past → overdue, same grace
-//  3. overdue whose grace_ends_at is past → cancelled, and the tenant is suspended
-//
-// Rows that just entered overdue are not cancelled in the same pass.
-func (r *TenantRepository) ReconcileSubscriptions(ctx context.Context) (SubscriptionReconcileStats, error) {
-	var stats SubscriptionReconcileStats
-	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		overdue, err := reconcileMove(ctx, tx, SubscriptionTrial, SubscriptionOverdue,
-			`status = 'trial' AND trial_ends_at IS NOT NULL AND trial_ends_at < NOW()`, false)
-		if err != nil {
-			return err
-		}
-		activeOverdue, err := reconcileMove(ctx, tx, SubscriptionActive, SubscriptionOverdue,
-			`status = 'active' AND ended_at IS NOT NULL AND ended_at < NOW()`, false)
-		if err != nil {
-			return err
-		}
-		cancelled, err := reconcileMove(ctx, tx, SubscriptionOverdue, SubscriptionCancelled,
-			`status = 'overdue' AND grace_ends_at IS NOT NULL AND grace_ends_at < NOW()`, true)
-		if err != nil {
-			return err
-		}
-		stats.Overdue = overdue + activeOverdue
-		stats.Cancelled = cancelled
-		return nil
-	})
-	return stats, err
-}
-
-func reconcileMove(ctx context.Context, tx *Tx, from, to, where string, suspend bool) (int, error) {
-	if !ValidSubscriptionTransition(from, to) {
-		return 0, ErrInvalidSubscriptionTransition
-	}
-	rows, err := tx.QueryContext(ctx, fmt.Sprintf(sqlQuery("ReconcileMoveSelectSysTenantSubscription"), where))
-	if err != nil {
-		return 0, err
-	}
-	defer rows.Close()
-	type dueRow struct {
-		id       uint64
-		tenantID uint64
-	}
-	var due []dueRow
-	for rows.Next() {
-		var row dueRow
-		if err := rows.Scan(&row.id, &row.tenantID); err != nil {
-			return 0, err
-		}
-		due = append(due, row)
-	}
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-	if err := rows.Close(); err != nil {
-		return 0, err
-	}
-	moved := 0
-	for _, row := range due {
-		res, err := tx.ExecContext(ctx, sqlQuery("reconcileMoveUpdateSysTenantSubscription"), row.id, to, from)
-		if err != nil {
-			return moved, err
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return moved, err
-		}
-		if n != 1 {
-			continue
-		}
-		if suspend {
-			if _, err := tx.ExecContext(ctx, sqlQuery("reconcileMoveUpdateSysTenant"), row.tenantID); err != nil {
-				return moved, err
-			}
-		}
-		moved++
-	}
-	return moved, nil
 }

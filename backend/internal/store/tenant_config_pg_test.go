@@ -167,7 +167,7 @@ WHERE c.config_key = $1`, "security.login.maxAttempts", uint64(1)).Scan(&attempt
 	}
 
 	// Bypass with an explicit parameter resolves the target tenant (the
-	// platform schedule-purge path).
+	// platform tenant console read path).
 	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.rls_bypass', 'on', true)`); err != nil {
 		t.Fatalf("bypass on: %v", err)
 	}

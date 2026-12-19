@@ -106,7 +106,7 @@ const en = flatten(JSON.parse(readFileSync(join(localesDir, 'en.json'), 'utf8'))
 // items, audit operation labels) are authored in Chinese inline in the owning
 // database tables, so their locale keys live in en.json only and fall back to
 // the stored Chinese text. Every other namespace must exist in both packs.
-const PRESET_NAMESPACES = new Set(['menu', 'perm', 'dict', 'operation']);
+const PRESET_NAMESPACES = new Set(['menu', 'perm', 'dict', 'operation', 'job']);
 const isPresetKey = (key) => PRESET_NAMESPACES.has(key.split('.')[0]);
 
 for (const key of zh.keys()) if (!en.has(key)) problems.push(`en.json is missing key "${key}"`);

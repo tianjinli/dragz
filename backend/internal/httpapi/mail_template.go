@@ -388,6 +388,12 @@ func testMailTemplateHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.mail_template_lang_invalid")
 			return
 		}
+		// Test sending is a mail-only action: refuse up front when no usable
+		// default account exists instead of rendering and failing at SMTP time.
+		if !ctx.MailConfigured(r.Context()) {
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.mail_not_configured")
+			return
+		}
 		_, override, _ := loadMailTemplate(r.Context(), ctx.Auth, code, lang)
 		vars := mailtemplate.MockVars(def, lang)
 		vars["site_name"] = mailSiteName(r.Context(), ctx.Auth, lang)

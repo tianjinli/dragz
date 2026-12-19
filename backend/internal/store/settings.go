@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"dragz-admin/backend/internal/pkg/ctxkey"
 	sqlcstore "dragz-admin/backend/internal/store/sqlc"
 )
 
@@ -303,13 +304,24 @@ func (r *AuthRepository) ConfigMetadata(ctx context.Context, key string) (Config
 
 // UpdateConfig writes a platform value and records the before/after pair in the config log in one transaction. Secret values are masked in the log.
 func (r *AuthRepository) UpdateConfig(ctx context.Context, key, value string, operatorID uint64) error {
-	tx, err := r.db.BeginTx(ctx, nil)
+	// Config changes are platform-scoped: the audit row in sys_config_log is
+	// written with tenant_id=0. The core schema now protects sys_config_log
+	// with FORCE ROW LEVEL SECURITY (tenant_id = app_current_tenant_id()), so
+	// reusing the request transaction — which carries the caller's tenant and
+	// has rls_bypass=false — would make that INSERT violate the policy.
+	// Open a dedicated, bypassed transaction on our own handle instead, the
+	// same way other platform-scoped writes in this package do. WithoutTx
+	// prevents BeginTx from silently opening a savepoint on the request's
+	// tenant transaction. The sys_config update itself is not tenant-filtered,
+	// so running it here is safe.
+	txCtx := ctxkey.WithRLSBypass(ctxkey.WithoutTx(ctx), true)
+	tx, err := r.db.BeginTx(txCtx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := r.qtx(tx)
-	beforeRow, err := q.GetConfigByKeyForUpdate(ctx, key)
+	beforeRow, err := q.GetConfigByKeyForUpdate(txCtx, key)
 	if err != nil {
 		return err
 	}
@@ -317,14 +329,14 @@ func (r *AuthRepository) UpdateConfig(ctx context.Context, key, value string, op
 	if before.IsReadonly {
 		return ErrReadonly
 	}
-	if err := q.UpdateConfigValue(ctx, sqlcstore.UpdateConfigValueParams{
+	if err := q.UpdateConfigValue(txCtx, sqlcstore.UpdateConfigValueParams{
 		ConfigValue: value, ConfigKey: key, UpdatedBy: operatorID,
 	}); err != nil {
 		return err
 	}
 	beforeJSON, _ := json.Marshal(map[string]any{"value": auditConfigValue(before.Value, before.IsSecret)})
 	afterJSON, _ := json.Marshal(map[string]any{"value": auditConfigValue(value, before.IsSecret)})
-	if err := q.InsertConfigLog(ctx, sqlcstore.InsertConfigLogParams{
+	if err := q.InsertConfigLog(txCtx, sqlcstore.InsertConfigLogParams{
 		TenantID: 0, ConfigType: "config", ConfigKey: key, OperatorID: operatorID,
 		BeforeJson: jsonNullRaw(beforeJSON), AfterJson: jsonNullRaw(afterJSON),
 	}); err != nil {
@@ -882,7 +894,7 @@ func mapMailRow(row mailConfigRow) MailConfig {
 		SmtpPort: int(row.SmtpPort), Encryption: row.Encryption, Username: row.Username,
 		Password: row.PasswordEncrypted, SenderName: row.SenderName,
 		SenderEmail: row.SenderEmail,
-		IsDefault: row.IsDefault, Enabled: row.Enabled, UpdatedAt: row.UpdatedAt,
+		IsDefault:   row.IsDefault, Enabled: row.Enabled, UpdatedAt: row.UpdatedAt,
 	}
 }
 
@@ -945,7 +957,7 @@ func (r *AuthRepository) CreateMailConfig(ctx context.Context, input SaveMailCon
 		Encryption: input.Encryption, Username: input.Username,
 		PasswordEncrypted: input.PasswordEncrypted, SenderName: input.SenderName,
 		SenderEmail: input.SenderEmail,
-		IsDefault: input.IsDefault, Enabled: input.Enabled, CreatedBy: operatorID,
+		IsDefault:   input.IsDefault, Enabled: input.Enabled, CreatedBy: operatorID,
 	})
 	if err != nil {
 		return 0, err
@@ -983,7 +995,7 @@ func (r *AuthRepository) UpdateMailConfig(ctx context.Context, id uint64, input 
 		Encryption: input.Encryption, Username: input.Username,
 		PasswordEncrypted: input.PasswordEncrypted, SenderName: input.SenderName,
 		SenderEmail: input.SenderEmail,
-		IsDefault: input.IsDefault, Enabled: input.Enabled, UpdatedBy: operatorID, ID: int64(id),
+		IsDefault:   input.IsDefault, Enabled: input.Enabled, UpdatedBy: operatorID, ID: int64(id),
 	})
 	if err != nil {
 		return err

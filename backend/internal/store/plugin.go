@@ -98,9 +98,6 @@ var bootstrapStatements = []string{
 	// Enable/disable and flag boolean conversion from migrations/093_enabled_boolean.sql,
 	// repeated here for databases that never ran the file.
 	sqlQuery("NewPluginRepositoryDropIdxStorageDefault"),
-	// idx_outbox_claimed carries the predicate `status = 3`, which cannot be
-	// rewritten when status becomes VARCHAR. Recreated below.
-	sqlQuery("NewPluginRepositoryDropIdxOutboxClaimed"),
 	sqlQuery("NewPluginRepositoryExecColumns3"),
 	// Both names exist depending on whether 084_rename_job_log ran. Drop them
 	// before the type change: `success = ANY(ARRAY[0,1])` is re-parsed against
@@ -108,7 +105,6 @@ var bootstrapStatements = []string{
 	sqlQuery("NewPluginRepositoryAlterSysScheduledJobLog"),
 	sqlQuery("NewPluginRepositoryAlterSysScheduledJobLog2"),
 	sqlQuery("NewPluginRepositoryExecBooleanFlags"),
-	sqlQuery("NewPluginRepositoryExecTables"),
 	sqlQuery("NewPluginRepositoryCreateIdxStorageDefault"),
 	// Data scope conversion from migrations/028_role_data_scope_smallint.sql,
 	// repeated here for existing databases that never ran the file (migrations
@@ -254,17 +250,15 @@ var bootstrapStatements = []string{
 	// to job.<id> before dropping the column; the view must stop selecting the
 	// column first or Postgres refuses the DROP with a dependency error.
 	sqlQuery("NewPluginRepositoryExecColumns9"),
-	sqlQuery("NewPluginRepositoryInsertSysScheduledJob"),
+	// notice.notify_due duplicated the in-process due-notice dispatcher, so it
+	// is no longer seeded and existing rows are retired on boot.
+	sqlQuery("DeleteRetiredNoticeNotifyJob"),
 	// Auto-publish: drafts with a past-due publish_at become published, then
-	// the due-notify job/dispatcher delivers them.
+	// the due-notify dispatcher delivers them.
 	sqlQuery("NewPluginRepositoryInsertSysScheduledJob2"),
-	// Outbox relay: publish pending sys_outbox rows once a minute.
-	sqlQuery("NewPluginRepositoryInsertSysScheduledJob3"),
-	// Hourly: trial/active past their end move to overdue, then overdue past
-	// grace is cancelled and the tenant is suspended.
-	sqlQuery("NewPluginRepositoryInsertSysScheduledJob4"),
-	// Daily: tenants whose purge_after has arrived are wiped. Tenant 1 is skipped.
-	sqlQuery("NewPluginRepositoryInsertSysScheduledJob5"),
+	// 清理到期租户 (tenant.purge_due) is retired: no longer seeded, existing
+	// rows are removed on boot.
+	sqlQuery("DeleteRetiredTenantPurgeJob"),
 	// Daily: job attempt logs older than 30 days. sys_scheduled_job_log has one row per
 	// attempt and no other retention path, so without this job it grows forever.
 	sqlQuery("NewPluginRepositoryInsertSysScheduledJob6"),
@@ -281,8 +275,8 @@ var bootstrapStatements = []string{
 	sqlQuery("NewPluginRepositoryCreateAppCheckDepartmentParentTenant"),
 	sqlQuery("NewPluginRepositoryCreateSysTenant"),
 	sqlQuery("NewPluginRepositoryAlterSysTenant"),
-	sqlQuery("NewPluginRepositoryAlterSysTenant2"),
-	sqlQuery("NewPluginRepositoryAlterSysTenant3"),
+	// Scheduled tenant purge was removed; drop its columns on older databases.
+	sqlQuery("NewPluginRepositoryDropSysTenantPurge"),
 	sqlQuery("NewPluginRepositoryAlterSysTenant4"),
 	sqlQuery("NewPluginRepositoryCreateSysTenantMember"),
 	sqlQuery("NewPluginRepositoryAlterSysTenantMember"),
@@ -300,11 +294,6 @@ var bootstrapStatements = []string{
 	sqlQuery("NewPluginRepositoryAlterSysTenantSubscription2"),
 	sqlQuery("NewPluginRepositoryCreateSysUsageCounter"),
 	sqlQuery("NewPluginRepositoryCreateSysTenantQuota"),
-	sqlQuery("NewPluginRepositoryCreateSysOutbox"),
-	sqlQuery("NewPluginRepositoryAlterSysOutbox"),
-	sqlQuery("NewPluginRepositoryAlterSysOutbox2"),
-	sqlQuery("NewPluginRepositoryAlterSysOutbox3"),
-	sqlQuery("NewPluginRepositoryAlterSysOutbox4"),
 	sqlQuery("NewPluginRepositoryCreateSysTenantImpersonation"),
 	// 013_multitenant.sql dropped this column, but 017_refresh_token_tenant.sql
 	// restored it because a refresh session must remember its tenant. Keep the
@@ -350,6 +339,10 @@ var bootstrapStatements = []string{
 	sqlQuery("NewPluginRepositoryUpdateSysConfig2"),
 	sqlQuery("NewPluginRepositoryUpdateSysConfig3"),
 	sqlQuery("NewPluginRepositoryDeleteSysTenantConfig"),
+	// 租户计划清除期 (system.scheduledPurgeDays) is retired; remove the
+	// config row and any tenant override on boot.
+	sqlQuery("DeleteRetiredScheduledPurgeConfig"),
+	sqlQuery("DeleteRetiredScheduledPurgeTenantConfig"),
 	sqlQuery("NewPluginRepositoryAlterSysTenant5"),
 	sqlQuery("NewPluginRepositoryDropUkTenantCode"),
 	sqlQuery("NewPluginRepositoryCreateUkTenantCode"),
@@ -361,7 +354,6 @@ var bootstrapStatements = []string{
 	sqlQuery("NewPluginRepositoryDropUkTenantSubscriptionActive"),
 	sqlQuery("NewPluginRepositoryCreateUkTenantSubscriptionOpen"),
 	sqlQuery("NewPluginRepositoryCreateIdxTenantMemberUser"),
-	sqlQuery("NewPluginRepositoryCreateIdxOutboxPending"),
 	sqlQuery("NewPluginRepositoryCreateIdxTenantImpersonationOpen"),
 	sqlQuery("NewPluginRepositoryInsertSysPlan"),
 	sqlQuery("NewPluginRepositoryInsertSysPlanEntitlement"),
@@ -580,7 +572,6 @@ var bootstrapStatements = []string{
 	sqlQuery("NewPluginRepositoryCreateUkUserEmail"),
 	sqlQuery("NewPluginRepositoryCreateUkUserMobile"),
 	sqlQuery("NewPluginRepositoryExecSysUser"),
-	sqlQuery("NewPluginRepositoryExecSysOutbox"),
 	sqlQuery("NewPluginRepositoryExecSysTenantQuota"),
 	// A single-column index on a nullable timestamp is never chosen for
 	// `deleted_at IS NULL` (selectivity ~1) and only costs writes.
@@ -743,6 +734,9 @@ var retiredModuleStatements = []string{
 	// 参数化邮件配置 (removed 2026-12-16). SMTP account fields now live in
 	// sys_mail_config; bootstrap still seeds mail.smtp.* rows on every boot.
 	sqlQuery("DeleteRetiredMailSmtpConfigs"),
+	// Empty default mail account is no account: drop the seeded placeholder
+	// row so an unconfigured deployment has no sys_mail_config data.
+	sqlQuery("DeleteEmptyDefaultMailConfig"),
 	// 邮件模板独立页面 (removed 2026-12-17). It is now a tab of 配置管理 next to
 	// 邮件配置 (migrations/103); the permission buttons move under system_config.
 	sqlQuery("RetireMailTemplatePageMenu"),

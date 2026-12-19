@@ -199,7 +199,6 @@
 /* All confirmation popconfirms use a fixed 400px width; copy wraps so the
    full text is always visible instead of being clipped or scrolled. */
 .ant-popconfirm .ant-popover-container { width: 400px; }
-.tenant-purge-popconfirm .ant-popconfirm-message-text { white-space: normal; word-break: break-word; }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes fade-slide { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes fade-up { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }

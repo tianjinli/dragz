@@ -12,6 +12,7 @@ vi.mock('@/api/lifecycle', () => ({
 }));
 
 vi.mock('@/api/system', () => ({
+  getMailStatusApi: vi.fn().mockResolvedValue({ configured: true }),
   listDepartmentOptionsApi: vi.fn().mockResolvedValue([]),
   listPositionOptionsApi: vi.fn().mockResolvedValue({ items: [], total: 0 }),
   listRoleOptionsApi: vi.fn().mockResolvedValue([]),

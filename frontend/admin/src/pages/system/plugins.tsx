@@ -212,7 +212,18 @@ export function PluginPage() {
                 ellipsis: false,
                 render: (_: unknown, row: PluginRecord) => {
                   if (row.builtin) {
-                    return "-";
+                    return (
+                      <Tooltip title={t("system.plugins.builtinCannotUninstall")}>
+                        <Button
+                          aria-label={t("system.plugins.uninstall")}
+                          danger
+                          type="link"
+                          size="small"
+                          icon={<PackageMinus size={16} />}
+                          disabled
+                        />
+                      </Tooltip>
+                    );
                   }
                   if (!row.installed) {
                     return (

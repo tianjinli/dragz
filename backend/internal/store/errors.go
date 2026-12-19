@@ -142,10 +142,6 @@ var (
 	// ErrInvalidSubscriptionTransition means the requested status is not a
 	// legal move from the tenant's open subscription.
 	ErrInvalidSubscriptionTransition = errors.New("invalid subscription transition")
-	// ErrPurgeNotCancelable means the tenant is not waiting on a future purge.
-	ErrPurgeNotCancelable = errors.New("purge cannot be cancelled")
-	// ErrInvalidPurgeWindow means the requested purge delay is out of range.
-	ErrInvalidPurgeWindow = errors.New("purge window is invalid")
 	// ErrInviteInvalid means an invitation token is unknown, already used,
 	// revoked or expired.
 	ErrInviteInvalid = errors.New("invitation is invalid or expired")

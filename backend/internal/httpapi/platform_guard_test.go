@@ -64,6 +64,7 @@ func TestTenantReadableSurfacesStayOpen(t *testing.T) {
 		"/api/system/mail-logs":               false,
 		"/api/system/roles/:id/grants":        false,
 		"/api/system/upload-limit":            false,
+		"/api/system/mail-status":             false,
 	}
 	for _, route := range Routes() {
 		if _, ok := open[route.Path]; !ok {

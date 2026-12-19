@@ -3,10 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	sqlcstore "dragz-admin/backend/internal/store/sqlc"
 )
@@ -18,30 +16,13 @@ type TenantMembership struct {
 	Name string
 }
 
-// Outbox delivery states (sys_outbox.status).
-const (
-	OutboxPending    = "pending"
-	OutboxProcessing = "processing"
-	OutboxSent       = "sent"
-	OutboxDead       = "dead"
-)
-
-// OutboxEvent is one unpublished row from sys_outbox.
-type OutboxEvent struct {
-	ID        uint64
-	TenantID  uint64
-	EventType string
-	Payload   []byte
-	CreatedAt time.Time
-}
-
-// TenantRepository reads membership, entitlements, quotas and the outbox.
+// TenantRepository reads membership, entitlements and quotas.
 // Queries run on the transaction stored in ctx when one is present.
 type TenantRepository struct {
 	db *DB
-	// platformDB is the BYPASSRLS identity used for membership resolution,
-	// outbox relaying and platform-console work. Nil falls back to db for local
-	// development and tests.
+	// platformDB is the BYPASSRLS identity used for membership resolution
+	// and platform-console work. Nil falls back to db for local development
+	// and tests.
 	platformDB *DB
 	// baseDomain is the parent of {slug}.{base} hosts. Empty disables slug
 	// subdomains. Set once at startup via SetBaseDomain.
@@ -238,113 +219,6 @@ func (r *TenantRepository) ReleaseQuota(ctx context.Context, tenantID uint64, qu
 		return nil
 	}
 	return releaseQuota(ctx, r.q(ctx), tenantID, quotaKey, amount)
-}
-
-// InsertOutbox appends one event. An empty payload is stored as {}.
-func (r *TenantRepository) InsertOutbox(ctx context.Context, tenantID uint64, eventType string, payload []byte) (uint64, error) {
-	if len(payload) == 0 {
-		payload = []byte(`{}`)
-	}
-	id, err := r.q(ctx).InsertOutboxEvent(ctx, sqlcstore.InsertOutboxEventParams{
-		TenantID: tenantID, EventType: eventType, Payload: json.RawMessage(payload),
-	})
-	if err != nil {
-		return 0, err
-	}
-	return uint64(id), nil
-}
-
-// ClaimPendingOutbox claims up to limit pending events for one worker and
-// returns them. limit <= 0 means 100.
-//
-// The claim is the concurrency control. Two relays running at once must not
-// deliver the same event twice, so this is an UPDATE ... FOR UPDATE SKIP LOCKED
-// rather than a SELECT: the row moves to "processing" inside the same
-// statement, and a competing worker skips it. The worker publishes every
-// tenant's events, so the claim runs on the platform identity.
-func (r *TenantRepository) ClaimPendingOutbox(ctx context.Context, workerID string, limit int32) ([]OutboxEvent, error) {
-	if limit <= 0 {
-		limit = 100
-	}
-	if workerID == "" {
-		return nil, fmt.Errorf("outbox claim requires a worker id")
-	}
-	var items []OutboxEvent
-	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		rows, err := sqlcstore.New(tx).ClaimPendingOutbox(ctx, sqlcstore.ClaimPendingOutboxParams{
-			WorkerID: workerID, BatchSize: limit,
-		})
-		if err != nil {
-			return err
-		}
-		items = make([]OutboxEvent, 0, len(rows))
-		for _, row := range rows {
-			items = append(items, OutboxEvent{
-				ID: uint64(row.ID), TenantID: row.TenantID, EventType: row.EventType,
-				Payload: append([]byte(nil), row.Payload...), CreatedAt: row.CreatedAt,
-			})
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	if items == nil {
-		items = []OutboxEvent{}
-	}
-	return items, nil
-}
-
-// ReclaimStaleOutbox returns events whose worker stopped reporting back, so a
-// crashed process cannot strand a row in "processing" forever.
-func (r *TenantRepository) ReclaimStaleOutbox(ctx context.Context, leaseSeconds int32) (int64, error) {
-	if leaseSeconds <= 0 {
-		leaseSeconds = 600
-	}
-	var affected int64
-	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		var err error
-		affected, err = sqlcstore.New(tx).ReclaimStaleOutbox(ctx, leaseSeconds)
-		return err
-	})
-	return affected, err
-}
-
-// MarkOutboxSent marks one pending event as sent. A missing or already-sent
-// row is ErrNotFound. The caller supplies the transaction for the event's tenant.
-func (r *TenantRepository) MarkOutboxSent(ctx context.Context, id uint64) error {
-	affected, err := r.q(ctx).MarkOutboxSent(ctx, int64(id))
-	if err != nil {
-		return err
-	}
-	if affected != 1 {
-		return ErrNotFound
-	}
-	return nil
-}
-
-// MarkOutboxFailed records one failed delivery. The row stays pending with a
-// backoff until the eighth failure, which dead-letters it. last_error is
-// clipped to the column width. A missing or already-finished row is a no-op.
-func (r *TenantRepository) MarkOutboxFailed(ctx context.Context, id uint64, errMsg string) error {
-	return r.q(ctx).MarkOutboxFailed(ctx, sqlcstore.MarkOutboxFailedParams{
-		ID: int64(id), LastError: clipRunes(errMsg, 1000),
-	})
-}
-
-// clipRunes keeps at most max characters so a long error still fits a varchar column.
-func clipRunes(s string, max int) string {
-	if max <= 0 {
-		return ""
-	}
-	n := 0
-	for i := range s {
-		if n == max {
-			return s[:i]
-		}
-		n++
-	}
-	return s
 }
 
 func membershipFrom(id int64, code, name string) TenantMembership {

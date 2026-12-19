@@ -472,6 +472,13 @@ func createInviteHandler(ctx *app.Context) http.HandlerFunc {
 		if !checkPositionsAssignable(ctx, w, r, req.PositionIDs) {
 			return
 		}
+		// Invites are delivered by email; without a usable default SMTP
+		// account the invite would be created but never sent, so refuse
+		// before writing anything.
+		if !ctx.MailConfigured(r.Context()) {
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.mail_not_configured")
+			return
+		}
 		// TTL comes from the tenant-effective config (platform value unless the
 		// tenant overrides security.inviteTtlHours); client values are ignored.
 		req.TTLHours = configIntEffectiveWithDefault(r.Context(), ctx.Auth, "security.inviteTtlHours", 0, 72, 1, 24*30)

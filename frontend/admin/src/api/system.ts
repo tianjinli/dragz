@@ -96,6 +96,13 @@ export const listPublicConfigsApi = (group?: string) =>
 /** Effective upload ceiling (MiB) from the default storage config the server enforces. */
 export const getUploadLimitApi = () =>
   apiGet<{ maxFileSizeMb: number }>("/system/upload-limit");
+/**
+ * Whether a usable default SMTP account exists. Login-only; pages with
+ * mail-only actions disable those controls up front. Silent because the UI
+ * keeps its optimistic default when the probe fails.
+ */
+export const getMailStatusApi = () =>
+  apiGet<{ configured: boolean }>("/system/mail-status", { silent: true });
 export const updateConfigApi = (key: string, value: string) =>
   apiPut<void>(`/system/configs/${encodeURIComponent(key)}`, { value });
 

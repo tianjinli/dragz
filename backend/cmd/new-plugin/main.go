@@ -325,12 +325,12 @@ export function %s() {
 		if strings.Contains(s, `"`+id+`": {`) {
 			continue
 		}
-		marker := `"example": {`
+		marker := `"dashboard": {`
 		if i := strings.Index(s, marker); i >= 0 {
 			rest := s[i:]
 			closeIdx := strings.Index(rest, "\n    },\n")
 			if closeIdx < 0 {
-				return fmt.Errorf("%s: cannot find end of pages.example", loc.file)
+				return fmt.Errorf("%s: cannot find end of pages.dashboard", loc.file)
 			}
 			insertAt := i + closeIdx + len("\n    },\n")
 			s = s[:insertAt] + keyBlock + ",\n" + s[insertAt:]

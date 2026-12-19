@@ -608,6 +608,7 @@ function PlanCatalog() {
       <PlanVersionDrawer
         plan={versionPlan}
         menus={menus}
+        assignableMenus={assignableMenus}
         onClose={() => setVersionPlan(undefined)}
       />
     </Page>
@@ -933,9 +934,11 @@ function PlanMenuTree({
 function PlanVersionDrawer({
   plan,
   menus,
+  assignableMenus,
   onClose,
 }: {
   menus: ResourceRecord[];
+  assignableMenus: ResourceRecord[];
   onClose: () => void;
   plan: PlatformPlan | undefined;
 }) {
@@ -996,7 +999,11 @@ function PlanVersionDrawer({
       onClose={onClose}
     >
       {detail ? (
-        <PlanVersionDetail version={detail} menus={menus} />
+        <PlanVersionDetail
+          version={detail}
+          menus={menus}
+          assignableMenus={assignableMenus}
+        />
       ) : (
         <div className="list-table-main-wrapper fit-list">
           <TablePanel<PlanVersion>
@@ -1060,22 +1067,22 @@ function PlanVersionDrawer({
   );
 }
 
-/** Synthetic root that groups snapshot rows whose parent is not part of the snapshot. */
-const UNGROUPED_MENU_KEY = -1;
-
 /**
- * Read-only snapshot tree. The snapshot is the authoritative menu set, so the
- * shape is derived from the bound rows only: a directory/page whose parent is
- * missing stays at the root, while buttons that lost their owning page (or
- * rows stuck in a parent cycle) are collected under "ungrouped" instead of
- * being silently promoted to top-level entries. Retired ids are listed below
- * the tree so the operator can tell them apart from live bindings.
+ * Read-only snapshot tree. It mirrors the edit form's picker: the skeleton is
+ * built from the same catalog + assignable rows + ancestor chain, so a button
+ * bound in the snapshot sits under exactly the page the operator saw when
+ * editing. Bound ids are the checked set; unbound ancestors are structural
+ * nodes that only give the tree its shape. Ids no longer in the catalog are
+ * listed below the tree as retired so they stay visible without inventing a
+ * hierarchy for them.
  */
 function PlanVersionDetail({
   version,
   menus,
+  assignableMenus,
 }: {
   menus: ResourceRecord[];
+  assignableMenus: ResourceRecord[];
   version: PlanVersion;
 }) {
   const { t } = useTranslation();
@@ -1083,8 +1090,9 @@ function PlanVersionDetail({
     (item) => item.key.startsWith("quota.") && !RESERVED_QUOTA_KEYS.has(item.key),
   );
 
-  const { presentRows, retiredIds, attachedRows, orphanRows } = useMemo(() => {
+  const { boundRows, retiredIds, skeletonRows, assignableIds } = useMemo(() => {
     const menuById = new Map(menus.map((menu) => [Number(menu.id), menu]));
+    const currentAssignable = new Set(assignableMenus.map((menu) => Number(menu.id)));
     const seen = new Set<number>();
     const bound = new Set<number>();
     const retired: number[] = [];
@@ -1095,49 +1103,28 @@ function PlanVersionDetail({
       if (menuById.has(id)) bound.add(id);
       else retired.push(id);
     }
-    // Walk the catalog, not the snapshot: rows keep the same order and
-    // hierarchy the edit form's picker shows.
-    const present = menus.filter((menu) => bound.has(Number(menu.id)));
-    const presentIds = new Set(present.map((menu) => Number(menu.id)));
-    const childrenByParent = new Map<number, number[]>();
-    for (const menu of present) {
-      const parentId = Number(menu.parentId || 0);
-      childrenByParent.set(parentId, [...(childrenByParent.get(parentId) ?? []), Number(menu.id)]);
-    }
-    // Reachability starts at non-button roots only: a button is never a root,
-    // so one whose page is absent from the snapshot falls into the orphan set.
-    const reachable = new Set<number>();
-    const stack = present
-      .filter((menu) => {
-        if (String(menu.type) === "button") return false;
-        const parentId = Number(menu.parentId || 0);
-        return parentId === 0 || !presentIds.has(parentId);
-      })
-      .map((menu) => Number(menu.id));
-    while (stack.length) {
-      const id = stack.pop() as number;
-      if (reachable.has(id)) continue;
-      reachable.add(id);
-      for (const childId of childrenByParent.get(id) ?? []) stack.push(childId);
-    }
-    return {
-      presentRows: present,
-      retiredIds: retired,
-      attachedRows: present.filter((menu) => reachable.has(Number(menu.id))),
-      orphanRows: present.filter((menu) => !reachable.has(Number(menu.id))),
-    };
-  }, [version.menus, menus]);
+    // Same skeleton as the edit picker: every bound row, its ancestors, and
+    // the assignable set. This keeps a bound button under its original page
+    // instead of reparenting it to the root when that page is not itself bound.
+    const skeleton = planPickerMenus(menus, currentAssignable, bound);
+    const boundRows = skeleton.filter((menu) => bound.has(Number(menu.id)));
+    return { boundRows, retiredIds: retired, skeletonRows: skeleton, assignableIds: currentAssignable };
+  }, [version.menus, menus, assignableMenus]);
 
   const renderMenuTitle = (menu: ResourceRecord) => {
     const icon = String(menu.icon || "");
     const code = String(menu.code ?? "");
     const name = String(menu.name ?? "");
     const isButton = String(menu.type) === "button";
+    const structural = !assignableIds.has(Number(menu.id));
     const label = isButton ? permLabel(code, name) : menuLabel(code, name);
     return (
       <span className="role-grant-tree-title">
         {icon ? iconNode(icon) : null}
         <span>{label}</span>
+        {structural ? (
+          <span className="role-grant-tree-disabled">{t("common.disabledOption")}</span>
+        ) : null}
         {isButton ? (
           <Tag className="role-grant-tree-button">{t("system.users.button")}</Tag>
         ) : null}
@@ -1146,40 +1133,38 @@ function PlanVersionDetail({
     );
   };
 
+  // The skeleton is the same tree the edit form shows; only bound ids are
+  // marked as part of the snapshot. Unbound ancestors render as structural
+  // nodes so a bound button keeps the exact hierarchy the operator saw.
   const treeData = useMemo(() => {
-    const mainTree = buildMenuTree(reparentOrphanRows(attachedRows), {
+    const boundSet = new Set(boundRows.map((menu) => Number(menu.id)));
+    const nodes = buildMenuTree(reparentOrphanRows(skeletonRows), {
       title: renderMenuTitle,
+      disableCheckbox: () => true,
     });
-    const orphanTree = buildMenuTree(reparentOrphanRows(orphanRows), {
-      title: renderMenuTitle,
-    });
-    if (orphanTree.length === 0) return mainTree;
-    return [
-      ...mainTree,
-      {
-        key: UNGROUPED_MENU_KEY,
-        title: (
-          <span className="role-grant-tree-title">
-            <span className="plan-version-group-label">
-              {t("platform.planVersionMenuUngrouped")}
-            </span>
-          </span>
-        ),
-        children: orphanTree,
-      },
-    ];
-    // renderMenuTitle is a pure function of `t`; listing the inputs keeps the
-    // memo honest without depending on its identity.
+    // Hide pure structural branches that carry no bound descendant, so the
+    // history does not show an entire assignable catalog when only one button
+    // was bound.
+    const prune = (list: typeof nodes): typeof nodes =>
+      list.flatMap((node) => {
+        const children = node.children ? prune(node.children) : [];
+        if (boundSet.has(Number(node.key)) || children.length > 0) {
+          return [{ ...node, ...(children.length ? { children } : {}) }];
+        }
+        return [];
+      });
+    return prune(nodes);
+    // renderMenuTitle is a pure function of the inputs listed below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attachedRows, orphanRows, t]);
+  }, [skeletonRows, boundRows, assignableIds, t]);
 
   const expandableKeys = useMemo(() => menuTreeExpandableKeys(treeData), [treeData]);
   const [expandedKeys, setExpandedKeys] = useState<number[]>([]);
   const allExpanded =
     expandableKeys.length > 0 && expandableKeys.every((key) => expandedKeys.includes(key));
-  const pageCount = presentRows.filter((menu) => String(menu.type) === "page").length;
-  const buttonCount = presentRows.filter((menu) => String(menu.type) === "button").length;
-  const hasMenus = presentRows.length > 0 || retiredIds.length > 0;
+  const pageCount = boundRows.filter((menu) => String(menu.type) === "page").length;
+  const buttonCount = boundRows.filter((menu) => String(menu.type) === "button").length;
+  const hasMenus = boundRows.length > 0 || retiredIds.length > 0;
 
   return (
     <Space orientation="vertical" size={16} style={{ width: "100%" }}>

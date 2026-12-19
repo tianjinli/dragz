@@ -104,9 +104,6 @@ platform:plan:query|查询套餐|platform_plans|GET|/api/platform/plans
 platform:tenant:subscription|修改租户订阅|platform_tenants|PUT|/api/platform/tenants/:id/subscription
 platform:tenant:manage|租户管理|platform_tenants|POST|/api/platform/tenants/:id/impersonate
 platform:tenant:revoke-impersonation|撤销租户模拟登录|platform_tenants|POST|/api/platform/impersonations/:id/revoke
-platform:tenant:export|platform:tenant:export|platform_tenants|POST|/api/platform/tenants/:id/export
-platform:tenant:schedule-purge|安排租户销毁|platform_tenants|POST|/api/platform/tenants/:id/schedule-purge
-platform:tenant:cancel-purge|取消租户销毁|platform_tenants|POST|/api/platform/tenants/:id/cancel-purge
 platform:plan:create|新增套餐|platform_plans|POST|/api/platform/plans
 platform:plan:update|修改套餐|platform_plans|PUT|/api/platform/plans/:id
 platform:plan:status|修改套餐状态|platform_plans|PUT|/api/platform/plans/:id/enabled
@@ -136,4 +133,3 @@ system:mail-template:status|修改邮件模板状态|system_config_mail_template
 system:mail-template:reset|重置邮件模板|system_config_mail_template|POST|/api/system/mail-templates/:code/reset
 system:mail-template:preview|预览邮件模板|system_config_mail_template|POST|/api/system/mail-templates/:code/preview
 system:mail-template:test|测试邮件模板|system_config_mail_template|POST|/api/system/mail-templates/:code/test
-example:ping|连通性检查|example_page|GET|/api/example/ping

@@ -30,6 +30,7 @@ vi.mock('@/api/auth', () => ({
 }));
 
 vi.mock('@/api/system', () => ({
+  getMailStatusApi: vi.fn().mockResolvedValue({ configured: true }),
   listDictionaryValuesApi: mocks.listDictionaryValuesApi,
   parseStorageFileId: () => null,
   storageFileContentUrl: () => '',

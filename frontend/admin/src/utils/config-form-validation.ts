@@ -15,7 +15,6 @@ export function isConfigFieldRequired(
 export function configNumberBounds(key: string): { min?: number; max?: number } {
   if (key === "mail.smtp.port") return { min: 1, max: 65535 };
   if (key === "security.inviteTtlHours") return { min: 1, max: 720 };
-  if (key === "system.scheduledPurgeDays") return { min: 1, max: 730 };
   if (key === "notice.revokeWindowMinutes") return { min: 0, max: 525600 };
   return { min: 0, max: undefined };
 }

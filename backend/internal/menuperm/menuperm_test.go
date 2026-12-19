@@ -14,7 +14,7 @@ func TestParentCandidates(t *testing.T) {
 		"system:config:mail":      {"system_config", "system"},
 		// Hyphens in permission codes map to underscores in menu codes.
 		"system:login-log:query": {"system_login_log", "system"},
-		"example:ping":           {"example"},
+		"demo:ping":              {"demo"},
 		"ping":                   nil,
 	}
 	for code, want := range cases {
@@ -50,7 +50,7 @@ func TestName(t *testing.T) {
 		// Unknown segments fall back to the raw code so the UI never shows
 		// an empty row.
 		"unknown:thing:create": "unknown:thing:create",
-		"example:ping":         "example:ping",
+		"demo:ping":            "demo:ping",
 	}
 	for code, want := range cases {
 		if got := menuperm.Name(menuperm.Route{}, code); got != want {
@@ -61,7 +61,7 @@ func TestName(t *testing.T) {
 
 func TestNamePrefersRouteOverride(t *testing.T) {
 	route := menuperm.Route{MenuName: "连通性检查"}
-	if got := menuperm.Name(route, "example:ping"); got != "连通性检查" {
+	if got := menuperm.Name(route, "demo:ping"); got != "连通性检查" {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -92,7 +92,7 @@ func TestBuildDeduplicatesCodesAndAssignsSort(t *testing.T) {
 func TestBuildReportsUnresolvedParent(t *testing.T) {
 	routes := []menuperm.Route{
 		{PluginID: "system", Builtin: true, Codes: []string{"system:nothing:query"}, Method: "GET"},
-		{PluginID: "example", Codes: []string{"example:ping"}, Method: "GET"},
+		{PluginID: "demo", Codes: []string{"demo:ping"}, Method: "GET"},
 	}
 	buttons, unresolved := menuperm.Build(routes, map[string]uint64{})
 	if len(buttons) != 0 {

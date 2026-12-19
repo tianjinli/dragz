@@ -332,22 +332,6 @@ type SysOperationLog struct {
 	CreatedBy    uint64                `json:"created_by"`
 }
 
-type SysOutbox struct {
-	ID          int64           `json:"id"`
-	TenantID    uint64          `json:"tenant_id"`
-	EventType   string          `json:"event_type"`
-	Payload     json.RawMessage `json:"payload"`
-	Status      string          `json:"status"`
-	Attempts    int32           `json:"attempts"`
-	LastError   string          `json:"last_error"`
-	AvailableAt time.Time       `json:"available_at"`
-	ClaimedAt   sql.NullTime    `json:"claimed_at"`
-	ClaimedBy   string          `json:"claimed_by"`
-	CreatedAt   time.Time       `json:"created_at"`
-	CreatedBy   uint64          `json:"created_by"`
-	SentAt      sql.NullTime    `json:"sent_at"`
-}
-
 type SysPageView struct {
 	ID        int64     `json:"id"`
 	TenantID  uint64    `json:"tenant_id"`
@@ -544,19 +528,17 @@ type SysStorageConfig struct {
 }
 
 type SysTenant struct {
-	ID          int64        `json:"id"`
-	Code        string       `json:"code"`
-	Name        string       `json:"name"`
-	Enabled     bool         `json:"enabled"`
-	Remark      string       `json:"remark"`
-	PurgeAfter  sql.NullTime `json:"purge_after"`
-	PurgeStatus string       `json:"purge_status"`
-	Slug        string       `json:"slug"`
-	CreatedAt   time.Time    `json:"created_at"`
-	CreatedBy   uint64       `json:"created_by"`
-	UpdatedAt   time.Time    `json:"updated_at"`
-	UpdatedBy   uint64       `json:"updated_by"`
-	DeletedAt   sql.NullTime `json:"deleted_at"`
+	ID        int64        `json:"id"`
+	Code      string       `json:"code"`
+	Name      string       `json:"name"`
+	Enabled   bool         `json:"enabled"`
+	Remark    string       `json:"remark"`
+	Slug      string       `json:"slug"`
+	CreatedAt time.Time    `json:"created_at"`
+	CreatedBy uint64       `json:"created_by"`
+	UpdatedAt time.Time    `json:"updated_at"`
+	UpdatedBy uint64       `json:"updated_by"`
+	DeletedAt sql.NullTime `json:"deleted_at"`
 }
 
 type SysTenantConfig struct {

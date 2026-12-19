@@ -77,8 +77,6 @@ const (
 	ActionChangeContact  Action = "change_contact"
 	ActionForceLogout    Action = "force_logout"
 	ActionImpersonate    Action = "impersonate"
-	ActionSchedulePurge  Action = "schedule_purge"
-	ActionCancelPurge    Action = "cancel_purge"
 	ActionSwitchTenant   Action = "switch_tenant"
 	ActionExecute        Action = "execute"
 )
@@ -134,8 +132,6 @@ var actionCatalog = []Entry{
 	{string(ActionChangeContact), "修改联系方式", "Change Contact Info"},
 	{string(ActionForceLogout), "强制下线", "Force Sign Out"},
 	{string(ActionImpersonate), "模拟登录", "Impersonate"},
-	{string(ActionSchedulePurge), "计划清除", "Schedule Purge"},
-	{string(ActionCancelPurge), "取消清除", "Cancel Purge"},
 	{string(ActionSwitchTenant), "切换租户", "Switch Tenant"},
 	{string(ActionExecute), "执行", "Execute"},
 }

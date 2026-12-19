@@ -34,6 +34,7 @@ import { ListPagePanel } from '@/components/ListPagePanel';
 import { Page } from '@/components/Page';
 import { RichTextEditor } from '@/components/RichTextEditor';
 import { TablePanel } from '@/components/TablePanel';
+import { useMailConfigured } from '@/hooks/useMailConfigured';
 import { hasAccessByCodes } from '@/stores/access';
 import { formatDateTime } from '@/utils/format-time';
 import { hasRichTextContent, richTextEquals } from '@/utils/rich-text';
@@ -127,6 +128,7 @@ export function MailTemplatePage({
   const [sendOpen, setSendOpen] = useState(false);
   const [sendTo, setSendTo] = useState('');
   const [testing, setTesting] = useState(false);
+  const mailConfigured = useMailConfigured(previewRow !== null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -644,10 +646,10 @@ export function MailTemplatePage({
                     onClick={() => setPreviewRow(null)}
                   />
                 </Tooltip>
-                <Tooltip title={t('system.mailTemplate.sendTest')}>
+                <Tooltip title={mailConfigured ? t('system.mailTemplate.sendTest') : t('common.mailUnconfigured')}>
                   <Button
                     aria-label={t('system.mailTemplate.sendTest')}
-                    disabled={!canTest}
+                    disabled={!canTest || !mailConfigured}
                     icon={<Send size={16} />}
                     type="text"
                     onClick={() => setSendOpen(true)}

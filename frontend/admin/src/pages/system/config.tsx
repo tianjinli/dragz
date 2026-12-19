@@ -48,7 +48,6 @@ const CONFIG_UNITS: Record<string, string> = {
   "security.login.maxAttempts": "system.settings.config.units.times",
   "security.login.lockMinutes": "system.settings.config.units.minutes",
   "security.password.minLength": "system.settings.config.units.chars",
-  "system.scheduledPurgeDays": "system.settings.config.units.days",
   "security.inviteTtlHours": "system.settings.config.units.hours",
 };
 
@@ -76,7 +75,6 @@ const CONFIG_SEGMENTED_OPTIONS: Record<string, { labelKey: string; value: string
 /** Short always-visible examples shown under config controls (not placeholders). */
 const CONFIG_FIELD_EXTRAS: Record<string, string> = {
   "security.inviteTtlHours": "system.settings.config.fieldExtras.inviteTtlHours",
-  "system.scheduledPurgeDays": "system.settings.config.fieldExtras.scheduledPurgeDays",
   "mail.smtp.host": "system.settings.config.mailPlaceholders.host",
   "mail.smtp.username": "system.settings.config.mailPlaceholders.username",
   "mail.smtp.password": "system.settings.config.mailPlaceholders.password",
@@ -90,7 +88,6 @@ const CONFIG_KEY_ORDER = [
   "security.login.maxAttempts",
   "security.login.lockMinutes",
   "security.inviteTtlHours",
-  "system.scheduledPurgeDays",
   "mail.smtp.encryption",
   "mail.smtp.host",
   "mail.smtp.port",

@@ -19,6 +19,7 @@ backend/logs/
 .codex-tmp/
 .review-worktrees/
 _attic*/
+*.miora
 data/uploads/
 *.log
 .trae/

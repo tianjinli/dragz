@@ -73,8 +73,8 @@ type DatabaseConf struct {
 	// plugin migrations. Empty falls back to DataSource for local development.
 	MigrateDataSource string `json:",optional"`
 	// PlatformDataSource is the cross-tenant identity (BYPASSRLS) used by the
-	// platform console, membership lookup and outbox relay. Empty falls back to
-	// DataSource for local development.
+	// platform console and membership lookup. Empty falls back to DataSource
+	// for local development.
 	PlatformDataSource string `json:",optional"`
 }
 

@@ -83,6 +83,13 @@ func sendContactCodeHandler(ctx *app.Context) http.HandlerFunc {
 			writeContactConflict(w, r, "email", err)
 			return
 		}
+		// Refuse before generating a code or starting the resend cooldown: an
+		// unconfigured deployment cannot deliver the code, and leaving a
+		// cooldown behind would block the user after mail is configured.
+		if !ctx.MailConfigured(r.Context()) {
+			fail(w, r, http.StatusServiceUnavailable, 50300, "errors.mail_unconfigured")
+			return
+		}
 		if ctx.Cache == nil {
 			fail(w, r, http.StatusServiceUnavailable, 50300, "errors.cache_unavailable")
 			return
@@ -105,6 +112,7 @@ func sendContactCodeHandler(ctx *app.Context) http.HandlerFunc {
 		_ = ctx.Cache.SetexCtx(r.Context(), cooldownKey, "1", contactCodeCooldownSeconds)
 		if err := deliverEmailVerifyCode(r, ctx, target, code); err != nil {
 			_, _ = ctx.Cache.DelCtx(r.Context(), codeKey)
+			_, _ = ctx.Cache.DelCtx(r.Context(), cooldownKey)
 			if errors.Is(err, mailer.ErrUnconfigured) {
 				fail(w, r, http.StatusServiceUnavailable, 50300, "errors.mail_unconfigured")
 				return

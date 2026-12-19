@@ -17,13 +17,13 @@
 | --- | --- |
 | ![登录](docs/screenshots/01-login.png) | ![工作台](docs/screenshots/02-dashboard.png) |
 
-| 用户管理（含部门树） | 菜单管理（树表） |
+| 用户管理 | 菜单管理 |
 | --- | --- |
 | ![用户管理](docs/screenshots/03-users.png) | ![菜单管理](docs/screenshots/04-menu.png) |
 
-| 翻译管理 | 新增翻译（只填中文，英文自动生成） |
+| 插件管理 | 定时任务 |
 | --- | --- |
-| ![翻译管理](docs/screenshots/05-translation.png) | ![自动翻译](docs/screenshots/06-translation-create.png) |
+| ![插件管理](docs/screenshots/05-plugins.png) | ![定时任务](docs/screenshots/06-jobs.png) |
 
 ## 目录结构
 
@@ -44,7 +44,7 @@ backend/
     jobs/             定时任务契约与执行器
     pkg/              错误映射、i18n、ctx key、casbin 包装
   platform/           平台能力（migrate 引擎、plugincenter 插件中心）
-  plugins/            业务插件（system 为核心，example 为参考实现）
+  plugins/            业务插件（system 为核心）
   queries/            sqlc 的 SQL 源
   schema/             与迁移对齐的表结构快照
   migrations/         只在空库执行的建库脚本

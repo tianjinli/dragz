@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"errors"
 	"testing"
@@ -95,6 +96,51 @@ func TestLoadConfigUsesDefaultMailEntity(t *testing.T) {
 	}
 	if cfg.Password != "entity-secret" || cfg.Host != "smtp.example.com" {
 		t.Fatalf("unexpected config: %+v", cfg)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
+	}
+}
+
+func TestConfigMailerConfiguredRequiresUsableDefault(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	box := newMailTestSecretBox(t)
+	ciphertext, err := box.Encrypt("smtp-secret")
+	if err != nil {
+		t.Fatalf("encrypt: %v", err)
+	}
+	sender := NewConfigMailer(store.NewAuthRepository(&store.DB{DB: db}), box)
+	columns := []string{
+		"id", "name", "smtp_host", "smtp_port", "encryption", "username",
+		"password_encrypted", "sender_name", "sender_email",
+		"is_default", "enabled", "updated_at",
+	}
+
+	// No persisted default account means mail is not configured.
+	mock.ExpectQuery(`SELECT id, name, smtp_host`).WillReturnError(sql.ErrNoRows)
+	if sender.Configured(context.Background()) {
+		t.Fatal("Configured = true without a default mail account")
+	}
+
+	// A complete default account makes the sender usable.
+	mock.ExpectQuery(`SELECT id, name, smtp_host`).
+		WillReturnRows(sqlmock.NewRows(columns).AddRow(
+			3, "SMTP", "smtp.example.com", 465, "tls", "noreply@example.com",
+			ciphertext, "", "", true, true, time.Now()))
+	if !sender.Configured(context.Background()) {
+		t.Fatal("Configured = false with a complete default account")
+	}
+
+	// An incomplete row (empty host) is still unconfigured.
+	mock.ExpectQuery(`SELECT id, name, smtp_host`).
+		WillReturnRows(sqlmock.NewRows(columns).AddRow(
+			4, "empty", "", 465, "tls", "", "", "", "", true, true, time.Now()))
+	if sender.Configured(context.Background()) {
+		t.Fatal("Configured = true for an incomplete default account")
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("sql expectations: %v", err)

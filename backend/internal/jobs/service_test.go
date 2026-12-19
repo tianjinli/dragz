@@ -132,7 +132,7 @@ func TestRunNowEnqueuesManualTask(t *testing.T) {
 
 func TestRunNowUsesPlatformQueue(t *testing.T) {
 	client := &fakeClient{workers: 1}
-	job := store.ScheduledJob{ID: 4, Enabled: true, Handler: "outbox.publish", MaxRetries: 1, TimeoutSeconds: 60}
+	job := store.ScheduledJob{ID: 4, Enabled: true, Handler: "cleanup.job_logs", MaxRetries: 1, TimeoutSeconds: 60}
 	service := newTestService(fakeRepo{job: job}, client)
 	if _, err := service.RunNow(context.Background(), 4); err != nil {
 		t.Fatalf("RunNow returned error: %v", err)

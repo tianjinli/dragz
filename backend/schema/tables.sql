@@ -810,12 +810,6 @@ CREATE TABLE sys_tenant (
   name VARCHAR(128) NOT NULL,
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
   remark VARCHAR(500) NOT NULL DEFAULT '',
-  -- purge_status is '' | pending_delete | purged. purge_after is when a
-  -- pending delete becomes eligible for tenant.purge_due. Tenant id 1 is
-  -- never purged.
-  purge_after TIMESTAMPTZ NULL,
-  purge_status VARCHAR(32) NOT NULL DEFAULT ''
-    CHECK (purge_status IN ('', 'pending_delete', 'purged')),
   -- Public host label for {slug}.{base}. Empty means no subdomain.
   -- Unique among live tenants when non-empty. id 1 is backfilled to 'default'.
   slug VARCHAR(64) NOT NULL DEFAULT '',
@@ -1005,30 +999,6 @@ CREATE TABLE sys_tenant_quota (
   updated_by BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (tenant_id, quota_key)
 );
-
-CREATE TABLE sys_outbox (
-  id BIGSERIAL,
-  tenant_id BIGINT NOT NULL,
-  event_type VARCHAR(128) NOT NULL,
-  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
-  -- Delivery lifecycle: pending | sent | dead | processing.
-  -- This is not an enabled/disabled flag; pending means "waiting".
-  status VARCHAR(16) NOT NULL DEFAULT 'pending'
-    CHECK (status IN ('pending', 'sent', 'dead', 'processing')),
-  attempts INT NOT NULL DEFAULT 0,
-  last_error VARCHAR(1000) NOT NULL DEFAULT '',
-  available_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  -- Set while a worker is delivering. FOR UPDATE SKIP LOCKED on claim means a
-  -- second worker skips the row instead of delivering it again.
-  claimed_at TIMESTAMPTZ NULL,
-  claimed_by VARCHAR(64) NOT NULL DEFAULT '',
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  created_by BIGINT NOT NULL DEFAULT 0,
-  sent_at TIMESTAMPTZ NULL,
-  PRIMARY KEY (id)
-);
-
-CREATE INDEX idx_outbox_pending ON sys_outbox (status, id);
 
 CREATE TABLE sys_tenant_impersonation (
   id BIGSERIAL,

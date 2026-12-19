@@ -10,8 +10,6 @@ export interface PlatformTenant {
   /** Every custom host bound to the tenant; the primary slug is separate. */
   domains?: string[];
   createdAt?: string;
-  purgeAfter?: string | null;
-  purgeStatus?: string;
   /** Plan of the open subscription; 0 when the tenant has none. */
   planId?: number;
   planName?: string;
@@ -36,14 +34,6 @@ export interface TenantListQuery {
   enabled?: boolean;
   page?: number;
   pageSize?: number;
-}
-
-export interface TenantExportSnapshot {
-  tenant: PlatformTenant;
-  members: Array<Record<string, unknown>>;
-  departments: Array<Record<string, unknown>>;
-  roles: Array<Record<string, unknown>>;
-  subscription: Record<string, unknown> | null;
 }
 
 export interface PlanEntitlement {
@@ -112,10 +102,7 @@ export const updateTenant = (
 ) => apiPut<PlatformTenant>(`/platform/tenants/${id}`, data);
 
 export const updateTenantEnabled = (id: number, enabled: boolean) =>
-  apiPut<{ success: boolean; purgeCancelled?: boolean }>(
-    `/platform/tenants/${id}/enabled`,
-    { enabled },
-  );
+  apiPut<{ success: boolean }>(`/platform/tenants/${id}/enabled`, { enabled });
 /** @deprecated Use `updateTenantEnabled`. */
 export const updateTenantStatus = updateTenantEnabled;
 
@@ -174,15 +161,6 @@ export const impersonateTenant = (
   id: number,
   data: { reason: string; hours: number },
 ) => apiPost<ImpersonationToken>(`/platform/tenants/${id}/impersonate`, data);
-
-export const exportTenant = (id: number) =>
-  apiPost<TenantExportSnapshot>(`/platform/tenants/${id}/export`);
-
-export const scheduleTenantPurge = (id: number, days: number) =>
-  apiPost<{ success: boolean; days: number }>(`/platform/tenants/${id}/schedule-purge`, { days });
-
-export const cancelTenantPurge = (id: number) =>
-  apiPost<{ success: boolean }>(`/platform/tenants/${id}/cancel-purge`);
 
 export interface TenantDomain {
   id: number;

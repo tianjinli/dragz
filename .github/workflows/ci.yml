@@ -67,8 +67,8 @@ jobs:
         run: go build ./...
 
       - name: go test
-        # -race is not optional here: the hub, the outbox relay and the limiter
-        # are all concurrent, and a data race is invisible to a plain run.
+        # -race is not optional here: the hub and the limiter are concurrent,
+        # and a data race is invisible to a plain run.
         run: go test -race ./...
 
       - name: Import boundary check

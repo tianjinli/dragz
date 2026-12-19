@@ -222,9 +222,6 @@ func Routes() []plugin.Route {
 		{Method: http.MethodPut, Path: "/api/platform/tenants/:id/subscription", Platform: true, Permission: "platform:tenant:subscription", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: updatePlatformSubscriptionHandler},
 		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/impersonate", Platform: true, Permission: "platform:tenant:manage", MenuCode: "platform_tenants", AuditPermission: "platform", AuditAction: "impersonate", Handler: impersonatePlatformTenantHandler},
 		{Method: http.MethodPost, Path: "/api/platform/impersonations/:id/revoke", Platform: true, Permission: "platform:tenant:revoke-impersonation", MenuCode: "platform_tenants", AuditPermission: "platform", AuditAction: "revoke_impersonation", Handler: revokeImpersonationHandler},
-		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/export", Platform: true, Permission: "platform:tenant:export", MenuCode: "platform_tenants", AuditPermission: "platform", AuditAction: "export", Handler: exportPlatformTenantHandler},
-		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/schedule-purge", Platform: true, Permission: "platform:tenant:schedule-purge", MenuCode: "platform_tenants", AuditPermission: "platform", AuditAction: "schedule_purge", Handler: schedulePlatformPurgeHandler},
-		{Method: http.MethodPost, Path: "/api/platform/tenants/:id/cancel-purge", Platform: true, Permission: "platform:tenant:cancel-purge", MenuCode: "platform_tenants", AuditPermission: "platform", AuditAction: "cancel_purge", Handler: cancelPlatformPurgeHandler},
 		{Method: http.MethodPost, Path: "/api/platform/plans", Platform: true, Permission: "platform:plan:create", MenuCode: "platform_plans", AuditPermission: "platform", Handler: createPlatformPlanHandler},
 		{Method: http.MethodPut, Path: "/api/platform/plans/:id", Platform: true, Permission: "platform:plan:update", MenuCode: "platform_plans", AuditPermission: "platform", Handler: updatePlatformPlanHandler},
 		{Method: http.MethodPut, Path: "/api/platform/plans/:id/enabled", Platform: true, Permission: "platform:plan:status", MenuCode: "platform_plans", AuditPermission: "platform", Handler: updatePlatformPlanStatusHandler},
@@ -274,8 +271,8 @@ func Routes() []plugin.Route {
 		// endpoints; this one is name and remark.
 		{Method: http.MethodPut, Path: "/api/platform/tenants/:id", Platform: true, Permission: "platform:tenant:info", MenuCode: "platform_tenants", AuditPermission: "platform", Handler: updatePlatformTenantHandler},
 
-		// Login-only read of system configs (date format, copyright, purge
-		// days...). The settings page still uses /api/system/configs with
+		// Login-only read of system configs (date format, copyright,
+		// ...). The settings page still uses /api/system/configs with
 		// system:config:query; this endpoint exists so the UI config store can
 		// load without that permission. Secret values are masked by the store.
 		// Appended at the end so routes.golden stays append-only.
@@ -332,6 +329,12 @@ func Routes() []plugin.Route {
 		{Method: http.MethodGet, Path: "/api/system/options/positions", AnyOf: []string{"system:position:query", "system:member:query", "system:member:invite", "system:member:update"}, Handler: listPositionsHandler},
 		{Method: http.MethodGet, Path: "/api/system/options/roles", AnyOf: []string{"system:role:query", "system:member:query", "system:member:invite", "system:member:update"}, Handler: listRolesHandler},
 		{Method: http.MethodGet, Path: "/api/tenant/options/members", AnyOf: []string{"system:member:query", "system:department:query", "system:department:create", "system:department:update"}, Handler: listMembersHandler},
+
+		// Login-only read of whether a usable default SMTP account exists.
+		// Pages with mail-only actions (email-change code, invites, template
+		// test) disable those controls up front; appended at the end so
+		// routes.golden stays append-only.
+		{Method: http.MethodGet, Path: "/api/system/mail-status", Handler: mailStatusHandler},
 	}
 }
 

@@ -1,4 +1,5 @@
-# routes.golden - P0 路由基线（183 条 = 19 公开 + 164 受保护）
+# routes.golden - P0 路由基线（184 条 = 19 公开 + 165 受保护）
+# 2026-12-19: 新增登录可读的 GET /api/system/mail-status（无权限码，前端据此在未配置邮件时禁用相关操作，+1 受保护）。
 # 2026-12-19: 跨页 picker 选项接口 4 条（+4 受保护）：GET /api/system/options/departments|positions|roles 与 GET /api/tenant/options/members，均复用已有权限码做 AnyOf（不产生新按钮，金样 auth 记 AnyOf[0]），追加在系统插件路由末尾以保住各按钮既有 method/path。
 # 2026-12-19: 邀请记录/执行日志拆出独立权限码：GET /api/tenant/invites → system:invite:query，DELETE /api/tenant/invites/:id → system:invite:delete（AuditModule 仍 system.member），GET /api/system/jobs/:id/logs → system:job-log:query；路由数量不变。
 # 2026-12-18: 套餐版本历史新增 GET /api/platform/plans/:id/versions（复用 platform:plan:query，+1 受保护）。
@@ -202,9 +203,6 @@ GET|/api/platform/plans|platform|-|protected
 PUT|/api/platform/tenants/:id/subscription|platform|platform|protected
 POST|/api/platform/tenants/:id/impersonate|platform|platform|protected
 POST|/api/platform/impersonations/:id/revoke|platform|platform|protected
-POST|/api/platform/tenants/:id/export|platform|platform|protected
-POST|/api/platform/tenants/:id/schedule-purge|platform|platform|protected
-POST|/api/platform/tenants/:id/cancel-purge|platform|platform|protected
 POST|/api/platform/plans|platform|platform|protected
 PUT|/api/platform/plans/:id|platform|platform|protected
 PUT|/api/platform/plans/:id/enabled|platform|platform|protected
@@ -247,4 +245,4 @@ GET|/api/system/options/departments|system:department:query|-|protected
 GET|/api/system/options/positions|system:position:query|-|protected
 GET|/api/system/options/roles|system:role:query|-|protected
 GET|/api/tenant/options/members|system:member:query|-|protected
-GET|/api/example/ping|example:ping|-|protected
+GET|/api/system/mail-status|-|-|protected

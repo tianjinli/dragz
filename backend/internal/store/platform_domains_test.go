@@ -33,16 +33,16 @@ func TestListPlatformTenantsFillsAllDomains(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(2)))
 
 	tenantCols := []string{
-		"id", "code", "name", "enabled", "remark", "created_at", "purge_after",
-		"purge_status", "slug", "plan_id", "plan_name", "subscription_status",
+		"id", "code", "name", "enabled", "remark", "created_at", "slug",
+		"plan_id", "plan_name", "subscription_status",
 		"expires_at", "trial_ends_at", "seats_used", "seats_limit",
 	}
 	mock.ExpectQuery(`FROM sys_tenant t`).
 		WithArgs("", "%%", false, false, 20, 0).
 		WillReturnRows(sqlmock.NewRows(tenantCols).
-			AddRow(int64(1), "default", "Default", true, "", created, nil, "", "root",
+			AddRow(int64(1), "default", "Default", true, "", created, "root",
 				int64(0), "", "", nil, nil, int64(0), int64(0)).
-			AddRow(int64(2), "acme", "Acme", true, "", created, nil, "", "acme",
+			AddRow(int64(2), "acme", "Acme", true, "", created, "acme",
 				int64(0), "", "", nil, nil, int64(0), int64(0)))
 
 	// One batched domain query for both tenants on the page.
@@ -99,8 +99,8 @@ func TestListPlatformTenantsEmptyPageSkipsDomainQuery(t *testing.T) {
 	mock.ExpectQuery(`FROM sys_tenant t`).
 		WithArgs("", "%%", false, false, 20, 0).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "code", "name", "enabled", "remark", "created_at", "purge_after",
-			"purge_status", "slug", "plan_id", "plan_name", "subscription_status",
+			"id", "code", "name", "enabled", "remark", "created_at", "slug",
+			"plan_id", "plan_name", "subscription_status",
 			"expires_at", "trial_ends_at", "seats_used", "seats_limit",
 		}))
 	mock.ExpectCommit()

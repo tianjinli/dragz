@@ -198,6 +198,48 @@ describe("platform plans page", () => {
     expect(within(drawer).getByText("v2")).toBeInTheDocument();
   });
 
+  it("shows a bound button under its page in history even when the page is not bound", async () => {
+    // The edit form allows granting a single button without its page. The
+    // history must mirror that tree: the button sits under its page (shown as
+    // a structural node) instead of being reparented to the root or ungrouped.
+    apiMocks.listMenusApi.mockResolvedValue([
+      ...menus,
+      { id: 201, parentId: 0, name: "Custom page", type: "page", code: "custom_page" },
+      { id: 202, parentId: 201, name: "Custom button", type: "button", code: "custom:btn" },
+    ]);
+    apiMocks.listPlanVersions.mockResolvedValue([
+      {
+        id: 3,
+        version: 3,
+        code: "free",
+        name: "Button only",
+        entitlements: [],
+        menus: [202],
+        seats: 0,
+        storageBytes: 0,
+        createdAt: "2026-12-03T10:20:30+08:00",
+        operator: "Admin",
+      },
+    ]);
+    render(<PlatformPlansPage />);
+    await screen.findByText("Free");
+
+    fireEvent.click(screen.getByRole("button", { name: /版本历史|Version history/i }));
+    await waitFor(() => expect(apiMocks.listPlanVersions).toHaveBeenCalledWith(1));
+    const drawer = document.querySelector(".ant-drawer") as HTMLElement;
+    const row = within(drawer).getByText("Button only").closest("tr") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: /查看详情|View detail/i }));
+
+    await waitFor(() => expect(drawer.querySelector(".ant-table")).toBeNull());
+    // The parent page is present as a structural node, so the button keeps the
+    // same hierarchy the edit picker shows. No "ungrouped" bucket is used.
+    expect(within(drawer).getByText("Custom page")).toBeInTheDocument();
+    expect(drawer.querySelector(".plan-version-group-label")).toBeNull();
+    expect(within(drawer).getByText(/0 个页面 · 1 个按钮/)).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole("button", { name: /展开|Expand/i }));
+    expect(await within(drawer).findByText("Custom button")).toBeInTheDocument();
+  });
+
   it("paginates the version history and keeps older versions on later pages", async () => {
     const versions = Array.from({ length: 22 }, (_, index) => {
       const version = 22 - index;

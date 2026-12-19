@@ -8,11 +8,9 @@ import (
 	"fmt"
 
 	jobasynq "dragz-admin/backend/internal/jobs/asynq"
-	"dragz-admin/backend/internal/noticenotify"
 	"dragz-admin/backend/internal/pkg/ctxkey"
 	"dragz-admin/backend/internal/security"
 	"dragz-admin/backend/internal/store"
-	"dragz-admin/backend/platform/eventbus"
 )
 
 // HandlerEnv is what a maintenance handler is allowed to touch.
@@ -20,9 +18,7 @@ type HandlerEnv struct {
 	DB      *store.DB
 	Repo    *store.AuthRepository
 	Secrets *security.SecretBox
-	WS      noticenotify.Pusher
 	Tenants *store.TenantRepository
-	Bus     *eventbus.Bus
 }
 
 var AllowedHandlers = []string{
@@ -33,10 +29,6 @@ var AllowedHandlers = []string{
 	"cleanup.orphan_files",
 	"cleanup.job_logs",
 	"notice.publish_due",
-	"notice.notify_due",
-	"outbox.publish",
-	"billing.reconcile_subscriptions",
-	"tenant.purge_due",
 }
 
 // HandlerAllowed reports whether a handler name is in the allowlist. A job row is data, so the handler name it carries must never reach arbitrary code.
@@ -146,7 +138,8 @@ func RunHandler(ctx context.Context, env HandlerEnv, job store.ScheduledJob) (st
 		})
 	case "notice.publish_due":
 		// A draft may carry a future publish_at. Promote due drafts so the
-		// existing due-notify dispatcher can deliver them in the same cycle.
+		// due-notify dispatcher (noticenotify.StartDispatcher, which admin-api
+		// runs in-process every 30s) delivers them in the same cycle.
 		// published_by falls back to the author: the publish is system-triggered,
 		// but recipients still expect someone in the 发布人 column.
 		err = runPlatformScope(ctx, env.DB, func(tx *store.Tx) error {
@@ -154,19 +147,6 @@ func RunHandler(ctx context.Context, env HandlerEnv, job store.ScheduledJob) (st
 			result, txErr = tx.ExecContext(ctx, sqlQuery("RunHandlerUpdateSysNotice"))
 			return txErr
 		})
-	case "notice.notify_due":
-		delivered, deliverErr := noticenotify.DeliverDue(ctx, env.Repo, env.WS, 50)
-		if deliverErr != nil {
-			return "", deliverErr
-		}
-		return fmt.Sprintf("delivered %d notice(s)", delivered), nil
-	case "outbox.publish":
-		return publishOutbox(ctx, env)
-	case "billing.reconcile_subscriptions":
-		return reconcileSubscriptions(ctx, env)
-	case "tenant.purge_due":
-		return purgeDueTenants(ctx, env)
-
 	default:
 		return "", errors.New("job handler is not allowlisted")
 	}

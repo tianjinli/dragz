@@ -3,7 +3,6 @@ import { listPublicConfigsApi, type ResourceRecord } from '@/api/system';
 
 /** dayjs-compatible tokens: YYYY MM DD HH mm ss */
 export const DEFAULT_DATE_TIME_FORMAT = 'YYYY-MM-DD HH:mm:ss';
-export const DEFAULT_SCHEDULED_PURGE_DAYS = 30;
 export const DEFAULT_INVITE_TTL_HOURS = 72;
 
 function configKey(row: ResourceRecord) {
@@ -52,13 +51,6 @@ export function getDateTimeFormat() {
     .get('system.dateTimeFormat', DEFAULT_DATE_TIME_FORMAT)
     .trim();
   return raw || DEFAULT_DATE_TIME_FORMAT;
-}
-
-export function getScheduledPurgeDays() {
-  const raw = Number(useSystemConfigStore.getState().get('system.scheduledPurgeDays', String(DEFAULT_SCHEDULED_PURGE_DAYS)));
-  return Number.isFinite(raw) && raw >= 1 && raw <= 730
-    ? Math.trunc(raw)
-    : DEFAULT_SCHEDULED_PURGE_DAYS;
 }
 
 export function getInviteTtlHours() {

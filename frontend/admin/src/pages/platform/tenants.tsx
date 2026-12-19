@@ -10,22 +10,19 @@ import {
   Select,
   Space,
   Switch,
-  Tag,
   Tooltip,
   message,
 } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
-import { CalendarRange, Pencil, Plus, RotateCcw, Search, TimerReset, Undo2 } from "lucide-react";
+import { CalendarRange, Pencil, Plus, RotateCcw, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   addTenantDomain,
-  cancelTenantPurge,
   createTenant,
   listPlans,
   listTenantDomains,
   listTenants,
   removeTenantDomain,
-  scheduleTenantPurge,
   updateTenant,
   updateTenantEnabled,
   type PlatformPlan,
@@ -41,8 +38,8 @@ import { Page } from "@/components/Page";
 import { ENABLED_OPTIONS, selectableRows } from "@/components/ResourceCrudPage";
 import { TableActionGroup, actionColumnWidth } from "@/components/TableActionGroup";
 import { TablePanel } from "@/components/TablePanel";
+import { useMailConfigured } from "@/hooks/useMailConfigured";
 import { useAccessStore } from "@/stores/access";
-import { getScheduledPurgeDays } from "@/stores/system-config";
 import { allFieldPlaceholder } from "@/utils/placeholders";
 import { normalizeListColumns } from "@/utils/table-columns";
 import { formatDateTime } from "@/utils/format-time";
@@ -74,7 +71,7 @@ const SLUG_PATTERN = /^[a-z][a-z0-9-]{1,62}$/;
 const RESERVED_SLUGS = new Set(["www", "api", "admin", "app", "static"]);
 const HOST_LABEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
-/** The built-in tenant is never purged and its status switch stays locked. */
+/** The built-in tenant's status switch stays locked. */
 function isDefaultTenant(row: PlatformTenant) {
   return row.id === 1 || row.code === "default";
 }
@@ -217,6 +214,9 @@ function TenantConsole() {
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<string>();
   const [createOpen, setCreateOpen] = useState(false);
+  // Probe on mount so the create button itself can be disabled when no default
+  // SMTP account exists (creating a tenant always sends an admin invite).
+  const mailConfigured = useMailConfigured();
   const [issuedToken, setIssuedToken] = useState<string>();
   const [editing, setEditing] = useState<PlatformTenant>();
   const [editingDomains, setEditingDomains] = useState<TenantDomain[]>([]);
@@ -343,9 +343,6 @@ function TenantConsole() {
     }
   };
 
-  const isPurgePending = (row: PlatformTenant) =>
-    row.purgeStatus === "pending_delete" && !!row.purgeAfter;
-
   const submitEdit = async () => {
     if (!editing) return;
     let values: TenantFormValues;
@@ -388,12 +385,8 @@ function TenantConsole() {
     const key = `${row.id}:enabled`;
     setPending(key);
     try {
-      const result = await updateTenantEnabled(row.id, enabled);
-      if (enabled && result.purgeCancelled) {
-        void message.success(t("platform.purgeCancelledByEnable"));
-      } else {
-        void message.success(t("platform.statusUpdated"));
-      }
+      await updateTenantEnabled(row.id, enabled);
+      void message.success(t("platform.statusUpdated"));
       await load();
     } finally {
       setPending(undefined);
@@ -404,7 +397,7 @@ function TenantConsole() {
     if (isDefaultTenant(row)) return;
     // Disabling locks every user of the tenant out until re-enabled, so the
     // confirm names that blast radius before the operator commits. Enabling
-    // (which may also cancel a scheduled purge) applies directly.
+    // applies directly.
     if (!enabled) {
       Modal.confirm({
         title: t("crud.statusConfirmTitle"),
@@ -418,33 +411,6 @@ function TenantConsole() {
       return;
     }
     void applyToggleStatus(row, enabled);
-  };
-
-  const schedulePurge = async (row: PlatformTenant, days: number) => {
-    if (isDefaultTenant(row) || isPurgePending(row)) return;
-    const key = `${row.id}:purge`;
-    setPending(key);
-    try {
-      await scheduleTenantPurge(row.id, days);
-      void message.success(t("platform.purgeScheduled"));
-      await load();
-    } finally {
-      setPending(undefined);
-    }
-  };
-
-  const confirmCancelPurge = (row: PlatformTenant) => {
-    Modal.confirm({
-      title: t("platform.cancelPurge"),
-      content: t("platform.cancelPurgeConfirm", { name: row.name }),
-      okText: t("common.confirm"),
-      cancelText: t("common.cancel"),
-      onOk: async () => {
-        await cancelTenantPurge(row.id);
-        void message.success(t("platform.purgeCancelled"));
-        await load();
-      },
-    });
   };
 
   const openEdit = async (row: PlatformTenant) => {
@@ -486,9 +452,10 @@ function TenantConsole() {
           title={t("platform.tenantsList")}
           toolbar={{
             actions: (
-              <Tooltip title={t("common.add")}>
+              <Tooltip title={mailConfigured ? t("common.add") : t("common.mailUnconfigured")}>
                 <Button
                   aria-label={t("common.add")}
+                  disabled={!mailConfigured}
                   icon={<Plus size={16} />}
                   type="primary"
                   onClick={() => setCreateOpen(true)}
@@ -554,23 +521,6 @@ function TenantConsole() {
                 title: t("platform.tenantName"),
                 dataIndex: "name",
                 width: 240,
-                render: (value: string, row: PlatformTenant) => {
-                  const purgePending = isPurgePending(row);
-                  return (
-                    <Space size={6} wrap>
-                      <span>{value}</span>
-                      {purgePending ? (
-                        <Tooltip
-                          title={t("platform.purgeAtTooltip", {
-                            time: formatDateTime(row.purgeAfter),
-                          })}
-                        >
-                          <Tag color="warning">{t("platform.purgePending")}</Tag>
-                        </Tooltip>
-                      ) : null}
-                    </Space>
-                  );
-                },
               },
               { title: t("platform.tenantCode"), dataIndex: "code", width: 140 },
               { title: t("platform.plan"), dataIndex: "planName", width: 160 },
@@ -609,16 +559,9 @@ function TenantConsole() {
                 render: (value: boolean, row: PlatformTenant) => {
                   const locked = isDefaultTenant(row);
                   const key = `${row.id}:enabled`;
-                  const purgePending = isPurgePending(row);
                   return (
                     <Tooltip
-                      title={
-                        locked
-                          ? t("platform.defaultTenantStatusLocked")
-                          : purgePending
-                            ? t("platform.enableCancelsPurgeHint")
-                            : undefined
-                      }
+                      title={locked ? t("platform.defaultTenantStatusLocked") : undefined}
                     >
                       <Switch
                         checked={value}
@@ -636,48 +579,19 @@ function TenantConsole() {
               {
                 title: t("common.actions"),
                 key: "actions",
-                width: actionColumnWidth(2),
+                width: actionColumnWidth(1),
                 ellipsis: false,
-                render: (_: unknown, row: PlatformTenant) => {
-                  const purgePending = isPurgePending(row);
-                  // Keep the popconfirm copy in sync with the store at the
-                  // moment the row is rendered, not with a stale module value.
-                  const purgeDays = getScheduledPurgeDays();
-                  return (
-                    <TableActionGroup
-                      actions={[
-                        {
-                          icon: <Pencil size={16} />,
-                          label: t("common.edit"),
-                          onClick: () => openEdit(row),
-                        },
-                        purgePending
-                          ? {
-                              icon: <Undo2 size={16} />,
-                              label: t("platform.cancelPurge"),
-                              onClick: () => confirmCancelPurge(row),
-                            }
-                          : {
-                              icon: <TimerReset size={16} />,
-                              label: t("platform.schedulePurge"),
-                              danger: true,
-                              disabled:
-                                isDefaultTenant(row) ||
-                                pending === `${row.id}:purge`,
-                              confirmTitle: t("platform.schedulePurgeFor", {
-                                name: row.name,
-                              }),
-                              confirmDescription: t("platform.schedulePurgeConfirm", {
-                                days: purgeDays,
-                              }),
-                              confirmOkText: t("common.confirm"),
-                              confirmClassName: "tenant-purge-popconfirm",
-                              onClick: () => void schedulePurge(row, purgeDays),
-                            },
-                      ]}
-                    />
-                  );
-                },
+                render: (_: unknown, row: PlatformTenant) => (
+                  <TableActionGroup
+                    actions={[
+                      {
+                        icon: <Pencil size={16} />,
+                        label: t("common.edit"),
+                        onClick: () => openEdit(row),
+                      },
+                    ]}
+                  />
+                ),
               },
             ])}
           />

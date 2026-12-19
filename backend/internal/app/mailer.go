@@ -57,6 +57,35 @@ func (m *ConfigMailer) Send(ctx context.Context, msg mailer.Message) error {
 	return err
 }
 
+// Configured reports whether a usable default SMTP account exists. It runs the
+// same load+validate path SendTracked uses, exposed so handlers can refuse
+// mail-only actions before creating codes, invites or other side effects.
+func (m *ConfigMailer) Configured(ctx context.Context) bool {
+	_, err := m.SavedConfig(ctx)
+	return err == nil
+}
+
+// mailConfigChecker is implemented by senders backed by a persisted default
+// account (ConfigMailer). Senders that only implement Send (test stubs) are
+// treated as usable so the gate does not block them.
+type mailConfigChecker interface {
+	Configured(ctx context.Context) bool
+}
+
+// MailConfigured reports whether outbound mail has a usable default account.
+// Handlers that only exist to send mail (verification codes, invite emails,
+// template tests) check it up front so an unconfigured deployment refuses the
+// action instead of creating state and skipping delivery.
+func (appCtx *Context) MailConfigured(ctx context.Context) bool {
+	if appCtx == nil || appCtx.Mailer == nil {
+		return false
+	}
+	if checker, ok := appCtx.Mailer.(mailConfigChecker); ok {
+		return checker.Configured(ctx)
+	}
+	return true
+}
+
 // SendTracked is Send plus the id of the sys_mail_config row the message used.
 // The id is returned even when delivery fails — only a load failure
 // (ErrUnconfigured) has no account behind it and reports 0.

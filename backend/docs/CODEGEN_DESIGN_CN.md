@@ -169,7 +169,7 @@ PG 专有语法与 `NORMS_GAP_CN.md` 的单 engine 决策一致，无需方言�
   `/<plugin>/index`）。权限按钮不进 Menus——由路由表启动时自动同步（§9）。
 - `Routes()`：按 §4 表格逐条生成，全部带 `Permission` 与 `MenuCode`；
   `status` 路由复用 update 码。更新/删除/新增路由默认走审计中间件（`Audit: nil`）。
-- `Migrations()`：与 example 插件相同的 embed 读法。
+- `Migrations()`：用 `go:embed` 读取 `migrations/*.sql` 的标准读法。
 
 ### 6.2 注册（all.go）
 
@@ -180,7 +180,7 @@ PG 专有语法与 `NORMS_GAP_CN.md` 的单 engine 决策一致，无需方言�
 
 ### 6.3 response.go（插件本地，约 60 行）
 
-插件不可 import `internal/httpapi`（example 的注释已明确"这是设计使然"）。
+插件不可 import `internal/httpapi`（框架约定已明确"这是设计使然"）。
 生成一份本地封装，语义与 httpapi 的 `ok/fail` 对齐：
 
 - `ok(w, r, data)` → 200 包络。
@@ -222,8 +222,8 @@ CRM 订阅商城的 `mall.order.paid`、商城订阅 CRM 的 `crm.customer.creat
 | 状态变更 | `<plugin>.<resource>.status_changed` | `{"id": n, "from": x, "to": y}` |
 | 删除 | `<plugin>.<resource>.deleted` | `{"id": n}` |
 
-- 发布点在 handler 成功写库之后（与 example 插件的 `example.pinged` 同一写法，
-  `ctx.Bus.Publish`），事件名与 §6.6 表格逐字一致——事件名即契约，消费方按名
+- 发布点在 handler 成功写库之后（统一用 `ctx.Bus.Publish`），
+  事件名与 §6.6 表格逐字一致——事件名即契约，消费方按名
   订阅，不存在注册表。
 - spec 可加 `events: false` 关闭（纯配置类插件不需要广播）。
 - 后续想跨副本投递（商城多实例部署）时，把 in-process Bus 升级为"本地 +

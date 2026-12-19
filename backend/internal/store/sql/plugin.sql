@@ -84,9 +84,6 @@ END $$
 -- name: NewPluginRepositoryDropIdxStorageDefault
 DROP INDEX IF EXISTS idx_storage_default
 
--- name: NewPluginRepositoryDropIdxOutboxClaimed
-DROP INDEX IF EXISTS idx_outbox_claimed
-
 -- name: NewPluginRepositoryExecColumns3
 DO $$
 DECLARE
@@ -185,55 +182,6 @@ ALTER TABLE sys_scheduled_job_log DROP CONSTRAINT IF EXISTS ck_sys_scheduled_job
 -- name: NewPluginRepositoryAlterSysScheduledJobLog2
 ALTER TABLE sys_scheduled_job_log DROP CONSTRAINT IF EXISTS ck_sys_job_log_success
 
--- name: NewPluginRepositoryExecTables
-DO $$
-DECLARE
-  current_type TEXT;
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM information_schema.tables
-    WHERE table_schema = current_schema() AND table_name = 'sys_outbox'
-  ) THEN
-    RETURN;
-  END IF;
-
-  SELECT data_type INTO current_type
-  FROM information_schema.columns
-  WHERE table_schema = current_schema()
-    AND table_name = 'sys_outbox'
-    AND column_name = 'status';
-
-  ALTER TABLE sys_outbox DROP CONSTRAINT IF EXISTS ck_sys_outbox_status;
-
-  IF current_type = 'smallint' THEN
-    EXECUTE 'ALTER TABLE sys_outbox ALTER COLUMN status DROP DEFAULT';
-    EXECUTE $sql$
-      ALTER TABLE sys_outbox ALTER COLUMN status TYPE VARCHAR(16) USING (
-        CASE status
-          WHEN 0 THEN 'pending'
-          WHEN 1 THEN 'sent'
-          WHEN 2 THEN 'dead'
-          WHEN 3 THEN 'processing'
-          ELSE 'pending'
-        END
-      )
-    $sql$;
-    EXECUTE $sql$
-      ALTER TABLE sys_outbox ALTER COLUMN status SET DEFAULT 'pending'
-    $sql$;
-  END IF;
-
-  SELECT data_type INTO current_type
-  FROM information_schema.columns
-  WHERE table_schema = current_schema()
-    AND table_name = 'sys_outbox'
-    AND column_name = 'status';
-
-  IF current_type = 'character varying' THEN
-    EXECUTE 'CREATE INDEX IF NOT EXISTS idx_outbox_claimed ON sys_outbox (claimed_at) WHERE status = ''processing''';
-  END IF;
-END $$
-
 -- name: NewPluginRepositoryCreateIdxStorageDefault
 CREATE INDEX IF NOT EXISTS idx_storage_default ON sys_storage_config (is_default, enabled)
 
@@ -274,7 +222,7 @@ BEGIN
     'sys_user_role', 'sys_role_department', 'sys_role_menu',
     'sys_file', 'sys_file_reference', 'sys_notice',
     'sys_notice_read', 'sys_notification',
-    'sys_operation_log', 'sys_outbox'
+    'sys_operation_log'
   ]
   LOOP
     IF EXISTS (
@@ -745,16 +693,12 @@ BEGIN
   END IF;
 END $$
 
--- name: NewPluginRepositoryInsertSysScheduledJob
-INSERT INTO sys_scheduled_job
-  (name, handler, cron_expression, payload, timeout_seconds, max_retries, enabled, next_run_at)
-SELECT
-  '推送到期通知公告', 'notice.notify_due',
-  '* * * * *', '{}'::jsonb, 60, 1, TRUE, NOW() + INTERVAL '1 minute'
-WHERE NOT EXISTS (
-  SELECT 1 FROM sys_scheduled_job
-  WHERE handler = 'notice.notify_due' AND deleted_at IS NULL
-)
+-- name: DeleteRetiredNoticeNotifyJob
+-- admin-api's in-process dispatcher (noticenotify.StartDispatcher) already
+-- delivers due notices every 30 seconds, so the minute-level
+-- notice.notify_due job duplicated the same work. Retire the row on boot so
+-- existing databases stop scheduling a handler that is no longer allowlisted.
+DELETE FROM sys_scheduled_job WHERE handler = 'notice.notify_due'
 
 -- name: NewPluginRepositoryInsertSysScheduledJob2
 INSERT INTO sys_scheduled_job
@@ -767,38 +711,11 @@ WHERE NOT EXISTS (
   WHERE handler = 'notice.publish_due' AND deleted_at IS NULL
 )
 
--- name: NewPluginRepositoryInsertSysScheduledJob3
-INSERT INTO sys_scheduled_job
-  (name, handler, cron_expression, payload, timeout_seconds, max_retries, enabled, next_run_at)
-SELECT
-  '投递事务外盒', 'outbox.publish',
-  '* * * * *', '{}'::jsonb, 60, 1, TRUE, NOW() + INTERVAL '1 minute'
-WHERE NOT EXISTS (
-  SELECT 1 FROM sys_scheduled_job
-  WHERE handler = 'outbox.publish' AND deleted_at IS NULL
-)
-
--- name: NewPluginRepositoryInsertSysScheduledJob4
-INSERT INTO sys_scheduled_job
-  (name, handler, cron_expression, payload, timeout_seconds, max_retries, enabled, next_run_at)
-SELECT
-  '对账订阅状态', 'billing.reconcile_subscriptions',
-  '0 * * * *', '{}'::jsonb, 120, 1, TRUE, NOW() + INTERVAL '1 hour'
-WHERE NOT EXISTS (
-  SELECT 1 FROM sys_scheduled_job
-  WHERE handler = 'billing.reconcile_subscriptions' AND deleted_at IS NULL
-)
-
--- name: NewPluginRepositoryInsertSysScheduledJob5
-INSERT INTO sys_scheduled_job
-  (name, handler, cron_expression, payload, timeout_seconds, max_retries, enabled, next_run_at)
-SELECT
-  '清理到期租户', 'tenant.purge_due',
-  '0 3 * * *', '{}'::jsonb, 300, 1, TRUE, NOW() + INTERVAL '1 day'
-WHERE NOT EXISTS (
-  SELECT 1 FROM sys_scheduled_job
-  WHERE handler = 'tenant.purge_due' AND deleted_at IS NULL
-)
+-- name: DeleteRetiredTenantPurgeJob
+-- 清理到期租户 (tenant.purge_due) was retired together with its handler.
+-- Delete the row on boot so existing databases stop scheduling a handler
+-- that is no longer allowlisted.
+DELETE FROM sys_scheduled_job WHERE handler = 'tenant.purge_due'
 
 -- name: NewPluginRepositoryInsertSysScheduledJob6
 INSERT INTO sys_scheduled_job
@@ -892,11 +809,12 @@ CREATE TABLE IF NOT EXISTS sys_tenant (
 -- name: NewPluginRepositoryAlterSysTenant
 ALTER TABLE sys_tenant ADD COLUMN IF NOT EXISTS remark VARCHAR(500) NOT NULL DEFAULT ''
 
--- name: NewPluginRepositoryAlterSysTenant2
-ALTER TABLE sys_tenant ADD COLUMN IF NOT EXISTS purge_after TIMESTAMPTZ NULL
-
--- name: NewPluginRepositoryAlterSysTenant3
-ALTER TABLE sys_tenant ADD COLUMN IF NOT EXISTS purge_status VARCHAR(32) NOT NULL DEFAULT ''
+-- name: NewPluginRepositoryDropSysTenantPurge
+-- Scheduled tenant purge was removed; drop the columns an older database
+-- still carries. Idempotent on databases created from the current schema.
+ALTER TABLE sys_tenant
+  DROP COLUMN IF EXISTS purge_after,
+  DROP COLUMN IF EXISTS purge_status
 
 -- name: NewPluginRepositoryAlterSysTenant4
 ALTER TABLE sys_tenant ADD COLUMN IF NOT EXISTS slug VARCHAR(64) NOT NULL DEFAULT ''
@@ -1010,33 +928,6 @@ CREATE TABLE IF NOT EXISTS sys_tenant_quota (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (tenant_id, quota_key)
 )
-
--- name: NewPluginRepositoryCreateSysOutbox
-CREATE TABLE IF NOT EXISTS sys_outbox (
-  id BIGSERIAL,
-  tenant_id BIGINT NOT NULL,
-  event_type VARCHAR(128) NOT NULL,
-  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
-  status VARCHAR(16) NOT NULL DEFAULT 'pending',
-  attempts INT NOT NULL DEFAULT 0,
-  last_error VARCHAR(1000) NOT NULL DEFAULT '',
-  available_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  sent_at TIMESTAMPTZ NULL,
-  PRIMARY KEY (id)
-)
-
--- name: NewPluginRepositoryAlterSysOutbox
-ALTER TABLE sys_outbox ADD COLUMN IF NOT EXISTS attempts INT NOT NULL DEFAULT 0
-
--- name: NewPluginRepositoryAlterSysOutbox2
-ALTER TABLE sys_outbox ADD COLUMN IF NOT EXISTS last_error VARCHAR(1000) NOT NULL DEFAULT ''
-
--- name: NewPluginRepositoryAlterSysOutbox3
-ALTER TABLE sys_outbox ADD COLUMN IF NOT EXISTS available_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-
--- name: NewPluginRepositoryAlterSysOutbox4
-ALTER TABLE sys_outbox ADD COLUMN IF NOT EXISTS sent_at TIMESTAMPTZ NULL
 
 -- name: NewPluginRepositoryCreateSysTenantImpersonation
 CREATE TABLE IF NOT EXISTS sys_tenant_impersonation (
@@ -1190,7 +1081,6 @@ ALTER TABLE sys_config ADD COLUMN IF NOT EXISTS tenant_overridable BOOLEAN NOT N
 UPDATE sys_config SET tenant_overridable = FALSE
 WHERE config_key IN (
   'security.inviteTtlHours',
-  'system.scheduledPurgeDays',
   'mail.invite.baseUrl'
 )
   AND tenant_overridable = TRUE
@@ -1212,9 +1102,14 @@ WHERE config_key IN (
 DELETE FROM sys_tenant_config
 WHERE config_key IN (
   'security.inviteTtlHours',
-  'system.scheduledPurgeDays',
   'mail.invite.baseUrl'
 )
+
+-- name: DeleteRetiredScheduledPurgeConfig
+DELETE FROM sys_config WHERE config_key = 'system.scheduledPurgeDays'
+
+-- name: DeleteRetiredScheduledPurgeTenantConfig
+DELETE FROM sys_tenant_config WHERE config_key = 'system.scheduledPurgeDays'
 
 -- name: NewPluginRepositoryAlterSysTenant5
 ALTER TABLE sys_tenant DROP CONSTRAINT IF EXISTS uk_tenant_code
@@ -1239,9 +1134,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_tenant_subscription_open ON sys_tenant_subs
 
 -- name: NewPluginRepositoryCreateIdxTenantMemberUser
 CREATE INDEX IF NOT EXISTS idx_tenant_member_user ON sys_tenant_member (user_id)
-
--- name: NewPluginRepositoryCreateIdxOutboxPending
-CREATE INDEX IF NOT EXISTS idx_outbox_pending ON sys_outbox (status, id)
 
 -- name: NewPluginRepositoryCreateIdxTenantImpersonationOpen
 CREATE INDEX IF NOT EXISTS idx_tenant_impersonation_open ON sys_tenant_impersonation (tenant_id, actor_user_id) WHERE ended_at IS NULL
@@ -1717,7 +1609,7 @@ BEGIN
     'sys_notification',
     'sys_operation_log',
     'sys_tenant_member', 'sys_tenant_subscription', 'sys_usage_counter',
-    'sys_tenant_quota', 'sys_outbox', 'sys_tenant_impersonation',
+    'sys_tenant_quota', 'sys_tenant_impersonation',
     'sys_tenant_invite', 'sys_tenant_config'
   ]
   LOOP
@@ -2048,14 +1940,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_user_mobile ON sys_user (mobile) WHERE mobi
 DO $$
 BEGIN
   ALTER TABLE sys_user ADD CONSTRAINT ck_sys_user_gender CHECK (gender IN (0,1,2));
-EXCEPTION WHEN duplicate_object THEN NULL; END $$
-
--- name: NewPluginRepositoryExecSysOutbox
-DO $$
-BEGIN
-  ALTER TABLE sys_outbox DROP CONSTRAINT IF EXISTS ck_sys_outbox_status;
-  ALTER TABLE sys_outbox ADD CONSTRAINT ck_sys_outbox_status
-    CHECK (status IN ('pending', 'sent', 'dead', 'processing'));
 EXCEPTION WHEN duplicate_object THEN NULL; END $$
 
 -- name: NewPluginRepositoryExecSysTenantQuota
@@ -3045,6 +2929,17 @@ DROP TABLE IF EXISTS "%s"
 -- entity stays the single source of truth.
 DELETE FROM sys_config WHERE config_key LIKE 'mail.smtp.%'
 
+-- name: DeleteEmptyDefaultMailConfig
+-- The seeded placeholder account ("本地邮件") carried empty SMTP fields and
+-- blocked deleting the default account. Empty default config now means no
+-- persisted account, so remove that placeholder on every boot.
+DELETE FROM sys_mail_config
+WHERE is_default = TRUE
+  AND deleted_at IS NULL
+  AND smtp_host = ''
+  AND username = ''
+  AND password_encrypted = ''
+
 -- name: NewPluginRepositoryCreateSysMailTemplate
 -- Mail templates (migrations/100). Platform-global: no tenant_id, no RLS.
 CREATE TABLE IF NOT EXISTS sys_mail_template (
@@ -3119,16 +3014,16 @@ WHERE code = 'system_mail_template'
 -- filters visible = TRUE, so these rows only shape the menu / grant tree and
 -- give every tab's permission buttons a parent. Idempotent.
 INSERT INTO sys_menu
-  (parent_id, type, name, code, route_name, route_path, component, redirect, icon, sort, enabled, visible, plugin_id)
-SELECT p.id, 'page', v.name, v.code, v.route_name, v.route_path,
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, enabled, visible, plugin_id)
+SELECT p.id, 'page', v.name, v.code, v.route_path,
        '/system/config/index', '', v.icon, v.sort, TRUE, FALSE, ''
 FROM sys_menu p
 CROSS JOIN (VALUES
-  ('网站配置', 'system_config_website', 'SystemConfigWebsite', '/platform/config?tab=website', 'lucide:globe', 1),
-  ('邮件配置', 'system_config_mail', 'SystemConfigMail', '/platform/config?tab=mail', 'lucide:mail', 2),
-  ('邮件模板', 'system_config_mail_template', 'SystemConfigMailTemplate', '/platform/config?tab=mail-template', 'lucide:mails', 3),
-  ('存储配置', 'system_config_storage', 'SystemConfigStorage', '/platform/config?tab=storage', 'lucide:database-zap', 4)
-) AS v(name, code, route_name, route_path, icon, sort)
+  ('网站配置', 'system_config_website', '/platform/config?tab=website', 'lucide:globe', 1),
+  ('邮件配置', 'system_config_mail', '/platform/config?tab=mail', 'lucide:mail', 2),
+  ('邮件模板', 'system_config_mail_template', '/platform/config?tab=mail-template', 'lucide:mails', 3),
+  ('存储配置', 'system_config_storage', '/platform/config?tab=storage', 'lucide:database-zap', 4)
+) AS v(name, code, route_path, icon, sort)
 WHERE p.code = 'system_config' AND p.deleted_at IS NULL
   AND NOT EXISTS (
     SELECT 1 FROM sys_menu m WHERE m.code = v.code AND m.deleted_at IS NULL
