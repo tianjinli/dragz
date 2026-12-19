@@ -935,7 +935,7 @@ SELECT id, name, smtp_host, smtp_port, encryption, username,
   sender_email, is_default, enabled, updated_at
 FROM sys_mail_config
 WHERE deleted_at IS NULL
-ORDER BY is_default DESC, id
+ORDER BY id
 `
 
 type ListMailConfigsRow struct {
@@ -998,7 +998,7 @@ SELECT id, name, storage_type, endpoint, bucket, region,
   is_default, path_style, enabled, updated_at
 FROM sys_storage_config
 WHERE deleted_at IS NULL
-ORDER BY is_default DESC, id
+ORDER BY id
 `
 
 type ListStorageConfigsRow struct {
@@ -1222,6 +1222,24 @@ type SoftDeleteStorageConfigParams struct {
 
 func (q *Queries) SoftDeleteStorageConfig(ctx context.Context, arg SoftDeleteStorageConfigParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, softDeleteStorageConfig, arg.ID, arg.UpdatedBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const unsetMailConfigDefault = `-- name: UnsetMailConfigDefault :execrows
+UPDATE sys_mail_config SET is_default = FALSE, updated_by = $2, updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL AND is_default = TRUE
+`
+
+type UnsetMailConfigDefaultParams struct {
+	ID        int64  `json:"id"`
+	UpdatedBy uint64 `json:"updated_by"`
+}
+
+func (q *Queries) UnsetMailConfigDefault(ctx context.Context, arg UnsetMailConfigDefaultParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, unsetMailConfigDefault, arg.ID, arg.UpdatedBy)
 	if err != nil {
 		return 0, err
 	}

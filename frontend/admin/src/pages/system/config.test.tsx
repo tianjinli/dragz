@@ -19,6 +19,7 @@ const apiMocks = vi.hoisted(() => ({
   setMailTemplateEnabledApi: vi.fn(),
   testMailConfigApi: vi.fn(),
   testMailTemplateApi: vi.fn(),
+  unsetDefaultMailConfigApi: vi.fn(),
   updateConfigApi: vi.fn(),
   updateDictionaryItemApi: vi.fn(),
 }));
@@ -29,6 +30,8 @@ const routerMocks = vi.hoisted(() => ({
 }));
 vi.mock('react-router-dom', () => ({
   useSearchParams: () => [routerMocks.searchParams, routerMocks.setSearchParams],
+  useNavigate: () => vi.fn(),
+  useLocation: () => ({ pathname: '/system/config/index', search: '', state: null, key: 'default' }),
 }));
 
 vi.mock('@/api/system', () => ({
@@ -54,6 +57,7 @@ vi.mock('@/api/system', () => ({
   setMailTemplateEnabledApi: apiMocks.setMailTemplateEnabledApi,
   testMailConfigApi: apiMocks.testMailConfigApi,
   testMailTemplateApi: apiMocks.testMailTemplateApi,
+  unsetDefaultMailConfigApi: apiMocks.unsetDefaultMailConfigApi,
   updateConfigApi: apiMocks.updateConfigApi,
   updateDictionaryItemApi: apiMocks.updateDictionaryItemApi,
   updateDictionaryTypeApi: vi.fn(),

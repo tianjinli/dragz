@@ -48,6 +48,12 @@ vi.mock('@/api/system', () => ({
 vi.mock('@/stores/access', () => ({
   useAccessStore: (selector: (state: { userInfo: { userId: number } }) => unknown) =>
     selector({ userInfo: { userId: 1 } }),
+  hasAccessByCodes: () => true,
+}));
+
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => vi.fn(),
+  useLocation: () => ({ pathname: '/system/members/index', search: '', state: null, key: 'default' }),
 }));
 
 vi.mock('@/stores/system-config', () => ({

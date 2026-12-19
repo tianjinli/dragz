@@ -246,3 +246,4 @@ GET|/api/system/options/positions|system:position:query|-|protected
 GET|/api/system/options/roles|system:role:query|-|protected
 GET|/api/tenant/options/members|system:member:query|-|protected
 GET|/api/system/mail-status|-|-|protected
+DELETE|/api/system/mail-configs/:id/default|platform|system:config:mail:default|protected

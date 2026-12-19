@@ -7,6 +7,7 @@ const apiMocks = vi.hoisted(() => ({
   listResourceApi: vi.fn(),
   setDefaultMailConfigApi: vi.fn(),
   testMailConfigApi: vi.fn(),
+  unsetDefaultMailConfigApi: vi.fn(),
   updateResourceApi: vi.fn(),
   updateResourceEnabledApi: vi.fn(),
 }));
@@ -18,6 +19,7 @@ vi.mock('@/api/system', () => ({
   listResourceApi: apiMocks.listResourceApi,
   setDefaultMailConfigApi: apiMocks.setDefaultMailConfigApi,
   testMailConfigApi: apiMocks.testMailConfigApi,
+  unsetDefaultMailConfigApi: apiMocks.unsetDefaultMailConfigApi,
   updateResourceApi: apiMocks.updateResourceApi,
   updateResourceEnabledApi: apiMocks.updateResourceEnabledApi,
   updateResourceStatusApi: apiMocks.updateResourceEnabledApi,
@@ -120,6 +122,41 @@ describe('MailConfigPage', () => {
     await waitFor(() =>
       expect(apiMocks.testMailConfigApi).toHaveBeenCalledWith(1),
     );
+
+    // Zero defaults is reachable: the default row offers an explicit demote.
+    fireEvent.click(within(row).getByRole('button', { name: '取消默认' }));
+    await waitFor(() =>
+      expect(apiMocks.unsetDefaultMailConfigApi).toHaveBeenCalledWith(1),
+    );
+  });
+
+  it('disables send actions for a disabled account', async () => {
+    apiMocks.listResourceApi.mockResolvedValue([
+      {
+        id: 2,
+        name: '停用 SMTP',
+        smtpHost: 'smtp.example.com',
+        smtpPort: 465,
+        encryption: 'tls',
+        username: 'noreply@example.com',
+        password: '',
+        senderName: '',
+        senderEmail: '',
+        isDefault: false,
+        enabled: false,
+      },
+    ]);
+
+    render(
+      <StrictMode>
+        <MailConfigPage />
+      </StrictMode>,
+    );
+
+    await screen.findByTestId('row-2');
+    expect(screen.getByRole('button', { name: '测试邮件' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '设为默认' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: '取消默认' })).toBeNull();
   });
 
   it('shows the upper fields when editing a saved account', async () => {

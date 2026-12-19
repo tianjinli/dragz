@@ -78,7 +78,7 @@ func testMailHandler(ctx *app.Context) http.HandlerFunc {
 
 		msg := mailer.Message{To: to, Subject: subject, TextBody: body, HTMLBody: htmlBody}
 		var sendErr error
-		var configID uint64
+		var ref app.MailConfigRef
 		// The attempt start time, not the log-write time (099).
 		sentAt := time.Now()
 		if strings.TrimSpace(req.Host) == "" {
@@ -86,7 +86,7 @@ func testMailHandler(ctx *app.Context) http.HandlerFunc {
 			if ctx.Mailer == nil {
 				sendErr = mailer.ErrUnconfigured
 			} else {
-				configID, sendErr = app.SendTrackedMail(r.Context(), ctx.Mailer, msg)
+				ref, sendErr = app.SendTrackedMail(r.Context(), ctx.Mailer, msg)
 			}
 		} else {
 			// The settings button sends the values currently on the form, so an
@@ -101,7 +101,7 @@ func testMailHandler(ctx *app.Context) http.HandlerFunc {
 			sendErr = mailer.Send(r.Context(), testMailConfig(req, saved), msg)
 		}
 
-		logMailSendResult(ctx, r, configID, sentAt, to, subject, body, sendErr, mailtemplate.CodeMailConfigTest, lang)
+		logMailSendResult(ctx, r, ref, sentAt, to, subject, body, sendErr, mailtemplate.CodeMailConfigTest, lang)
 		writeMailSendResult(w, r, sendErr)
 	}
 }
@@ -126,6 +126,12 @@ func testMailConfigHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.mail_config_load_failed")
 			return
 		}
+		// Only an enabled account may be used for delivery — including the
+		// per-account test button, not just the default sender.
+		if !config.Enabled {
+			fail(w, r, http.StatusBadRequest, apierrors.CodeValidation, "errors.mail_config_disabled")
+			return
+		}
 		provider, ok := ctx.Mailer.(interface {
 			ConfigFromStore(store.MailConfig) (mailer.Config, error)
 		})
@@ -147,7 +153,7 @@ func testMailConfigHandler(ctx *app.Context) http.HandlerFunc {
 		subject, htmlBody, body, lang := renderConfigTestMail(ctx, r)
 		sentAt := time.Now()
 		sendErr := mailer.Send(r.Context(), cfg, mailer.Message{To: to, Subject: subject, TextBody: body, HTMLBody: htmlBody})
-		logMailSendResult(ctx, r, config.ID, sentAt, to, subject, body, sendErr, mailtemplate.CodeMailConfigTest, lang)
+		logMailSendResult(ctx, r, app.MailConfigRef{ID: config.ID, Name: config.Name}, sentAt, to, subject, body, sendErr, mailtemplate.CodeMailConfigTest, lang)
 		writeMailSendResult(w, r, sendErr)
 	}
 }
@@ -169,11 +175,10 @@ func renderConfigTestMail(ctx *app.Context, r *http.Request) (subject, htmlBody,
 	return subject, htmlBody, textBody, mailtemplate.NormalizeLang(lang)
 }
 
-// logMailSendResult writes the audit row for a test send. configID is the
-// sys_mail_config account the message used; 0 means a throwaway form config
-// or nothing configured, matching MailLogInput.MailConfigID semantics.
-// sentAt is the send-attempt start time (099).
-func logMailSendResult(ctx *app.Context, r *http.Request, configID uint64, sentAt time.Time, to, subject, body string, sendErr error, templateCode, templateLang string) {
+// logMailSendResult writes the audit row for a test send. ref is the
+// sys_mail_config account the message used; an empty ref means a throwaway
+// form config or nothing configured. sentAt is the send-attempt start time.
+func logMailSendResult(ctx *app.Context, r *http.Request, ref app.MailConfigRef, sentAt time.Time, to, subject, body string, sendErr error, templateCode, templateLang string) {
 	status, message := store.MailStatusSent, ""
 	switch {
 	case sendErr == nil:
@@ -184,7 +189,7 @@ func logMailSendResult(ctx *app.Context, r *http.Request, configID uint64, sentA
 	}
 	// Best-effort: the log row must not mask the delivery result.
 	_ = ctx.Tenants.LogMail(r.Context(), store.MailLogInput{
-		TenantID: 0, MailConfigID: configID, Source: store.MailSourceTest, Recipient: to,
+		TenantID: 0, MailConfigID: ref.ID, MailConfigName: ref.Name, Source: store.MailSourceTest, Recipient: to,
 		Subject: subject, Content: body, Status: status, Error: message, SentAt: &sentAt,
 		TemplateCode: templateCode, TemplateLang: templateLang,
 	})

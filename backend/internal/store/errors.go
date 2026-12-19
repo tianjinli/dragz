@@ -42,6 +42,13 @@ var (
 	ErrCannotDisableDefault = errors.New("cannot disable default storage")
 	// ErrDefaultStorageDisabled means a disabled storage cannot be promoted to default.
 	ErrDefaultStorageDisabled = errors.New("cannot set disabled storage as default")
+	// ErrStorageDefaultUnset means the only default storage cannot be demoted;
+	// there would be no backend left for new uploads.
+	ErrStorageDefaultUnset = errors.New("cannot unset default storage")
+	// ErrStorageLocationImmutable means a storage backend already holding files
+	// cannot move to another location/access mode: existing file metadata would
+	// point at objects that are no longer reachable.
+	ErrStorageLocationImmutable = errors.New("storage location cannot be changed once files exist")
 	// ErrDefaultMailConfig means the default SMTP account cannot be deleted or
 	// disabled: invitations would stop without a replacement sender.
 	ErrDefaultMailConfig = errors.New("default mail config cannot be removed")

@@ -306,7 +306,8 @@ CREATE TABLE sys_storage_config (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_by BIGINT NOT NULL DEFAULT 0,
   deleted_at TIMESTAMPTZ NULL,
-  PRIMARY KEY (id)
+  PRIMARY KEY (id),
+  CONSTRAINT ck_storage_config_default_enabled CHECK (NOT is_default OR enabled)
 );
 
 CREATE TABLE sys_mail_config (
@@ -549,8 +550,11 @@ CREATE TABLE sys_mail_log (
   tenant_id BIGINT NOT NULL DEFAULT 0,
   -- sys_mail_config row used for the attempt; 0 = legacy row or no persisted
   -- account (unconfigured skip, throwaway form-based test). No FK: the audit
-  -- trail outlives the account; the list page resolves the name via LEFT JOIN.
+  -- trail outlives the account.
   mail_config_id BIGINT NOT NULL DEFAULT 0,
+  -- Name of that account at send time. Snapshotted so history survives even
+  -- when the config is hard-deleted; the list JOIN is only a legacy fallback.
+  mail_config_name VARCHAR(128) NOT NULL DEFAULT '',
   -- invite | test
   source VARCHAR(32) NOT NULL DEFAULT '',
   recipient VARCHAR(255) NOT NULL DEFAULT '',
@@ -691,6 +695,9 @@ CREATE INDEX idx_tenant_config_tenant ON sys_tenant_config (tenant_id);
 CREATE INDEX idx_auth_provider_type ON sys_auth_provider (provider_type);
 
 CREATE INDEX idx_storage_default ON sys_storage_config (is_default, enabled);
+
+CREATE UNIQUE INDEX uk_storage_config_default
+  ON sys_storage_config ((is_default)) WHERE is_default AND deleted_at IS NULL;
 
 CREATE UNIQUE INDEX uk_mail_config_default
   ON sys_mail_config ((is_default)) WHERE is_default AND deleted_at IS NULL;

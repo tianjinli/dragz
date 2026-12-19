@@ -627,6 +627,8 @@ interface Props {
    * are preset entities and whose id is a display key).
    */
   onDelete?: (record: ResourceRecord) => Promise<void>;
+  /** Fired after any successful write (create/update/delete/switch/row action). */
+  onChanged?: () => void;
   paged?: boolean;
   parentKey?: string;
   /**
@@ -969,6 +971,7 @@ export function ResourceCrudPage({
   mapRecordValues,
   mapSubmitValues,
   onDelete,
+  onChanged,
   paged = false,
   parentKey = "parentId",
   rowKey = "id",
@@ -1525,6 +1528,7 @@ export function ResourceCrudPage({
       void message.success(t("common.saveSuccess"));
       setOpen(false);
       await load();
+      onChanged?.();
       if (editing && savedValues)
         setItems((previous) =>
           mapRecordInPlace(previous, identityOf(editing), savedValues, rowKey),
@@ -1563,8 +1567,9 @@ export function ResourceCrudPage({
       }
       void message.success(t("common.deleteSuccess"));
       await load();
+      onChanged?.();
     },
-    [endpoint, identityOf, load, onDelete, t],
+    [endpoint, identityOf, load, onDelete, onChanged, t],
   );
   const listOperableSwitchFields = useMemo(
     () => fields.filter(isListOperableSwitchField),
@@ -1584,6 +1589,7 @@ export function ResourceCrudPage({
       const updatingKey = listSwitchKey(field, id);
       const nextValue = field.numeric ? (checked ? 1 : 0) : checked;
       setSwitchUpdatingKey(updatingKey);
+      let changed = false;
       try {
         if (field.key === "enabled") {
           await updateResourceEnabledApi(endpoint, id, checked);
@@ -1599,6 +1605,7 @@ export function ResourceCrudPage({
               rowKey,
             ),
           );
+          changed = true;
           return;
         }
         if (field.key === "visible") {
@@ -1607,6 +1614,7 @@ export function ResourceCrudPage({
           setItems((previous) =>
             mapRecordInPlace(previous, id, { visible: checked }, rowKey),
           );
+          changed = true;
           return;
         }
         await updateResourceApi(endpoint, id, { [field.key]: nextValue });
@@ -1614,13 +1622,15 @@ export function ResourceCrudPage({
         setItems((previous) =>
           mapRecordInPlace(previous, id, { [field.key]: nextValue }, rowKey),
         );
+        changed = true;
       } catch {
         void message.error(t("crud.statusUpdateFailed"));
       } finally {
         setSwitchUpdatingKey(null);
+        if (changed) onChanged?.();
       }
     },
-    [cascadeEnabled, endpoint, identityOf, listSwitchKey, rowKey, t],
+    [cascadeEnabled, endpoint, identityOf, listSwitchKey, onChanged, rowKey, t],
   );
   const changeListSwitch = useCallback(
     async (record: ResourceRecord, field: FieldConfig, checked: boolean) => {
@@ -1795,6 +1805,7 @@ export function ResourceCrudPage({
                     }
                     void Promise.resolve(action.onClick?.(record)).then(() => {
                       if (action.reload === false) return;
+                      onChanged?.();
                       return load();
                     });
                   },
@@ -1833,6 +1844,7 @@ export function ResourceCrudPage({
       changeListSwitch,
       columns,
       identityOf,
+      onChanged,
       listOperableSwitchByKey,
       listSwitchKey,
       deleteCode,

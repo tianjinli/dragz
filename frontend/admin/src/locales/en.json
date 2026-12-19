@@ -206,7 +206,16 @@
     "creator": "Created by",
     "rangeSeparator": "to",
     "selectPlaceholder": "Select {{label}}",
-    "mailUnconfigured": "Mail is not configured; add a default account under Settings → Mail first"
+    "mailUnconfigured": "Mail is not configured; add a default account under Settings → Mail first",
+    "mailGuardTitle": "Mail is not configured",
+    "mailGuardGoConfigure": "Configure mail",
+    "mailGuardHint": "Once configured, you will return here automatically and continue. If you cannot configure mail, ask an administrator to add a default account.",
+    "mailGuardReason": {
+      "invite": "Inviting members sends an invitation email, so a default mail account is required first.",
+      "createTenant": "Creating a tenant sends an activation email to the administrator, so a default mail account is required first.",
+      "sendTest": "Sending a test email requires a default mail account. Add one first, then try again.",
+      "editEmail": "Changing your email needs a verification code, so a default mail account is required first."
+    }
   },
   "validation": {
     "username": "Username must be 4-64 characters, start with a letter, and contain only letters, digits and underscores",
@@ -406,10 +415,12 @@
       "codeSent": "Verification code sent",
       "codeRequired": "Enter the verification code",
       "newEmail": "New email",
+      "newEmailRequired": "Please enter the new email",
       "newMobile": "New mobile",
       "contactUpdated": "Contact updated",
       "mobileCodeHint": "The code will be sent to your bound email",
       "mobileAdminOnly": "SMS is not available yet; ask an administrator to change it",
+      "emailMailUnconfigured": "Mail service is not available yet; ask an administrator to change it",
       "currentPasswordRequired": "Enter your current password",
       "newPasswordRequired": "Enter a new password",
       "confirmPasswordRequired": "Repeat the new password",
@@ -768,6 +779,7 @@
         "senderName": "Sender Name",
         "senderEmail": "Sender Email",
         "setDefault": "Set as Default",
+        "unsetDefault": "Unset Default",
         "testSend": "Test Email",
         "testSuccess": "Test email sent"
       },

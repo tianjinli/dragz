@@ -200,19 +200,20 @@ type SysMailConfig struct {
 }
 
 type SysMailLog struct {
-	ID           int64        `json:"id"`
-	TenantID     uint64       `json:"tenant_id"`
-	MailConfigID uint64       `json:"mail_config_id"`
-	Source       string       `json:"source"`
-	Recipient    string       `json:"recipient"`
-	Subject      string       `json:"subject"`
-	Content      string       `json:"content"`
-	Status       string       `json:"status"`
-	Error        string       `json:"error"`
-	SentAt       sql.NullTime `json:"sent_at"`
-	TemplateCode string       `json:"template_code"`
-	TemplateLang string       `json:"template_lang"`
-	CreatedAt    time.Time    `json:"created_at"`
+	ID             int64        `json:"id"`
+	TenantID       uint64       `json:"tenant_id"`
+	MailConfigID   uint64       `json:"mail_config_id"`
+	MailConfigName string       `json:"mail_config_name"`
+	Source         string       `json:"source"`
+	Recipient      string       `json:"recipient"`
+	Subject        string       `json:"subject"`
+	Content        string       `json:"content"`
+	Status         string       `json:"status"`
+	Error          string       `json:"error"`
+	SentAt         sql.NullTime `json:"sent_at"`
+	TemplateCode   string       `json:"template_code"`
+	TemplateLang   string       `json:"template_lang"`
+	CreatedAt      time.Time    `json:"created_at"`
 }
 
 type SysMailTemplate struct {

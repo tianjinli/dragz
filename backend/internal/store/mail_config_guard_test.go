@@ -151,6 +151,57 @@ func TestSetDefaultMailConfigRejectsDisabledBackend(t *testing.T) {
 	}
 }
 
+func TestUnsetDefaultMailConfigAllowsZeroDefaults(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	expectMailConfigTxStart(mock)
+	mock.ExpectExec(`UPDATE sys_mail_config SET is_default = FALSE`).
+		WithArgs(int64(7), uint64(1)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+	mock.ExpectClose()
+
+	repo := NewAuthRepository(&DB{DB: db})
+	if err := repo.UnsetDefaultMailConfig(context.Background(), 7, 1); err != nil {
+		t.Fatalf("UnsetDefaultMailConfig: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
+	}
+}
+
+func TestUnsetDefaultMailConfigAlreadyDemotedIsNoop(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	expectMailConfigTxStart(mock)
+	mock.ExpectExec(`UPDATE sys_mail_config SET is_default = FALSE`).
+		WithArgs(int64(7), uint64(1)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`SELECT id, name, smtp_host`).
+		WithArgs(int64(7)).
+		WillReturnRows(mailConfigRows(false))
+	mock.ExpectCommit()
+	mock.ExpectClose()
+
+	repo := NewAuthRepository(&DB{DB: db})
+	if err := repo.UnsetDefaultMailConfig(context.Background(), 7, 1); err != nil {
+		t.Fatalf("UnsetDefaultMailConfig: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
+	}
+}
+
 func TestDeleteMailConfigRejectsDefault(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {

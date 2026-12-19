@@ -55,7 +55,7 @@ import { TableActionGroup, actionColumnWidth } from '@/components/TableActionGro
 import { SwitchSettingRow } from '@/components/SwitchSettingRow';
 import { TablePanel } from '@/components/TablePanel';
 import { useAccessStore } from '@/stores/access';
-import { useMailConfigured } from '@/hooks/useMailConfigured';
+import { useMailGuard } from '@/hooks/useMailGuard';
 import { DEFAULT_INVITE_TTL_HOURS, useSystemConfigStore } from '@/stores/system-config';
 import { formatDateTime } from '@/utils/format-time';
 import { allFieldPlaceholder } from '@/utils/placeholders';
@@ -170,9 +170,12 @@ export function MemberPage() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
-  // Probe on mount so the invite button itself can be disabled when no default
-  // SMTP account exists; the backend refuses the request as well.
-  const mailConfigured = useMailConfigured();
+  // When no default SMTP account exists, the invite button opens a guide that
+  // deep-links to mail config and resumes this dialog once an account is saved.
+  const { request: requestInvite, modal: mailGuardModal } = useMailGuard({
+    action: 'invite',
+    onResume: () => setInviteOpen(true),
+  });
   const [issued, setIssued] = useState<CreateInviteResult>();
   const [inviteForm] = Form.useForm<InviteFormValues>();
   // Search drafts vs applied filters: the table only changes on 查询/重置,
@@ -508,13 +511,12 @@ export function MemberPage() {
           title={t('system.members.membersTitle')}
           toolbar={{
             actions: (
-              <Tooltip title={mailConfigured ? t('system.members.invite') : t('common.mailUnconfigured')}>
+              <Tooltip title={t('system.members.invite')}>
                 <Button
                   aria-label={t('system.members.invite')}
-                  disabled={!mailConfigured}
                   icon={<UserPlus size={16} />}
                   type="primary"
-                  onClick={() => setInviteOpen(true)}
+                  onClick={() => requestInvite(() => setInviteOpen(true))}
                 />
               </Tooltip>
             ),
@@ -927,6 +929,7 @@ export function MemberPage() {
         file={previewFile}
         onClose={() => setPreviewFile(null)}
       />
+      {mailGuardModal}
     </Page>
   );
 }

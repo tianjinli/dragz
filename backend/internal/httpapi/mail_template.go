@@ -405,13 +405,13 @@ func testMailTemplateHandler(ctx *app.Context) http.HandlerFunc {
 		msg := mailer.Message{To: to, Subject: subject, TextBody: textBody, HTMLBody: htmlBody}
 		sentAt := time.Now()
 		var sendErr error
-		var configID uint64
+		var ref app.MailConfigRef
 		if ctx.Mailer == nil {
 			sendErr = mailer.ErrUnconfigured
 		} else {
-			configID, sendErr = app.SendTrackedMail(r.Context(), ctx.Mailer, msg)
+			ref, sendErr = app.SendTrackedMail(r.Context(), ctx.Mailer, msg)
 		}
-		logMailSendResult(ctx, r, configID, sentAt, to, subject, textBody, sendErr, def.Code, lang)
+		logMailSendResult(ctx, r, ref, sentAt, to, subject, textBody, sendErr, def.Code, lang)
 		writeMailSendResult(w, r, sendErr)
 	}
 }

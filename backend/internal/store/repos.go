@@ -81,6 +81,7 @@ type SettingsStore interface {
 	UpdateMailConfig(ctx context.Context, id uint64, input SaveMailConfigInput, operatorID uint64) error
 	UpdateMailConfigStatus(ctx context.Context, id uint64, enabled bool, operatorID uint64) error
 	SetDefaultMailConfig(ctx context.Context, id uint64, operatorID uint64) error
+	UnsetDefaultMailConfig(ctx context.Context, id uint64, operatorID uint64) error
 	DeleteMailConfig(ctx context.Context, id uint64) error
 }
 

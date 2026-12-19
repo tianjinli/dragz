@@ -1575,6 +1575,22 @@
       }
     },
     "/api/system/mail-configs/:id/default": {
+      "delete": {
+        "operationId": "delete_api_system_mail-configs__id_default",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      },
       "put": {
         "operationId": "put_api_system_mail-configs__id_default",
         "responses": {

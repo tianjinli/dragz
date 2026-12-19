@@ -144,7 +144,7 @@ SELECT id, name, storage_type, endpoint, bucket, region,
   is_default, path_style, enabled, updated_at
 FROM sys_storage_config
 WHERE deleted_at IS NULL
-ORDER BY is_default DESC, id;
+ORDER BY id;
 
 -- name: GetStorageSecrets :one
 SELECT access_key_encrypted, secret_key_encrypted
@@ -237,7 +237,7 @@ SELECT id, name, smtp_host, smtp_port, encryption, username,
   sender_email, is_default, enabled, updated_at
 FROM sys_mail_config
 WHERE deleted_at IS NULL
-ORDER BY is_default DESC, id;
+ORDER BY id;
 
 -- name: GetMailConfigByID :one
 SELECT id, name, smtp_host, smtp_port, encryption, username,
@@ -263,6 +263,10 @@ UPDATE sys_mail_config SET is_default = FALSE WHERE deleted_at IS NULL;
 
 -- name: ClearOtherDefaultMailConfigs :exec
 UPDATE sys_mail_config SET is_default = FALSE WHERE id <> $1 AND deleted_at IS NULL;
+
+-- name: UnsetMailConfigDefault :execrows
+UPDATE sys_mail_config SET is_default = FALSE, updated_by = $2, updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL AND is_default = TRUE;
 
 -- name: UpdateMailConfigStatus :execrows
 UPDATE sys_mail_config SET enabled = $2, updated_by = $3, updated_at = NOW()

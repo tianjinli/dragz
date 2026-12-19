@@ -38,7 +38,7 @@ import { Page } from "@/components/Page";
 import { ENABLED_OPTIONS, selectableRows } from "@/components/ResourceCrudPage";
 import { TableActionGroup, actionColumnWidth } from "@/components/TableActionGroup";
 import { TablePanel } from "@/components/TablePanel";
-import { useMailConfigured } from "@/hooks/useMailConfigured";
+import { useMailGuard } from "@/hooks/useMailGuard";
 import { useAccessStore } from "@/stores/access";
 import { allFieldPlaceholder } from "@/utils/placeholders";
 import { normalizeListColumns } from "@/utils/table-columns";
@@ -214,9 +214,12 @@ function TenantConsole() {
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<string>();
   const [createOpen, setCreateOpen] = useState(false);
-  // Probe on mount so the create button itself can be disabled when no default
-  // SMTP account exists (creating a tenant always sends an admin invite).
-  const mailConfigured = useMailConfigured();
+  // Creating a tenant always sends an admin invite, so guard the create button
+  // with the mail-config guide and resume this dialog after configuration.
+  const { request: requestCreate, modal: mailGuardModal } = useMailGuard({
+    action: 'createTenant',
+    onResume: () => setCreateOpen(true),
+  });
   const [issuedToken, setIssuedToken] = useState<string>();
   const [editing, setEditing] = useState<PlatformTenant>();
   const [editingDomains, setEditingDomains] = useState<TenantDomain[]>([]);
@@ -452,13 +455,12 @@ function TenantConsole() {
           title={t("platform.tenantsList")}
           toolbar={{
             actions: (
-              <Tooltip title={mailConfigured ? t("common.add") : t("common.mailUnconfigured")}>
+              <Tooltip title={t("common.add")}>
                 <Button
                   aria-label={t("common.add")}
-                  disabled={!mailConfigured}
                   icon={<Plus size={16} />}
                   type="primary"
-                  onClick={() => setCreateOpen(true)}
+                  onClick={() => requestCreate(() => setCreateOpen(true))}
                 />
               </Tooltip>
             ),
@@ -644,6 +646,7 @@ function TenantConsole() {
         token={issuedToken}
         onClose={() => setIssuedToken(undefined)}
       />
+      {mailGuardModal}
     </Page>
   );
 }

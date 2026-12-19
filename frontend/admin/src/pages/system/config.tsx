@@ -1,6 +1,6 @@
 import { ListPagePanel } from "@/components/ListPagePanel";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Button,
   Card,
@@ -16,6 +16,7 @@ import {
 import { Save, Send } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
+  getMailStatusApi,
   listConfigsApi,
   sendTestMailApi,
   updateConfigApi,
@@ -31,6 +32,7 @@ import { SwitchSettingRow } from "@/components/SwitchSettingRow";
 import { StorageConfigPage } from "./storage-config";
 import { MailConfigPage } from "./mail-config";
 import { MailTemplatePage } from "./mail-template";
+import { MAIL_GUARD_STATE_KEY, takeMailGuardResume } from "@/hooks/useMailGuard";
 
 /** Config groups shown under each 配置管理 tab.
  * Basic site identity lives on 租户设置; security policy stays platform-only. */
@@ -528,10 +530,30 @@ function parseConfigTab(value: string | null): ConfigTab {
 
 export function ConfigPage() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTabState] = useState<ConfigTab>(() =>
     parseConfigTab(searchParams.get("tab")),
   );
+  // `searchParams` reflects the current location even when this page is reused
+  // from the keep-alive cache, so sync the active tab from it instead of only
+  // initializing on mount.
+  useEffect(() => {
+    setActiveTabState(parseConfigTab(searchParams.get("tab")));
+  }, [searchParams]);
+  // After any mail write (create / set default / unset default / enable), probe
+  // the real mail status. Resume only once mail is actually usable — clearing
+  // the default leaves it unusable, so the operator stays on this page.
+  const handleMailChanged = useCallback(() => {
+    const resume = takeMailGuardResume();
+    if (!resume) return;
+    void Promise.resolve(getMailStatusApi())
+      .then((status) => {
+        if (status?.configured !== true) return;
+        navigate(resume.from, { state: { [MAIL_GUARD_STATE_KEY]: resume.action } });
+      })
+      .catch(() => undefined);
+  }, [navigate]);
   const setActiveTab = useCallback(
     (key: ConfigTab) => {
       setActiveTabState(key);
@@ -565,7 +587,9 @@ export function ConfigPage() {
       {activeTab === "website" ? (
         <ConfigFormPanel groups={CONFIG_TAB_GROUPS.website} headerTabs={groupTabs} />
       ) : null}
-      {activeTab === "mail" ? <MailConfigPage headerTabs={groupTabs} /> : null}
+      {activeTab === "mail" ? (
+        <MailConfigPage headerTabs={groupTabs} onChanged={handleMailChanged} />
+      ) : null}
       {activeTab === "mail-template" ? (
         <MailTemplatePage headerTabs={groupTabs} />
       ) : null}

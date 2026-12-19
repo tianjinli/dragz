@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Form, Input, Modal, Tooltip, message } from 'antd';
+import { Button, Form, Input, Modal, Tooltip, message } from 'antd';
 import { KeyRound, Mail, Pencil, Smartphone } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { sendContactCodeApi, updateEmailApi } from '@/api/auth';
-import { useMailConfigured } from '@/hooks/useMailConfigured';
+import { useMailGuard } from '@/hooks/useMailGuard';
 import { useAuthStore } from '@/stores/auth';
 import type { AdminUserInfo } from '@/types';
 import { emailError } from '@/utils/user-validation';
@@ -35,7 +35,16 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
   const [sending, setSending] = useState(false);
   const [saving, setSaving] = useState(false);
   const [cooldown, setCooldown] = useState(0);
-  const mailConfigured = useMailConfigured(emailOpen);
+  // Guard the email-edit action: editing needs a verification code, so with no
+  // default SMTP account we show the mail-config guide and resume on return.
+  const { mailConfigured, request: requestEditEmail, modal: mailGuardModal } = useMailGuard({
+    action: 'editEmail',
+    onResume: () => {
+      setPasswordOpen(false);
+      setEmailOpen(true);
+      form.setFieldsValue({ code: '', target: user.email || '' });
+    },
+  });
 
   useEffect(() => {
     if (cooldown <= 0) return undefined;
@@ -59,7 +68,7 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
     const target = String(form.getFieldValue('target') ?? '').trim();
     const error = emailError(target);
     if (error || !target) {
-      form.setFields([{ errors: [error || t('pages.profile.emailPlaceholder')], name: 'target' }]);
+      form.setFields([{ errors: [error || t('pages.profile.newEmailRequired')], name: 'target' }]);
       return;
     }
     setSending(true);
@@ -104,15 +113,20 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
               <div className="settings-security-value" title={user.email || undefined}>
                 {emailText}
               </div>
+              {!mailConfigured ? (
+                <div className="settings-security-hint">{t('pages.profile.emailMailUnconfigured')}</div>
+              ) : null}
             </div>
-            <button
-              aria-label={t('pages.profile.editEmail')}
-              className="settings-security-edit"
-              onClick={openEmail}
-              type="button"
-            >
-              <Pencil size={15} strokeWidth={1.75} />
-            </button>
+            <Tooltip title={t('pages.profile.editEmail')}>
+              <button
+                aria-label={t('pages.profile.editEmail')}
+                className="settings-security-edit"
+                onClick={() => requestEditEmail(openEmail)}
+                type="button"
+              >
+                <Pencil size={15} strokeWidth={1.75} />
+              </button>
+            </Tooltip>
           </li>
           <li className="settings-security-item">
             <span aria-hidden="true" className="settings-security-icon">
@@ -167,14 +181,6 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
         title={t('pages.profile.editEmail')}
       >
         <Form form={form} layout="vertical" onFinish={() => void submitEmail()}>
-          {!mailConfigured ? (
-            <Alert
-              message={t('common.mailUnconfigured')}
-              showIcon
-              style={{ marginBottom: 12 }}
-              type="warning"
-            />
-          ) : null}
           <Form.Item
             label={t('pages.profile.newEmail')}
             name="target"
@@ -183,7 +189,7 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
                 validator: async (_rule, value: string) => {
                   const trimmed = String(value ?? '').trim();
                   if (!trimmed) {
-                    throw new Error(t('pages.profile.emailPlaceholder'));
+                    throw new Error(t('pages.profile.newEmailRequired'));
                   }
                   const error = emailError(trimmed);
                   if (error) throw new Error(error);
@@ -231,6 +237,7 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
       >
         <PasswordForm onCancel={() => setPasswordOpen(false)} user={user} />
       </Modal>
+      {mailGuardModal}
     </SettingsSection>
   );
 }

@@ -694,7 +694,7 @@ func (r *AuthRepository) DefaultStorageConfig(ctx context.Context) (StorageConfi
 		row.UseHttps, row.PrivateAccess, row.MaxFileSize, row.AllowedExtensions, row.IsDefault, row.PathStyle, row.Enabled, row.UpdatedAt), nil
 }
 
-// CreateStorageConfig inserts a backend. Setting it as default clears the flag on every other backend in the same transaction, so exactly one default can exist. A default backend must be enabled: GetDefaultStorage filters enabled = TRUE.
+// CreateStorageConfig inserts a backend. Setting it as default clears the flag on every other backend in the same transaction, so at most one default can exist. The very first backend is promoted automatically so there is never a state without a default; a default backend must be enabled because GetDefaultStorageConfig filters enabled = TRUE.
 func (r *AuthRepository) CreateStorageConfig(ctx context.Context, input SaveStorageConfigInput, operatorID uint64) (uint64, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -702,6 +702,15 @@ func (r *AuthRepository) CreateStorageConfig(ctx context.Context, input SaveStor
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := r.qtx(tx)
+	_, err = q.GetDefaultStorageConfig(ctx)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
+	}
+	if errors.Is(err, sql.ErrNoRows) && !input.IsDefault {
+		// An empty (or broken) configuration set must regain a usable default
+		// with the first row rather than leaving uploads without a target.
+		input.IsDefault = true
+	}
 	if input.IsDefault && !input.Enabled {
 		return 0, ErrCannotDisableDefault
 	}
@@ -742,11 +751,25 @@ func (r *AuthRepository) UpdateStorageConfig(ctx context.Context, storageID uint
 	if err != nil {
 		return err
 	}
+	if current.IsDefault && !input.IsDefault {
+		// Demoting the only default leaves no storage for new uploads. Promote a
+		// replacement explicitly through SetDefaultStorageConfig instead.
+		return ErrStorageDefaultUnset
+	}
 	if !input.Enabled && (current.IsDefault || input.IsDefault) {
 		// Promoting a disabled backend to default in the same request must not
 		// slip past the guard: GetDefaultStorage only accepts enabled = TRUE, so the
 		// tenant would lose its upload target.
 		return ErrCannotDisableDefault
+	}
+	checks, err := r.storageDeleteChecksTx(ctx, tx, q, storageID)
+	if err != nil {
+		return err
+	}
+	if checks.FileCount > 0 && storageLocationChanged(current, input) {
+		// Files keep the id of the backend they were uploaded to. Moving that
+		// backend would make every historical object unreachable.
+		return ErrStorageLocationImmutable
 	}
 	if input.IsDefault {
 		if err := q.ClearOtherDefaultStorageConfigs(ctx, int64(storageID)); err != nil {
@@ -835,20 +858,48 @@ func (r *AuthRepository) SetDefaultStorageConfig(ctx context.Context, storageID 
 	return tx.Commit()
 }
 
+// storageLocationChanged reports whether the edit would move objects already
+// stored under this backend. Name, size limits, allowed extensions and keys may
+// change without invalidating object keys; the location/access fields may not.
+func storageLocationChanged(current sqlcstore.GetStorageConfigByIDRow, input SaveStorageConfigInput) bool {
+	return current.StorageType != input.StorageType ||
+		current.Endpoint != input.Endpoint ||
+		current.Bucket != input.Bucket ||
+		current.Region != input.Region ||
+		current.BasePath != input.BasePath ||
+		current.PublicBaseUrl != input.PublicBaseURL ||
+		current.UseHttps != input.UseHTTPS ||
+		current.PrivateAccess != input.PrivateAccess ||
+		current.PathStyle != input.PathStyle
+}
+
+// storageDeleteChecksTx loads the default flag and the number of live files
+// bound to a backend. sys_file is tenant-scoped while storage configs are
+// global, so the count temporarily bypasses RLS inside the caller's transaction.
+func (r *AuthRepository) storageDeleteChecksTx(ctx context.Context, tx *Tx, q *sqlcstore.Queries, storageID uint64) (sqlcstore.GetStorageDeleteChecksRow, error) {
+	if _, err := tx.ExecContext(ctx, sqlQuery("DeleteStorageConfigSelect")); err != nil {
+		return sqlcstore.GetStorageDeleteChecksRow{}, err
+	}
+	checks, err := q.GetStorageDeleteChecks(ctx, int64(storageID))
+	if err != nil {
+		return sqlcstore.GetStorageDeleteChecksRow{}, err
+	}
+	if _, err := tx.ExecContext(ctx, sqlQuery("DeleteStorageConfigSelect2")); err != nil {
+		return sqlcstore.GetStorageDeleteChecksRow{}, err
+	}
+	return checks, nil
+}
+
 // DeleteStorageConfig soft deletes a backend. The default backend and any backend still holding
-// files (across all tenants) are refused with ErrDefaultOrInUse. File counts temporarily bypass
-// RLS because sys_file is tenant-scoped while storage configs are global.
+// files (across all tenants) are refused with ErrDefaultOrInUse.
 func (r *AuthRepository) DeleteStorageConfig(ctx context.Context, storageID uint64) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, sqlQuery("DeleteStorageConfigSelect")); err != nil {
-		return err
-	}
 	q := r.qtx(tx)
-	checks, err := q.GetStorageDeleteChecks(ctx, int64(storageID))
+	checks, err := r.storageDeleteChecksTx(ctx, tx, q, storageID)
 	if err != nil {
 		return err
 	}
@@ -1062,6 +1113,32 @@ func (r *AuthRepository) SetDefaultMailConfig(ctx context.Context, id uint64, op
 		}
 		if affected != 1 {
 			return ErrNotFound
+		}
+	}
+	return tx.Commit()
+}
+
+// UnsetDefaultMailConfig demotes the current default, leaving the deployment
+// with zero defaults. That is a valid state: mail-only features report
+// "unconfigured" until another account is promoted. Unsetting a row that is
+// already not the default is a no-op.
+func (r *AuthRepository) UnsetDefaultMailConfig(ctx context.Context, id uint64, operatorID uint64) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := r.qtx(tx)
+	affected, err := q.UnsetMailConfigDefault(ctx, sqlcstore.UnsetMailConfigDefaultParams{
+		ID: int64(id), UpdatedBy: operatorID,
+	})
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		// Distinguish "already demoted" from "row does not exist".
+		if _, err := q.GetMailConfigByID(ctx, int64(id)); err != nil {
+			return err
 		}
 	}
 	return tx.Commit()

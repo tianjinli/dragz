@@ -653,6 +653,24 @@ func setDefaultMailConfigHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
+// unsetDefaultMailConfigHandler allows an explicit "no default" state. Mail
+// actions then refuse to send until an account is promoted again.
+func unsetDefaultMailConfigHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, valid := pathID(r)
+		if !valid {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.mail_config_id_invalid")
+			return
+		}
+		operatorID, _ := currentUserID(r.Context())
+		if err := ctx.Auth.UnsetDefaultMailConfig(r.Context(), id, operatorID); err != nil {
+			writeSettingsError(w, r, err)
+			return
+		}
+		ok(w, r, map[string]bool{"success": true})
+	}
+}
+
 func deleteMailConfigHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, valid := pathID(r)

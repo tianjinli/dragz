@@ -7,10 +7,11 @@ import { getMailStatusApi } from '@/api/system';
  * still refuses mail-only actions when nothing is configured.
  *
  * Pass `enabled=false` to defer the probe until the control that needs it
- * opens (e.g. an invite or email-change modal), so a config saved in another
- * tab is picked up without reloading the page.
+ * opens (e.g. an invite or mail-template preview), so a config saved in another
+ * tab is picked up without reloading the page. `refreshKey` re-probes whenever
+ * it changes, e.g. when a modal opens while the row already shows the status.
  */
-export function useMailConfigured(enabled = true) {
+export function useMailConfigured(enabled = true, refreshKey = 0) {
   const [configured, setConfigured] = useState(true);
   useEffect(() => {
     if (!enabled) return undefined;
@@ -28,6 +29,6 @@ export function useMailConfigured(enabled = true) {
     return () => {
       cancelled = true;
     };
-  }, [enabled]);
+  }, [enabled, refreshKey]);
   return configured;
 }

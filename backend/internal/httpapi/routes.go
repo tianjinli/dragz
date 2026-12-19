@@ -335,6 +335,11 @@ func Routes() []plugin.Route {
 		// test) disable those controls up front; appended at the end so
 		// routes.golden stays append-only.
 		{Method: http.MethodGet, Path: "/api/system/mail-status", Handler: mailStatusHandler},
+
+		// Explicitly demote the default account. Zero defaults is a valid
+		// state for mail (unlike storage), so no replacement is promoted.
+		// Appended so routes.golden stays append-only.
+		{Method: http.MethodDelete, Path: "/api/system/mail-configs/:id/default", Platform: true, Permission: "system:config:mail:default", MenuCode: "system_config_mail", Handler: unsetDefaultMailConfigHandler},
 	}
 }
 

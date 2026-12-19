@@ -206,7 +206,16 @@
     "creator": "创建人",
     "rangeSeparator": "至",
     "selectPlaceholder": "请选择{{label}}",
-    "mailUnconfigured": "邮件服务未配置，请先在「配置管理 → 邮件配置」中添加默认账号"
+    "mailUnconfigured": "邮件服务未配置，请先在「配置管理 → 邮件配置」中添加默认账号",
+    "mailGuardTitle": "邮件服务未配置",
+    "mailGuardGoConfigure": "去配置邮件",
+    "mailGuardHint": "配置完成后会自动返回并继续当前操作。若你没有配置权限，请联系管理员添加默认账号。",
+    "mailGuardReason": {
+      "invite": "邀请成员需要通过邮件发送邀请链接，请先添加一个默认邮件账号。",
+      "createTenant": "新建租户会向管理员发送开通邮件，请先添加一个默认邮件账号。",
+      "sendTest": "发送测试邮件需要一个默认邮件账号，请先添加后再试。",
+      "editEmail": "修改绑定邮箱需要邮件验证码，请先添加一个默认邮件账号。"
+    }
   },
   "validation": {
     "username": "账号须为 4-64 位，字母开头，仅允许字母、数字、下划线",
@@ -406,10 +415,12 @@
       "codeSent": "验证码已发送",
       "codeRequired": "请输入验证码",
       "newEmail": "新邮箱",
+      "newEmailRequired": "请输入新邮件",
       "newMobile": "新手机号",
       "contactUpdated": "联系方式已更新",
       "mobileCodeHint": "验证码将发送至当前绑定邮箱",
       "mobileAdminOnly": "暂未开通短信服务，请联系管理员修改",
+      "emailMailUnconfigured": "暂未开通邮件服务，请联系管理员修改",
       "currentPasswordRequired": "请输入当前密码",
       "newPasswordRequired": "请输入新密码",
       "confirmPasswordRequired": "请再次输入新密码",
@@ -768,6 +779,7 @@
         "senderName": "发件人",
         "senderEmail": "发件邮箱",
         "setDefault": "设为默认",
+        "unsetDefault": "取消默认",
         "testSend": "测试邮件",
         "testSuccess": "测试邮件已发送"
       },

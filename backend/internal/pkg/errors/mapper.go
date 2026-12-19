@@ -137,6 +137,12 @@ func MapSettings(err error) HTTPError {
 	if errors.Is(err, store.ErrDefaultStorageDisabled) {
 		return HTTPError{Status: http.StatusConflict, Code: CodeConflict, Message: "errors.storage_default_requires_enabled"}
 	}
+	if errors.Is(err, store.ErrStorageDefaultUnset) {
+		return HTTPError{Status: http.StatusConflict, Code: CodeConflict, Message: "errors.storage_cannot_unset_default"}
+	}
+	if errors.Is(err, store.ErrStorageLocationImmutable) {
+		return HTTPError{Status: http.StatusConflict, Code: CodeConflict, Message: "errors.storage_location_immutable"}
+	}
 	if errors.Is(err, store.ErrDefaultMailConfig) {
 		return HTTPError{Status: http.StatusConflict, Code: CodeConflict, Message: "errors.mail_config_default_protected"}
 	}

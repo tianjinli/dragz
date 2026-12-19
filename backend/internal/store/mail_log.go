@@ -28,8 +28,8 @@ type MailLog struct {
 	TenantID uint64 `json:"tenantId"`
 	// MailConfigID is the sys_mail_config account the message went through;
 	// 0 means a legacy row or no persisted account (unconfigured skip, or the
-	// throwaway form-based test send). MailConfigName is resolved by the list
-	// query via LEFT JOIN and survives soft-deleted accounts.
+	// throwaway form-based test send). MailConfigName is snapshotted at send
+	// time, so the audit trail survives deletion of the account.
 	MailConfigID   uint64    `json:"mailConfigId"`
 	MailConfigName string    `json:"mailConfigName"`
 	Source         string    `json:"source"`
@@ -54,17 +54,18 @@ type MailLog struct {
 // no persisted SMTP account was involved. SentAt is the attempt start time;
 // nil means unknown (legacy writers).
 type MailLogInput struct {
-	TenantID     uint64
-	MailConfigID uint64
-	Source       string
-	Recipient    string
-	Subject      string
-	Content      string
-	Status       string
-	Error        string
-	SentAt       *time.Time
-	TemplateCode string
-	TemplateLang string
+	TenantID       uint64
+	MailConfigID   uint64
+	MailConfigName string
+	Source         string
+	Recipient      string
+	Subject        string
+	Content        string
+	Status         string
+	Error          string
+	SentAt         *time.Time
+	TemplateCode   string
+	TemplateLang   string
 }
 
 // MailLogFilter is the list page query.
@@ -92,12 +93,13 @@ func (r *TenantRepository) LogMail(ctx context.Context, in MailLogInput) error {
 		return fmt.Errorf("mail log requires an explicit status")
 	}
 	message := truncate(strings.TrimSpace(in.Error), 1000)
+	configName := truncate(strings.TrimSpace(in.MailConfigName), 128)
 	templateCode := truncate(strings.TrimSpace(in.TemplateCode), 64)
 	templateLang := truncate(strings.TrimSpace(in.TemplateLang), 16)
 
 	return r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		_, err := tx.ExecContext(ctx, sqlQuery("LogMailInsertSysMailLog"),
-			in.TenantID, in.MailConfigID, source, recipient, subject, content, status, message, in.SentAt,
+			in.TenantID, in.MailConfigID, configName, source, recipient, subject, content, status, message, in.SentAt,
 			templateCode, templateLang,
 		)
 		return err

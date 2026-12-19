@@ -1,14 +1,20 @@
 import { type ReactNode } from "react";
 import { Tag, message } from "antd";
-import { Check, PlugZap, Star } from "lucide-react";
+import { Check, PlugZap, Star, StarOff } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { setDefaultMailConfigApi, testMailConfigApi } from "@/api/system";
+import {
+  setDefaultMailConfigApi,
+  testMailConfigApi,
+  unsetDefaultMailConfigApi,
+} from "@/api/system";
 import { ResourceCrudPage, isEnabled } from "@/components/ResourceCrudPage";
 
 export function MailConfigPage({
   headerTabs,
+  onChanged,
 }: {
   headerTabs?: ReactNode;
+  onChanged?: () => void;
 } = {}) {
   const { t } = useTranslation();
   const encryptionLabels: Record<string, string> = {
@@ -24,6 +30,7 @@ export function MailConfigPage({
       updateCode="system:config:mail:update"
       deleteCode="system:config:mail:delete"
       headerTabs={headerTabs}
+      onChanged={onChanged}
       paged={false}
       searchMode="none"
       // The default account must stay enabled and cannot be deleted; disable
@@ -173,9 +180,20 @@ export function MailConfigPage({
           },
         },
         {
+          icon: <StarOff size={16} />,
+          label: t("system.settings.mail.unsetDefault"),
+          // Zero defaults is a valid state; mail-only actions simply stop
+          // sending until an account is promoted again.
+          hidden: (row) => row.isDefault !== true,
+          onClick: async (row) => {
+            await unsetDefaultMailConfigApi(Number(row.id));
+          },
+        },
+        {
           icon: <PlugZap size={16} />,
           label: t("system.settings.mail.testSend"),
           reload: false,
+          disabled: (row) => !isEnabled(row.enabled),
           onClick: async (row) => {
             await testMailConfigApi(Number(row.id));
             void message.success(t("system.settings.mail.testSuccess"));

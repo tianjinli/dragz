@@ -258,7 +258,7 @@ func deliverEmailVerifyCode(r *http.Request, ctx *app.Context, to, code string) 
 	}
 	tenantID, _ := ctxkey.TenantIDFrom(r.Context())
 	sentAt := time.Now()
-	configID, err := app.SendTrackedMail(r.Context(), ctx.Mailer, mailer.Message{
+	ref, err := app.SendTrackedMail(r.Context(), ctx.Mailer, mailer.Message{
 		To: to, Subject: subject, TextBody: textBody, HTMLBody: htmlBody,
 	})
 	status := store.MailStatusSent
@@ -273,7 +273,7 @@ func deliverEmailVerifyCode(r *http.Request, ctx *app.Context, to, code string) 
 	if ctx.Tenants != nil {
 		// Mail logs are readable by operators; never persist the live OTP.
 		_ = ctx.Tenants.LogMail(r.Context(), store.MailLogInput{
-			TenantID: tenantID, MailConfigID: configID, Source: store.MailSourceVerify,
+			TenantID: tenantID, MailConfigID: ref.ID, MailConfigName: ref.Name, Source: store.MailSourceVerify,
 			Recipient: to, Subject: subject,
 			Content: maskVerifyCodeInText(textBody, code), Status: status, Error: message,
 			SentAt: &sentAt, TemplateCode: def.Code, TemplateLang: mailtemplate.NormalizeLang(lang),

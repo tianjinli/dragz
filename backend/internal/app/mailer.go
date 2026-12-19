@@ -32,22 +32,29 @@ func NewConfigMailer(auth *store.AuthRepository, secrets *security.SecretBox) *C
 	return &ConfigMailer{auth: auth, secrets: secrets}
 }
 
-// MailConfigTracker is implemented by senders that can report which persisted
-// sys_mail_config account a message went through, so mail-log rows reference
-// the configuration. Senders without a persisted account (test stubs) are not
-// required to implement it; their log rows record mail_config_id 0.
-type MailConfigTracker interface {
-	SendTracked(ctx context.Context, msg mailer.Message) (configID uint64, err error)
+// MailConfigRef identifies the persisted account a message went through. The
+// name is snapshotted into the audit row so history survives account deletion.
+type MailConfigRef struct {
+	ID   uint64
+	Name string
 }
 
-// SendTrackedMail sends through sender and reports the sys_mail_config id the
-// message used. It is the single path every mail-log writer takes, so the log
-// and the actual send always agree on the account.
-func SendTrackedMail(ctx context.Context, sender mailer.Sender, msg mailer.Message) (uint64, error) {
+// MailConfigTracker is implemented by senders that can report which persisted
+// sys_mail_config account a message went through. Senders without a persisted
+// account (test stubs) are not required to implement it; their log rows record
+// mail_config_id 0 and an empty name.
+type MailConfigTracker interface {
+	SendTracked(ctx context.Context, msg mailer.Message) (MailConfigRef, error)
+}
+
+// SendTrackedMail sends through sender and reports the sys_mail_config account
+// the message used. It is the single path every mail-log writer takes, so the
+// log and the actual send always agree on the account.
+func SendTrackedMail(ctx context.Context, sender mailer.Sender, msg mailer.Message) (MailConfigRef, error) {
 	if tracker, ok := sender.(MailConfigTracker); ok {
 		return tracker.SendTracked(ctx, msg)
 	}
-	return 0, sender.Send(ctx, msg)
+	return MailConfigRef{}, sender.Send(ctx, msg)
 }
 
 // Send implements the platform mailer sender contract. ErrUnconfigured means
@@ -86,19 +93,20 @@ func (appCtx *Context) MailConfigured(ctx context.Context) bool {
 	return true
 }
 
-// SendTracked is Send plus the id of the sys_mail_config row the message used.
-// The id is returned even when delivery fails — only a load failure
-// (ErrUnconfigured) has no account behind it and reports 0.
-func (m *ConfigMailer) SendTracked(ctx context.Context, msg mailer.Message) (uint64, error) {
+// SendTracked is Send plus the account the message used. The reference is
+// returned even when delivery fails — only a load failure (ErrUnconfigured)
+// has no account behind it and reports an empty reference.
+func (m *ConfigMailer) SendTracked(ctx context.Context, msg mailer.Message) (MailConfigRef, error) {
 	config, err := m.loadConfigRow(ctx)
 	if err != nil {
-		return 0, err
+		return MailConfigRef{}, err
 	}
 	cfg, err := m.ConfigFromStore(config)
 	if err != nil {
-		return 0, err
+		return MailConfigRef{}, err
 	}
-	return config.ID, mailer.Send(ctx, cfg, msg)
+	ref := MailConfigRef{ID: config.ID, Name: config.Name}
+	return ref, mailer.Send(ctx, cfg, msg)
 }
 
 // loadConfigRow loads the default enabled entity. A missing or incomplete row
@@ -190,11 +198,11 @@ func (appCtx *Context) SendInviteMailWithStatus(inviteID, tenantID uint64, from,
 		if err := appCtx.Tenants.MarkInviteDelivery(ctx, inviteID, store.InviteMailSkipped, ""); err != nil {
 			logx.Errorf("invite %d mail skipped but status write failed: %v", inviteID, err)
 		}
-		appCtx.logMail(ctx, tenantID, 0, &sentAt, store.MailSourceInvite, templateCode, templateLang, to, subject, mailLogContent(logBody), store.MailStatusSkipped, reason)
+		appCtx.logMail(ctx, tenantID, MailConfigRef{}, &sentAt, store.MailSourceInvite, templateCode, templateLang, to, subject, mailLogContent(logBody), store.MailStatusSkipped, reason)
 		return store.InviteMailSkipped
 	}
 
-	configID, err := SendTrackedMail(ctx, appCtx.Mailer, mailer.Message{
+	ref, err := SendTrackedMail(ctx, appCtx.Mailer, mailer.Message{
 		To:       to,
 		From:     from,
 		Subject:  subject,
@@ -206,35 +214,36 @@ func (appCtx *Context) SendInviteMailWithStatus(inviteID, tenantID uint64, from,
 		if err := appCtx.Tenants.MarkInviteDelivery(ctx, inviteID, store.InviteMailSent, ""); err != nil {
 			logx.Errorf("invite %d delivered but status write failed: %v", inviteID, err)
 		}
-		appCtx.logMail(ctx, tenantID, configID, &sentAt, store.MailSourceInvite, templateCode, templateLang, to, subject, mailLogContent(logBody), store.MailStatusSent, "")
+		appCtx.logMail(ctx, tenantID, ref, &sentAt, store.MailSourceInvite, templateCode, templateLang, to, subject, mailLogContent(logBody), store.MailStatusSent, "")
 		return store.InviteMailSent
 	case errors.Is(err, mailer.ErrUnconfigured):
 		if err := appCtx.Tenants.MarkInviteDelivery(ctx, inviteID, store.InviteMailSkipped, ""); err != nil {
 			logx.Errorf("invite %d mail skipped but status write failed: %v", inviteID, err)
 		}
-		appCtx.logMail(ctx, tenantID, configID, &sentAt, store.MailSourceInvite, templateCode, templateLang, to, subject, mailLogContent(logBody), store.MailStatusSkipped, err.Error())
+		appCtx.logMail(ctx, tenantID, ref, &sentAt, store.MailSourceInvite, templateCode, templateLang, to, subject, mailLogContent(logBody), store.MailStatusSkipped, err.Error())
 		return store.InviteMailSkipped
 	default:
 		if err := appCtx.Tenants.MarkInviteDelivery(ctx, inviteID, store.InviteMailFailed, err.Error()); err != nil {
 			logx.Errorf("invite %d mail failed and status write also failed: %v", inviteID, err)
 		}
 		logx.Errorf("invite %d mail delivery failed: %v", inviteID, err)
-		appCtx.logMail(ctx, tenantID, configID, &sentAt, store.MailSourceInvite, templateCode, templateLang, to, subject, mailLogContent(logBody), store.MailStatusFailed, err.Error())
+		appCtx.logMail(ctx, tenantID, ref, &sentAt, store.MailSourceInvite, templateCode, templateLang, to, subject, mailLogContent(logBody), store.MailStatusFailed, err.Error())
 		return store.InviteMailFailed
 	}
 }
 
 // logMail is best-effort: a logging failure must never change the delivery
-// outcome the caller is about to report. configID is the sys_mail_config
-// account the message used (0 when none — see MailLogInput.MailConfigID);
-// sentAt is the attempt start time (nil for legacy writers).
-func (appCtx *Context) logMail(ctx context.Context, tenantID, configID uint64, sentAt *time.Time, source, templateCode, templateLang, to, subject, content, status, message string) {
+// outcome the caller is about to report. ref is the sys_mail_config account
+// the message used (empty when none — see MailLogInput); sentAt is the attempt
+// start time (nil for legacy writers).
+func (appCtx *Context) logMail(ctx context.Context, tenantID uint64, ref MailConfigRef, sentAt *time.Time, source, templateCode, templateLang, to, subject, content, status, message string) {
 	if appCtx.Tenants == nil {
 		return
 	}
 	if err := appCtx.Tenants.LogMail(ctx, store.MailLogInput{
-		TenantID: tenantID, MailConfigID: configID, Source: source, Recipient: to,
-		Subject: subject, Content: content, Status: status, Error: message, SentAt: sentAt,
+		TenantID: tenantID, MailConfigID: ref.ID, MailConfigName: ref.Name,
+		Source: source, Recipient: to, Subject: subject, Content: content,
+		Status: status, Error: message, SentAt: sentAt,
 		TemplateCode: templateCode, TemplateLang: templateLang,
 	}); err != nil {
 		logx.Errorf("record mail log (%s -> %s): %v", source, to, err)

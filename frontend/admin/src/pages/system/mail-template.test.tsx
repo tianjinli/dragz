@@ -17,6 +17,10 @@ const apiMocks = vi.hoisted(() => ({
 
 vi.mock('@/api/system', () => apiMocks);
 vi.mock('@/stores/access', () => ({ hasAccessByCodes: () => true }));
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => vi.fn(),
+  useLocation: () => ({ pathname: '/system/config/index', search: '', state: null, key: 'default' }),
+}));
 vi.mock('@/components/Page', () => ({
   Page: ({ children }: { children: ReactNode }) => <main>{children}</main>,
 }));

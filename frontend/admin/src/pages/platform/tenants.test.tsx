@@ -32,6 +32,16 @@ vi.mock("@/api/system", async (importOriginal) => ({
   getMailStatusApi: vi.fn().mockResolvedValue({ configured: true }),
 }));
 
+vi.mock("@/stores/access", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/stores/access")>()),
+  hasAccessByCodes: () => true,
+}));
+
+vi.mock("react-router-dom", () => ({
+  useNavigate: () => vi.fn(),
+  useLocation: () => ({ pathname: '/platform/tenants/index', search: '', state: null, key: 'default' }),
+}));
+
 import { PlatformTenantsPage } from "./tenants";
 
 const tenant = {

@@ -228,6 +228,9 @@ export interface MailConfigRecord extends ResourceRecord {
 }
 export const setDefaultMailConfigApi = (id: number) =>
   apiPut<void>(`/system/mail-configs/${id}/default`);
+/** Demotes the default; zero mail configurations/defaults is a valid state. */
+export const unsetDefaultMailConfigApi = (id: number) =>
+  apiDelete<void>(`/system/mail-configs/${id}/default`);
 /** Tests the saved account only; the recipient is its own sender address. */
 export const testMailConfigApi = (id: number) =>
   apiPost<{ success: boolean }>(`/system/mail-configs/${id}/test`);
@@ -286,12 +289,11 @@ export const uploadFileApi = (data: FormData) =>
 /** Upload via system storage; defaults to public so the returned `url` can be used in <img src>. */
 export async function uploadStorageFileApi(
   file: Blob | File,
-  options?: { accessType?: "private" | "public"; storageId?: number },
+  options?: { accessType?: "private" | "public" },
 ) {
   const data = new FormData();
   data.append("file", file);
   data.append("accessType", options?.accessType ?? "public");
-  if (options?.storageId) data.append("storageId", String(options.storageId));
   return uploadFileApi(data);
 }
 /** 彻底删除文件：服务端删存储对象并把元数据置为 purged，不可恢复。 */

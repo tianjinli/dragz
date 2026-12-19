@@ -157,8 +157,7 @@ func uploadFileHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.file_upload_form_invalid")
 			return
 		}
-		storageID := queryUint64(r.FormValue("storageId"))
-		config, err := loadStorageConfig(ctx, r, storageID)
+		config, err := loadStorageConfig(ctx, r)
 		if err != nil {
 			fail(w, r, http.StatusBadRequest, 40002, "errors.storage_unavailable")
 			return
@@ -296,7 +295,7 @@ func uploadAvatarHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.file_upload_form_invalid")
 			return
 		}
-		config, err := loadStorageConfig(ctx, r, 0)
+		config, err := loadStorageConfig(ctx, r)
 		if err != nil {
 			fail(w, r, http.StatusBadRequest, 40002, "errors.storage_unavailable")
 			return
@@ -650,8 +649,7 @@ func uploadURLFileHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.file_url_invalid")
 			return
 		}
-		storageID := queryUint64(r.URL.Query().Get("storageId"))
-		config, err := loadStorageConfig(ctx, r, storageID)
+		config, err := loadStorageConfig(ctx, r)
 		if err != nil {
 			fail(w, r, http.StatusBadRequest, 40002, "errors.storage_unavailable")
 			return
@@ -900,14 +898,11 @@ func testStorageConfigHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
-func loadStorageConfig(ctx *app.Context, r *http.Request, storageID uint64) (store.StorageConfig, error) {
-	var config store.StorageConfig
-	var err error
-	if storageID > 0 {
-		config, err = ctx.Auth.StorageConfigByID(r.Context(), storageID)
-	} else {
-		config, err = ctx.Auth.DefaultStorageConfig(r.Context())
-	}
+// loadStorageConfig resolves the default backend for every new upload. The
+// default is the single storage target for new files; existing files keep
+// reading through their own sys_file.storage_id.
+func loadStorageConfig(ctx *app.Context, r *http.Request) (store.StorageConfig, error) {
+	config, err := ctx.Auth.DefaultStorageConfig(r.Context())
 	if err != nil || !config.Enabled {
 		return store.StorageConfig{}, errors.New("storage config is unavailable")
 	}

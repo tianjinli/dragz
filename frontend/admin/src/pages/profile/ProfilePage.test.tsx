@@ -48,9 +48,13 @@ vi.mock('@/stores/auth', () => ({
 vi.mock('@/stores/access', () => ({
   useAccessStore: (selector: (state: { userInfo: unknown }) => unknown) =>
     selector({ userInfo: mocks.userInfo }),
+  hasAccessByCodes: () => true,
 }));
 
-vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate }));
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => mocks.navigate,
+  useLocation: () => ({ pathname: '/profile', search: '', state: null, key: 'default' }),
+}));
 
 vi.mock('@/components/AvatarCropModal', () => ({
   AvatarCropModal: ({
