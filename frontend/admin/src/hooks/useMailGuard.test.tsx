@@ -60,7 +60,7 @@ describe('useMailGuard', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'guarded' }));
     expect(await screen.findByText('action ran')).toBeInTheDocument();
-    expect(screen.queryByText('邮件服务未配置')).toBeNull();
+    expect(screen.queryByText('邮件服务暂不可用')).toBeNull();
   });
 
   it('opens the guide and records a resume when mail is unconfigured', async () => {
@@ -68,7 +68,7 @@ describe('useMailGuard', () => {
     render(<Probe />);
 
     fireEvent.click(screen.getByRole('button', { name: 'guarded' }));
-    expect(await screen.findByText('邮件服务未配置')).toBeInTheDocument();
+    expect(await screen.findByText('邮件服务暂不可用')).toBeInTheDocument();
     expect(JSON.parse(sessionStorage.getItem(MAIL_GUARD_RESUME_KEY)!)).toEqual({
       from: '/system/members/index',
       action: 'invite',
@@ -93,7 +93,7 @@ describe('useMailGuard', () => {
     render(<Probe />);
 
     fireEvent.click(screen.getByRole('button', { name: 'guarded' }));
-    expect(await screen.findByText('邮件服务未配置')).toBeInTheDocument();
+    expect(await screen.findByText('邮件服务暂不可用')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /确\s*定/ }));
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
