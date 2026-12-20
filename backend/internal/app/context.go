@@ -50,6 +50,10 @@ type Context struct {
 	// depends on a plugin: NewContext wires the config reader and it returns
 	// mailer.ErrUnconfigured when mail.* is unset.
 	Mailer mailer.Sender
+	// Sms is the system-level SMS sender (internal/sms). It reads the enabled
+	// default sys_sms_config row per send and returns sms.ErrUnconfigured when
+	// no gateway is promoted.
+	Sms *ConfigSmsSender
 	// RateLimit enforces per-route request budgets. It is backed by Cache and
 	// falls back to a per-process counter when Redis is unavailable.
 	RateLimit *ratelimit.Limiter
@@ -227,6 +231,7 @@ func NewContext(c config.Config) (*Context, error) {
 		RateLimit:       ratelimit.New(cache),
 		Metrics:         metricsFor(c),
 		Mailer:          NewConfigMailer(authRepo, secretBox),
+		Sms:             NewConfigSmsSender(authRepo, secretBox),
 		Jobs:            jobService,
 		Translator:      translator,
 		Casbin:          enforcer,

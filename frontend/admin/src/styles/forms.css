@@ -987,7 +987,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 320px;
+  min-height: 160px;
   color: var(--muted);
   font-size: 13px;
 }
@@ -997,4 +997,35 @@
   height: min(62vh, 600px);
   border: 0;
   background: transparent;
+}
+
+/* 邮件预览弹窗紧凑布局：标题头已移除，工具栏一行承载语言切换 / 主题 /
+   操作按钮；正文区不留多余留白，高度由 iframe 内容测量撑开。 */
+.mail-template-preview-modal .mail-template-preview-toolbar {
+  padding: 8px 12px;
+}
+.mail-template-preview-modal .mail-template-preview-body {
+  min-height: 0;
+  /* 底部留一线空白，弹窗圆角裁切的是弹窗底色而非邮件卡片本身。 */
+  padding: 0 0 8px;
+  background: var(--surface);
+}
+
+/* 短信模板预览：纯文本内容块，与邮件预览一致地贴合正文区（无卡片边框），
+   文字留内边距保证可读性。 */
+.sms-template-preview-text {
+  width: 100%;
+  padding: 16px 18px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* 工具栏无主题占位时（短信预览），操作按钮靠右；邮件预览中主题
+   span 已占满整行，此规则不产生额外效果。 */
+.mail-template-preview-toolbar .mail-template-preview-header-actions {
+  margin-left: auto;
 }

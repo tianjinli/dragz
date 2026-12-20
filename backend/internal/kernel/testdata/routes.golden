@@ -1,4 +1,6 @@
-# routes.golden - P0 路由基线（184 条 = 19 公开 + 165 受保护）
+# routes.golden - P0 路由基线（195 条 = 19 公开 + 176 受保护）
+# 2026-12-20: 新增登录可读的 GET /api/system/sms-status（无权限码，前端据此在未配置短信时禁用手机号自助修改，+1 受保护）。
+# 2026-12-20: 删除测试邮件功能与 mail_config_test 模板：POST /api/system/mail-configs/:id/test 与 POST /api/system/mail/test 移除（-2 受保护）。
 # 2026-12-19: 新增登录可读的 GET /api/system/mail-status（无权限码，前端据此在未配置邮件时禁用相关操作，+1 受保护）。
 # 2026-12-19: 跨页 picker 选项接口 4 条（+4 受保护）：GET /api/system/options/departments|positions|roles 与 GET /api/tenant/options/members，均复用已有权限码做 AnyOf（不产生新按钮，金样 auth 记 AnyOf[0]），追加在系统插件路由末尾以保住各按钮既有 method/path。
 # 2026-12-19: 邀请记录/执行日志拆出独立权限码：GET /api/tenant/invites → system:invite:query，DELETE /api/tenant/invites/:id → system:invite:delete（AuditModule 仍 system.member），GET /api/system/jobs/:id/logs → system:job-log:query；路由数量不变。
@@ -142,7 +144,6 @@ PUT|/api/system/mail-configs/:id|platform|system:config:mail:update|protected
 PUT|/api/system/mail-configs/:id/enabled|platform|system:config:mail:status|protected
 PUT|/api/system/mail-configs/:id/default|platform|system:config:mail:default|protected
 DELETE|/api/system/mail-configs/:id|platform|system:config:mail:delete|protected
-POST|/api/system/mail-configs/:id/test|platform|system:config:mail:test|protected
 GET|/api/system/dictionaries|platform|-|protected
 POST|/api/system/dictionaries|platform|system:dict:create|protected
 PUT|/api/system/dictionaries/:id|platform|system:dict:update|protected
@@ -227,7 +228,6 @@ DELETE|/api/tenant/invites/:id|system:invite:delete|system:invite:delete|protect
 PUT|/api/platform/tenants/:id|platform|platform|protected
 GET|/api/system/configs/public|-|-|protected
 GET|/api/system/upload-limit|-|-|protected
-POST|/api/system/mail/test|platform|system:config:test-mail|protected
 GET|/api/system/mail-logs|system:mail-log:query|-|protected
 GET|/api/system/tenant-configs|system:tenantConfig:query|-|protected
 PUT|/api/system/tenant-configs/:key|system:tenantConfig:update|system:tenantConfig:update|protected
@@ -247,3 +247,18 @@ GET|/api/system/options/roles|system:role:query|-|protected
 GET|/api/tenant/options/members|system:member:query|-|protected
 GET|/api/system/mail-status|-|-|protected
 DELETE|/api/system/mail-configs/:id/default|platform|system:config:mail:default|protected
+GET|/api/system/sms-configs|platform|-|protected
+POST|/api/system/sms-configs|platform|system:config:sms:create|protected
+PUT|/api/system/sms-configs/:id|platform|system:config:sms:update|protected
+PUT|/api/system/sms-configs/:id/enabled|platform|system:config:sms:status|protected
+PUT|/api/system/sms-configs/:id/default|platform|system:config:sms:default|protected
+DELETE|/api/system/sms-configs/:id|platform|system:config:sms:delete|protected
+DELETE|/api/system/sms-configs/:id/default|platform|system:config:sms:default|protected
+GET|/api/system/sms-templates|platform|-|protected
+GET|/api/system/sms-templates/:code/content|platform|-|protected
+PUT|/api/system/sms-templates/:code/content|platform|system:sms-template:update|protected
+PUT|/api/system/sms-templates/:code/enabled|platform|system:sms-template:status|protected
+POST|/api/system/sms-templates/:code/reset|platform|system:sms-template:reset|protected
+POST|/api/system/sms-templates/:code/preview|platform|system:sms-template:preview|protected
+POST|/api/system/sms-templates/:code/test|platform|system:sms-template:test|protected
+GET|/api/system/sms-status|-|-|protected

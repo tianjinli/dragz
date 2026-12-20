@@ -2,13 +2,16 @@ import { useEffect, useState } from 'react';
 import { Button, Form, Input, Modal, message } from 'antd';
 import { KeyRound, Mail, Pencil, Smartphone } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { sendContactCodeApi, updateEmailApi } from '@/api/auth';
+import { sendContactCodeApi, updateEmailApi, updateMobileApi } from '@/api/auth';
 import { useMailConfigured } from '@/hooks/useMailConfigured';
+import { useSmsConfigured } from '@/hooks/useSmsConfigured';
 import { useAuthStore } from '@/stores/auth';
 import type { AdminUserInfo } from '@/types';
-import { emailError } from '@/utils/user-validation';
+import { emailError, mobileError } from '@/utils/user-validation';
 import { PasswordForm } from './PasswordForm';
 import { SettingsSection } from './SettingsSection';
+
+type ContactChannel = 'email' | 'mobile';
 
 function maskEmail(value: string) {
   const [local, domain] = value.split('@');
@@ -23,21 +26,26 @@ function maskMobile(value: string) {
 }
 
 /**
- * 账号安全 — verified email change, read-only mobile (SMS not wired yet),
- * and password.
+ * 账号安全 — verified email / mobile change and password. Each contact edit
+ * needs a code sent through the matching channel; when that channel has no
+ * usable default account/gateway the edit control is disabled up front.
  */
 export function PasswordSettings({ user }: { user: AdminUserInfo }) {
   const { t } = useTranslation();
   const loadAccess = useAuthStore((state) => state.loadAccess);
-  const [emailOpen, setEmailOpen] = useState(false);
+  const [contactOpen, setContactOpen] = useState<ContactChannel | null>(null);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [form] = Form.useForm<{ code: string; target: string }>();
   const [sending, setSending] = useState(false);
   const [saving, setSaving] = useState(false);
   const [cooldown, setCooldown] = useState(0);
-  // Editing email needs a verification code. Without a default SMTP account
-  // the service is unavailable, so the edit button is simply disabled.
-  const mailConfigured = useMailConfigured();
+  // Editing a contact needs a verification code. Without a default SMTP
+  // account / SMS gateway the service is unavailable, so disable the button.
+  // probeKey re-probes on every dialog open: this page is keep-alive cached,
+  // so a config cancelled in another tab after mount must still be picked up.
+  const [probeKey, setProbeKey] = useState(0);
+  const mailConfigured = useMailConfigured(true, probeKey);
+  const smsConfigured = useSmsConfigured(true, probeKey);
 
   useEffect(() => {
     if (cooldown <= 0) return undefined;
@@ -45,42 +53,60 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
     return () => window.clearTimeout(timer);
   }, [cooldown]);
 
-  const closeEmail = () => {
-    setEmailOpen(false);
+  const closeContact = () => {
+    setContactOpen(null);
     form.resetFields();
     setCooldown(0);
   };
 
-  const openEmail = () => {
+  const openContact = (channel: ContactChannel) => {
     setPasswordOpen(false);
-    setEmailOpen(true);
-    form.setFieldsValue({ code: '', target: user.email || '' });
+    setContactOpen(channel);
+    setProbeKey((value) => value + 1);
+    const current = channel === 'email' ? user.email : user.mobile;
+    form.setFieldsValue({ code: '', target: current || '' });
   };
 
+  const targetError = (channel: ContactChannel, value: string) =>
+    channel === 'email' ? emailError(value) : mobileError(value);
+
   const sendCode = async () => {
+    const channel = contactOpen;
+    if (!channel) return;
     const target = String(form.getFieldValue('target') ?? '').trim();
-    const error = emailError(target);
+    const error = targetError(channel, target);
     if (error || !target) {
-      form.setFields([{ errors: [error || t('pages.profile.newEmailRequired')], name: 'target' }]);
+      form.setFields([{
+        errors: [error || t(channel === 'email' ? 'pages.profile.newEmailRequired' : 'pages.profile.newMobileRequired')],
+        name: 'target',
+      }]);
       return;
     }
     setSending(true);
     try {
-      await sendContactCodeApi({ channel: 'email', target });
+      await sendContactCodeApi({ channel, target });
       setCooldown(60);
       void message.success(t('pages.profile.codeSent'));
+    } catch {
+      // The request layer already surfaced the error; keep the dialog open.
     } finally {
       setSending(false);
     }
   };
 
-  const submitEmail = async () => {
+  const submitContact = async () => {
+    const channel = contactOpen;
+    if (!channel) return;
     const values = await form.validateFields();
     setSaving(true);
     try {
-      await updateEmailApi({ code: values.code.trim(), email: values.target.trim() });
+      if (channel === 'email') {
+        await updateEmailApi({ code: values.code.trim(), email: values.target.trim() });
+      } else {
+        await updateMobileApi({ code: values.code.trim(), mobile: values.target.trim() });
+      }
       await loadAccess();
-      closeEmail();
+      closeContact();
       void message.success(t('pages.profile.contactUpdated'));
     } finally {
       setSaving(false);
@@ -89,6 +115,7 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
 
   const emailText = user.email ? maskEmail(user.email) : t('pages.profile.notBound');
   const mobileText = user.mobile ? maskMobile(user.mobile) : t('pages.profile.notBound');
+  const channelConfigured = contactOpen === 'mobile' ? smsConfigured : mailConfigured;
 
   return (
     <SettingsSection
@@ -114,7 +141,7 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
               aria-label={t('pages.profile.editEmail')}
               className={`settings-security-edit${mailConfigured ? '' : ' is-disabled'}`}
               disabled={!mailConfigured}
-              onClick={openEmail}
+              onClick={() => openContact('email')}
               type="button"
             >
               <Pencil size={15} strokeWidth={1.75} />
@@ -129,12 +156,15 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
               <div className="settings-security-value" title={user.mobile || undefined}>
                 {mobileText}
               </div>
-              <div className="settings-security-hint">{t('pages.profile.mobileAdminOnly')}</div>
+              {!smsConfigured ? (
+                <div className="settings-security-hint">{t('pages.profile.mobileSmsUnconfigured')}</div>
+              ) : null}
             </div>
             <button
               aria-label={t('pages.profile.editMobile')}
-              className="settings-security-edit is-disabled"
-              disabled
+              className={`settings-security-edit${smsConfigured ? '' : ' is-disabled'}`}
+              disabled={!smsConfigured}
+              onClick={() => openContact('mobile')}
               type="button"
             >
               <Pencil size={15} strokeWidth={1.75} />
@@ -152,7 +182,7 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
               aria-label={t('pages.profile.editPassword')}
               className="settings-security-edit"
               onClick={() => {
-                closeEmail();
+                closeContact();
                 setPasswordOpen(true);
               }}
               type="button"
@@ -166,28 +196,37 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
       <Modal
         destroyOnHidden
         footer={null}
-        onCancel={closeEmail}
-        open={emailOpen}
-        title={t('pages.profile.editEmail')}
+        onCancel={closeContact}
+        open={contactOpen !== null}
+        title={t(contactOpen === 'mobile' ? 'pages.profile.editMobile' : 'pages.profile.editEmail')}
       >
-        <Form form={form} layout="vertical" onFinish={() => void submitEmail()}>
+        <Form form={form} layout="vertical" onFinish={() => void submitContact()}>
+          {!channelConfigured ? (
+            <div className="settings-security-hint">
+              {t(contactOpen === 'mobile' ? 'pages.profile.mobileSmsUnconfigured' : 'pages.profile.emailMailUnconfigured')}
+            </div>
+          ) : null}
           <Form.Item
-            label={t('pages.profile.newEmail')}
+            label={t(contactOpen === 'mobile' ? 'pages.profile.newMobile' : 'pages.profile.newEmail')}
             name="target"
             rules={[
               {
                 validator: async (_rule, value: string) => {
                   const trimmed = String(value ?? '').trim();
+                  const channel = contactOpen ?? 'email';
                   if (!trimmed) {
-                    throw new Error(t('pages.profile.newEmailRequired'));
+                    throw new Error(t(channel === 'email' ? 'pages.profile.newEmailRequired' : 'pages.profile.newMobileRequired'));
                   }
-                  const error = emailError(trimmed);
+                  const error = targetError(channel, trimmed);
                   if (error) throw new Error(error);
                 },
               },
             ]}
           >
-            <Input autoComplete="email" maxLength={255} />
+            <Input
+              autoComplete={contactOpen === 'mobile' ? 'tel' : 'email'}
+              maxLength={contactOpen === 'mobile' ? 11 : 255}
+            />
           </Form.Item>
           <Form.Item label={t('pages.profile.verificationCode')} required>
             <div className="settings-code-row">
@@ -199,7 +238,7 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
                 <Input autoComplete="one-time-code" maxLength={8} />
               </Form.Item>
               <Button
-                disabled={!mailConfigured || sending || cooldown > 0}
+                disabled={!channelConfigured || sending || cooldown > 0}
                 loading={sending}
                 onClick={() => void sendCode()}
               >
@@ -210,8 +249,13 @@ export function PasswordSettings({ user }: { user: AdminUserInfo }) {
             </div>
           </Form.Item>
           <div className="settings-modal-actions">
-            <Button onClick={closeEmail}>{t('common.cancel')}</Button>
-            <Button loading={saving} onClick={() => form.submit()} type="primary">
+            <Button onClick={closeContact}>{t('common.cancel')}</Button>
+            <Button
+              disabled={!channelConfigured || saving}
+              loading={saving}
+              onClick={() => form.submit()}
+              type="primary"
+            >
               {t('common.confirm')}
             </Button>
           </div>

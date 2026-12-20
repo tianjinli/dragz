@@ -149,6 +149,12 @@ func MapSettings(err error) HTTPError {
 	if errors.Is(err, store.ErrDefaultMailDisabled) {
 		return HTTPError{Status: http.StatusConflict, Code: CodeConflict, Message: "errors.mail_config_default_requires_enabled"}
 	}
+	if errors.Is(err, store.ErrDefaultSmsConfig) {
+		return HTTPError{Status: http.StatusConflict, Code: CodeConflict, Message: "errors.sms_config_default_protected"}
+	}
+	if errors.Is(err, store.ErrDefaultSmsDisabled) {
+		return HTTPError{Status: http.StatusConflict, Code: CodeConflict, Message: "errors.sms_config_default_requires_enabled"}
+	}
 	return HTTPError{Status: http.StatusInternalServerError, Code: CodeInternal, Message: "errors.settings.failed"}
 }
 

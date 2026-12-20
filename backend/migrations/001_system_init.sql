@@ -1,8 +1,9 @@
 -- Consolidated core schema baseline.
 --
--- This single file replaces the former 001..107 migration chain: it creates
--- the final schema, seed rows, functions, triggers, indexes, constraints and
--- RLS policies directly. Apply it to an empty database; admin-api records it
+-- This single file replaces the former 001..005 migration chain (002 storage
+-- config invariants, 003 mail config invariants, 004 sms config and 005 sms
+-- templates were folded in): it creates the final schema, seed rows, functions,
+-- triggers, indexes, constraints and RLS policies directly. Apply it to an empty database; admin-api records it
 -- in schema_migration and refuses to start if its checksum changes, so any
 -- future schema change must be a new NNN_snake_name.sql file.
 --
@@ -131,6 +132,22 @@ BEGIN
     NEW.updated_at := NOW();
   END IF;
   RETURN NEW;
+END;
+$$;
+
+-- Name: ensure_default_storage_config(); Type: FUNCTION; Schema: public; Owner: -
+
+CREATE FUNCTION public.ensure_default_storage_config() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.sys_storage_config
+    WHERE is_default = TRUE AND enabled = TRUE AND deleted_at IS NULL
+  ) THEN
+    RAISE EXCEPTION 'at least one enabled default storage configuration is required';
+  END IF;
+  RETURN NULL;
 END;
 $$;
 
@@ -543,7 +560,10 @@ CREATE TABLE public.sys_mail_log (
     mail_config_id bigint DEFAULT 0 NOT NULL,
     sent_at timestamp with time zone,
     template_code character varying(100) DEFAULT ''::character varying NOT NULL,
-    template_lang character varying(16) DEFAULT ''::character varying NOT NULL
+    template_lang character varying(16) DEFAULT ''::character varying NOT NULL,
+    -- Snapshot column (no FK, no ON DELETE action): the account name travels
+    -- with each log row so deleting an account never rewrites history.
+    mail_config_name character varying(128) DEFAULT ''::character varying NOT NULL
 );
 
 ALTER TABLE ONLY public.sys_mail_log FORCE ROW LEVEL SECURITY;
@@ -1059,6 +1079,105 @@ CREATE SEQUENCE public.sys_scheduled_job_id_seq
 
 ALTER SEQUENCE public.sys_scheduled_job_id_seq OWNED BY public.sys_scheduled_job.id;
 
+-- SMS gateway configuration (platform-global, no RLS). Several providers may
+-- coexist; at most one enabled default. Credentials stay encrypted at rest.
+
+-- Name: sys_sms_config; Type: TABLE; Schema: public; Owner: -
+
+CREATE TABLE public.sys_sms_config (
+    id bigint NOT NULL,
+    name character varying(128) NOT NULL,
+    provider character varying(32) DEFAULT 'aliyun'::character varying NOT NULL,
+    access_key_encrypted text DEFAULT ''::text NOT NULL,
+    secret_key_encrypted text DEFAULT ''::text NOT NULL,
+    sign_name character varying(128) DEFAULT ''::character varying NOT NULL,
+    template_id character varying(128) DEFAULT ''::character varying NOT NULL,
+    app_id character varying(128) DEFAULT ''::character varying NOT NULL,
+    region character varying(64) DEFAULT ''::character varying NOT NULL,
+    endpoint character varying(255) DEFAULT ''::character varying NOT NULL,
+    is_default boolean DEFAULT false NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by bigint DEFAULT 0 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by bigint DEFAULT 0 NOT NULL,
+    deleted_at timestamp with time zone,
+    CONSTRAINT ck_sms_config_default_enabled CHECK (((NOT is_default) OR enabled)),
+    CONSTRAINT ck_sms_config_provider CHECK (((provider)::text = ANY ((ARRAY['aliyun'::character varying, 'tencent'::character varying, 'custom'::character varying])::text[])))
+);
+
+-- Name: sys_sms_config_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+
+CREATE SEQUENCE public.sys_sms_config_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: sys_sms_config_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+
+ALTER SEQUENCE public.sys_sms_config_id_seq OWNED BY public.sys_sms_config.id;
+
+-- SMS scene template catalogue: one row per template registered in code
+-- (internal/smstemplate); rows are seeded below and never created or deleted
+-- from the UI. provider_template_id carries the optional per-scene override of
+-- the gateway's default provider-side template id. Platform-global: no
+-- tenant_id and no RLS.
+
+-- Name: sys_sms_template; Type: TABLE; Schema: public; Owner: -
+
+CREATE TABLE public.sys_sms_template (
+    id bigint NOT NULL,
+    code character varying(100) NOT NULL,
+    category character varying(32) DEFAULT ''::character varying NOT NULL,
+    provider_template_id character varying(128) DEFAULT ''::character varying NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by bigint DEFAULT 0 NOT NULL
+);
+
+-- Name: sys_sms_template_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+
+CREATE SEQUENCE public.sys_sms_template_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: sys_sms_template_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+
+ALTER SEQUENCE public.sys_sms_template_id_seq OWNED BY public.sys_sms_template.id;
+
+-- Per-language override for an SMS scene template. An absent row means "use
+-- the code default" — the same layering as sys_mail_template_content.
+
+-- Name: sys_sms_template_content; Type: TABLE; Schema: public; Owner: -
+
+CREATE TABLE public.sys_sms_template_content (
+    id bigint NOT NULL,
+    template_id bigint NOT NULL,
+    lang character varying(16) NOT NULL,
+    content text DEFAULT ''::text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by bigint DEFAULT 0 NOT NULL
+);
+
+-- Name: sys_sms_template_content_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+
+CREATE SEQUENCE public.sys_sms_template_content_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: sys_sms_template_content_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+
+ALTER SEQUENCE public.sys_sms_template_content_id_seq OWNED BY public.sys_sms_template_content.id;
+
 -- Name: sys_storage_config; Type: TABLE; Schema: public; Owner: -
 
 CREATE TABLE public.sys_storage_config (
@@ -1083,7 +1202,8 @@ CREATE TABLE public.sys_storage_config (
     deleted_at timestamp with time zone,
     created_by bigint DEFAULT 0 NOT NULL,
     updated_by bigint DEFAULT 0 NOT NULL,
-    path_style boolean DEFAULT true NOT NULL
+    path_style boolean DEFAULT true NOT NULL,
+    CONSTRAINT ck_sys_storage_config_default_enabled CHECK (((NOT is_default) OR enabled))
 );
 
 -- Name: sys_storage_config_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -1531,6 +1651,18 @@ ALTER TABLE ONLY public.sys_scheduled_job ALTER COLUMN id SET DEFAULT nextval('p
 
 ALTER TABLE ONLY public.sys_scheduled_job_log ALTER COLUMN id SET DEFAULT nextval('public.sys_job_log_id_seq'::regclass);
 
+-- Name: sys_sms_config id; Type: DEFAULT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.sys_sms_config ALTER COLUMN id SET DEFAULT nextval('public.sys_sms_config_id_seq'::regclass);
+
+-- Name: sys_sms_template id; Type: DEFAULT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.sys_sms_template ALTER COLUMN id SET DEFAULT nextval('public.sys_sms_template_id_seq'::regclass);
+
+-- Name: sys_sms_template_content id; Type: DEFAULT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.sys_sms_template_content ALTER COLUMN id SET DEFAULT nextval('public.sys_sms_template_content_id_seq'::regclass);
+
 -- Name: sys_storage_config id; Type: DEFAULT; Schema: public; Owner: -
 
 ALTER TABLE ONLY public.sys_storage_config ALTER COLUMN id SET DEFAULT nextval('public.sys_storage_config_id_seq'::regclass);
@@ -1596,7 +1728,6 @@ INSERT INTO public.sys_dict_item VALUES
 	(1, 1, '男', 'male', 'blue', '', 1, true, false, '', '2026-12-19 10:57:25.447352+00', '2026-12-19 10:57:25.447352+00', NULL, 0, 0),
 	(2, 1, '女', 'female', 'pink', '', 2, true, false, '', '2026-12-19 10:57:25.447352+00', '2026-12-19 10:57:25.447352+00', NULL, 0, 0),
 	(3, 1, '保密', 'unknown', '', '', 3, true, true, '', '2026-12-19 10:57:25.447352+00', '2026-12-19 10:57:43.431968+00', NULL, 0, 0),
-	(4, 2, '测试邮件', 'test', 'default', '', 1, true, false, '', '2026-12-19 10:57:43.431968+00', '2026-12-19 10:57:43.431968+00', NULL, 0, 0),
 	(5, 2, '邀请邮件', 'invite', 'blue', '', 2, true, false, '', '2026-12-19 10:57:43.431968+00', '2026-12-19 10:57:43.431968+00', NULL, 0, 0),
 	(6, 2, '验证码邮件', 'verify', 'green', '', 3, true, false, '', '2026-12-19 10:57:43.431968+00', '2026-12-19 10:57:43.431968+00', NULL, 0, 0);
 
@@ -1622,8 +1753,7 @@ INSERT INTO public.sys_mail_template VALUES
 	(1, 'user_register_code', 'security', true, '2026-12-19 10:57:48.924318+00', '2026-12-19 10:57:48.924318+00', 0),
 	(2, 'password_reset_code', 'security', true, '2026-12-19 10:57:48.924318+00', '2026-12-19 10:57:48.924318+00', 0),
 	(3, 'email_change_code', 'security', true, '2026-12-19 10:57:48.924318+00', '2026-12-19 10:57:48.924318+00', 0),
-	(4, 'tenant_member_invite', 'member', true, '2026-12-19 10:57:48.924318+00', '2026-12-19 10:57:48.924318+00', 0),
-	(5, 'mail_config_test', 'system', true, '2026-12-19 10:57:48.924318+00', '2026-12-19 10:57:48.924318+00', 0);
+	(4, 'tenant_member_invite', 'member', true, '2026-12-19 10:57:48.924318+00', '2026-12-19 10:57:48.924318+00', 0);
 
 -- Data for Name: sys_mail_template_content; Type: TABLE DATA; Schema: public; Owner: -
 
@@ -1739,6 +1869,17 @@ INSERT INTO public.sys_scheduled_job VALUES
 	(5, '清理孤儿文件', 'cleanup.orphan_files', '0 4 * * *', '{"maxFiles": 1000, "graceDays": 7, "recycleDays": 30}', 300, 1, true, NULL, '2026-12-20 10:57:25.434281+00', '2026-12-19 10:57:25.434281+00', '2026-12-19 10:57:44.679829+00', NULL, 0, 0);
 
 -- Data for Name: sys_scheduled_job_log; Type: TABLE DATA; Schema: public; Owner: -
+
+-- Data for Name: sys_sms_config; Type: TABLE DATA; Schema: public; Owner: -
+
+-- Data for Name: sys_sms_template; Type: TABLE DATA; Schema: public; Owner: -
+
+INSERT INTO public.sys_sms_template VALUES
+	(1, 'user_register_code', 'security', '', true, '2026-12-19 10:57:48.924318+00', '2026-12-19 10:57:48.924318+00', 0),
+	(2, 'password_reset_code', 'security', '', true, '2026-12-19 10:57:48.924318+00', '2026-12-19 10:57:48.924318+00', 0),
+	(3, 'email_change_code', 'security', '', true, '2026-12-19 10:57:48.924318+00', '2026-12-19 10:57:48.924318+00', 0);
+
+-- Data for Name: sys_sms_template_content; Type: TABLE DATA; Schema: public; Owner: -
 
 -- Data for Name: sys_storage_config; Type: TABLE DATA; Schema: public; Owner: -
 
@@ -1893,6 +2034,18 @@ SELECT pg_catalog.setval('public.sys_role_id_seq', 1, true);
 -- Name: sys_scheduled_job_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 
 SELECT pg_catalog.setval('public.sys_scheduled_job_id_seq', 7, true);
+
+-- Name: sys_sms_config_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+
+SELECT pg_catalog.setval('public.sys_sms_config_id_seq', 1, false);
+
+-- Name: sys_sms_template_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+
+SELECT pg_catalog.setval('public.sys_sms_template_id_seq', 3, true);
+
+-- Name: sys_sms_template_content_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+
+SELECT pg_catalog.setval('public.sys_sms_template_content_id_seq', 1, false);
 
 -- Name: sys_storage_config_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 
@@ -2109,6 +2262,31 @@ ALTER TABLE ONLY public.sys_role
 
 ALTER TABLE ONLY public.sys_scheduled_job
     ADD CONSTRAINT sys_scheduled_job_pkey PRIMARY KEY (id);
+
+-- Name: sys_sms_config sys_sms_config_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.sys_sms_config
+    ADD CONSTRAINT sys_sms_config_pkey PRIMARY KEY (id);
+
+-- Name: sys_sms_template sys_sms_template_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.sys_sms_template
+    ADD CONSTRAINT sys_sms_template_code_key UNIQUE (code);
+
+-- Name: sys_sms_template_content sys_sms_template_content_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.sys_sms_template_content
+    ADD CONSTRAINT sys_sms_template_content_pkey PRIMARY KEY (id);
+
+-- Name: sys_sms_template_content sys_sms_template_content_template_id_lang_key; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.sys_sms_template_content
+    ADD CONSTRAINT sys_sms_template_content_template_id_lang_key UNIQUE (template_id, lang);
+
+-- Name: sys_sms_template sys_sms_template_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.sys_sms_template
+    ADD CONSTRAINT sys_sms_template_pkey PRIMARY KEY (id);
 
 -- Name: sys_storage_config sys_storage_config_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 
@@ -2392,6 +2570,10 @@ CREATE INDEX idx_role_department_department ON public.sys_role_department USING 
 
 CREATE INDEX idx_role_menu_menu ON public.sys_role_menu USING btree (menu_id);
 
+-- Name: idx_sms_config_deleted; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX idx_sms_config_deleted ON public.sys_sms_config USING btree (deleted_at);
+
 -- Name: idx_storage_default; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX idx_storage_default ON public.sys_storage_config USING btree (is_default, enabled);
@@ -2495,6 +2677,14 @@ CREATE UNIQUE INDEX uk_position_code ON public.sys_position USING btree (tenant_
 -- Name: uk_role_code; Type: INDEX; Schema: public; Owner: -
 
 CREATE UNIQUE INDEX uk_role_code ON public.sys_role USING btree (tenant_id, code) WHERE (deleted_at IS NULL);
+
+-- Name: uk_sms_config_default; Type: INDEX; Schema: public; Owner: -
+
+CREATE UNIQUE INDEX uk_sms_config_default ON public.sys_sms_config USING btree (is_default) WHERE (is_default AND (deleted_at IS NULL));
+
+-- Name: uk_storage_config_default; Type: INDEX; Schema: public; Owner: -
+
+CREATE UNIQUE INDEX uk_storage_config_default ON public.sys_storage_config USING btree (is_default) WHERE (is_default AND (deleted_at IS NULL));
 
 -- Name: uk_tenant_code; Type: INDEX; Schema: public; Owner: -
 
@@ -2672,6 +2862,16 @@ CREATE TRIGGER trg_touch_updated_at BEFORE UPDATE ON public.sys_role FOR EACH RO
 
 CREATE TRIGGER trg_touch_updated_at BEFORE UPDATE ON public.sys_scheduled_job FOR EACH ROW EXECUTE FUNCTION public.app_touch_updated_at();
 
+-- Name: sys_storage_config trg_ensure_default_storage_config; Type: TRIGGER; Schema: public; Owner: -
+
+-- Deferred so a single transaction may demote the old default before
+-- promoting the replacement (create and set-default both do exactly that).
+CREATE CONSTRAINT TRIGGER trg_ensure_default_storage_config
+AFTER INSERT OR UPDATE OF is_default, enabled, deleted_at OR DELETE
+ON public.sys_storage_config
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW EXECUTE FUNCTION public.ensure_default_storage_config();
+
 -- Name: sys_storage_config trg_touch_updated_at; Type: TRIGGER; Schema: public; Owner: -
 
 CREATE TRIGGER trg_touch_updated_at BEFORE UPDATE ON public.sys_storage_config FOR EACH ROW EXECUTE FUNCTION public.app_touch_updated_at();
@@ -2768,6 +2968,11 @@ ALTER TABLE ONLY public.sys_user_role
 
 ALTER TABLE ONLY public.sys_mail_template_content
     ADD CONSTRAINT sys_mail_template_content_template_id_fkey FOREIGN KEY (template_id) REFERENCES public.sys_mail_template(id) ON DELETE CASCADE;
+
+-- Name: sys_sms_template_content sys_sms_template_content_template_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.sys_sms_template_content
+    ADD CONSTRAINT sys_sms_template_content_template_id_fkey FOREIGN KEY (template_id) REFERENCES public.sys_sms_template(id) ON DELETE CASCADE;
 
 -- Name: sys_config_log; Type: ROW SECURITY; Schema: public; Owner: -
 

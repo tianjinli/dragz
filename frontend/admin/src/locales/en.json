@@ -403,7 +403,7 @@
       "basicTitle": "Basic profile",
       "basicDesc": "Nickname, birthday, gender and bio appear on your profile.",
       "securityTitle": "Account security",
-      "securityDesc": "Manage your email, mobile number and password. Email changes require verification; mobile changes are handled by an administrator for now.",
+      "securityDesc": "Manage your email, mobile number and password. Email and mobile changes require verification.",
       "passwordDesc": "After the change, every signed-in device has to sign in again with the new password.",
       "notBound": "Not bound",
       "editEmail": "Change email",
@@ -417,9 +417,10 @@
       "newEmail": "New email",
       "newEmailRequired": "Please enter the new email",
       "newMobile": "New mobile",
+      "newMobileRequired": "Please enter the new mobile number",
       "contactUpdated": "Contact updated",
-      "mobileCodeHint": "The code will be sent to your bound email",
-      "mobileAdminOnly": "SMS is not available yet; ask an administrator to change it",
+      "mobileCodeHint": "The code will be sent to the new mobile number",
+      "mobileSmsUnconfigured": "SMS is not available yet; ask an administrator to change it",
       "emailMailUnconfigured": "Mail service is not available yet; ask an administrator to change it",
       "currentPasswordRequired": "Enter your current password",
       "newPasswordRequired": "Enter a new password",
@@ -681,7 +682,9 @@
           "website": "Website",
           "mail": "Mail",
           "mailTemplate": "Mail Templates",
-          "storage": "Storage"
+          "storage": "Storage",
+          "sms": "SMS",
+          "smsTemplate": "SMS Templates"
         },
         "groups": {
           "basic": "Other settings",
@@ -709,8 +712,7 @@
         "mailPlaceholders": {
           "host": "e.g. smtp.exmail.qq.com",
           "username": "e.g. noreply@example.com",
-          "password": "App password, not your mailbox login password",
-          "testTo": "e.g. admin@example.com"
+          "password": "App password, not your mailbox login password"
         },
         "fieldExtras": {
           "inviteTtlHours": "Range: 1-720",
@@ -721,8 +723,6 @@
           "copyright": "When empty, defaults to Copyright © 2026",
           "icpLink": "When empty, defaults to https://beian.miit.gov.cn"
         },
-        "mailTestSend": "Test Email",
-        "mailTestSent": "Test email sent",
         "dateTimeFormatPresets": "Common formats"
       },
       "authProvider": {
@@ -779,9 +779,29 @@
         "senderName": "Sender Name",
         "senderEmail": "Sender Email",
         "setDefault": "Set as Default",
-        "unsetDefault": "Unset Default",
-        "testSend": "Test Email",
-        "testSuccess": "Test email sent"
+        "unsetDefault": "Unset Default"
+      },
+      "sms": {
+        "title": "SMS Configurations",
+        "name": "Configuration Name",
+        "provider": "SMS Provider",
+        "providers": {
+          "aliyun": "Aliyun",
+          "tencent": "Tencent Cloud",
+          "custom": "Custom"
+        },
+        "accessKey": "AccessKey ID / SecretId",
+        "secretKey": "AccessKey Secret / SecretKey",
+        "signName": "SMS Signature",
+        "templateId": "Template ID / CODE",
+        "region": "Region",
+        "regionHint": "Provider API region: Tencent Cloud sends it in the signed header (defaults to ap-guangzhou); Aliyun accepts an optional RegionId",
+        "endpoint": "Endpoint",
+        "endpointHint": "Full http(s) URL that receives SMS requests: the platform POSTs the rendered SMS as JSON and treats any 2xx response as success",
+        "appId": "SmsSdkAppId",
+        "appIdHint": "Tencent Cloud SMS app ID, required for Tencent only (see the console's Domestic SMS overview page)",
+        "setDefault": "Set as Default",
+        "unsetDefault": "Unset Default"
       },
       "validation": {
         "required": "Please enter {{field}}",
@@ -1173,8 +1193,7 @@
       "overriddenTag": "Modified",
       "categories": {
         "security": "Account Security",
-        "member": "Member Management",
-        "diagnostics": "Diagnostics"
+        "member": "Member Management"
       },
       "langs": {
         "zh": "简体中文",
@@ -1222,6 +1241,62 @@
       "testSent": "Test email sent; check Mail Logs for details",
       "testFailed": "Failed to send test email",
       "emptyText": "No mail templates"
+    },
+    "smsTemplate": {
+      "title": "SMS Templates",
+      "name": "Scene",
+      "code": "Scene Code",
+      "category": "Category",
+      "languages": "Languages",
+      "status": "Status",
+      "updatedAt": "Updated At",
+      "defaultTag": "Default",
+      "systemTag": "Built-in",
+      "overriddenTag": "Modified",
+      "categories": {
+        "security": "Account Security",
+        "member": "Members"
+      },
+      "langs": {
+        "zh": "简体中文",
+        "en": "English"
+      },
+      "providerTemplateId": "Provider Template ID",
+      "providerTemplateIdHint": "The provider-approved template ID/CODE for this scene (e.g. Aliyun SMS_12345678). It takes precedence at send time; leave empty to fall back to the gateway config (if set). Provider template variables must follow the declared order below",
+      "toggleSendHint": "Disabling stops all SMS for this scene; confirm the business impact first",
+      "disableLockedHint": "Security SMS templates cannot be disabled",
+      "edit": "Edit",
+      "preview": "Preview",
+      "reset": "Reset",
+      "resetTitle": "Reset template \"{{name}}\"",
+      "resetDescription": "Clears every language override and restores the built-in default content (the provider template id is kept). This cannot be undone.",
+      "resetLang": "Reset this language",
+      "resetLangTitle": "Reset \"{{lang}}\" content",
+      "resetLangDescription": "Clears all changes for this language and restores the built-in default content. This cannot be undone.",
+      "resetDone": "Restored to system defaults",
+      "saved": "SMS template saved",
+      "enabledUpdated": "Template status updated",
+      "editorTitle": "Edit SMS Template",
+      "content": "SMS Content",
+      "contentPlaceholder": "Enter the SMS content",
+      "contentRequired": "SMS content is required",
+      "variables": "Variables",
+      "variablesHint": "Click a variable to copy it; provider templates map ${1} ${2} placeholders in this declared order",
+      "variableCopied": "Copied variable {{name}}",
+      "loadFailed": "Failed to load template content",
+      "saveFailed": "Failed to save the SMS template",
+      "previewTitle": "Preview SMS Template",
+      "previewLanguage": "Preview language",
+      "previewTextTitle": "Rendered SMS content",
+      "testPhone": "Test phone number",
+      "testPhonePlaceholder": "13800138000 or +8613800138000",
+      "testPhoneRequired": "Test phone number is required",
+      "testPhoneInvalid": "Invalid phone number",
+      "sendTest": "Send Test",
+      "send": "Send",
+      "testSent": "Test SMS sent; please check the inbox",
+      "testFailed": "Failed to send test SMS",
+      "emptyText": "No SMS templates"
     }
   },
   "platform": {
@@ -1446,7 +1521,6 @@
     "system:config:mail:default": "Set Default Mail Config",
     "system:config:mail:delete": "Delete Mail Config",
     "system:config:mail:status": "Edit Mail Config Status",
-    "system:config:mail:test": "Test Mail Config",
     "system:config:mail:update": "Edit Mail Config",
     "system:config:query": "View Config",
     "system:config:storage": "Storage Config",
@@ -1456,7 +1530,6 @@
     "system:config:storage:status": "Edit Storage Config Status",
     "system:config:storage:test": "Test Storage Config",
     "system:config:storage:update": "Edit Storage Config",
-    "system:config:test-mail": "Send Test Mail",
     "system:config:update": "Edit Config",
     "system:department:create": "Add Department",
     "system:department:delete": "Delete Department",
@@ -1563,12 +1636,7 @@
   "job.cleanup.job_logs": "Clean up job logs",
   "dict.mail_source": "Mail Source",
   "dict.mail_source.invite": "Invitation",
-  "dict.mail_source.test": "Test email",
   "dict.mail_source.verify": "Verification code",
-  "dict.priority": "Priority",
-  "dict.priority.high": "High",
-  "dict.priority.low": "Low",
-  "dict.priority.middle": "Medium",
   "dict.user_sex": "Gender",
   "dict.user_sex.female": "Female",
   "dict.user_sex.male": "Male",

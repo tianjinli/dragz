@@ -307,7 +307,7 @@ CREATE TABLE sys_storage_config (
   updated_by BIGINT NOT NULL DEFAULT 0,
   deleted_at TIMESTAMPTZ NULL,
   PRIMARY KEY (id),
-  CONSTRAINT ck_storage_config_default_enabled CHECK (NOT is_default OR enabled)
+  CONSTRAINT ck_sys_storage_config_default_enabled CHECK (NOT is_default OR enabled)
 );
 
 CREATE TABLE sys_mail_config (
@@ -332,6 +332,31 @@ CREATE TABLE sys_mail_config (
   CONSTRAINT ck_mail_config_default_enabled CHECK (NOT is_default OR enabled)
 );
 
+-- SMS gateway configuration (platform-global, no RLS). Several providers may
+-- coexist; at most one enabled default. Credentials stay encrypted at rest.
+CREATE TABLE sys_sms_config (
+  id BIGSERIAL,
+  name VARCHAR(128) NOT NULL,
+  provider VARCHAR(32) NOT NULL DEFAULT 'aliyun',
+  access_key_encrypted TEXT NOT NULL DEFAULT '',
+  secret_key_encrypted TEXT NOT NULL DEFAULT '',
+  sign_name VARCHAR(128) NOT NULL DEFAULT '',
+  template_id VARCHAR(128) NOT NULL DEFAULT '',
+  app_id VARCHAR(128) NOT NULL DEFAULT '',
+  region VARCHAR(64) NOT NULL DEFAULT '',
+  endpoint VARCHAR(255) NOT NULL DEFAULT '',
+  is_default BOOLEAN NOT NULL DEFAULT FALSE,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_by BIGINT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_by BIGINT NOT NULL DEFAULT 0,
+  deleted_at TIMESTAMPTZ NULL,
+  PRIMARY KEY (id),
+  CONSTRAINT ck_sms_config_provider CHECK (provider IN ('aliyun', 'tencent', 'custom')),
+  CONSTRAINT ck_sms_config_default_enabled CHECK (NOT is_default OR enabled)
+);
+
 -- Mail template catalogue (100): one row per template registered in code
 -- (internal/mailtemplate); rows are seeded by the migration and never created
 -- or deleted from the UI. Platform-global: no tenant_id and no RLS.
@@ -354,6 +379,34 @@ CREATE TABLE sys_mail_template_content (
   subject VARCHAR(500) NOT NULL DEFAULT '',
   content TEXT NOT NULL DEFAULT '',
   text_content TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_by BIGINT NOT NULL DEFAULT 0,
+  UNIQUE (template_id, lang)
+);
+
+-- SMS scene template catalogue: one row per template registered in code
+-- (internal/smstemplate); rows are seeded by migration 005 and never created
+-- or deleted from the UI. provider_template_id carries the optional per-scene
+-- override of the gateway's default provider-side template id. Platform-global:
+-- no tenant_id and no RLS.
+CREATE TABLE sys_sms_template (
+  id BIGSERIAL PRIMARY KEY,
+  code VARCHAR(100) NOT NULL UNIQUE,
+  category VARCHAR(32) NOT NULL DEFAULT '',
+  provider_template_id VARCHAR(128) NOT NULL DEFAULT '',
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_by BIGINT NOT NULL DEFAULT 0
+);
+
+-- Per-language override for an SMS template (100). An absent row means "use
+-- the code default" — the same layering as sys_mail_template_content.
+CREATE TABLE sys_sms_template_content (
+  id BIGSERIAL PRIMARY KEY,
+  template_id BIGINT NOT NULL REFERENCES sys_sms_template(id) ON DELETE CASCADE,
+  lang VARCHAR(16) NOT NULL,
+  content TEXT NOT NULL DEFAULT '',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_by BIGINT NOT NULL DEFAULT 0,
   UNIQUE (template_id, lang)
@@ -703,6 +756,11 @@ CREATE UNIQUE INDEX uk_mail_config_default
   ON sys_mail_config ((is_default)) WHERE is_default AND deleted_at IS NULL;
 
 CREATE INDEX idx_mail_config_deleted ON sys_mail_config (deleted_at);
+
+CREATE INDEX idx_sms_config_deleted ON sys_sms_config (deleted_at);
+
+CREATE UNIQUE INDEX uk_sms_config_default
+  ON sys_sms_config ((is_default)) WHERE is_default AND deleted_at IS NULL;
 
 CREATE INDEX idx_file_uploader ON sys_file (uploader_id);
 

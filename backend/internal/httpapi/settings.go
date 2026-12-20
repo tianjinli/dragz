@@ -72,6 +72,20 @@ type saveMailConfigRequest struct {
 	Enabled     bool   `json:"enabled"`
 }
 
+type saveSmsConfigRequest struct {
+	Name       string `json:"name"`
+	Provider   string `json:"provider"`
+	AccessKey  string `json:"accessKey"`
+	SecretKey  string `json:"secretKey"`
+	SignName   string `json:"signName"`
+	TemplateID string `json:"templateId"`
+	AppID      string `json:"appId"`
+	Region     string `json:"region"`
+	Endpoint   string `json:"endpoint"`
+	IsDefault  bool   `json:"isDefault"`
+	Enabled    bool   `json:"enabled"`
+}
+
 // decryptForEdit turns a stored ciphertext into the plaintext the edit form
 // needs. An empty or undecryptable value degrades to an empty field: an empty
 // string is now a real value that clears the secret on save.
@@ -158,6 +172,17 @@ func uploadLimitHandler(ctx *app.Context) http.HandlerFunc {
 func mailStatusHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ok(w, r, map[string]bool{"configured": ctx.MailConfigured(r.Context())})
+	}
+}
+
+// smsStatusHandler reports whether a usable default SMS gateway exists.
+// Login-only and permission-free like mail-status: the profile page needs the
+// flag to disable self-service mobile editing up front instead of letting the
+// server refuse the click after the user fills in the form.
+func smsStatusHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		configured := ctx.Sms != nil && ctx.Sms.Configured(r.Context())
+		ok(w, r, map[string]bool{"configured": configured})
 	}
 }
 
@@ -686,6 +711,154 @@ func deleteMailConfigHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
+func listSmsConfigsHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		items, err := ctx.Auth.ListSmsConfigs(r.Context())
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.sms_config_load_failed")
+			return
+		}
+		// Echo keys in plaintext so the edit form shows the saved values,
+		// mirroring the mail-config list behaviour.
+		for i := range items {
+			items[i].AccessKey = decryptForEdit(ctx, items[i].AccessKey)
+			items[i].SecretKey = decryptForEdit(ctx, items[i].SecretKey)
+		}
+		ok(w, r, items)
+	}
+}
+
+func createSmsConfigHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req saveSmsConfigRequest
+		if !decode(w, r, &req) || !validateSmsConfig(w, r, req) {
+			return
+		}
+		accessKey, secretKey, err := encryptSmsSecrets(ctx, req.AccessKey, req.SecretKey)
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.sms_config_encrypt_failed")
+			return
+		}
+		operatorID, _ := currentUserID(r.Context())
+		id, err := ctx.Auth.CreateSmsConfig(r.Context(), smsConfigInput(req, accessKey, secretKey), operatorID)
+		if err != nil {
+			writeSettingsError(w, r, err)
+			return
+		}
+		ok(w, r, map[string]uint64{"id": id})
+	}
+}
+
+func updateSmsConfigHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, valid := pathID(r)
+		if !valid {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.sms_config_id_invalid")
+			return
+		}
+		var req saveSmsConfigRequest
+		if !decode(w, r, &req) || !validateSmsConfig(w, r, req) {
+			return
+		}
+		// The template id moved to the SMS scene page (sys_sms_template);
+		// the admin form no longer sends it. Treat an absent/empty value as
+		// "keep the stored legacy fallback" instead of silently blanking it.
+		if strings.TrimSpace(req.TemplateID) == "" {
+			if existing, err := ctx.Auth.SmsConfigByID(r.Context(), id); err == nil {
+				req.TemplateID = existing.TemplateID
+			}
+		}
+		// The endpoint edit box is only shown for custom gateways now. For
+		// aliyun / tencent an empty value means "unchanged": the form cannot
+		// have cleared it, and the stored override (if any) stays effective.
+		if req.Provider != "custom" && strings.TrimSpace(req.Endpoint) == "" {
+			if existing, err := ctx.Auth.SmsConfigByID(r.Context(), id); err == nil {
+				req.Endpoint = existing.Endpoint
+			}
+		}
+		accessKey, secretKey, err := encryptSmsSecrets(ctx, req.AccessKey, req.SecretKey)
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.sms_config_encrypt_failed")
+			return
+		}
+		operatorID, _ := currentUserID(r.Context())
+		if err := ctx.Auth.UpdateSmsConfig(r.Context(), id, smsConfigInput(req, accessKey, secretKey), operatorID); err != nil {
+			writeSettingsError(w, r, err)
+			return
+		}
+		ok(w, r, map[string]bool{"success": true})
+	}
+}
+
+func updateSmsConfigStatusHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, valid := pathID(r)
+		if !valid {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.sms_config_id_invalid")
+			return
+		}
+		var req updateEnabledRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		operatorID, _ := currentUserID(r.Context())
+		if err := ctx.Auth.UpdateSmsConfigStatus(r.Context(), id, req.Enabled, operatorID); err != nil {
+			writeSettingsError(w, r, err)
+			return
+		}
+		ok(w, r, map[string]bool{"success": true})
+	}
+}
+
+func setDefaultSmsConfigHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, valid := pathID(r)
+		if !valid {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.sms_config_id_invalid")
+			return
+		}
+		operatorID, _ := currentUserID(r.Context())
+		if err := ctx.Auth.SetDefaultSmsConfig(r.Context(), id, operatorID); err != nil {
+			writeSettingsError(w, r, err)
+			return
+		}
+		ok(w, r, map[string]bool{"success": true})
+	}
+}
+
+// unsetDefaultSmsConfigHandler allows an explicit "no default" state; SMS-only
+// features then stop sending until a gateway is promoted again.
+func unsetDefaultSmsConfigHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, valid := pathID(r)
+		if !valid {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.sms_config_id_invalid")
+			return
+		}
+		operatorID, _ := currentUserID(r.Context())
+		if err := ctx.Auth.UnsetDefaultSmsConfig(r.Context(), id, operatorID); err != nil {
+			writeSettingsError(w, r, err)
+			return
+		}
+		ok(w, r, map[string]bool{"success": true})
+	}
+}
+
+func deleteSmsConfigHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, valid := pathID(r)
+		if !valid {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.sms_config_id_invalid")
+			return
+		}
+		if err := ctx.Auth.DeleteSmsConfig(r.Context(), id); err != nil {
+			writeSettingsError(w, r, err)
+			return
+		}
+		ok(w, r, map[string]bool{"success": true})
+	}
+}
+
 // configIntEffectiveWithDefault reads a numeric config value inside [min, max]
 // against the merged tenant-effective read path; missing, malformed or
 // out-of-range values keep the caller's built-in default. A non-zero tenantID
@@ -817,6 +990,74 @@ func mailConfigInput(req saveMailConfigRequest, passwordEncrypted string) store.
 		SmtpPort: req.SmtpPort, Encryption: req.Encryption,
 		Username: strings.TrimSpace(req.Username), PasswordEncrypted: passwordEncrypted,
 		SenderName: strings.TrimSpace(req.SenderName), SenderEmail: strings.TrimSpace(req.SenderEmail),
+		IsDefault: req.IsDefault, Enabled: req.Enabled,
+	}
+}
+
+func validateSmsConfig(w http.ResponseWriter, r *http.Request, req saveSmsConfigRequest) bool {
+	if strings.TrimSpace(req.Name) == "" {
+		fail(w, r, http.StatusBadRequest, 40001, "errors.sms_config_fields_invalid")
+		return false
+	}
+	switch req.Provider {
+	case "aliyun", "tencent", "custom":
+	default:
+		fail(w, r, http.StatusBadRequest, 40001, "errors.sms_config_provider_invalid")
+		return false
+	}
+	if strings.TrimSpace(req.AccessKey) == "" || strings.TrimSpace(req.SecretKey) == "" {
+		fail(w, r, http.StatusBadRequest, 40001, "errors.sms_config_keys_required")
+		return false
+	}
+	if strings.TrimSpace(req.SignName) == "" {
+		fail(w, r, http.StatusBadRequest, 40001, "errors.sms_config_signname_required")
+		return false
+	}
+	// Tencent Cloud SMS rejects every send without SmsSdkAppId, so the field is
+	// mandatory for that provider; aliyun / custom gateways may leave it empty.
+	if req.Provider == "tencent" && strings.TrimSpace(req.AppID) == "" {
+		fail(w, r, http.StatusBadRequest, 40001, "errors.sms_config_appid_required")
+		return false
+	}
+	// The endpoint is only editable for custom gateways: for aliyun / tencent
+	// the UI no longer sends it (the vendor defaults apply). A custom gateway
+	// has no vendor API to fall back on — the endpoint IS the integration, so
+	// it must be present and must be an absolute http(s) URL; anything else
+	// would only surface as a send-time failure.
+	if req.Provider == "custom" {
+		endpoint := strings.TrimSpace(req.Endpoint)
+		if endpoint == "" {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.sms_config_endpoint_required")
+			return false
+		}
+		parsed, err := url.Parse(endpoint)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.sms_config_endpoint_invalid")
+			return false
+		}
+	}
+	return true
+}
+
+func encryptSmsSecrets(ctx *app.Context, accessKey, secretKey string) (string, string, error) {
+	encryptedAccessKey, err := ctx.Secrets.Encrypt(accessKey)
+	if err != nil {
+		return "", "", err
+	}
+	encryptedSecretKey, err := ctx.Secrets.Encrypt(secretKey)
+	if err != nil {
+		return "", "", err
+	}
+	return encryptedAccessKey, encryptedSecretKey, nil
+}
+
+func smsConfigInput(req saveSmsConfigRequest, accessKey, secretKey string) store.SaveSmsConfigInput {
+	return store.SaveSmsConfigInput{
+		Name: strings.TrimSpace(req.Name), Provider: req.Provider,
+		AccessKeyEncrypted: accessKey, SecretKeyEncrypted: secretKey,
+		SignName: strings.TrimSpace(req.SignName), TemplateID: strings.TrimSpace(req.TemplateID),
+		AppID:     strings.TrimSpace(req.AppID),
+		Region:    strings.TrimSpace(req.Region), Endpoint: strings.TrimSpace(req.Endpoint),
 		IsDefault: req.IsDefault, Enabled: req.Enabled,
 	}
 }

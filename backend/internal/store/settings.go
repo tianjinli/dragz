@@ -167,6 +167,42 @@ type SaveMailConfigInput struct {
 	Enabled           bool
 }
 
+// SmsConfig is one sys_sms_config row. AccessKey and SecretKey hold
+// ciphertext at the repository boundary; listSmsConfigsHandler decrypts them
+// for the edit form. Provider is one of aliyun / tencent / custom. AppID
+// carries the Tencent SmsSdkAppId and is ignored by other providers.
+type SmsConfig struct {
+	ID         uint64    `json:"id"`
+	Name       string    `json:"name"`
+	Provider   string    `json:"provider"`
+	AccessKey  string    `json:"accessKey"`
+	SecretKey  string    `json:"secretKey"`
+	SignName   string    `json:"signName"`
+	TemplateID string    `json:"templateId"`
+	AppID      string    `json:"appId"`
+	Region     string    `json:"region"`
+	Endpoint   string    `json:"endpoint"`
+	IsDefault  bool      `json:"isDefault"`
+	Enabled    bool      `json:"enabled"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+}
+
+// SaveSmsConfigInput is the payload shared by create and update. Keys arrive
+// already encrypted. An empty plaintext is encrypted too, which clears it.
+type SaveSmsConfigInput struct {
+	Name               string
+	Provider           string
+	AccessKeyEncrypted string
+	SecretKeyEncrypted string
+	SignName           string
+	TemplateID         string
+	AppID              string
+	Region             string
+	Endpoint           string
+	IsDefault          bool
+	Enabled            bool
+}
+
 // LoginSecuritySettings is the resolved login policy: the security.* config keys with their defaults applied.
 type LoginSecuritySettings struct {
 	MaxAttempts       int
@@ -1161,6 +1197,249 @@ func (r *AuthRepository) DeleteMailConfig(ctx context.Context, id uint64) error 
 		return ErrDefaultMailConfig
 	}
 	affected, err := q.SoftDeleteMailConfig(ctx, sqlcstore.SoftDeleteMailConfigParams{
+		ID: int64(id), UpdatedBy: actorID(ctx),
+	})
+	if err != nil {
+		return err
+	}
+	if affected != 1 {
+		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
+// smsConfigRow mirrors the generated SMS row structs (identical field sets),
+// so each generated query row converts structurally to this common shape.
+type smsConfigRow struct {
+	ID                 int64
+	Name               string
+	Provider           string
+	AccessKeyEncrypted string
+	SecretKeyEncrypted string
+	SignName           string
+	TemplateID         string
+	AppID              string
+	Region             string
+	Endpoint           string
+	IsDefault          bool
+	Enabled            bool
+	UpdatedAt          time.Time
+}
+
+func mapSmsRow(row smsConfigRow) SmsConfig {
+	return SmsConfig{
+		ID: uint64(row.ID), Name: row.Name, Provider: row.Provider,
+		AccessKey: row.AccessKeyEncrypted, SecretKey: row.SecretKeyEncrypted,
+		SignName: row.SignName, TemplateID: row.TemplateID, AppID: row.AppID,
+		Region: row.Region, Endpoint: row.Endpoint,
+		IsDefault: row.IsDefault, Enabled: row.Enabled, UpdatedAt: row.UpdatedAt,
+	}
+}
+
+// ListSmsConfigs returns every gateway with its keys still encrypted. The HTTP
+// layer decrypts them for the edit form; masking here would round-trip blanks.
+func (r *AuthRepository) ListSmsConfigs(ctx context.Context) ([]SmsConfig, error) {
+	rows, err := r.queries.ListSmsConfigs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]SmsConfig, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, mapSmsRow(smsConfigRow(row)))
+	}
+	return items, nil
+}
+
+// SmsConfigByID loads one gateway including ciphertext (update handler).
+func (r *AuthRepository) SmsConfigByID(ctx context.Context, id uint64) (SmsConfig, error) {
+	row, err := r.queries.GetSmsConfigByID(ctx, int64(id))
+	if err != nil {
+		return SmsConfig{}, err
+	}
+	return mapSmsRow(smsConfigRow(row)), nil
+}
+
+// DefaultSmsConfig loads the enabled default gateway used for sending.
+func (r *AuthRepository) DefaultSmsConfig(ctx context.Context) (SmsConfig, error) {
+	row, err := r.queries.GetDefaultSmsConfig(ctx)
+	if err != nil {
+		return SmsConfig{}, err
+	}
+	return mapSmsRow(smsConfigRow(row)), nil
+}
+
+// CreateSmsConfig inserts one gateway. Promoting it to default clears the old
+// flag in the same transaction; a default must stay enabled.
+func (r *AuthRepository) CreateSmsConfig(ctx context.Context, input SaveSmsConfigInput, operatorID uint64) (uint64, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := r.qtx(tx)
+	if input.IsDefault && !input.Enabled {
+		return 0, ErrDefaultSmsDisabled
+	}
+	if input.IsDefault {
+		if err := q.ClearDefaultSmsConfigs(ctx); err != nil {
+			return 0, err
+		}
+	}
+	id, err := q.CreateSmsConfig(ctx, sqlcstore.CreateSmsConfigParams{
+		Name: input.Name, Provider: input.Provider,
+		AccessKeyEncrypted: input.AccessKeyEncrypted,
+		SecretKeyEncrypted: input.SecretKeyEncrypted,
+		SignName:           input.SignName, TemplateID: input.TemplateID,
+		AppID:     input.AppID,
+		Region:    input.Region, Endpoint: input.Endpoint,
+		IsDefault: input.IsDefault, Enabled: input.Enabled, CreatedBy: operatorID,
+	})
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return uint64(id), nil
+}
+
+// UpdateSmsConfig rewrites one gateway, including encrypted keys. An empty
+// key is encrypted and stored as a real value, clearing the stored secret.
+func (r *AuthRepository) UpdateSmsConfig(ctx context.Context, id uint64, input SaveSmsConfigInput, operatorID uint64) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := r.qtx(tx)
+	current, err := q.GetSmsConfigByID(ctx, int64(id))
+	if err != nil {
+		return err
+	}
+	if !input.Enabled && (current.IsDefault || input.IsDefault) {
+		return ErrDefaultSmsConfig
+	}
+	if input.IsDefault {
+		if err := q.ClearOtherDefaultSmsConfigs(ctx, int64(id)); err != nil {
+			return err
+		}
+	}
+	affected, err := q.UpdateSmsConfigWithSecrets(ctx, sqlcstore.UpdateSmsConfigWithSecretsParams{
+		Name: input.Name, Provider: input.Provider,
+		AccessKeyEncrypted: input.AccessKeyEncrypted,
+		SecretKeyEncrypted: input.SecretKeyEncrypted,
+		SignName:           input.SignName, TemplateID: input.TemplateID,
+		AppID:     input.AppID,
+		Region:    input.Region, Endpoint: input.Endpoint,
+		IsDefault: input.IsDefault, Enabled: input.Enabled,
+		UpdatedBy: operatorID, ID: int64(id),
+	})
+	if err != nil {
+		return err
+	}
+	if affected != 1 {
+		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
+// UpdateSmsConfigStatus toggles one gateway. The default cannot be disabled.
+func (r *AuthRepository) UpdateSmsConfigStatus(ctx context.Context, id uint64, enabled bool, operatorID uint64) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := r.qtx(tx)
+	current, err := q.GetSmsConfigByID(ctx, int64(id))
+	if err != nil {
+		return err
+	}
+	if !enabled && current.IsDefault {
+		return ErrDefaultSmsConfig
+	}
+	affected, err := q.UpdateSmsConfigStatus(ctx, sqlcstore.UpdateSmsConfigStatusParams{
+		ID: int64(id), Enabled: enabled, UpdatedBy: operatorID,
+	})
+	if err != nil {
+		return err
+	}
+	if affected != 1 {
+		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
+// SetDefaultSmsConfig promotes an enabled gateway and demotes the old default.
+func (r *AuthRepository) SetDefaultSmsConfig(ctx context.Context, id uint64, operatorID uint64) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := r.qtx(tx)
+	current, err := q.GetSmsConfigByID(ctx, int64(id))
+	if err != nil {
+		return err
+	}
+	if !current.Enabled {
+		return ErrDefaultSmsDisabled
+	}
+	if !current.IsDefault {
+		if err := q.ClearOtherDefaultSmsConfigs(ctx, int64(id)); err != nil {
+			return err
+		}
+		affected, err := q.SetSmsConfigDefault(ctx, sqlcstore.SetSmsConfigDefaultParams{
+			ID: int64(id), UpdatedBy: operatorID,
+		})
+		if err != nil {
+			return err
+		}
+		if affected != 1 {
+			return ErrNotFound
+		}
+	}
+	return tx.Commit()
+}
+
+// UnsetDefaultSmsConfig demotes the default, leaving zero defaults (valid).
+func (r *AuthRepository) UnsetDefaultSmsConfig(ctx context.Context, id uint64, operatorID uint64) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := r.qtx(tx)
+	affected, err := q.UnsetSmsConfigDefault(ctx, sqlcstore.UnsetSmsConfigDefaultParams{
+		ID: int64(id), UpdatedBy: operatorID,
+	})
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		if _, err := q.GetSmsConfigByID(ctx, int64(id)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// DeleteSmsConfig soft-deletes a gateway; the default is protected.
+func (r *AuthRepository) DeleteSmsConfig(ctx context.Context, id uint64) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := r.qtx(tx)
+	current, err := q.GetSmsConfigByID(ctx, int64(id))
+	if err != nil {
+		return err
+	}
+	if current.IsDefault {
+		return ErrDefaultSmsConfig
+	}
+	affected, err := q.SoftDeleteSmsConfig(ctx, sqlcstore.SoftDeleteSmsConfigParams{
 		ID: int64(id), UpdatedBy: actorID(ctx),
 	})
 	if err != nil {

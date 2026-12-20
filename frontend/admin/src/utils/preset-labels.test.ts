@@ -13,8 +13,6 @@ describe('preset-labels', () => {
     expect(dictTypeLabel('user_sex', '性别', true)).toBe('Gender');
     expect(dictItemLabel('user_sex', 'male', '男', true)).toBe('Male');
     expect(dictItemLabel('user_sex', 'unknown', '保密', true)).toBe('Undisclosed');
-    expect(dictTypeLabel('priority', '优先级', true)).toBe('Priority');
-    expect(dictItemLabel('priority', 'middle', '中', true)).toBe('Medium');
     expect(dictTypeLabel('mail_source', '邮件来源', true)).toBe('Mail Source');
     expect(dictItemLabel('mail_source', 'verify', '验证码邮件', true)).toBe('Verification code');
     expect(jobLabel('cleanup.audit_logs', '清理历史审计日志')).toBe('Clean up audit logs');

@@ -869,6 +869,9 @@ var seedStatements = []string{
 	// (2026-12-17, migrations/103); its old page-row seed statements were
 	// removed so the retired-module cleanup above is not undone on every boot.
 	sqlQuery("NewPluginRepositoryInsertSysMailTemplate"),
+	// 邮件配置测试 (mail_config_test) and its test-email endpoints were removed;
+	// drop the stale catalogue row on existing databases.
+	sqlQuery("DeleteRetiredMailConfigTestTemplate"),
 
 	// Config management tabs as hidden pages (2026-12-17, migrations/104).
 	// Keeps each tab's permission buttons grouped under its own page in the

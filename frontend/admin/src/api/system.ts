@@ -103,6 +103,12 @@ export const getUploadLimitApi = () =>
  */
 export const getMailStatusApi = () =>
   apiGet<{ configured: boolean }>("/system/mail-status", { silent: true });
+/**
+ * Whether a usable default SMS gateway exists. Login-only; the profile page
+ * disables self-service mobile editing when no gateway is promoted.
+ */
+export const getSmsStatusApi = () =>
+  apiGet<{ configured: boolean }>("/system/sms-status", { silent: true });
 export const updateConfigApi = (key: string, value: string) =>
   apiPut<void>(`/system/configs/${encodeURIComponent(key)}`, { value });
 
@@ -159,19 +165,6 @@ export interface MailLogQuery extends ListQuery {
 
 export const listMailLogsApi = (params?: MailLogQuery) =>
   apiGet<PagedResult<MailLog>>("/system/mail-logs", { params });
-
-export interface TestMailPayload {
-  to: string;
-  host: string;
-  port: string;
-  encryption: string;
-  username: string;
-  password: string;
-}
-
-/** Connects with the values currently on the form, saved or not. */
-export const sendTestMailApi = (payload: TestMailPayload) =>
-  apiPost<{ success: boolean }>("/system/mail/test", payload);
 
 export interface PluginRecord {
   id: string;
@@ -231,10 +224,24 @@ export const setDefaultMailConfigApi = (id: number) =>
 /** Demotes the default; zero mail configurations/defaults is a valid state. */
 export const unsetDefaultMailConfigApi = (id: number) =>
   apiDelete<void>(`/system/mail-configs/${id}/default`);
-/** Tests the saved account only; the recipient is its own sender address. */
-export const testMailConfigApi = (id: number) =>
-  apiPost<{ success: boolean }>(`/system/mail-configs/${id}/test`);
-
+/** One saved SMS gateway. Keys are echoed in plaintext for the edit form. */
+export interface SmsConfigRecord extends ResourceRecord {
+  name: string;
+  provider: "aliyun" | "tencent" | "custom";
+  accessKey: string;
+  secretKey: string;
+  signName: string;
+  templateId: string;
+  region: string;
+  endpoint: string;
+  isDefault: boolean;
+  enabled: boolean;
+}
+export const setDefaultSmsConfigApi = (id: number) =>
+  apiPut<void>(`/system/sms-configs/${id}/default`);
+/** Demotes the default gateway; zero SMS configurations/defaults is valid. */
+export const unsetDefaultSmsConfigApi = (id: number) =>
+  apiDelete<void>(`/system/sms-configs/${id}/default`);
 export const listNoticesApi = (params?: ListQuery) =>
   apiGet<PagedResult<ResourceRecord>>("/system/notices", { params });
 export interface NoticeTargetOption {
@@ -649,5 +656,82 @@ export const previewMailTemplateApi = (code: string, lang: string) =>
 export const testMailTemplateApi = (code: string, to: string, lang: string) =>
   apiPost<void>(`/system/mail-templates/${encodeURIComponent(code)}/test`, {
     to,
+    lang,
+  });
+
+/** SMS scene templates share the variable shape with mail templates; the
+ * backend SMS Variable carries no trusted flag, so it stays optional here. */
+export interface SmsTemplate {
+  code: string;
+  name: string;
+  category: string;
+  disableLocked: boolean;
+  enabled: boolean;
+  /** Provider-side template id for this scene; send-time precedence is
+   * scene → gateway default. Empty means "no scene override". */
+  providerTemplateId: string;
+  langs: string[];
+  overridden: boolean;
+  updatedAt: string | null;
+  variables: MailTemplateVariable[];
+}
+
+export interface SmsTemplateContent {
+  code: string;
+  lang: string;
+  content: string;
+  overridden: boolean;
+  defaultContent: string;
+  variables: MailTemplateVariable[];
+}
+
+export interface SmsTemplateContentPayload {
+  lang: string;
+  content: string;
+  /** Omit to leave the scene's provider template id untouched; a value
+   * (including an empty string) is persisted with this save. */
+  providerTemplateId?: string;
+}
+
+export interface SmsTemplatePreview {
+  code: string;
+  lang: string;
+  content: string;
+}
+
+export const listSmsTemplatesApi = () =>
+  apiGet<SmsTemplate[]>("/system/sms-templates");
+
+export const getSmsTemplateContentApi = (code: string, lang: string) =>
+  apiGet<SmsTemplateContent>(
+    `/system/sms-templates/${encodeURIComponent(code)}/content`,
+    { params: { lang } },
+  );
+
+export const saveSmsTemplateContentApi = (
+  code: string,
+  data: SmsTemplateContentPayload,
+) =>
+  apiPut<void>(`/system/sms-templates/${encodeURIComponent(code)}/content`, data);
+
+export const setSmsTemplateEnabledApi = (code: string, enabled: boolean) =>
+  apiPut<void>(`/system/sms-templates/${encodeURIComponent(code)}/enabled`, {
+    enabled,
+  });
+
+export const resetSmsTemplateApi = (code: string, lang?: string) =>
+  apiPost<void>(`/system/sms-templates/${encodeURIComponent(code)}/reset`, {
+    lang: lang ?? "",
+  });
+
+export const previewSmsTemplateApi = (code: string, lang: string) =>
+  apiPost<SmsTemplatePreview>(
+    `/system/sms-templates/${encodeURIComponent(code)}/preview`,
+    { lang },
+  );
+
+export const testSmsTemplateApi = (code: string, phone: string, lang: string) =>
+  apiPost<void>(`/system/sms-templates/${encodeURIComponent(code)}/test`, {
+    phone,
     lang,
   });

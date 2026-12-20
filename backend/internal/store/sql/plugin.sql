@@ -1474,8 +1474,7 @@ FROM (VALUES
   ('mail', 'mail.smtp.port',       'config.label.mail_smtp_port',       'number',  '465',   '465',   FALSE, 'config.desc.mail_smtp_port'),
   ('mail', 'mail.smtp.encryption', 'config.label.mail_smtp_encryption', 'string',  'tls',   'tls',   FALSE, 'config.desc.mail_smtp_encryption'),
   ('mail', 'mail.smtp.username',   'config.label.mail_smtp_username',   'string',  '',      '',      FALSE, 'config.desc.mail_smtp_username'),
-  ('mail', 'mail.smtp.password',   'config.label.mail_smtp_password',   'string',  '',      '',      TRUE,  'config.desc.mail_smtp_password'),
-  ('mail', 'mail.smtp.testTo',     'config.label.mail_smtp_testTo',     'string',  '',      '',      FALSE, 'config.desc.mail_smtp_testTo')
+  ('mail', 'mail.smtp.password',   'config.label.mail_smtp_password',   'string',  '',      '',      TRUE,  'config.desc.mail_smtp_password')
 ) AS v(g, k, n, t, cv, dv, sec, rm)
 WHERE NOT EXISTS (
   SELECT 1 FROM sys_config c WHERE c.config_key = v.k
@@ -2582,7 +2581,6 @@ INSERT INTO sys_dict_type (code, name, display_type, enabled, is_system, remark)
 SELECT v.code, v.name, v.display_type, TRUE, TRUE, v.remark
 FROM (VALUES
   ('user_sex', '性别', 'segmented', '通用性别选项'),
-  ('priority', '优先级', 'segmented', '通用优先级选项'),
   ('mail_source', '邮件来源', 'dropdown', '系统邮件来源选项')
 ) AS v(code, name, display_type, remark)
 WHERE NOT EXISTS (
@@ -2597,11 +2595,7 @@ FROM (VALUES
   ('user_sex', '男', 'male', 'blue', '', 1, TRUE),
   ('user_sex', '女', 'female', 'pink', '', 2, FALSE),
   ('user_sex', '保密', 'unknown', '', '', 3, FALSE),
-  ('priority', '低', 'low', '', '', 1, FALSE),
-  ('priority', '中', 'middle', 'blue', '', 2, TRUE),
-  ('priority', '高', 'high', 'red', '', 3, FALSE),
   ('mail_source', '邀请邮件', 'invite', 'blue', '', 1, TRUE),
-  ('mail_source', '测试邮件', 'test', 'default', '', 2, FALSE),
   ('mail_source', '验证码邮件', 'verify', 'green', '', 3, FALSE)
 ) AS v(type_code, label, value, color, css_class, sort, is_default)
 JOIN sys_dict_type t ON t.code = v.type_code AND t.deleted_at IS NULL
@@ -2977,9 +2971,13 @@ VALUES
   ('user_register_code', 'security'),
   ('password_reset_code', 'security'),
   ('email_change_code', 'security'),
-  ('tenant_member_invite', 'member'),
-  ('mail_config_test', 'system')
+  ('tenant_member_invite', 'member')
 ON CONFLICT (code) DO NOTHING
+
+-- name: DeleteRetiredMailConfigTestTemplate
+-- 邮件配置测试 (mail_config_test) and its test-email endpoints were removed;
+-- drop the retired catalogue row (and its overrides) from existing databases.
+DELETE FROM sys_mail_template WHERE code = 'mail_config_test'
 
 -- name: RetireMailTemplatePageMenu
 -- 邮件模板 became a tab of 配置管理 (2026-12-17, migrations/103). Re-parent the
@@ -3022,7 +3020,9 @@ CROSS JOIN (VALUES
   ('网站配置', 'system_config_website', '/platform/config?tab=website', 'lucide:globe', 1),
   ('邮件配置', 'system_config_mail', '/platform/config?tab=mail', 'lucide:mail', 2),
   ('邮件模板', 'system_config_mail_template', '/platform/config?tab=mail-template', 'lucide:mails', 3),
-  ('存储配置', 'system_config_storage', '/platform/config?tab=storage', 'lucide:database-zap', 4)
+  ('存储配置', 'system_config_storage', '/platform/config?tab=storage', 'lucide:database-zap', 4),
+  ('短信配置', 'system_config_sms', '/platform/config?tab=sms', 'lucide:message-square', 5),
+  ('短信模板', 'system_config_sms_template', '/platform/config?tab=sms-template', 'lucide:message-square-text', 6)
 ) AS v(name, code, route_path, icon, sort)
 WHERE p.code = 'system_config' AND p.deleted_at IS NULL
   AND NOT EXISTS (
@@ -3038,8 +3038,11 @@ FROM (VALUES
   ('system_config_website', 'system:config:update'),
   ('system_config_website', 'system:config:auth-provider'),
   ('system_config_mail', 'system:config:mail'),
+  ('system_config_sms', 'system:config:sms'),
   ('system_config_mail_template', 'system:mail-template:query'),
   ('system_config_mail_template', 'system:mail-template:update'),
+  ('system_config_sms_template', 'system:sms-template:query'),
+  ('system_config_sms_template', 'system:sms-template:update'),
   ('system_config_storage', 'system:config:storage')
 ) AS v(parent_code, child_code)
 JOIN sys_menu p ON p.code = v.parent_code AND p.deleted_at IS NULL

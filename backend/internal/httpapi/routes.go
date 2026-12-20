@@ -128,7 +128,6 @@ func Routes() []plugin.Route {
 		{Method: http.MethodPut, Path: "/api/system/mail-configs/:id/enabled", Platform: true, Permission: "system:config:mail:status", MenuCode: "system_config_mail", Handler: updateMailConfigStatusHandler},
 		{Method: http.MethodPut, Path: "/api/system/mail-configs/:id/default", Platform: true, Permission: "system:config:mail:default", MenuCode: "system_config_mail", Handler: setDefaultMailConfigHandler},
 		{Method: http.MethodDelete, Path: "/api/system/mail-configs/:id", Platform: true, Permission: "system:config:mail:delete", MenuCode: "system_config_mail", Handler: deleteMailConfigHandler},
-		{Method: http.MethodPost, Path: "/api/system/mail-configs/:id/test", Platform: true, Permission: "system:config:mail:test", AuditAction: "execute", MenuCode: "system_config_mail", Handler: testMailConfigHandler},
 
 		// ---- dictionaries ----
 		{Method: http.MethodGet, Path: "/api/system/dictionaries", Platform: true, Permission: "system:dict:query", Handler: listDictionaryTypesHandler},
@@ -284,9 +283,7 @@ func Routes() []plugin.Route {
 		{Method: http.MethodGet, Path: "/api/system/upload-limit", Handler: uploadLimitHandler},
 
 		// ---- mail ----
-		// Test send from the mail settings form. The log page has its own
-		// page/button under 运维审计.
-		{Method: http.MethodPost, Path: "/api/system/mail/test", Platform: true, Permission: "system:config:test-mail", MenuCode: "system_config_website", MenuName: "发送测试邮件", AuditModule: "system.config", AuditAction: "execute", Handler: testMailHandler},
+		// The log page has its own page/button under 运维审计.
 		{Method: http.MethodGet, Path: "/api/system/mail-logs", Permission: "system:mail-log:query", MenuCode: "system_mail_log", Handler: listMailLogsHandler},
 
 		// ---- tenant config overrides ----
@@ -340,6 +337,30 @@ func Routes() []plugin.Route {
 		// state for mail (unlike storage), so no replacement is promoted.
 		// Appended so routes.golden stays append-only.
 		{Method: http.MethodDelete, Path: "/api/system/mail-configs/:id/default", Platform: true, Permission: "system:config:mail:default", MenuCode: "system_config_mail", Handler: unsetDefaultMailConfigHandler},
+
+		// SMS gateway configs (multi-provider). Appended so routes.golden
+		// stays append-only, like the other config tabs.
+		{Method: http.MethodGet, Path: "/api/system/sms-configs", Platform: true, Permission: "system:config:sms", MenuCode: "system_config_sms", Handler: listSmsConfigsHandler},
+		{Method: http.MethodPost, Path: "/api/system/sms-configs", Platform: true, Permission: "system:config:sms:create", MenuCode: "system_config_sms", Handler: createSmsConfigHandler},
+		{Method: http.MethodPut, Path: "/api/system/sms-configs/:id", Platform: true, Permission: "system:config:sms:update", MenuCode: "system_config_sms", Handler: updateSmsConfigHandler},
+		{Method: http.MethodPut, Path: "/api/system/sms-configs/:id/enabled", Platform: true, Permission: "system:config:sms:status", MenuCode: "system_config_sms", Handler: updateSmsConfigStatusHandler},
+		{Method: http.MethodPut, Path: "/api/system/sms-configs/:id/default", Platform: true, Permission: "system:config:sms:default", MenuCode: "system_config_sms", Handler: setDefaultSmsConfigHandler},
+		{Method: http.MethodDelete, Path: "/api/system/sms-configs/:id", Platform: true, Permission: "system:config:sms:delete", MenuCode: "system_config_sms", Handler: deleteSmsConfigHandler},
+		{Method: http.MethodDelete, Path: "/api/system/sms-configs/:id/default", Platform: true, Permission: "system:config:sms:default", MenuCode: "system_config_sms", Handler: unsetDefaultSmsConfigHandler},
+		// SMS scene templates (code-defined catalogue, operator-editable
+		// content). Appended so routes.golden stays append-only, like 邮件模板.
+		{Method: http.MethodGet, Path: "/api/system/sms-templates", Platform: true, Permission: "system:sms-template:query", MenuCode: "system_config_sms_template", Handler: listSmsTemplatesHandler},
+		{Method: http.MethodGet, Path: "/api/system/sms-templates/:code/content", Platform: true, Permission: "system:sms-template:content", MenuCode: "system_config_sms_template", Handler: getSmsTemplateContentHandler},
+		{Method: http.MethodPut, Path: "/api/system/sms-templates/:code/content", Platform: true, Permission: "system:sms-template:update", MenuCode: "system_config_sms_template", AuditModule: "system.sms_template", AuditAction: "update", Handler: saveSmsTemplateContentHandler},
+		{Method: http.MethodPut, Path: "/api/system/sms-templates/:code/enabled", Platform: true, Permission: "system:sms-template:status", MenuCode: "system_config_sms_template", AuditModule: "system.sms_template", AuditAction: "update", Handler: setSmsTemplateEnabledHandler},
+		{Method: http.MethodPost, Path: "/api/system/sms-templates/:code/reset", Platform: true, Permission: "system:sms-template:reset", MenuCode: "system_config_sms_template", AuditModule: "system.sms_template", AuditAction: "reset", Handler: resetSmsTemplateHandler},
+		{Method: http.MethodPost, Path: "/api/system/sms-templates/:code/preview", Platform: true, Permission: "system:sms-template:preview", MenuCode: "system_config_sms_template", Handler: previewSmsTemplateHandler},
+		{Method: http.MethodPost, Path: "/api/system/sms-templates/:code/test", Platform: true, Permission: "system:sms-template:test", RateLimit: 5, MenuCode: "system_config_sms_template", AuditModule: "system.sms_template", AuditAction: "execute", Handler: testSmsTemplateHandler},
+
+		// Login-only read of whether a usable default SMS gateway exists. The
+		// profile page disables self-service mobile editing up front when no
+		// gateway is promoted. Appended so routes.golden stays append-only.
+		{Method: http.MethodGet, Path: "/api/system/sms-status", Handler: smsStatusHandler},
 	}
 }
 

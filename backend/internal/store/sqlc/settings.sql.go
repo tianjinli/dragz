@@ -22,6 +22,15 @@ func (q *Queries) ClearDefaultMailConfigs(ctx context.Context) error {
 	return err
 }
 
+const clearDefaultSmsConfigs = `-- name: ClearDefaultSmsConfigs :exec
+UPDATE sys_sms_config SET is_default = FALSE WHERE deleted_at IS NULL
+`
+
+func (q *Queries) ClearDefaultSmsConfigs(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearDefaultSmsConfigs)
+	return err
+}
+
 const clearDefaultStorageConfigs = `-- name: ClearDefaultStorageConfigs :exec
 UPDATE sys_storage_config SET is_default = FALSE WHERE deleted_at IS NULL
 `
@@ -37,6 +46,15 @@ UPDATE sys_mail_config SET is_default = FALSE WHERE id <> $1 AND deleted_at IS N
 
 func (q *Queries) ClearOtherDefaultMailConfigs(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, clearOtherDefaultMailConfigs, id)
+	return err
+}
+
+const clearOtherDefaultSmsConfigs = `-- name: ClearOtherDefaultSmsConfigs :exec
+UPDATE sys_sms_config SET is_default = FALSE WHERE id <> $1 AND deleted_at IS NULL
+`
+
+func (q *Queries) ClearOtherDefaultSmsConfigs(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, clearOtherDefaultSmsConfigs, id)
 	return err
 }
 
@@ -146,6 +164,49 @@ func (q *Queries) CreateMailConfig(ctx context.Context, arg CreateMailConfigPara
 		arg.PasswordEncrypted,
 		arg.SenderName,
 		arg.SenderEmail,
+		arg.IsDefault,
+		arg.Enabled,
+		arg.CreatedBy,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const createSmsConfig = `-- name: CreateSmsConfig :one
+INSERT INTO sys_sms_config
+  (name, provider, access_key_encrypted, secret_key_encrypted, sign_name,
+   template_id, app_id, region, endpoint, is_default, enabled, created_by, updated_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)
+RETURNING id
+`
+
+type CreateSmsConfigParams struct {
+	Name               string `json:"name"`
+	Provider           string `json:"provider"`
+	AccessKeyEncrypted string `json:"access_key_encrypted"`
+	SecretKeyEncrypted string `json:"secret_key_encrypted"`
+	SignName           string `json:"sign_name"`
+	TemplateID         string `json:"template_id"`
+	AppID              string `json:"app_id"`
+	Region             string `json:"region"`
+	Endpoint           string `json:"endpoint"`
+	IsDefault          bool   `json:"is_default"`
+	Enabled            bool   `json:"enabled"`
+	CreatedBy          uint64 `json:"created_by"`
+}
+
+func (q *Queries) CreateSmsConfig(ctx context.Context, arg CreateSmsConfigParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, createSmsConfig,
+		arg.Name,
+		arg.Provider,
+		arg.AccessKeyEncrypted,
+		arg.SecretKeyEncrypted,
+		arg.SignName,
+		arg.TemplateID,
+		arg.AppID,
+		arg.Region,
+		arg.Endpoint,
 		arg.IsDefault,
 		arg.Enabled,
 		arg.CreatedBy,
@@ -382,6 +443,53 @@ func (q *Queries) GetDefaultMailConfig(ctx context.Context) (GetDefaultMailConfi
 	return i, err
 }
 
+const getDefaultSmsConfig = `-- name: GetDefaultSmsConfig :one
+SELECT id, name, provider,
+  COALESCE(access_key_encrypted, '') AS access_key_encrypted,
+  COALESCE(secret_key_encrypted, '') AS secret_key_encrypted,
+  sign_name, template_id, COALESCE(app_id, '') AS app_id, region, endpoint, is_default, enabled, updated_at
+FROM sys_sms_config
+WHERE is_default = TRUE AND enabled = TRUE AND deleted_at IS NULL
+LIMIT 1
+`
+
+type GetDefaultSmsConfigRow struct {
+	ID                 int64     `json:"id"`
+	Name               string    `json:"name"`
+	Provider           string    `json:"provider"`
+	AccessKeyEncrypted string    `json:"access_key_encrypted"`
+	SecretKeyEncrypted string    `json:"secret_key_encrypted"`
+	SignName           string    `json:"sign_name"`
+	TemplateID         string    `json:"template_id"`
+	AppID              string    `json:"app_id"`
+	Region             string    `json:"region"`
+	Endpoint           string    `json:"endpoint"`
+	IsDefault          bool      `json:"is_default"`
+	Enabled            bool      `json:"enabled"`
+	UpdatedAt          time.Time `json:"updated_at"`
+}
+
+func (q *Queries) GetDefaultSmsConfig(ctx context.Context) (GetDefaultSmsConfigRow, error) {
+	row := q.db.QueryRowContext(ctx, getDefaultSmsConfig)
+	var i GetDefaultSmsConfigRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Provider,
+		&i.AccessKeyEncrypted,
+		&i.SecretKeyEncrypted,
+		&i.SignName,
+		&i.TemplateID,
+		&i.AppID,
+		&i.Region,
+		&i.Endpoint,
+		&i.IsDefault,
+		&i.Enabled,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getDefaultStorageConfig = `-- name: GetDefaultStorageConfig :one
 SELECT id, name, storage_type, endpoint, bucket, region,
   COALESCE(access_key_encrypted, '') AS access_key_encrypted,
@@ -531,6 +639,69 @@ func (q *Queries) GetMailConfigPassword(ctx context.Context, id int64) (string, 
 	var password_encrypted string
 	err := row.Scan(&password_encrypted)
 	return password_encrypted, err
+}
+
+const getSmsConfigByID = `-- name: GetSmsConfigByID :one
+SELECT id, name, provider,
+  COALESCE(access_key_encrypted, '') AS access_key_encrypted,
+  COALESCE(secret_key_encrypted, '') AS secret_key_encrypted,
+  sign_name, template_id, COALESCE(app_id, '') AS app_id, region, endpoint, is_default, enabled, updated_at
+FROM sys_sms_config
+WHERE id = $1 AND deleted_at IS NULL
+`
+
+type GetSmsConfigByIDRow struct {
+	ID                 int64     `json:"id"`
+	Name               string    `json:"name"`
+	Provider           string    `json:"provider"`
+	AccessKeyEncrypted string    `json:"access_key_encrypted"`
+	SecretKeyEncrypted string    `json:"secret_key_encrypted"`
+	SignName           string    `json:"sign_name"`
+	TemplateID         string    `json:"template_id"`
+	AppID              string    `json:"app_id"`
+	Region             string    `json:"region"`
+	Endpoint           string    `json:"endpoint"`
+	IsDefault          bool      `json:"is_default"`
+	Enabled            bool      `json:"enabled"`
+	UpdatedAt          time.Time `json:"updated_at"`
+}
+
+func (q *Queries) GetSmsConfigByID(ctx context.Context, id int64) (GetSmsConfigByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getSmsConfigByID, id)
+	var i GetSmsConfigByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Provider,
+		&i.AccessKeyEncrypted,
+		&i.SecretKeyEncrypted,
+		&i.SignName,
+		&i.TemplateID,
+		&i.AppID,
+		&i.Region,
+		&i.Endpoint,
+		&i.IsDefault,
+		&i.Enabled,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getSmsConfigSecrets = `-- name: GetSmsConfigSecrets :one
+SELECT access_key_encrypted, secret_key_encrypted
+FROM sys_sms_config WHERE id = $1 AND deleted_at IS NULL
+`
+
+type GetSmsConfigSecretsRow struct {
+	AccessKeyEncrypted string `json:"access_key_encrypted"`
+	SecretKeyEncrypted string `json:"secret_key_encrypted"`
+}
+
+func (q *Queries) GetSmsConfigSecrets(ctx context.Context, id int64) (GetSmsConfigSecretsRow, error) {
+	row := q.db.QueryRowContext(ctx, getSmsConfigSecrets, id)
+	var i GetSmsConfigSecretsRow
+	err := row.Scan(&i.AccessKeyEncrypted, &i.SecretKeyEncrypted)
+	return i, err
 }
 
 const getStorageConfigByID = `-- name: GetStorageConfigByID :one
@@ -989,6 +1160,69 @@ func (q *Queries) ListMailConfigs(ctx context.Context) ([]ListMailConfigsRow, er
 	return items, nil
 }
 
+const listSmsConfigs = `-- name: ListSmsConfigs :many
+SELECT id, name, provider,
+  COALESCE(access_key_encrypted, '') AS access_key_encrypted,
+  COALESCE(secret_key_encrypted, '') AS secret_key_encrypted,
+  sign_name, template_id, COALESCE(app_id, '') AS app_id, region, endpoint, is_default, enabled, updated_at
+FROM sys_sms_config
+WHERE deleted_at IS NULL
+ORDER BY id
+`
+
+type ListSmsConfigsRow struct {
+	ID                 int64     `json:"id"`
+	Name               string    `json:"name"`
+	Provider           string    `json:"provider"`
+	AccessKeyEncrypted string    `json:"access_key_encrypted"`
+	SecretKeyEncrypted string    `json:"secret_key_encrypted"`
+	SignName           string    `json:"sign_name"`
+	TemplateID         string    `json:"template_id"`
+	AppID              string    `json:"app_id"`
+	Region             string    `json:"region"`
+	Endpoint           string    `json:"endpoint"`
+	IsDefault          bool      `json:"is_default"`
+	Enabled            bool      `json:"enabled"`
+	UpdatedAt          time.Time `json:"updated_at"`
+}
+
+func (q *Queries) ListSmsConfigs(ctx context.Context) ([]ListSmsConfigsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSmsConfigs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSmsConfigsRow{}
+	for rows.Next() {
+		var i ListSmsConfigsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Provider,
+			&i.AccessKeyEncrypted,
+			&i.SecretKeyEncrypted,
+			&i.SignName,
+			&i.TemplateID,
+			&i.AppID,
+			&i.Region,
+			&i.Endpoint,
+			&i.IsDefault,
+			&i.Enabled,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStorageConfigs = `-- name: ListStorageConfigs :many
 SELECT id, name, storage_type, endpoint, bucket, region,
   COALESCE(access_key_encrypted, '') AS access_key_encrypted,
@@ -1155,6 +1389,24 @@ func (q *Queries) SetMailConfigDefault(ctx context.Context, arg SetMailConfigDef
 	return result.RowsAffected()
 }
 
+const setSmsConfigDefault = `-- name: SetSmsConfigDefault :execrows
+UPDATE sys_sms_config SET is_default = TRUE, updated_by = $2, updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL AND enabled = TRUE
+`
+
+type SetSmsConfigDefaultParams struct {
+	ID        int64  `json:"id"`
+	UpdatedBy uint64 `json:"updated_by"`
+}
+
+func (q *Queries) SetSmsConfigDefault(ctx context.Context, arg SetSmsConfigDefaultParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setSmsConfigDefault, arg.ID, arg.UpdatedBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setStorageConfigDefault = `-- name: SetStorageConfigDefault :execrows
 UPDATE sys_storage_config SET is_default = TRUE, updated_by = $2, updated_at = NOW()
 WHERE id = $1 AND deleted_at IS NULL AND enabled = TRUE
@@ -1210,6 +1462,25 @@ func (q *Queries) SoftDeleteMailConfig(ctx context.Context, arg SoftDeleteMailCo
 	return result.RowsAffected()
 }
 
+const softDeleteSmsConfig = `-- name: SoftDeleteSmsConfig :execrows
+UPDATE sys_sms_config SET deleted_at = NOW(), enabled = FALSE,
+  is_default = FALSE, updated_by = $2
+WHERE id = $1 AND deleted_at IS NULL
+`
+
+type SoftDeleteSmsConfigParams struct {
+	ID        int64  `json:"id"`
+	UpdatedBy uint64 `json:"updated_by"`
+}
+
+func (q *Queries) SoftDeleteSmsConfig(ctx context.Context, arg SoftDeleteSmsConfigParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, softDeleteSmsConfig, arg.ID, arg.UpdatedBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const softDeleteStorageConfig = `-- name: SoftDeleteStorageConfig :execrows
 UPDATE sys_storage_config SET deleted_at = NOW(), enabled = FALSE, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL
@@ -1240,6 +1511,24 @@ type UnsetMailConfigDefaultParams struct {
 
 func (q *Queries) UnsetMailConfigDefault(ctx context.Context, arg UnsetMailConfigDefaultParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, unsetMailConfigDefault, arg.ID, arg.UpdatedBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const unsetSmsConfigDefault = `-- name: UnsetSmsConfigDefault :execrows
+UPDATE sys_sms_config SET is_default = FALSE, updated_by = $2, updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL AND is_default = TRUE
+`
+
+type UnsetSmsConfigDefaultParams struct {
+	ID        int64  `json:"id"`
+	UpdatedBy uint64 `json:"updated_by"`
+}
+
+func (q *Queries) UnsetSmsConfigDefault(ctx context.Context, arg UnsetSmsConfigDefaultParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, unsetSmsConfigDefault, arg.ID, arg.UpdatedBy)
 	if err != nil {
 		return 0, err
 	}
@@ -1482,6 +1771,112 @@ func (q *Queries) UpdateMailConfigWithPassword(ctx context.Context, arg UpdateMa
 		arg.PasswordEncrypted,
 		arg.SenderName,
 		arg.SenderEmail,
+		arg.IsDefault,
+		arg.Enabled,
+		arg.UpdatedBy,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateSmsConfig = `-- name: UpdateSmsConfig :execrows
+UPDATE sys_sms_config SET name = $1, provider = $2, sign_name = $3,
+  template_id = $4, app_id = $5, region = $6, endpoint = $7,
+  is_default = $8, enabled = $9, updated_by = $10
+WHERE id = $11 AND deleted_at IS NULL
+`
+
+type UpdateSmsConfigParams struct {
+	Name       string `json:"name"`
+	Provider   string `json:"provider"`
+	SignName   string `json:"sign_name"`
+	TemplateID string `json:"template_id"`
+	AppID      string `json:"app_id"`
+	Region     string `json:"region"`
+	Endpoint   string `json:"endpoint"`
+	IsDefault  bool   `json:"is_default"`
+	Enabled    bool   `json:"enabled"`
+	UpdatedBy  uint64 `json:"updated_by"`
+	ID         int64  `json:"id"`
+}
+
+func (q *Queries) UpdateSmsConfig(ctx context.Context, arg UpdateSmsConfigParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateSmsConfig,
+		arg.Name,
+		arg.Provider,
+		arg.SignName,
+		arg.TemplateID,
+		arg.AppID,
+		arg.Region,
+		arg.Endpoint,
+		arg.IsDefault,
+		arg.Enabled,
+		arg.UpdatedBy,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateSmsConfigStatus = `-- name: UpdateSmsConfigStatus :execrows
+UPDATE sys_sms_config SET enabled = $2, updated_by = $3, updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL
+`
+
+type UpdateSmsConfigStatusParams struct {
+	ID        int64  `json:"id"`
+	Enabled   bool   `json:"enabled"`
+	UpdatedBy uint64 `json:"updated_by"`
+}
+
+func (q *Queries) UpdateSmsConfigStatus(ctx context.Context, arg UpdateSmsConfigStatusParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateSmsConfigStatus, arg.ID, arg.Enabled, arg.UpdatedBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateSmsConfigWithSecrets = `-- name: UpdateSmsConfigWithSecrets :execrows
+UPDATE sys_sms_config SET name = $1, provider = $2,
+  access_key_encrypted = $3, secret_key_encrypted = $4,
+  sign_name = $5, template_id = $6, app_id = $7, region = $8, endpoint = $9,
+  is_default = $10, enabled = $11, updated_by = $12
+WHERE id = $13 AND deleted_at IS NULL
+`
+
+type UpdateSmsConfigWithSecretsParams struct {
+	Name               string `json:"name"`
+	Provider           string `json:"provider"`
+	AccessKeyEncrypted string `json:"access_key_encrypted"`
+	SecretKeyEncrypted string `json:"secret_key_encrypted"`
+	SignName           string `json:"sign_name"`
+	TemplateID         string `json:"template_id"`
+	AppID              string `json:"app_id"`
+	Region             string `json:"region"`
+	Endpoint           string `json:"endpoint"`
+	IsDefault          bool   `json:"is_default"`
+	Enabled            bool   `json:"enabled"`
+	UpdatedBy          uint64 `json:"updated_by"`
+	ID                 int64  `json:"id"`
+}
+
+func (q *Queries) UpdateSmsConfigWithSecrets(ctx context.Context, arg UpdateSmsConfigWithSecretsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateSmsConfigWithSecrets,
+		arg.Name,
+		arg.Provider,
+		arg.AccessKeyEncrypted,
+		arg.SecretKeyEncrypted,
+		arg.SignName,
+		arg.TemplateID,
+		arg.AppID,
+		arg.Region,
+		arg.Endpoint,
 		arg.IsDefault,
 		arg.Enabled,
 		arg.UpdatedBy,

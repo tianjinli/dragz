@@ -160,8 +160,10 @@ func substitute(def Definition, template string, vars map[string]string, htmlEsc
 // Shell wraps a body fragment in the branded mail layout. The shell is code
 // controlled and never editable: brand header, fragment slot, system footer.
 // The page canvas is transparent on purpose: the preview embeds this exact
-// HTML on its dark canvas, and the card carries its own white surface, width
-// and margins so sent mail and preview stay identical.
+// HTML on the admin theme's canvas, and the card carries its own white
+// surface, width and margins so sent mail renders the same everywhere. In
+// dark-mode preview the admin frontend injects an override style to re-theme
+// the card client-side; sent mail is never affected.
 func Shell(lang, siteName, fragment string) string {
 	lang = NormalizeLang(lang)
 	if strings.TrimSpace(siteName) == "" {

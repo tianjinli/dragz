@@ -143,17 +143,6 @@ const templates: MailTemplate[] = [
     ],
   },
   {
-    code: 'mail_config_test',
-    name: '邮件配置测试',
-    category: 'diagnostics',
-    disableLocked: true,
-    enabled: true,
-    langs: [],
-    overridden: false,
-    updatedAt: null,
-    variables: [],
-  },
-  {
     code: 'user_register_code',
     name: '注册验证码',
     category: 'security',
@@ -227,11 +216,6 @@ describe('MailTemplatePage', () => {
     expect(inviteRow).toHaveTextContent('成员管理');
     expect(inviteRow).toHaveTextContent('默认');
     expect(within(inviteRow).getByRole('switch')).toBeEnabled();
-
-    const fixedRow = screen.getByTestId('row-mail_config_test');
-    expect(fixedRow).not.toHaveTextContent('固定内容');
-    expect(within(fixedRow).getByRole('button', { name: '编辑' })).toBeEnabled();
-    expect(within(fixedRow).getByRole('switch')).toBeDisabled();
 
     const reservedRow = screen.getByTestId('row-user_register_code');
     expect(reservedRow).not.toHaveTextContent('预留');
@@ -310,7 +294,8 @@ describe('MailTemplatePage', () => {
       expect(apiMocks.previewMailTemplateApi).toHaveBeenCalledWith('email_change_code', 'zh'),
     );
     const iframe = await screen.findByTitle('邮件内容预览');
-    expect(iframe).toHaveAttribute('sandbox', '');
+    // allow-same-origin 仅为父页面读取内容高度做自适应；脚本仍被禁用。
+    expect(iframe).toHaveAttribute('sandbox', 'allow-same-origin');
     expect(iframe.getAttribute('srcdoc')).toContain('<p>preview</p>');
 
     // 收件人不再常驻预览正文：点击头部的「发送测试」图标后才弹出输入框。

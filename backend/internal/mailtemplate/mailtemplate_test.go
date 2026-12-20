@@ -8,8 +8,8 @@ import (
 
 func TestRegistryInvariants(t *testing.T) {
 	all := All()
-	if len(all) != 5 {
-		t.Fatalf("registered templates = %d, want 5", len(all))
+	if len(all) != 4 {
+		t.Fatalf("registered templates = %d, want 4", len(all))
 	}
 	seen := map[string]bool{}
 	for _, def := range all {
@@ -38,22 +38,14 @@ func TestRegistryInvariants(t *testing.T) {
 		}
 	}
 	// Security templates cannot be disabled (the toggle is locked, the content
-	// stays editable); the invite template remains disableable. The test mail
-	// template is disable-locked as well.
-	for _, code := range []string{CodeUserRegister, CodePasswordReset, CodeEmailChange, CodeMailConfigTest} {
+	// stays editable); the invite template remains disableable.
+	for _, code := range []string{CodeUserRegister, CodePasswordReset, CodeEmailChange} {
 		if def, _ := Get(code); !def.DisableLocked {
-			t.Errorf("%s: security/test template must be disable-locked", code)
+			t.Errorf("%s: security template must be disable-locked", code)
 		}
 	}
 	if invite, _ := Get(CodeTenantInvite); invite.DisableLocked {
 		t.Errorf("invite template should be disableable")
-	}
-	testMail, ok := Get(CodeMailConfigTest)
-	if !ok || !testMail.DisableLocked {
-		t.Fatalf("mail_config_test must stay registered and disable-locked")
-	}
-	if _, ok := testMail.Variable("sent_at"); !ok {
-		t.Errorf("mail_config_test must expose the sent_at variable")
 	}
 }
 

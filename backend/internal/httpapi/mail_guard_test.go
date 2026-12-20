@@ -6,13 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
-
-	"github.com/DATA-DOG/go-sqlmock"
-	"github.com/zeromicro/go-zero/rest/pathvar"
 
 	"dragz-admin/backend/internal/app"
-	"dragz-admin/backend/internal/store"
 	"dragz-admin/backend/platform/mailer"
 )
 
@@ -70,38 +65,6 @@ func TestTestMailTemplateRefusesWhenMailUnconfigured(t *testing.T) {
 	}
 	if body := decodeMailTemplateEnvelope(t, rec); body.Message != "errors.mail_not_configured" {
 		t.Fatalf("message = %q", body.Message)
-	}
-}
-
-func TestTestMailConfigRefusesDisabledAccount(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatalf("sqlmock: %v", err)
-	}
-	defer db.Close()
-	mock.ExpectQuery(`SELECT id, name, smtp_host`).
-		WithArgs(int64(7)).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "name", "smtp_host", "smtp_port", "encryption", "username",
-			"password_encrypted", "sender_name", "sender_email",
-			"is_default", "enabled", "updated_at",
-		}).AddRow(7, "SMTP", "smtp.example.com", 465, "tls", "noreply@example.com", "", "", "", false, false, time.Now()))
-
-	ctx := &app.Context{Auth: store.NewAuthRepository(&store.DB{DB: db})}
-	req := pathvar.WithVars(
-		httptest.NewRequest(http.MethodPost, "/api/system/mail-configs/7/test", nil),
-		map[string]string{"id": "7"},
-	)
-	rec := httptest.NewRecorder()
-	testMailConfigHandler(ctx)(rec, req)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
-	}
-	if body := decodeMailTemplateEnvelope(t, rec); body.Message != "errors.mail_config_disabled" {
-		t.Fatalf("message = %q", body.Message)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("sql expectations: %v", err)
 	}
 }
 

@@ -45,6 +45,8 @@ var seedMenuIDs = map[string]uint64{
 	"system_config_mail":          93,
 	"system_config_mail_template": 94,
 	"system_config_storage":       95,
+	"system_config_sms":           98,
+	"system_config_sms_template":  99,
 }
 
 // TestGoldenButtons pins code|name|parent for every declared permission code.

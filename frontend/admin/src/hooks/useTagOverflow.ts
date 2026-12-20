@@ -11,12 +11,38 @@ import { useLayoutEffect, useRef, useState } from "react";
  */
 export function useTagOverflow(count: number) {
   const [visibleCount, setVisibleCount] = useState(count);
+  // The count a measurement was last taken for. Reference data (positions,
+  // roles) arrives asynchronously: the first render has count=0, so the
+  // visible count starts at 0 and the cell first paints as `+N`. In a
+  // content-sized cell (the profile facts) that narrow `+N` width is then
+  // what gets measured, so the cell can never expand back — `+1` sticks even
+  // when the lone tag fits. Remembering the measured count lets us re-render
+  // at full width once the real data lands, before measuring again.
+  const [measuredCount, setMeasuredCount] = useState(count);
   const containerRef = useRef<HTMLSpanElement>(null);
   const measureRef = useRef<HTMLSpanElement>(null);
 
   useLayoutEffect(() => {
+    if (!count) {
+      // Data cleared (user switch / reload): reset the baseline so the next
+      // payload expands before measuring, even if it has the same count as
+      // the previous one.
+      if (measuredCount !== 0) {
+        setMeasuredCount(0);
+        setVisibleCount(0);
+      }
+      return;
+    }
     const container = containerRef.current;
-    if (!container || !count) return;
+    if (!container) return;
+    if (measuredCount !== count) {
+      // Show every tag first so the cell reaches its true available width,
+      // then measure on the next pass. Doing both in one layout effect would
+      // measure the still-collapsed cell and keep the overflow stuck.
+      setVisibleCount(count);
+      setMeasuredCount(count);
+      return;
+    }
     const update = () => {
       const availableWidth = container.clientWidth;
       if (availableWidth <= 0) return;
@@ -54,7 +80,7 @@ export function useTagOverflow(count: number) {
     const observer = new ResizeObserver(update);
     observer.observe(container);
     return () => observer.disconnect();
-  }, [count]);
+  }, [count, measuredCount]);
 
   return { visibleCount, containerRef, measureRef };
 }

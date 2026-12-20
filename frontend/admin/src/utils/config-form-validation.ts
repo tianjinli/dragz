@@ -8,7 +8,6 @@ export function isConfigFieldRequired(
   },
 ): boolean {
   if (options.valueType === "boolean") return false;
-  if (key === "mail.smtp.testTo") return false;
   return !options.noRequiredKeys.has(key);
 }
 

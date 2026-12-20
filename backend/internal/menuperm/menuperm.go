@@ -181,7 +181,6 @@ var splitGrantSources = map[string]string{
 	"system:menu:visible": "system:menu:manage",
 	"system:menu:delete":  "system:menu:manage",
 	// configs / providers / storage / mail
-	"system:config:test-mail":            "system:config:update",
 	"system:config:auth-provider:create": "system:config:auth-provider",
 	"system:config:auth-provider:update": "system:config:auth-provider",
 	"system:config:auth-provider:status": "system:config:auth-provider",
@@ -197,7 +196,11 @@ var splitGrantSources = map[string]string{
 	"system:config:mail:status":          "system:config:mail",
 	"system:config:mail:default":         "system:config:mail",
 	"system:config:mail:delete":          "system:config:mail",
-	"system:config:mail:test":            "system:config:mail",
+	"system:config:sms:create":           "system:config:sms",
+	"system:config:sms:update":           "system:config:sms",
+	"system:config:sms:status":           "system:config:sms",
+	"system:config:sms:default":          "system:config:sms",
+	"system:config:sms:delete":           "system:config:sms",
 	// dictionaries
 	"system:dict:item:query": "system:dict:query",
 	// notices
@@ -246,13 +249,18 @@ var splitGrantSources = map[string]string{
 	// 邀请记录 (system_invite) split out of 成员管理's invite buttons.
 	"system:invite:query":  "system:member:invite:query",
 	"system:invite:delete": "system:member:invite:delete",
-	// tenant config / mail templates
+	// tenant config / mail templates / sms templates
 	"system:tenantConfig:reset":    "system:tenantConfig:update",
 	"system:mail-template:content": "system:mail-template:query",
 	"system:mail-template:preview": "system:mail-template:query",
 	"system:mail-template:status":  "system:mail-template:update",
 	"system:mail-template:reset":   "system:mail-template:update",
 	"system:mail-template:test":    "system:mail-template:update",
+	"system:sms-template:content":  "system:sms-template:query",
+	"system:sms-template:preview":  "system:sms-template:query",
+	"system:sms-template:status":   "system:sms-template:update",
+	"system:sms-template:reset":    "system:sms-template:update",
+	"system:sms-template:test":     "system:sms-template:update",
 }
 
 // actionTemplates maps the trailing code segment to a label template.
@@ -319,6 +327,7 @@ var nounLabels = map[string]string{
 	"config:auth-provider": "第三方登录",
 	"config:storage":       "存储配置",
 	"config:mail":          "邮件配置",
+	"config:sms":           "短信配置",
 	"notice":               "公告",
 	"notification":         "通知",
 	"file":                 "文件",
@@ -336,6 +345,7 @@ var nounLabels = map[string]string{
 	"tenantConfig":         "租户设置",
 	"plan":                 "套餐",
 	"mail-template":        "邮件模板",
+	"sms-template":         "短信模板",
 }
 
 // nameFrom builds a label with the given template/noun tables. Name calls it

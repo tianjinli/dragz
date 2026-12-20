@@ -4,8 +4,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"dragz-admin/backend/platform/mailer"
 )
 
 func TestRequestOrigin(t *testing.T) {
@@ -68,34 +66,5 @@ func TestRequestOrigin(t *testing.T) {
 
 	if got := requestOrigin(nil); got != "" {
 		t.Fatalf("requestOrigin(nil) = %q, want empty", got)
-	}
-}
-
-func TestTestMailConfigUsesFormValues(t *testing.T) {
-	saved := mailer.Config{Host: "smtp.saved.example.com", Port: 465, Username: "saved@example.com", Password: "saved-secret"}
-	req := testMailRequest{
-		To:         "admin@example.com",
-		Host:       "smtp.new.example.com",
-		Port:       "587",
-		Encryption: "starttls",
-		Username:   "new@example.com",
-		Password:   "form-secret",
-	}
-	cfg := testMailConfig(req, saved)
-	if cfg.Host != "smtp.new.example.com" || cfg.Port != 587 || cfg.Encryption != "starttls" {
-		t.Fatalf("form values not applied: %+v", cfg)
-	}
-	if cfg.From != "new@example.com" || cfg.Password != "form-secret" {
-		t.Fatalf("derived sender or form password wrong: %+v", cfg)
-	}
-
-	req.Port = ""
-	cfg = testMailConfig(req, saved)
-	if cfg.Port != 465 {
-		t.Fatalf("empty port did not fall back: %d", cfg.Port)
-	}
-	req.Port = "70000"
-	if cfg = testMailConfig(req, saved); cfg.Port >= 0 {
-		t.Fatalf("invalid port was accepted: %d", cfg.Port)
 	}
 }

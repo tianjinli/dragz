@@ -18,7 +18,10 @@ func TestPlatformConsoleIsGuarded(t *testing.T) {
 		"/api/system/mail-configs/:id",
 		"/api/system/mail-configs/:id/enabled",
 		"/api/system/mail-configs/:id/default",
-		"/api/system/mail-configs/:id/test",
+		"/api/system/sms-configs",
+		"/api/system/sms-configs/:id",
+		"/api/system/sms-configs/:id/enabled",
+		"/api/system/sms-configs/:id/default",
 		"/api/system/dictionaries",
 		"/api/system/dictionary-items/:id",
 		"/api/system/jobs",
@@ -27,7 +30,6 @@ func TestPlatformConsoleIsGuarded(t *testing.T) {
 		"/api/system/plugins/:id/enabled",
 		"/api/system/plugins/:id",
 		"/api/system/plugins/:id/install",
-		"/api/system/mail/test",
 	}
 	// The menu list is read by the tenant role editor to render its grant tree;
 	// the handler bounds a non-superadmin caller by the plan. Only the writes

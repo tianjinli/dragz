@@ -14,12 +14,12 @@ const apiMocks = vi.hoisted(() => ({
   previewMailTemplateApi: vi.fn(),
   resetMailTemplateApi: vi.fn(),
   saveMailTemplateContentApi: vi.fn(),
-  sendTestMailApi: vi.fn(),
   setDefaultMailConfigApi: vi.fn(),
+  setDefaultSmsConfigApi: vi.fn(),
   setMailTemplateEnabledApi: vi.fn(),
-  testMailConfigApi: vi.fn(),
   testMailTemplateApi: vi.fn(),
   unsetDefaultMailConfigApi: vi.fn(),
+  unsetDefaultSmsConfigApi: vi.fn(),
   updateConfigApi: vi.fn(),
   updateDictionaryItemApi: vi.fn(),
 }));
@@ -52,12 +52,12 @@ vi.mock('@/api/system', () => ({
   previewMailTemplateApi: apiMocks.previewMailTemplateApi,
   resetMailTemplateApi: apiMocks.resetMailTemplateApi,
   saveMailTemplateContentApi: apiMocks.saveMailTemplateContentApi,
-  sendTestMailApi: apiMocks.sendTestMailApi,
   setDefaultMailConfigApi: apiMocks.setDefaultMailConfigApi,
+  setDefaultSmsConfigApi: apiMocks.setDefaultSmsConfigApi,
   setMailTemplateEnabledApi: apiMocks.setMailTemplateEnabledApi,
-  testMailConfigApi: apiMocks.testMailConfigApi,
   testMailTemplateApi: apiMocks.testMailTemplateApi,
   unsetDefaultMailConfigApi: apiMocks.unsetDefaultMailConfigApi,
+  unsetDefaultSmsConfigApi: apiMocks.unsetDefaultSmsConfigApi,
   updateConfigApi: apiMocks.updateConfigApi,
   updateDictionaryItemApi: apiMocks.updateDictionaryItemApi,
   updateDictionaryTypeApi: vi.fn(),
@@ -73,6 +73,9 @@ const preferencesState = {
   },
 };
 vi.mock('@/stores/preferences', () => ({
+  // effectiveDark: light theme so preview srcDoc stays byte-identical to the
+  // sent mail shell in tests.
+  effectiveDark: () => false,
   usePreferencesStore: Object.assign(
     (selector?: (state: typeof preferencesState) => unknown) => (selector ? selector(preferencesState) : preferencesState),
     { getState: () => preferencesState },
@@ -172,7 +175,6 @@ describe('ConfigPage form layout', () => {
         enabled: true,
       },
     ]);
-    apiMocks.testMailConfigApi.mockResolvedValue({ success: true });
 
     render(<StrictMode><ConfigPage /></StrictMode>);
     fireEvent.click(await screen.findByText('邮件配置'));
@@ -183,9 +185,6 @@ describe('ConfigPage form layout', () => {
     await waitFor(() => expect(routerMocks.setSearchParams).toHaveBeenCalled());
     const nextParams = routerMocks.setSearchParams.mock.calls[0][0] as URLSearchParams;
     expect(nextParams.get('tab')).toBe('mail');
-
-    fireEvent.click(screen.getByRole('button', { name: '测试邮件' }));
-    await waitFor(() => expect(apiMocks.testMailConfigApi).toHaveBeenCalledWith(1));
   });
 
   it('restores the selected tab from the URL instead of falling back to 网站配置', async () => {
@@ -232,6 +231,45 @@ describe('ConfigPage form layout', () => {
     render(<StrictMode><ConfigPage /></StrictMode>);
 
     await waitFor(() => expect(apiMocks.listMailTemplatesApi).toHaveBeenCalled());
+    expect(screen.queryByText('安全策略')).not.toBeInTheDocument();
+  });
+
+  it('renders the SMS tab and restores it from the URL', async () => {
+    apiMocks.listResourceApi.mockResolvedValue([
+      {
+        id: 9,
+        name: '主短信',
+        provider: 'aliyun',
+        accessKey: 'ak',
+        secretKey: 'sk',
+        signName: '平台签名',
+        templateId: 'SMS_001',
+        isDefault: true,
+        enabled: true,
+      },
+    ]);
+
+    render(<StrictMode><ConfigPage /></StrictMode>);
+    fireEvent.click(await screen.findByText('短信配置'));
+
+    expect(await screen.findByText('主短信')).toBeInTheDocument();
+    expect(apiMocks.listResourceApi).toHaveBeenCalledWith(
+      '/system/sms-configs',
+      expect.anything(),
+    );
+    expect(screen.queryByLabelText('SMTP 服务器')).not.toBeInTheDocument();
+    await waitFor(() => expect(routerMocks.setSearchParams).toHaveBeenCalled());
+    const nextParams = routerMocks.setSearchParams.mock.calls.at(-1)?.[0] as URLSearchParams;
+    expect(nextParams.get('tab')).toBe('sms');
+  });
+
+  it('opens the SMS tab from the URL', async () => {
+    routerMocks.searchParams = new URLSearchParams('tab=sms');
+    apiMocks.listResourceApi.mockResolvedValue([]);
+
+    render(<StrictMode><ConfigPage /></StrictMode>);
+
+    expect(await screen.findByRole('button', { name: '新增' })).toBeInTheDocument();
     expect(screen.queryByText('安全策略')).not.toBeInTheDocument();
   });
 

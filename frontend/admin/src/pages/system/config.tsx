@@ -8,17 +8,15 @@ import {
   InputNumber,
   Segmented,
   Select,
-  Spin,
   Tabs,
   Tooltip,
   message,
 } from "antd";
-import { Save, Send } from "lucide-react";
+import { Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   getMailStatusApi,
   listConfigsApi,
-  sendTestMailApi,
   updateConfigApi,
   type ResourceRecord,
 } from "@/api/system";
@@ -32,6 +30,8 @@ import { SwitchSettingRow } from "@/components/SwitchSettingRow";
 import { StorageConfigPage } from "./storage-config";
 import { MailConfigPage } from "./mail-config";
 import { MailTemplatePage } from "./mail-template";
+import { SmsConfigPage } from "./sms-config";
+import { SmsTemplatePage } from "./sms-template";
 import { MAIL_GUARD_STATE_KEY, takeMailGuardResume } from "@/hooks/useMailGuard";
 
 /** Config groups shown under each 配置管理 tab.
@@ -80,7 +80,6 @@ const CONFIG_FIELD_EXTRAS: Record<string, string> = {
   "mail.smtp.host": "system.settings.config.mailPlaceholders.host",
   "mail.smtp.username": "system.settings.config.mailPlaceholders.username",
   "mail.smtp.password": "system.settings.config.mailPlaceholders.password",
-  "mail.smtp.testTo": "system.settings.config.mailPlaceholders.testTo",
 };
 
 /** Preferred field order for platform-owned security and mail keys. */
@@ -95,7 +94,6 @@ const CONFIG_KEY_ORDER = [
   "mail.smtp.port",
   "mail.smtp.username",
   "mail.smtp.password",
-  "mail.smtp.testTo",
 ] as const;
 
 /** Config keys retired from the settings form; kept out of the UI even if a
@@ -161,20 +159,17 @@ function parseBooleanConfigValue(value: string) {
 function ConfigField({
   row,
   value,
-  formValues,
   onChange,
   onChangeKey,
   error,
 }: {
   row: ResourceRecord;
   value: string;
-  formValues: Record<string, string>;
   onChange: (next: string) => void;
   onChangeKey?: (key: string, next: string) => void;
   error?: string;
 }) {
   const { t } = useTranslation();
-  const [testingMail, setTestingMail] = useState(false);
   const key = String(row.key);
   const label = String(row.name || key);
   const inputId = `config-${key}`;
@@ -188,27 +183,6 @@ function ConfigField({
   const selectOptions = CONFIG_SELECT_OPTIONS[key];
   const segmentedOptions = CONFIG_SEGMENTED_OPTIONS[key];
   const controlStatus = error ? ("error" as const) : undefined;
-
-  const sendTestMail = async () => {
-    const to = value.trim();
-    if (!to) return;
-    setTestingMail(true);
-    try {
-      await sendTestMailApi({
-        to,
-        host: formValues["mail.smtp.host"] ?? "",
-        port: formValues["mail.smtp.port"] ?? "",
-        encryption: formValues["mail.smtp.encryption"] ?? "",
-        username: formValues["mail.smtp.username"] ?? "",
-        password: formValues["mail.smtp.password"] ?? "",
-      });
-      void message.success(t("system.settings.config.mailTestSent"));
-    } catch {
-      /* interceptor surfaces the localized backend error */
-    } finally {
-      setTestingMail(false);
-    }
-  };
 
   let control: ReactNode;
   if (type === "boolean") {
@@ -280,29 +254,6 @@ function ConfigField({
         onChange={(next) => onChange(next == null ? "" : String(next))}
       />
     );
-  } else if (key === "mail.smtp.testTo") {
-    control = (
-      <Input
-        aria-label={label}
-        id={inputId}
-        status={controlStatus}
-        suffix={
-          <Tooltip title={t("system.settings.config.mailTestSend")}>
-            <button
-              aria-label={t("system.settings.config.mailTestSend")}
-              className="config-affix-icon-button"
-              disabled={!value.trim() || testingMail}
-              type="button"
-              onClick={() => void sendTestMail()}
-            >
-              {testingMail ? <Spin size="small" /> : <Send size={16} />}
-            </button>
-          </Tooltip>
-        }
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    );
   } else if (isSecretConfig(row)) {
     control = (
       <Input.Password
@@ -349,7 +300,7 @@ function ConfigField({
     >
       <div className="config-form-label-wrap">
         <label className="config-form-label" htmlFor={inputId}>
-          {key !== "mail.smtp.testTo" && !CONFIG_NO_REQUIRED_KEYS.has(key) ? (
+          {!CONFIG_NO_REQUIRED_KEYS.has(key) ? (
             <span aria-hidden className="config-form-required">*</span>
           ) : null}
           {label}
@@ -506,7 +457,6 @@ function ConfigFormPanel({
                         }}
                         row={row}
                         value={values[key] ?? ""}
-                        formValues={values}
                       />
                     );
                   })}
@@ -520,10 +470,20 @@ function ConfigFormPanel({
   );
 }
 
-type ConfigTab = "website" | "mail" | "mail-template" | "storage";
+type ConfigTab =
+  | "website"
+  | "mail"
+  | "mail-template"
+  | "storage"
+  | "sms"
+  | "sms-template";
 
 function parseConfigTab(value: string | null): ConfigTab {
-  return value === "mail" || value === "mail-template" || value === "storage"
+  return value === "mail" ||
+    value === "mail-template" ||
+    value === "storage" ||
+    value === "sms" ||
+    value === "sms-template"
     ? value
     : "website";
 }
@@ -576,6 +536,11 @@ export function ConfigPage() {
           label: t("system.settings.config.tabs.mailTemplate"),
         },
         { key: "storage", label: t("system.settings.config.tabs.storage") },
+        { key: "sms", label: t("system.settings.config.tabs.sms") },
+        {
+          key: "sms-template",
+          label: t("system.settings.config.tabs.smsTemplate"),
+        },
       ]}
       onChange={(key) => setActiveTab(key as ConfigTab)}
       size="small"
@@ -594,6 +559,10 @@ export function ConfigPage() {
         <MailTemplatePage headerTabs={groupTabs} />
       ) : null}
       {activeTab === "storage" ? <StorageConfigPage headerTabs={groupTabs} /> : null}
+      {activeTab === "sms" ? <SmsConfigPage headerTabs={groupTabs} /> : null}
+      {activeTab === "sms-template" ? (
+        <SmsTemplatePage headerTabs={groupTabs} />
+      ) : null}
     </Page>
   );
 }

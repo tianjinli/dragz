@@ -1626,24 +1626,6 @@
         ]
       }
     },
-    "/api/system/mail-configs/:id/test": {
-      "post": {
-        "operationId": "post_api_system_mail-configs__id_test",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "tags": [
-          "system"
-        ]
-      }
-    },
     "/api/system/mail-logs": {
       "get": {
         "operationId": "get_api_system_mail-logs",
@@ -1789,24 +1771,6 @@
     "/api/system/mail-templates/:code/test": {
       "post": {
         "operationId": "post_api_system_mail-templates__code_test",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "tags": [
-          "system"
-        ]
-      }
-    },
-    "/api/system/mail/test": {
-      "post": {
-        "operationId": "post_api_system_mail_test",
         "responses": {
           "200": {
             "description": "OK"
@@ -2579,6 +2543,250 @@
     "/api/system/sessions/revoke-batch": {
       "post": {
         "operationId": "post_api_system_sessions_revoke-batch",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/sms-configs": {
+      "get": {
+        "operationId": "get_api_system_sms-configs",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      },
+      "post": {
+        "operationId": "post_api_system_sms-configs",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/sms-configs/:id": {
+      "delete": {
+        "operationId": "delete_api_system_sms-configs__id",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      },
+      "put": {
+        "operationId": "put_api_system_sms-configs__id",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/sms-configs/:id/default": {
+      "delete": {
+        "operationId": "delete_api_system_sms-configs__id_default",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      },
+      "put": {
+        "operationId": "put_api_system_sms-configs__id_default",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/sms-configs/:id/enabled": {
+      "put": {
+        "operationId": "put_api_system_sms-configs__id_enabled",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/sms-templates": {
+      "get": {
+        "operationId": "get_api_system_sms-templates",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/sms-templates/:code/content": {
+      "get": {
+        "operationId": "get_api_system_sms-templates__code_content",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      },
+      "put": {
+        "operationId": "put_api_system_sms-templates__code_content",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/sms-templates/:code/enabled": {
+      "put": {
+        "operationId": "put_api_system_sms-templates__code_enabled",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/sms-templates/:code/preview": {
+      "post": {
+        "operationId": "post_api_system_sms-templates__code_preview",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/sms-templates/:code/reset": {
+      "post": {
+        "operationId": "post_api_system_sms-templates__code_reset",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/sms-templates/:code/test": {
+      "post": {
+        "operationId": "post_api_system_sms-templates__code_test",
         "responses": {
           "200": {
             "description": "OK"

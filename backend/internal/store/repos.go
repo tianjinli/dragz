@@ -83,6 +83,15 @@ type SettingsStore interface {
 	SetDefaultMailConfig(ctx context.Context, id uint64, operatorID uint64) error
 	UnsetDefaultMailConfig(ctx context.Context, id uint64, operatorID uint64) error
 	DeleteMailConfig(ctx context.Context, id uint64) error
+	ListSmsConfigs(ctx context.Context) ([]SmsConfig, error)
+	SmsConfigByID(ctx context.Context, id uint64) (SmsConfig, error)
+	DefaultSmsConfig(ctx context.Context) (SmsConfig, error)
+	CreateSmsConfig(ctx context.Context, input SaveSmsConfigInput, operatorID uint64) (uint64, error)
+	UpdateSmsConfig(ctx context.Context, id uint64, input SaveSmsConfigInput, operatorID uint64) error
+	UpdateSmsConfigStatus(ctx context.Context, id uint64, enabled bool, operatorID uint64) error
+	SetDefaultSmsConfig(ctx context.Context, id uint64, operatorID uint64) error
+	UnsetDefaultSmsConfig(ctx context.Context, id uint64, operatorID uint64) error
+	DeleteSmsConfig(ctx context.Context, id uint64) error
 }
 
 // PluginStore covers the plugin catalog, its runtime state and the

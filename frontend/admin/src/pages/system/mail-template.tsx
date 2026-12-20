@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+  type SyntheticEvent,
+} from 'react';
 import {
   Button,
   Card,
@@ -36,6 +43,7 @@ import { RichTextEditor } from '@/components/RichTextEditor';
 import { TablePanel } from '@/components/TablePanel';
 import { useMailGuard } from '@/hooks/useMailGuard';
 import { hasAccessByCodes } from '@/stores/access';
+import { effectiveDark, usePreferencesStore } from '@/stores/preferences';
 import { formatDateTime } from '@/utils/format-time';
 import { hasRichTextContent, richTextEquals } from '@/utils/rich-text';
 import { normalizeListColumns } from '@/utils/table-columns';
@@ -63,6 +71,52 @@ const CATEGORY_COLORS: Record<string, string> = {
   member: 'green',
   system: 'default',
 };
+
+/**
+ * Preview-only re-theme for the mail shell. The shell is code-owned and keeps
+ * its white card for real recipients; when previewing we inject overrides so
+ * the preview follows the admin theme instead. The shell has no <head>, so the
+ * style is injected right after <body>. Selectors target the shell's fixed
+ * structure (body > canvas div > card div > header/body/footer) and !important
+ * beats the shell's inline styles; operator-authored fragment markup below the
+ * content slot is not matched, so real recipient colors in overrides still
+ * win. Palette mirrors styles/base.css.
+ *
+ * The canvas must be painted explicitly, not left transparent: the iframe
+ * document declares no color-scheme, and Chromium fills a transparent iframe
+ * canvas with the light Canvas color (white) even when the parent page is
+ * dark, which shows up as a white sheet around the dark card. Declaring
+ * color-scheme plus an explicit background keeps the preview canvas identical
+ * to the card surface in both themes. The shell's outer layout (100vh flex
+ * centering, 640px max-width, canvas padding) exists for real recipients; in
+ * the preview it only adds dead space around the card, so it is collapsed and
+ * the frame hugs the card edge-to-edge — the preview shows the content and
+ * nothing else.
+ */
+
+const LIGHT_PREVIEW_STYLE = `<style>
+  html{color-scheme:light!important}
+  html,body{background:#ffffff!important;min-height:0!important;display:block!important}
+  body>div{max-width:100%!important;margin:0!important;padding:0!important}
+  body>div>div{border-radius:0!important}
+</style>`;
+
+const DARK_PREVIEW_STYLE = `<style>
+  html{color-scheme:dark!important}
+  html,body{background:#141414!important;min-height:0!important;display:block!important}
+  body>div{max-width:100%!important;margin:0!important;padding:0!important}
+  body>div>div{background:#141414!important;border-color:#303030!important;border-radius:0!important}
+  body>div>div>div:nth-child(1){background:#1f1f1f!important;color:#f3f4f6!important}
+  body>div>div>div:nth-child(2){color:#e6e8eb!important}
+  body>div>div>div:nth-child(3){background:#101010!important;border-top-color:#303030!important;color:#9ca3af!important}
+</style>`;
+
+/** Returns the preview document for the current theme: the themed canvas
+ * style is always injected, dark mode additionally re-themes the card. */
+function themedPreviewDoc(htmlBody: string, dark: boolean) {
+  const style = dark ? DARK_PREVIEW_STYLE : LIGHT_PREVIEW_STYLE;
+  return htmlBody.replace(/<body[^>]*>/, (match) => match + style);
+}
 
 function draftFromContent(content: MailTemplateContent): TemplateDraft {
   return {
@@ -99,6 +153,8 @@ export function MailTemplatePage({
   headerTabs?: ReactNode;
 } = {}) {
   const { t } = useTranslation();
+  const prefs = usePreferencesStore((state) => state.preferences);
+  const dark = effectiveDark(prefs);
   const canUpdate = hasAccessByCodes(['system:mail-template:update']);
   const canToggle = hasAccessByCodes(['system:mail-template:status']);
   const canReset = hasAccessByCodes(['system:mail-template:reset']);
@@ -125,6 +181,13 @@ export function MailTemplatePage({
   const [previewLang, setPreviewLang] = useState<ContentLang>('zh');
   const [previewData, setPreviewData] = useState<MailTemplatePreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  /** Measured content height of the preview iframe; null falls back to the
+   * CSS default while loading or when measurement is unavailable. */
+  const [frameHeight, setFrameHeight] = useState<number | null>(null);
+  /** Whether the current iframe document has been measured. The frame stays
+   * hidden (holding its previous size) until then, so the reveal happens at
+   * the final size — no visible resize jump. */
+  const [frameReady, setFrameReady] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   const [sendTo, setSendTo] = useState('');
   const [testing, setTesting] = useState(false);
@@ -285,6 +348,7 @@ export function MailTemplatePage({
     setPreviewRow(row);
     setPreviewLang('zh');
     setPreviewData(null);
+    setFrameHeight(null);
     setSendTo('');
     setSendOpen(false);
     void loadPreview(row.code, 'zh');
@@ -293,6 +357,47 @@ export function MailTemplatePage({
   const changePreviewLang = (lang: ContentLang) => {
     setPreviewLang(lang);
     if (previewRow) void loadPreview(previewRow.code, lang);
+  };
+
+  const previewDoc = useMemo(() => {
+    if (!previewData) return null;
+    return themedPreviewDoc(previewData.htmlBody, dark);
+  }, [dark, previewData]);
+
+  // A new document is about to render: hide the frame again until onLoad
+  // measures it, whatever size the previous document had.
+  useEffect(() => {
+    setFrameReady(false);
+  }, [previewDoc]);
+
+  /** Size the preview window to its content: after each load, read the mail
+   * body's laid-out height out of the iframe and stretch the frame to fit, so
+   * short mails leave no dead canvas below the card. body.getBoundingClientRect()
+   * is used instead of scrollHeight on purpose: scrollHeight clamps to the
+   * frame viewport when the content is shorter, which would keep blank space
+   * below the card forever. Measurement needs same-origin access — sandbox
+   * keeps scripts (and everything else) disabled, only same-origin is allowed
+   * so the parent can read the geometry. Any failure reveals the frame at the
+   * fallback height. Lang/theme switches re-fire onLoad. The frame is hidden
+   * until this runs, so the size is settled before the content is shown. */
+  const syncFrameHeight = (event: SyntheticEvent<HTMLIFrameElement>) => {
+    try {
+      const doc = event.currentTarget.contentDocument;
+      const rectHeight = Math.ceil(doc?.body?.getBoundingClientRect().height ?? 0);
+      if (rectHeight > 0) {
+        setFrameHeight(rectHeight);
+        setFrameReady(true);
+        return;
+      }
+      const height = Math.max(
+        doc?.documentElement?.scrollHeight ?? 0,
+        doc?.body?.scrollHeight ?? 0,
+      );
+      if (height > 0) setFrameHeight(height);
+    } catch {
+      // Cross-origin or unavailable document — reveal at the fallback height.
+    }
+    setFrameReady(true);
   };
 
   const handleSendTest = async () => {
@@ -617,8 +722,10 @@ export function MailTemplatePage({
         ) : null}
       </FormDrawer>
 
-      {/* 预览窗口：深色画布直接嵌入真实邮件 HTML（与最终发送内容一致），
-          顶部为语言切换 / 主题信息 / 发送测试，底部为关闭操作。 */}
+      {/* 预览窗口：画布跟随主题；嵌入真实邮件 HTML（与最终发送内容一致），
+          暗色主题下注入覆盖样式让邮件卡片跟随主题（仅预览，不影响发送）。
+          布局只有一行工具栏（语言切换 / 主题 / 发送测试 / 关闭）加正文，
+          不显示模板名、编码等邮件内容以外的信息。 */}
       <Modal
         centered
         className="mail-template-preview-modal"
@@ -626,40 +733,11 @@ export function MailTemplatePage({
         destroyOnHidden
         footer={null}
         open={previewRow !== null}
-        width={880}
+        width={720}
         onCancel={() => setPreviewRow(null)}
       >
         {previewRow ? (
           <div className="mail-template-preview">
-            <div className="mail-template-preview-header">
-              <div className="mail-template-preview-heading">
-                <div className="mail-template-preview-title">
-                  {t('system.mailTemplate.previewTitle')}
-                </div>
-                <div className="mail-template-preview-subtitle">
-                  {previewRow.name} · {previewRow.code}
-                </div>
-              </div>
-              <div className="mail-template-preview-header-actions">
-                <Tooltip title={t('common.close')}>
-                  <Button
-                    aria-label={t('common.close')}
-                    icon={<X size={16} />}
-                    type="text"
-                    onClick={() => setPreviewRow(null)}
-                  />
-                </Tooltip>
-                <Tooltip title={t('system.mailTemplate.sendTest')}>
-                  <Button
-                    aria-label={t('system.mailTemplate.sendTest')}
-                    disabled={!canTest}
-                    icon={<Send size={16} />}
-                    type="text"
-                    onClick={() => requestSendTest(() => setSendOpen(true))}
-                  />
-                </Tooltip>
-              </div>
-            </div>
             <div className="mail-template-preview-toolbar">
               <Select
                 aria-label={t('system.mailTemplate.previewLanguage')}
@@ -680,14 +758,41 @@ export function MailTemplatePage({
                   {t('common.loading')}
                 </span>
               ) : null}
+              <div className="mail-template-preview-header-actions">
+                <Tooltip title={t('system.mailTemplate.sendTest')}>
+                  <Button
+                    aria-label={t('system.mailTemplate.sendTest')}
+                    disabled={!canTest}
+                    icon={<Send size={16} />}
+                    type="text"
+                    onClick={() => requestSendTest(() => setSendOpen(true))}
+                  />
+                </Tooltip>
+                <Tooltip title={t('common.close')}>
+                  <Button
+                    aria-label={t('common.close')}
+                    icon={<X size={16} />}
+                    type="text"
+                    onClick={() => setPreviewRow(null)}
+                  />
+                </Tooltip>
+              </div>
             </div>
             <div className="mail-template-preview-body">
               {previewData ? (
                 <iframe
-                  sandbox=""
-                  srcDoc={previewData.htmlBody}
+                  sandbox="allow-same-origin"
+                  srcDoc={previewDoc ?? undefined}
                   className="mail-template-preview-frame"
+                  style={{
+                    // Hidden until measured: first open collapses to 0 (no
+                    // reserved blank), a lang/theme switch holds the previous
+                    // height so the modal doesn't thrash while loading.
+                    height: frameReady ? frameHeight ?? undefined : frameHeight ?? 0,
+                    visibility: frameReady ? undefined : 'hidden',
+                  }}
                   title={t('system.mailTemplate.previewIframeTitle')}
+                  onLoad={syncFrameHeight}
                 />
               ) : (
                 <div className="mail-template-preview-loading">{t('common.loading')}</div>

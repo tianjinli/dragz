@@ -299,3 +299,76 @@ WHERE id = $12 AND deleted_at IS NULL;
 UPDATE sys_mail_config SET deleted_at = NOW(), enabled = FALSE,
   is_default = FALSE, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL;
+
+-- name: ListSmsConfigs :many
+SELECT id, name, provider,
+  COALESCE(access_key_encrypted, '') AS access_key_encrypted,
+  COALESCE(secret_key_encrypted, '') AS secret_key_encrypted,
+  sign_name, template_id, COALESCE(app_id, '') AS app_id, region, endpoint, is_default, enabled, updated_at
+FROM sys_sms_config
+WHERE deleted_at IS NULL
+ORDER BY id;
+
+-- name: GetSmsConfigByID :one
+SELECT id, name, provider,
+  COALESCE(access_key_encrypted, '') AS access_key_encrypted,
+  COALESCE(secret_key_encrypted, '') AS secret_key_encrypted,
+  sign_name, template_id, COALESCE(app_id, '') AS app_id, region, endpoint, is_default, enabled, updated_at
+FROM sys_sms_config
+WHERE id = $1 AND deleted_at IS NULL;
+
+-- name: GetDefaultSmsConfig :one
+SELECT id, name, provider,
+  COALESCE(access_key_encrypted, '') AS access_key_encrypted,
+  COALESCE(secret_key_encrypted, '') AS secret_key_encrypted,
+  sign_name, template_id, COALESCE(app_id, '') AS app_id, region, endpoint, is_default, enabled, updated_at
+FROM sys_sms_config
+WHERE is_default = TRUE AND enabled = TRUE AND deleted_at IS NULL
+LIMIT 1;
+
+-- name: GetSmsConfigSecrets :one
+SELECT access_key_encrypted, secret_key_encrypted
+FROM sys_sms_config WHERE id = $1 AND deleted_at IS NULL;
+
+-- name: ClearDefaultSmsConfigs :exec
+UPDATE sys_sms_config SET is_default = FALSE WHERE deleted_at IS NULL;
+
+-- name: ClearOtherDefaultSmsConfigs :exec
+UPDATE sys_sms_config SET is_default = FALSE WHERE id <> $1 AND deleted_at IS NULL;
+
+-- name: UnsetSmsConfigDefault :execrows
+UPDATE sys_sms_config SET is_default = FALSE, updated_by = $2, updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL AND is_default = TRUE;
+
+-- name: UpdateSmsConfigStatus :execrows
+UPDATE sys_sms_config SET enabled = $2, updated_by = $3, updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL;
+
+-- name: SetSmsConfigDefault :execrows
+UPDATE sys_sms_config SET is_default = TRUE, updated_by = $2, updated_at = NOW()
+WHERE id = $1 AND deleted_at IS NULL AND enabled = TRUE;
+
+-- name: CreateSmsConfig :one
+INSERT INTO sys_sms_config
+  (name, provider, access_key_encrypted, secret_key_encrypted, sign_name,
+   template_id, app_id, region, endpoint, is_default, enabled, created_by, updated_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)
+RETURNING id;
+
+-- name: UpdateSmsConfig :execrows
+UPDATE sys_sms_config SET name = $1, provider = $2, sign_name = $3,
+  template_id = $4, app_id = $5, region = $6, endpoint = $7,
+  is_default = $8, enabled = $9, updated_by = $10
+WHERE id = $11 AND deleted_at IS NULL;
+
+-- name: UpdateSmsConfigWithSecrets :execrows
+UPDATE sys_sms_config SET name = $1, provider = $2,
+  access_key_encrypted = $3, secret_key_encrypted = $4,
+  sign_name = $5, template_id = $6, app_id = $7, region = $8, endpoint = $9,
+  is_default = $10, enabled = $11, updated_by = $12
+WHERE id = $13 AND deleted_at IS NULL;
+
+-- name: SoftDeleteSmsConfig :execrows
+UPDATE sys_sms_config SET deleted_at = NOW(), enabled = FALSE,
+  is_default = FALSE, updated_by = $2
+WHERE id = $1 AND deleted_at IS NULL;

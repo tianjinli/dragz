@@ -15,12 +15,6 @@ describe('config-form-validation', () => {
         valueType: 'string',
       }),
     ).toBe(true);
-    expect(
-      isConfigFieldRequired('mail.smtp.testTo', {
-        noRequiredKeys: new Set<string>(),
-        valueType: 'string',
-      }),
-    ).toBe(false);
   });
 
   it('rejects empty required numbers and out-of-range values', () => {

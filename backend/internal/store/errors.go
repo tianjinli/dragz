@@ -55,6 +55,12 @@ var (
 	// ErrDefaultMailDisabled means a disabled SMTP account cannot be promoted
 	// to default; ConfigMailer only reads an enabled default.
 	ErrDefaultMailDisabled = errors.New("cannot set disabled mail config as default")
+	// ErrDefaultSmsConfig means the default SMS gateway cannot be deleted or
+	// disabled: SMS-only features would stop without a replacement sender.
+	ErrDefaultSmsConfig = errors.New("default sms config cannot be removed")
+	// ErrDefaultSmsDisabled means a disabled gateway cannot be promoted to
+	// default; the sender only reads an enabled default.
+	ErrDefaultSmsDisabled = errors.New("cannot set disabled sms config as default")
 	// ErrFileInUse means the file still has business references and cannot be recycled.
 	ErrFileInUse = errors.New("file still referenced")
 	// ErrUserProtected means the user is missing or is the built-in administrator.

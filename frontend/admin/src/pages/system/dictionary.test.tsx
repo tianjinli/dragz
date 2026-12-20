@@ -8,7 +8,6 @@ const apiMocks = vi.hoisted(() => ({
   listConfigsApi: vi.fn(),
   listDictionaryTypesApi: vi.fn(),
   listDictionaryItemsApi: vi.fn(),
-  sendTestMailApi: vi.fn(),
   updateConfigApi: vi.fn(),
   updateDictionaryItemApi: vi.fn(),
 }));
@@ -24,7 +23,6 @@ vi.mock('@/api/system', () => ({
   listDictionaryItemsApi: apiMocks.listDictionaryItemsApi,
   listDictionaryTypesApi: apiMocks.listDictionaryTypesApi,
   listResourceApi: vi.fn(),
-  sendTestMailApi: apiMocks.sendTestMailApi,
   updateConfigApi: apiMocks.updateConfigApi,
   updateDictionaryItemApi: apiMocks.updateDictionaryItemApi,
   updateDictionaryTypeApi: vi.fn(),

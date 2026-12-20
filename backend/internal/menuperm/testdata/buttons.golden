@@ -51,7 +51,6 @@ system:config:mail:update|修改邮件配置|system_config_mail|PUT|/api/system/
 system:config:mail:status|修改邮件配置状态|system_config_mail|PUT|/api/system/mail-configs/:id/enabled
 system:config:mail:default|设置邮件配置为默认|system_config_mail|PUT|/api/system/mail-configs/:id/default
 system:config:mail:delete|删除邮件配置|system_config_mail|DELETE|/api/system/mail-configs/:id
-system:config:mail:test|测试邮件配置|system_config_mail|POST|/api/system/mail-configs/:id/test
 system:dict:query|查询字典|system_dict|GET|/api/system/dictionaries
 system:dict:create|新增字典|system_dict|POST|/api/system/dictionaries
 system:dict:manage|字典管理|system_dict|POST|/api/system/dictionaries
@@ -120,7 +119,6 @@ system:member:invite|邀请成员|system_member|GET|/api/tenant/invite-candidate
 system:member:invite:create|新增成员邀请|system_member|POST|/api/tenant/invites
 system:invite:delete|删除邀请记录|system_invite|DELETE|/api/tenant/invites/:id
 platform:tenant:info|修改租户信息|platform_tenants|PUT|/api/platform/tenants/:id
-system:config:test-mail|发送测试邮件|system_config_website|POST|/api/system/mail/test
 system:mail-log:query|查询邮件日志|system_mail_log|GET|/api/system/mail-logs
 system:tenantConfig:query|查询租户设置|system_tenant_config|GET|/api/system/tenant-configs
 system:tenantConfig:update|修改租户设置|system_tenant_config|PUT|/api/system/tenant-configs/:key
@@ -133,3 +131,16 @@ system:mail-template:status|修改邮件模板状态|system_config_mail_template
 system:mail-template:reset|重置邮件模板|system_config_mail_template|POST|/api/system/mail-templates/:code/reset
 system:mail-template:preview|预览邮件模板|system_config_mail_template|POST|/api/system/mail-templates/:code/preview
 system:mail-template:test|测试邮件模板|system_config_mail_template|POST|/api/system/mail-templates/:code/test
+system:config:sms|短信配置|system_config_sms|GET|/api/system/sms-configs
+system:config:sms:create|新增短信配置|system_config_sms|POST|/api/system/sms-configs
+system:config:sms:update|修改短信配置|system_config_sms|PUT|/api/system/sms-configs/:id
+system:config:sms:status|修改短信配置状态|system_config_sms|PUT|/api/system/sms-configs/:id/enabled
+system:config:sms:default|设置短信配置为默认|system_config_sms|PUT|/api/system/sms-configs/:id/default
+system:config:sms:delete|删除短信配置|system_config_sms|DELETE|/api/system/sms-configs/:id
+system:sms-template:query|查询短信模板|system_config_sms_template|GET|/api/system/sms-templates
+system:sms-template:content|查询短信模板内容|system_config_sms_template|GET|/api/system/sms-templates/:code/content
+system:sms-template:update|修改短信模板|system_config_sms_template|PUT|/api/system/sms-templates/:code/content
+system:sms-template:status|修改短信模板状态|system_config_sms_template|PUT|/api/system/sms-templates/:code/enabled
+system:sms-template:reset|重置短信模板|system_config_sms_template|POST|/api/system/sms-templates/:code/reset
+system:sms-template:preview|预览短信模板|system_config_sms_template|POST|/api/system/sms-templates/:code/preview
+system:sms-template:test|测试短信模板|system_config_sms_template|POST|/api/system/sms-templates/:code/test

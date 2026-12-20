@@ -503,6 +503,46 @@ type SysScheduledJobLog struct {
 	CreatedBy    uint64         `json:"created_by"`
 }
 
+type SysSmsConfig struct {
+	ID                 int64        `json:"id"`
+	Name               string       `json:"name"`
+	Provider           string       `json:"provider"`
+	AccessKeyEncrypted string       `json:"access_key_encrypted"`
+	SecretKeyEncrypted string       `json:"secret_key_encrypted"`
+	SignName           string       `json:"sign_name"`
+	TemplateID         string       `json:"template_id"`
+	AppID              string       `json:"app_id"`
+	Region             string       `json:"region"`
+	Endpoint           string       `json:"endpoint"`
+	IsDefault          bool         `json:"is_default"`
+	Enabled            bool         `json:"enabled"`
+	CreatedAt          time.Time    `json:"created_at"`
+	CreatedBy          uint64       `json:"created_by"`
+	UpdatedAt          time.Time    `json:"updated_at"`
+	UpdatedBy          uint64       `json:"updated_by"`
+	DeletedAt          sql.NullTime `json:"deleted_at"`
+}
+
+type SysSmsTemplate struct {
+	ID                 int64     `json:"id"`
+	Code               string    `json:"code"`
+	Category           string    `json:"category"`
+	ProviderTemplateID string    `json:"provider_template_id"`
+	Enabled            bool      `json:"enabled"`
+	CreatedAt          time.Time `json:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
+	UpdatedBy          uint64    `json:"updated_by"`
+}
+
+type SysSmsTemplateContent struct {
+	ID         int64     `json:"id"`
+	TemplateID uint64    `json:"template_id"`
+	Lang       string    `json:"lang"`
+	Content    string    `json:"content"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	UpdatedBy  uint64    `json:"updated_by"`
+}
+
 type SysStorageConfig struct {
 	ID                 int64          `json:"id"`
 	Name               string         `json:"name"`

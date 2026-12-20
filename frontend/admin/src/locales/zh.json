@@ -403,7 +403,7 @@
       "basicTitle": "基本资料",
       "basicDesc": "昵称、生日、性别与简介会展示在个人资料中。",
       "securityTitle": "账号安全",
-      "securityDesc": "管理登录邮箱、手机号与密码。修改邮箱需完成验证；手机号暂由管理员调整。",
+      "securityDesc": "管理登录邮箱、手机号与密码。修改邮箱与手机号均需完成验证。",
       "passwordDesc": "修改成功后，所有已登录的设备都需要使用新密码重新登录。",
       "notBound": "未绑定",
       "editEmail": "修改邮箱",
@@ -417,9 +417,10 @@
       "newEmail": "新邮箱",
       "newEmailRequired": "请输入新邮件",
       "newMobile": "新手机号",
+      "newMobileRequired": "请输入新手机号",
       "contactUpdated": "联系方式已更新",
-      "mobileCodeHint": "验证码将发送至当前绑定邮箱",
-      "mobileAdminOnly": "暂未开通短信服务，请联系管理员修改",
+      "mobileCodeHint": "验证码将发送至新手机号",
+      "mobileSmsUnconfigured": "暂未开通短信服务，请联系管理员修改",
       "emailMailUnconfigured": "暂未开通邮件服务，请联系管理员修改",
       "currentPasswordRequired": "请输入当前密码",
       "newPasswordRequired": "请输入新密码",
@@ -681,7 +682,9 @@
           "website": "网站配置",
           "mail": "邮件配置",
           "mailTemplate": "邮件模板",
-          "storage": "存储配置"
+          "storage": "存储配置",
+          "sms": "短信配置",
+          "smsTemplate": "短信模板"
         },
         "groups": {
           "basic": "其他设置",
@@ -709,8 +712,7 @@
         "mailPlaceholders": {
           "host": "例如 smtp.exmail.qq.com",
           "username": "例如 noreply@example.com",
-          "password": "非邮箱登录密码（应用专用密码）",
-          "testTo": "例如 admin@example.com"
+          "password": "非邮箱登录密码（应用专用密码）"
         },
         "fieldExtras": {
           "inviteTtlHours": "范围为 1-720",
@@ -721,8 +723,6 @@
           "copyright": "留空时默认使用 Copyright © 2026",
           "icpLink": "留空时默认使用 https://beian.miit.gov.cn"
         },
-        "mailTestSend": "测试邮件",
-        "mailTestSent": "测试邮件已发送",
         "dateTimeFormatPresets": "常用格式"
       },
       "authProvider": {
@@ -779,9 +779,29 @@
         "senderName": "发件人",
         "senderEmail": "发件邮箱",
         "setDefault": "设为默认",
-        "unsetDefault": "取消默认",
-        "testSend": "测试邮件",
-        "testSuccess": "测试邮件已发送"
+        "unsetDefault": "取消默认"
+      },
+      "sms": {
+        "title": "短信配置",
+        "name": "配置名称",
+        "provider": "短信供应商",
+        "providers": {
+          "aliyun": "阿里云",
+          "tencent": "腾讯云",
+          "custom": "自定义"
+        },
+        "accessKey": "AccessKey ID / SecretId",
+        "secretKey": "AccessKey Secret / SecretKey",
+        "signName": "短信签名",
+        "templateId": "模板 ID / CODE",
+        "region": "地域",
+        "regionHint": "服务商 API 区域：腾讯云写入签名头（默认 ap-guangzhou）；阿里云可选填 RegionId",
+        "endpoint": "接入点",
+        "endpointHint": "接收短信请求的完整 http(s) URL：平台会把渲染好的短信以 JSON POST 到该地址，返回 2xx 即视为发送成功",
+        "appId": "SmsSdkAppId",
+        "appIdHint": "腾讯云短信应用 ID，仅腾讯云必填（控制台「国内短信」概览页可查）",
+        "setDefault": "设为默认",
+        "unsetDefault": "取消默认"
       },
       "validation": {
         "required": "请输入{{field}}",
@@ -1173,8 +1193,7 @@
       "overriddenTag": "已修改",
       "categories": {
         "security": "账号安全",
-        "member": "成员管理",
-        "diagnostics": "诊断测试"
+        "member": "成员管理"
       },
       "langs": {
         "zh": "简体中文",
@@ -1222,6 +1241,62 @@
       "testSent": "测试邮件已发送，可在邮件日志中查看",
       "testFailed": "测试邮件发送失败",
       "emptyText": "暂无邮件模板"
+    },
+    "smsTemplate": {
+      "title": "短信模板列表",
+      "name": "场景名称",
+      "code": "场景编码",
+      "category": "分类",
+      "languages": "支持语言",
+      "status": "状态",
+      "updatedAt": "更新时间",
+      "defaultTag": "默认",
+      "systemTag": "系统内置",
+      "overriddenTag": "已修改",
+      "categories": {
+        "security": "账号安全",
+        "member": "成员管理"
+      },
+      "langs": {
+        "zh": "简体中文",
+        "en": "English"
+      },
+      "providerTemplateId": "服务商模板 ID",
+      "providerTemplateIdHint": "该场景在短信服务商侧审核通过的模板 ID/CODE（如阿里云 SMS_12345678），发送时优先生效；留空则回落到网关配置（如已设置）。同一服务商的模板变量顺序需与上方变量列表一致",
+      "toggleSendHint": "停用后该场景短信将不再发送，请确认业务影响",
+      "disableLockedHint": "安全类短信模板不可停用",
+      "edit": "编辑",
+      "preview": "预览",
+      "reset": "恢复默认",
+      "resetTitle": "恢复默认模板「{{name}}」",
+      "resetDescription": "将清除所有语言的修改并恢复系统内置默认内容（不影响服务商模板 ID），此操作不可撤销。",
+      "resetLang": "恢复该语言默认",
+      "resetLangTitle": "恢复「{{lang}}」默认内容",
+      "resetLangDescription": "将清除该语言的所有修改并恢复系统内置默认内容，此操作不可撤销。",
+      "resetDone": "已恢复系统默认内容",
+      "saved": "短信模板已保存",
+      "enabledUpdated": "模板状态已更新",
+      "editorTitle": "编辑短信模板",
+      "content": "短信内容",
+      "contentPlaceholder": "请输入短信内容",
+      "contentRequired": "请填写短信内容",
+      "variables": "可用变量",
+      "variablesHint": "点击变量即可复制，粘贴到内容中生效；服务商模板按此声明顺序对应 ${1} ${2} 占位符",
+      "variableCopied": "已复制变量 {{name}}",
+      "loadFailed": "加载模板内容失败",
+      "saveFailed": "保存短信模板失败",
+      "previewTitle": "预览短信模板",
+      "previewLanguage": "预览语言",
+      "previewTextTitle": "渲染后的短信内容",
+      "testPhone": "测试手机号",
+      "testPhonePlaceholder": "13800138000 或 +8613800138000",
+      "testPhoneRequired": "请填写测试手机号",
+      "testPhoneInvalid": "手机号格式不正确",
+      "sendTest": "发送测试",
+      "send": "发送",
+      "testSent": "测试短信已发送，请注意查收",
+      "testFailed": "测试短信发送失败",
+      "emptyText": "暂无短信模板"
     }
   },
   "platform": {

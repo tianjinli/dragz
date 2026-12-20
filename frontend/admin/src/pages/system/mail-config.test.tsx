@@ -6,7 +6,6 @@ const apiMocks = vi.hoisted(() => ({
   createResourceApi: vi.fn(),
   listResourceApi: vi.fn(),
   setDefaultMailConfigApi: vi.fn(),
-  testMailConfigApi: vi.fn(),
   unsetDefaultMailConfigApi: vi.fn(),
   updateResourceApi: vi.fn(),
   updateResourceEnabledApi: vi.fn(),
@@ -18,7 +17,6 @@ vi.mock('@/api/system', () => ({
   getResourceApi: vi.fn(),
   listResourceApi: apiMocks.listResourceApi,
   setDefaultMailConfigApi: apiMocks.setDefaultMailConfigApi,
-  testMailConfigApi: apiMocks.testMailConfigApi,
   unsetDefaultMailConfigApi: apiMocks.unsetDefaultMailConfigApi,
   updateResourceApi: apiMocks.updateResourceApi,
   updateResourceEnabledApi: apiMocks.updateResourceEnabledApi,
@@ -84,7 +82,7 @@ describe('MailConfigPage', () => {
     vi.clearAllMocks();
   });
 
-  it('lists SMTP accounts and tests the saved account with its sender address', async () => {
+  it('lists SMTP accounts with their saved details', async () => {
     apiMocks.listResourceApi.mockResolvedValue([
       {
         id: 1,
@@ -100,7 +98,6 @@ describe('MailConfigPage', () => {
         enabled: true,
       },
     ]);
-    apiMocks.testMailConfigApi.mockResolvedValue({ success: true });
 
     render(
       <StrictMode>
@@ -118,11 +115,6 @@ describe('MailConfigPage', () => {
     expect(within(row).getByRole('switch')).toBeDisabled();
     expect(within(row).getByRole('button', { name: '删除' })).toBeDisabled();
 
-    fireEvent.click(screen.getByRole('button', { name: '测试邮件' }));
-    await waitFor(() =>
-      expect(apiMocks.testMailConfigApi).toHaveBeenCalledWith(1),
-    );
-
     // Zero defaults is reachable: the default row offers an explicit demote.
     fireEvent.click(within(row).getByRole('button', { name: '取消默认' }));
     await waitFor(() =>
@@ -130,7 +122,7 @@ describe('MailConfigPage', () => {
     );
   });
 
-  it('disables send actions for a disabled account', async () => {
+  it('disables promoting a disabled account to default', async () => {
     apiMocks.listResourceApi.mockResolvedValue([
       {
         id: 2,
@@ -154,7 +146,6 @@ describe('MailConfigPage', () => {
     );
 
     await screen.findByTestId('row-2');
-    expect(screen.getByRole('button', { name: '测试邮件' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '设为默认' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: '取消默认' })).toBeNull();
   });
@@ -319,26 +310,5 @@ describe('MailConfigPage', () => {
       expect(screen.getAllByText('请输入正确的邮箱地址')).toHaveLength(1),
     );
     expect(apiMocks.createResourceApi).not.toHaveBeenCalled();
-  });
-
-  it('tests the saved account without asking for a separate recipient', async () => {
-    apiMocks.listResourceApi.mockResolvedValue([
-      { id: 3, name: '未配置', smtpHost: 'smtp.example.com', senderEmail: 'sender@example.com', enabled: true },
-    ]);
-    apiMocks.testMailConfigApi.mockResolvedValue({ success: true });
-
-    render(
-      <StrictMode>
-        <MailConfigPage />
-      </StrictMode>,
-    );
-
-    const row = await screen.findByTestId('row-3');
-    expect(within(row).getByRole('switch')).not.toBeDisabled();
-    expect(within(row).getByRole('button', { name: '删除' })).not.toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: '测试邮件' }));
-    await waitFor(() =>
-      expect(apiMocks.testMailConfigApi).toHaveBeenCalledWith(3),
-    );
   });
 });

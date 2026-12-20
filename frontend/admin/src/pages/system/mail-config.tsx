@@ -1,10 +1,9 @@
 import { type ReactNode } from "react";
-import { Tag, message } from "antd";
-import { Check, PlugZap, Star, StarOff } from "lucide-react";
+import { Tag } from "antd";
+import { Check, Star, StarOff } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   setDefaultMailConfigApi,
-  testMailConfigApi,
   unsetDefaultMailConfigApi,
 } from "@/api/system";
 import { ResourceCrudPage, isEnabled } from "@/components/ResourceCrudPage";
@@ -187,16 +186,6 @@ export function MailConfigPage({
           hidden: (row) => row.isDefault !== true,
           onClick: async (row) => {
             await unsetDefaultMailConfigApi(Number(row.id));
-          },
-        },
-        {
-          icon: <PlugZap size={16} />,
-          label: t("system.settings.mail.testSend"),
-          reload: false,
-          disabled: (row) => !isEnabled(row.enabled),
-          onClick: async (row) => {
-            await testMailConfigApi(Number(row.id));
-            void message.success(t("system.settings.mail.testSuccess"));
           },
         },
       ]}

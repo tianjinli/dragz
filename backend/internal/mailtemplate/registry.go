@@ -13,17 +13,15 @@ import "strings"
 // Template codes. These strings are persisted in sys_mail_template.code and
 // snapshotted onto sys_mail_log.template_code — never rename them.
 const (
-	CodeUserRegister    = "user_register_code"
-	CodePasswordReset   = "password_reset_code"
-	CodeEmailChange     = "email_change_code"
-	CodeTenantInvite    = "tenant_member_invite"
-	CodeMailConfigTest  = "mail_config_test"
-	CategorySecurity    = "security"
-	CategoryMember      = "member"
-	CategoryDiagnostics = "diagnostics"
-	SourceLang          = "zh"
-	DefaultSiteNameZh   = "Dragz 管理后台"
-	DefaultSiteNameEn   = "Dragz Admin Console"
+	CodeUserRegister  = "user_register_code"
+	CodePasswordReset = "password_reset_code"
+	CodeEmailChange   = "email_change_code"
+	CodeTenantInvite  = "tenant_member_invite"
+	CategorySecurity  = "security"
+	CategoryMember    = "member"
+	SourceLang        = "zh"
+	DefaultSiteNameZh = "Dragz 管理后台"
+	DefaultSiteNameEn = "Dragz Admin Console"
 )
 
 // Languages lists the editable content languages in display order. Chinese is
@@ -50,7 +48,7 @@ type Definition struct {
 	Category string
 	Names    map[string]string
 	// DisableLocked marks templates that may not be turned off (security
-	// verification codes, the fixed test mail).
+	// verification codes).
 	DisableLocked  bool
 	Variables      []Variable
 	MockVars       map[string]map[string]string
@@ -174,17 +172,6 @@ func expiresAtVariable() Variable {
 	}
 }
 
-func sentAtVariable() Variable {
-	return Variable{
-		Name:  "sent_at",
-		Label: map[string]string{"zh": "发送时间", "en": "Sent at"},
-		Description: map[string]string{
-			"zh": "测试邮件的发送时间",
-			"en": "When the test mail was sent",
-		},
-	}
-}
-
 func codeTemplate(code, nameZh, nameEn, subjectZh, subjectEn, bodyZh, bodyEn, textZh, textEn string) Definition {
 	return Definition{
 		Code:     code,
@@ -259,29 +246,6 @@ var registry = []Definition{
 		DefaultText: map[string]string{
 			"zh": "您好，\n\n{{inviter}} 邀请您加入「{{tenant_name}}」。\n\n请打开以下链接接受邀请（仅可使用一次）：\n{{invite_url}}\n\n链接有效期至：{{expires_at}}\n若链接无法点击，请将其复制到浏览器地址栏打开。此邮件由系统发送，请勿回复。\n",
 			"en": "Hello,\n\n{{inviter}} has invited you to join \"{{tenant_name}}\".\n\nOpen the link below to accept the invitation (it can be used only once):\n{{invite_url}}\n\nThis link expires at: {{expires_at}}\nIf the link is not clickable, copy it into your browser's address bar. This email was sent by the system; please do not reply.\n",
-		},
-	},
-	{
-		Code:          CodeMailConfigTest,
-		Category:      CategoryDiagnostics,
-		Names:         map[string]string{"zh": "邮件配置测试", "en": "Mail Configuration Test"},
-		DisableLocked: true,
-		Variables:     []Variable{sentAtVariable()},
-		MockVars: map[string]map[string]string{
-			"zh": {"sent_at": "2026-12-16 12:00:00"},
-			"en": {"sent_at": "2026-12-16 12:00:00"},
-		},
-		DefaultSubject: map[string]string{
-			"zh": "邮件配置测试",
-			"en": "Mail configuration test",
-		},
-		DefaultBody: map[string]string{
-			"zh": `<p>这是一封来自 Dragz 管理后台的测试邮件。</p><p>发送时间：{{sent_at}}</p><p>收到本邮件说明 SMTP 配置可用。</p>`,
-			"en": `<p>This is a test email from the Dragz admin console.</p><p>Sent at: {{sent_at}}</p><p>Receiving it means the SMTP configuration works.</p>`,
-		},
-		DefaultText: map[string]string{
-			"zh": "这是一封来自 Dragz 管理后台的测试邮件。\n发送时间：{{sent_at}}\n收到本邮件说明 SMTP 配置可用。",
-			"en": "This is a test email from the Dragz admin console.\nSent at: {{sent_at}}\nReceiving it means the SMTP configuration works.",
 		},
 	},
 }
