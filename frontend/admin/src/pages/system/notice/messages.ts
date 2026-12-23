@@ -5,7 +5,7 @@ import {
   markNoticeReadApi,
   markNotificationReadApi,
   type ResourceRecord,
-} from "@/api/system";
+} from "./api";
 import { useAccessStore } from "@/stores/access";
 import {
   ensureDesktopNotifyPermission,
@@ -14,7 +14,7 @@ import {
 import {
   normalizeNoticePriority,
   normalizeNoticeType,
-} from "@/utils/notice";
+} from "./notice-utils";
 import { richTextToPlainText } from "@/utils/rich-text";
 
 /**
@@ -32,6 +32,7 @@ const WS_CLOSE_ACCESS_REVOKED = 4403;
 const MAX_RECONNECT_ATTEMPTS = 6;
 
 export type InboxKind = "notice" | "notification";
+export type InboxTab = "notification" | "announcement";
 
 export interface InboxItem {
   id: number;
@@ -63,6 +64,16 @@ interface MessagesState {
   unread: UnreadCounts;
   /** Unread urgent notices shown as top marquee. */
   marqueeItems: InboxItem[];
+  /**
+   * Header inbox panel state. Kept in the store (not in the bell component)
+   * so the user-dropdown entry, which lives in the core header, can open the
+   * panel the plugin renders.
+   */
+  inboxOpen: boolean;
+  inboxTab: InboxTab;
+  openInbox: () => void;
+  closeInbox: () => void;
+  setInboxTab: (tab: InboxTab) => void;
   refresh: () => Promise<void>;
   markRead: (item: InboxItem) => Promise<void>;
   dismissMarquee: (id: number) => void;
@@ -201,6 +212,18 @@ export const useMessagesStore = create<MessagesState>((set, get) => ({
   items: [],
   unread: EMPTY_UNREAD,
   marqueeItems: [],
+  inboxOpen: false,
+  inboxTab: "notification",
+  openInbox: () => {
+    const { unread } = get();
+    // Land on the tab that actually has unread items; when both (or neither)
+    // have unread, prefer the first tab.
+    const tab: InboxTab =
+      unread.notifications > 0 || unread.notices === 0 ? "notification" : "announcement";
+    set({ inboxOpen: true, inboxTab: tab });
+  },
+  closeInbox: () => set({ inboxOpen: false }),
+  setInboxTab: (tab) => set({ inboxTab: tab }),
   applyUnread: (counts) =>
     set((state) => {
       const next = {
@@ -406,6 +429,7 @@ export const useMessagesStore = create<MessagesState>((set, get) => ({
       items: [],
       unread: EMPTY_UNREAD,
       marqueeItems: [],
+      inboxOpen: false,
     });
   },
 }));

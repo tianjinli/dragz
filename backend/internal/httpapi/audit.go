@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -72,7 +71,7 @@ func auditRoute(ctx *app.Context, route plugin.Route, next http.HandlerFunc) htt
 		// The handler may refine Action/TargetType/TargetID (for example a
 		// self-service password change versus an admin reset). It runs with
 		// the annotated request, then the middleware writes this same input.
-		request := withAuditInput(r, input)
+		request := auditlog.WithInput(r, input)
 		recorder := &auditResponseWriter{ResponseWriter: w}
 		// AUDIT-500R-001: the row is written through ctx.Defer, after the
 		// tenant hook has committed or rolled back the business transaction —
@@ -139,33 +138,12 @@ func sanitizeRequestID(value string) string {
 	return string(clean)
 }
 
-type auditInputKey struct{}
-
-// withAuditInput hands the handler a mutable audit row so it can label the
-// operation without writing a second log record.
-func withAuditInput(r *http.Request, input *store.OperationLogInput) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), auditInputKey{}, input))
-}
-
-func auditInputFrom(ctx context.Context) *store.OperationLogInput {
-	if ctx == nil {
-		return nil
-	}
-	input, _ := ctx.Value(auditInputKey{}).(*store.OperationLogInput)
-	return input
-}
-
 // annotateAudit labels the current request's audit row. Routes without an
 // audit middleware (GET/HEAD/OPTIONS or route.Audit=false) simply have no row
-// to annotate.
+// to annotate. The context plumbing lives in auditlog so plugin handlers can
+// annotate their own rows too.
 func annotateAudit(r *http.Request, action, targetType, targetID string) {
-	input := auditInputFrom(r.Context())
-	if input == nil {
-		return
-	}
-	input.Action = action
-	input.TargetType = targetType
-	input.TargetID = targetID
+	auditlog.Annotate(r, action, targetType, targetID)
 }
 
 // annotateAuditChange labels an audited mutation and stores curated before/after
@@ -173,26 +151,7 @@ func annotateAudit(r *http.Request, action, targetType, targetID string) {
 // intentionally never persisted here: they carry secrets, bloat the table, and
 // obscure the business fact the drawer should show.
 func annotateAuditChange(r *http.Request, action, targetType, targetID, targetName string, before, after any) {
-	input := auditInputFrom(r.Context())
-	if input == nil {
-		return
-	}
-	if action != "" {
-		input.Action = action
-	}
-	input.TargetType = targetType
-	input.TargetID = targetID
-	input.TargetName = targetName
-	if before != nil {
-		if raw, err := json.Marshal(before); err == nil {
-			input.BeforeJSON = raw
-		}
-	}
-	if after != nil {
-		if raw, err := json.Marshal(after); err == nil {
-			input.AfterJSON = raw
-		}
-	}
+	auditlog.AnnotateChange(r, action, targetType, targetID, targetName, before, after)
 }
 
 // auditRedacted marks a secret config value in an audit snapshot.

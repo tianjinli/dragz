@@ -4,12 +4,12 @@ import { useTranslation } from "react-i18next";
 import {
   listNoticeTargetsApi,
   type ResourceRecord,
-} from "@/api/system";
+} from "./api";
 import { EntityTags } from "@/components/EntityTags";
-import { NoticePriorityTag } from "@/components/NoticePriorityTag";
+import { NoticePriorityTag } from "./notice-priority-tag";
 import { RichTextContent } from "@/components/RichTextEditor";
 import { formatDateTime } from "@/utils/format-time";
-import { normalizeNoticeType } from "@/utils/notice";
+import { normalizeNoticeType } from "./notice-utils";
 
 const NOTICE_DETAIL_LABEL_WIDTH = 108;
 
@@ -57,10 +57,10 @@ export function NoticeDetailTable({
   const targetType = String(detail.targetType ?? "all");
   const targetTypeLabel = String(
     {
-      all: t("system.content.targetAll"),
-      user: t("system.content.targetUser"),
-      department: t("system.content.targetDepartment"),
-      role: t("system.content.targetRole"),
+      all: t("pages.notice.targetAll"),
+      user: t("pages.notice.targetUser"),
+      department: t("pages.notice.targetDepartment"),
+      role: t("pages.notice.targetRole"),
     }[targetType] ??
       detail.targetType ??
       "—",
@@ -73,15 +73,15 @@ export function NoticeDetailTable({
   const targetTags = targetNames.map((name) => ({ name }));
 
   const rows: NoticeDetailCell[][] = [
-    [{ label: t("system.content.title"), value: String(detail.title ?? "") || "—" }],
+    [{ label: t("pages.notice.title"), value: String(detail.title ?? "") || "—" }],
     [
       {
         label: t("common.type"),
         value: (
           <Tag bordered={false} color={announcement ? "orange" : "blue"}>
             {announcement
-              ? t("system.content.announcement")
-              : t("system.content.notification")}
+              ? t("pages.notice.announcement")
+              : t("pages.notice.notification")}
           </Tag>
         ),
       },
@@ -96,20 +96,20 @@ export function NoticeDetailTable({
     ],
     [
       {
-        label: t("system.content.priority"),
+        label: t("pages.notice.priority"),
         value: (
           <>
             <NoticePriorityTag priority={detail.priority} />
             {detail.isPinned ? (
               <Tag bordered={false} color="gold">
-                {t("system.content.isPinned")}
+                {t("pages.notice.isPinned")}
               </Tag>
             ) : null}
           </>
         ),
       },
       {
-        label: t("system.content.targetType"),
+        label: t("pages.notice.targetType"),
         value: targetTypeLabel,
       },
     ],
@@ -117,25 +117,25 @@ export function NoticeDetailTable({
   if (hasSpecificTargets) {
     rows.push([
       {
-        label: t("system.content.targetIds"),
+        label: t("pages.notice.targetIds"),
         value: <EntityTags items={targetTags} expand />,
       },
     ]);
   }
   if (detail.publishAt) {
     rows.push([
-      { label: t("system.content.publishedAt"), value: time(detail.publishAt) },
+      { label: t("pages.notice.publishedAt"), value: time(detail.publishAt) },
       {
-        label: t("system.content.publishedBy"),
+        label: t("pages.notice.publishedBy"),
         value: String(detail.publisherName ?? "") || "—",
       },
     ]);
   }
   if (detail.revokedAt) {
     rows.push([
-      { label: t("system.content.revokedAt"), value: time(detail.revokedAt) },
+      { label: t("pages.notice.revokedAt"), value: time(detail.revokedAt) },
       {
-        label: t("system.content.revokedBy"),
+        label: t("pages.notice.revokedBy"),
         value: String(detail.revokerName ?? "") || "—",
       },
     ]);
@@ -150,7 +150,7 @@ export function NoticeDetailTable({
   rows.push([
     { label: t("common.updatedAt"), value: time(detail.updatedAt) },
     {
-      label: t("system.content.updater"),
+      label: t("pages.notice.updater"),
       value:
         String(detail.updaterName || detail.creatorName || "") || "—",
     },
@@ -214,7 +214,7 @@ export function NoticeDetailTable({
             alignItems: "flex-start",
           }}
         >
-          {t("system.content.content")}
+          {t("pages.notice.content")}
         </div>
         <div
           className="notice-detail-content"
@@ -290,9 +290,9 @@ export function NoticeDetailDrawer({
     normalizeNoticeType(detail?.noticeType) === "notification";
   const status = String(detail?.status ?? "published");
   const statusLabels: Record<string, string> = {
-    draft: t("system.content.draft"),
-    published: t("system.content.publishedStatus"),
-    revoked: t("system.content.revokedStatus"),
+    draft: t("pages.notice.draft"),
+    published: t("pages.notice.publishedStatus"),
+    revoked: t("pages.notice.revokedStatus"),
   };
   const statusColors: Record<string, string> = {
     draft: "default",
@@ -317,9 +317,9 @@ export function NoticeDetailDrawer({
         detail
           ? `${
               isNotification
-                ? t("system.content.notification")
-                : t("system.content.announcement")
-            }${t("system.content.detailSuffix")}`
+                ? t("pages.notice.notification")
+                : t("pages.notice.announcement")
+            }${t("pages.notice.detailSuffix")}`
           : ""
       }
     >
@@ -327,7 +327,7 @@ export function NoticeDetailDrawer({
         <NoticeDetailTable
           detail={detail}
           statusColor={statusColors[status] ?? "default"}
-          statusLabel={statusLabels[status] ?? t("system.content.publishedStatus")}
+          statusLabel={statusLabels[status] ?? t("pages.notice.publishedStatus")}
           targetNames={targetNames}
         />
       ) : null}

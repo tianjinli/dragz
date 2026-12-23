@@ -1,12 +1,12 @@
 import { Tag, Tooltip } from 'antd';
 import { useTranslation } from 'react-i18next';
-import { normalizeNoticePriority } from '@/utils/notice';
+import { normalizeNoticePriority } from './notice-utils';
 
 export {
   isAnnouncementNoticeType,
   normalizeNoticePriority,
   normalizeNoticeType,
-} from '@/utils/notice';
+} from './notice-utils';
 
 const PRIORITY_COLOR: Record<string, string> = {
   normal: 'default',
@@ -15,15 +15,15 @@ const PRIORITY_COLOR: Record<string, string> = {
 };
 
 const PRIORITY_LABEL: Record<string, string> = {
-  normal: 'system.content.priorityNormal',
-  important: 'system.content.priorityImportant',
-  urgent: 'system.content.priorityUrgent',
+  normal: 'pages.notice.priorityNormal',
+  important: 'pages.notice.priorityImportant',
+  urgent: 'pages.notice.priorityUrgent',
 };
 
 const PRIORITY_PRESENT: Record<string, string> = {
-  normal: 'system.content.priorityPresentNormal',
-  important: 'system.content.priorityPresentImportant',
-  urgent: 'system.content.priorityPresentUrgent',
+  normal: 'pages.notice.priorityPresentNormal',
+  important: 'pages.notice.priorityPresentImportant',
+  urgent: 'pages.notice.priorityPresentUrgent',
 };
 
 /** Colored tag for 普通 / 重要 / 紧急, with presentation hint. */

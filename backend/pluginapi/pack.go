@@ -47,15 +47,22 @@ type PackOptions struct {
 	Host      HostPaths
 	PluginID  string
 	OutputZip string // empty → <cwd>/plugin-<id>-v<ver>.zip
+	// OutputDir writes an unpacked repository layout (manifest.json at the
+	// root, ready to push to a GitHub repository) instead of a zip.
+	OutputDir string
 	Manifest  *Manifest
 }
 
-// Pack builds a delivery zip from an assembled plugin already living in the
-// host tree (backend/plugins/<id> + frontend pages/locales).
+// Pack builds a delivery zip (or repository directory) from an assembled
+// plugin already living in the host tree (backend/plugins/<id> + frontend
+// pages/locales).
 func Pack(opts PackOptions) (string, error) {
 	id := strings.TrimSpace(opts.PluginID)
 	if id == "" {
 		return "", fmt.Errorf("pack: plugin id is required")
+	}
+	if strings.TrimSpace(opts.OutputDir) != "" && strings.TrimSpace(opts.OutputZip) != "" {
+		return "", fmt.Errorf("pack: output dir and output zip are mutually exclusive")
 	}
 	pluginDir := filepath.Join(opts.Host.BackendRoot, "plugins", id)
 	if _, err := os.Stat(pluginDir); err != nil {
@@ -109,6 +116,28 @@ func Pack(opts PackOptions) (string, error) {
 		}
 	}
 
+	// Record every page-map entry pointing into the plugin's page directories,
+	// so assemble can restore fixed-route entries (e.g. the inbox page) that
+	// are not derivable from manifest components alone.
+	pageDirs := make([]string, 0, len(manifest.Components))
+	for _, component := range manifest.Components {
+		pageRel, err := componentToPageDir(component)
+		if err != nil {
+			return "", err
+		}
+		pageDirs = append(pageDirs, filepath.ToSlash(pageRel))
+	}
+	pageMapEntries, err := scanPageMapEntries(
+		filepath.Join(opts.Host.RepoRoot, "frontend", "admin", "src", "router", "page-map.tsx"),
+		pageDirs,
+	)
+	if err != nil {
+		return "", fmt.Errorf("pack page-map entries: %w", err)
+	}
+	if err := writePageMapFile(filepath.Join(pkgRoot, FrontendPageMapFile), pageMapEntries); err != nil {
+		return "", fmt.Errorf("pack page-map entries: %w", err)
+	}
+
 	localeDir := filepath.Join(pkgRoot, FrontendLocalesDir)
 	if err := os.MkdirAll(localeDir, 0o755); err != nil {
 		return "", err
@@ -122,6 +151,26 @@ func Pack(opts PackOptions) (string, error) {
 		if err := os.WriteFile(filepath.Join(localeDir, loc), fragment, 0o644); err != nil {
 			return "", err
 		}
+	}
+
+	if err := validatePackageTree(pkgRoot); err != nil {
+		return "", fmt.Errorf("pack: %w", err)
+	}
+
+	if dir := strings.TrimSpace(opts.OutputDir); dir != "" {
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			return dir, nil
+		}
+		if entries, err := os.ReadDir(abs); err == nil && len(entries) > 0 {
+			return "", fmt.Errorf("pack: output dir %s is not empty", abs)
+		} else if err != nil && !os.IsNotExist(err) {
+			return "", err
+		}
+		if err := copyDir(pkgRoot, abs); err != nil {
+			return "", fmt.Errorf("pack output dir: %w", err)
+		}
+		return abs, nil
 	}
 
 	out := strings.TrimSpace(opts.OutputZip)

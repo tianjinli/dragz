@@ -31,9 +31,8 @@ export const pageMap: Record<string, LazyPage> = {
   '/system/plugin/index': named(() => import('@/pages/system/plugins'), 'PluginPage'),
   '/platform/tenants/index': named(() => import('@/pages/platform/tenants'), 'PlatformTenantsPage'),
   '/platform/plans/index': named(() => import('@/pages/platform/plans'), 'PlatformPlansPage'),
-  '/system/notice/index': named(() => import('@/pages/system/notices'), 'NoticePage'),
   // Inbox is opened from the header bell (/messages/mine), not a sidebar menu.
-  '/system/message/index': named(() => import('@/pages/system/my-messages'), 'MyMessagesPage'),
+  '/system/message/index': named(() => import('@/pages/system/notice/my-messages'), 'MyMessagesPage'),
   '/system/file/index': named(() => import('@/pages/system/files'), 'FilePage'),
   '/system/security/online-user': named(() => import('@/pages/system/online-users'), 'OnlineUserPage'),
   '/system/log/login': named(() => import('@/pages/system/login-logs'), 'LoginLogPage'),
@@ -41,5 +40,6 @@ export const pageMap: Record<string, LazyPage> = {
   '/system/log/oauth': named(() => import('@/pages/system/oauth-audit'), 'OAuthAuditPage'),
   '/system/job/index': named(() => import('@/pages/system/jobs'), 'JobPage'),
   '/system/job/log/index': named(() => import('@/pages/system/job-logs'), 'JobLogPage'),
+  '/system/notice/index': named(() => import('@/pages/system/notice'), 'NoticePage'),
   '/profile/index': named(() => import('@/pages/profile/ProfilePage'), 'ProfilePage'),
 };

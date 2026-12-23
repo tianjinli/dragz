@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/api/system', () => ({
+vi.mock('./api', () => ({
   listMyNoticesApi: vi.fn(async () => ({
     items: [
       {

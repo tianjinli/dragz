@@ -61,14 +61,6 @@ system:dict:item:query|查询字典项|system_dict|GET|/api/system/dictionaries/
 system:dict:item:create|新增字典项|system_dict|POST|/api/system/dictionaries/:id/items
 system:dict:item:update|修改字典项|system_dict|PUT|/api/system/dictionary-items/:id
 system:dict:item:delete|删除字典项|system_dict|DELETE|/api/system/dictionary-items/:id
-system:notice:query|查询公告|system_notice|GET|/api/system/notices
-system:notice:targets|查询公告对象|system_notice|GET|/api/system/notice-targets
-system:notice:detail|查看公告详情|system_notice|GET|/api/system/notices/:id
-system:notice:manage|公告管理|system_notice|POST|/api/system/notices
-system:notice:update|修改公告|system_notice|PUT|/api/system/notices/:id
-system:notice:publish|发布公告|system_notice|POST|/api/system/notices/:id/publish
-system:notice:revoke|撤回公告|system_notice|POST|/api/system/notices/:id/revoke
-system:notice:delete|删除公告|system_notice|DELETE|/api/system/notices/:id
 system:file:query|查询文件|system_file|GET|/api/system/files
 system:file:detail|查看文件详情|system_file|GET|/api/system/files/:id
 system:file:upload|上传文件|system_file|POST|/api/system/files/upload
@@ -97,7 +89,6 @@ system:plugin:query|查询插件|system_plugin|GET|/api/system/plugins
 system:plugin:manage|插件管理|system_plugin|PUT|/api/system/plugins/:id/enabled
 system:plugin:uninstall|卸载插件|system_plugin|DELETE|/api/system/plugins/:id
 system:plugin:install|安装插件|system_plugin|POST|/api/system/plugins/:id/install
-system:notification:test|发送测试通知|system_notice|POST|/api/system/notifications/test
 platform:tenant:query|查询租户|platform_tenants|GET|/api/platform/tenants
 platform:tenant:create|新增租户|platform_tenants|POST|/api/platform/tenants
 platform:tenant:update|修改租户|platform_tenants|PUT|/api/platform/tenants/:id/enabled
@@ -146,3 +137,12 @@ system:sms-template:status|修改短信模板状态|system_config_sms_template|P
 system:sms-template:reset|重置短信模板|system_config_sms_template|POST|/api/system/sms-templates/:code/reset
 system:sms-template:preview|预览短信模板|system_config_sms_template|POST|/api/system/sms-templates/:code/preview
 system:sms-template:test|测试短信模板|system_config_sms_template|POST|/api/system/sms-templates/:code/test
+system:notice:query|查询公告|system_notice|GET|/api/system/notices
+system:notice:targets|查询公告对象|system_notice|GET|/api/system/notice-targets
+system:notice:detail|查看公告详情|system_notice|GET|/api/system/notices/:id
+system:notice:manage|公告管理|system_notice|POST|/api/system/notices
+system:notice:update|修改公告|system_notice|PUT|/api/system/notices/:id
+system:notice:publish|发布公告|system_notice|POST|/api/system/notices/:id/publish
+system:notice:revoke|撤回公告|system_notice|POST|/api/system/notices/:id/revoke
+system:notice:delete|删除公告|system_notice|DELETE|/api/system/notices/:id
+system:notification:test|发送测试通知|system_notice|POST|/api/system/notifications/test

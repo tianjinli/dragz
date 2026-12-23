@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAnnouncementNoticeType, normalizeNoticePriority, normalizeNoticeType } from './notice';
+import { isAnnouncementNoticeType, normalizeNoticePriority, normalizeNoticeType } from './notice-utils';
 
 describe('normalizeNoticePriority', () => {
   it('keeps the canonical values', () => {

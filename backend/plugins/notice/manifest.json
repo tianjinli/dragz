@@ -1,0 +1,13 @@
+{
+  "id": "notice",
+  "name": "通知公告",
+  "version": "0.1.0",
+  "description": "站内通知与公告：发布、定时投放、实时推送与消息中心",
+  "dependsOn": [
+    "system"
+  ],
+  "engineRange": "\u003e=1.0.0 \u003c2.0.0",
+  "components": [
+    "/system/notice/index"
+  ]
+}

@@ -10,16 +10,16 @@ import {
   markNoticeReadApi,
   markNotificationReadApi,
   type ResourceRecord,
-} from "@/api/system";
+} from "./api";
 import {
   DataTablePage,
   type DataTableQuery,
 } from "@/components/DataTablePage";
-import { NoticeDetailDrawer } from "@/components/NoticeDetailDrawer";
-import { NoticePriorityTag } from "@/components/NoticePriorityTag";
-import { useMessagesStore } from "@/stores/messages";
+import { NoticeDetailDrawer } from "./notice-detail-drawer";
+import { NoticePriorityTag } from "./notice-priority-tag";
+import { useMessagesStore } from "./messages";
 import { formatDateTime } from "@/utils/format-time";
-import { normalizeNoticeType } from "@/utils/notice";
+import { normalizeNoticeType } from "./notice-utils";
 
 type InboxTab = "all" | "notice" | "notification";
 
@@ -125,18 +125,18 @@ export function MyMessagesPage() {
 
   const columns = useMemo(
     () => [
-      { title: t("system.content.title"), dataIndex: "title", width: 180 },
+      { title: t("pages.notice.title"), dataIndex: "title", width: 180 },
       {
         title: t("common.type"),
         dataIndex: "_kind",
         width: 100,
         render: (value: unknown) =>
           value === "notification"
-            ? t("system.content.inboxNotifications")
-            : t("system.content.inboxNotices"),
+            ? t("pages.notice.inboxNotifications")
+            : t("pages.notice.inboxNotices"),
       },
       {
-        title: t("system.content.priority"),
+        title: t("pages.notice.priority"),
         dataIndex: "priority",
         width: 110,
         render: (value: unknown, row: ResourceRecord) =>
@@ -148,12 +148,12 @@ export function MyMessagesPage() {
         width: 90,
         render: (value: unknown) => (
           <Tag color={value ? "default" : "blue"}>
-            {value ? t("system.content.read") : t("system.content.unread")}
+            {value ? t("pages.notice.read") : t("pages.notice.unread")}
           </Tag>
         ),
       },
       {
-        title: t("system.content.publishedAt"),
+        title: t("pages.notice.publishedAt"),
         dataIndex: "publishAt",
         width: 170,
         render: (_: unknown, row: ResourceRecord) => {
@@ -166,19 +166,19 @@ export function MyMessagesPage() {
         },
       },
       {
-        title: t("system.content.publishedBy"),
+        title: t("pages.notice.publishedBy"),
         dataIndex: "publisherName",
         width: 120,
         render: (value: unknown, row: ResourceRecord) => {
           if (value) return String(value);
           // Inbox notifications are system-generated and carry no publisher.
           return row._source === "inbox"
-            ? t("system.content.channel.system")
+            ? t("pages.notice.channel.system")
             : "—";
         },
       },
       {
-        title: t("system.content.readTime"),
+        title: t("pages.notice.readTime"),
         dataIndex: "readAt",
         width: 170,
         render: (value: unknown) =>
@@ -192,7 +192,7 @@ export function MyMessagesPage() {
   return (
     <>
       <DataTablePage
-        title={t("system.content.myMessages")}
+        title={t("pages.notice.myMessages")}
         loadData={load}
         columns={columns}
         hideKeyword
@@ -200,17 +200,17 @@ export function MyMessagesPage() {
         searchFilters={[
           {
             key: "title",
-            label: t("system.content.title"),
-            placeholder: t("system.content.title"),
+            label: t("pages.notice.title"),
+            placeholder: t("pages.notice.title"),
           },
           {
             key: "kind",
             label: t("common.type"),
             type: "select",
             options: [
-              { label: t("system.content.inboxNotices"), value: "announcement" },
+              { label: t("pages.notice.inboxNotices"), value: "announcement" },
               {
-                label: t("system.content.inboxNotifications"),
+                label: t("pages.notice.inboxNotifications"),
                 value: "notification",
               },
             ],
@@ -219,7 +219,7 @@ export function MyMessagesPage() {
         actions={[
           {
             icon: <Eye size={16} />,
-            label: t("system.content.view"),
+            label: t("pages.notice.view"),
             onClick: async (row, reload) => {
               if (row._source === "inbox") {
                 setCurrent({

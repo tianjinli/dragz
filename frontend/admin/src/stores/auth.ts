@@ -1,13 +1,14 @@
 import { create } from 'zustand';
-import { getAccessCodesApi, getMenusApi, getUserInfoApi, loginApi, logoutApi, refreshTokenApi, switchTenantApi, type LoginInput } from '@/api/auth';
+import { getAccessCodesApi, getEnabledPluginsApi, getMenusApi, getUserInfoApi, loginApi, logoutApi, refreshTokenApi, switchTenantApi, type LoginInput } from '@/api/auth';
 import i18n from '@/i18n';
 import type { MenuRoute } from '@/types';
 import { acquireAccessToken, postAuthMessage } from '@/utils/auth-sync';
 import { menuLabel } from '@/utils/preset-labels';
 import { workspaceHomePath } from '@/utils/workspace';
+import { stopPluginSession } from '@/plugins/registry';
 import { useAccessStore } from './access';
 import { useLockScreenStore } from './lock-screen';
-import { useMessagesStore } from './messages';
+import { usePluginsStore } from './plugins';
 import { useTabsStore } from './tabs';
 
 export const LOGOUT_REDIRECT_FLAG = 'admin:intentional-logout';
@@ -53,13 +54,19 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   loading: false,
   loadAccess: async () => {
     if (loadAccessPromise) return loadAccessPromise;
-    loadAccessPromise = Promise.all([getUserInfoApi(), getAccessCodesApi(), getMenusApi()])
-      .then(([userInfo, accessCodes, menus]) => {
+    loadAccessPromise = Promise.all([
+      getUserInfoApi(),
+      getAccessCodesApi(),
+      getMenusApi(),
+      getEnabledPluginsApi(),
+    ])
+      .then(([userInfo, accessCodes, menus, enabledPlugins]) => {
         const access = useAccessStore.getState();
         access.setUserInfo(userInfo);
         access.setTenantId(userInfo.tenantId ?? null);
         access.setAccessCodes(accessCodes);
         access.setMenus(localizeMenuTitles(menus));
+        usePluginsStore.getState().setEnabled(enabledPlugins);
         access.setChecked(true);
       })
       .finally(() => {
@@ -78,6 +85,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         tenantId: null,
         userInfo: null,
       });
+      usePluginsStore.getState().clear();
       return false;
     }
     set({ loading: true });
@@ -96,6 +104,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         return true;
       } catch {
         useAccessStore.getState().clear();
+        usePluginsStore.getState().clear();
         return false;
       } finally {
         set({ loading: false });
@@ -145,7 +154,8 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
       postAuthMessage({ type: 'logout' });
       useTabsStore.setState({ activeKey: '', tabs: [], visitHistory: [], refreshKeys: {}, maximized: false });
       useLockScreenStore.getState().logoutUnlock();
-      useMessagesStore.getState().stopRealtime();
+      usePluginsStore.getState().clear();
+      stopPluginSession();
     }
   },
 }));

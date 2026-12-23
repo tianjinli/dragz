@@ -16,20 +16,20 @@ import {
   publishNoticeApi,
   revokeNoticeApi,
   type ResourceRecord,
-} from "@/api/system";
+} from "./api";
 import {
   ResourceCrudPage,
   type FieldConfig,
   type RowAction,
 } from "@/components/ResourceCrudPage";
-import { NoticeDetailTable } from "@/components/NoticeDetailDrawer";
-import { NoticePriorityTag } from "@/components/NoticePriorityTag";
+import { NoticeDetailTable } from "./notice-detail-drawer";
+import { NoticePriorityTag } from "./notice-priority-tag";
 import { useSystemConfigStore } from "@/stores/system-config";
 import { formatDateTime } from "@/utils/format-time";
 import {
   isAnnouncementNoticeType,
   normalizeNoticeType,
-} from "@/utils/notice";
+} from "./notice-utils";
 
 /** Keep time-based row actions (notably the revoke window) fresh without a manual refresh. */
 const ACTION_TICK_MS = 15_000;
@@ -66,10 +66,10 @@ export function NoticePage() {
     }
   };
   const statusLabels: Record<string, string> = {
-    draft: t("system.content.draft"),
-    published: t("system.content.publishedStatus"),
-    scheduled: t("system.content.scheduledStatus"),
-    revoked: t("system.content.revokedStatus"),
+    draft: t("pages.notice.draft"),
+    published: t("pages.notice.publishedStatus"),
+    scheduled: t("pages.notice.scheduledStatus"),
+    revoked: t("pages.notice.revokedStatus"),
   };
   const statusColors: Record<string, string> = {
     draft: "default",
@@ -96,7 +96,7 @@ export function NoticePage() {
   const actions: RowAction[] = [
     {
       icon: <Eye size={16} />,
-      label: t("system.content.view"),
+      label: t("pages.notice.view"),
       reload: false,
       onClick: async (row) => {
         const d = await getNoticeApi(Number(row.id));
@@ -106,16 +106,16 @@ export function NoticePage() {
     },
     {
       icon: <Send size={16} />,
-      label: t("system.content.publish"),
+      label: t("pages.notice.publish"),
       disabled: (row) => effectiveStatus(row) !== "draft",
       onClick: async (row) => {
         await publishNoticeApi(row.id);
-        void message.success(t("system.content.published"));
+        void message.success(t("pages.notice.published"));
       },
     },
     {
       icon: <Undo2 size={16} />,
-      label: t("system.content.revoke"),
+      label: t("pages.notice.revoke"),
       disabled: (row) => {
         if (effectiveStatus(row) !== "published") return true;
         if (!(revokeWindowMinutes > 0) || !row.publishAt) return false;
@@ -127,7 +127,7 @@ export function NoticePage() {
       },
       onClick: async (row) => {
         await revokeNoticeApi(row.id);
-        void message.success(t("system.content.revoked"));
+        void message.success(t("pages.notice.revoked"));
       },
     },
   ];
@@ -138,8 +138,8 @@ export function NoticePage() {
       type: "select",
       required: true,
       options: [
-        { label: t("system.content.announcement"), value: "announcement" },
-        { label: t("system.content.notification"), value: "notification" },
+        { label: t("pages.notice.announcement"), value: "announcement" },
+        { label: t("pages.notice.notification"), value: "notification" },
       ],
       onChange: (value, { setFieldValue }) => {
         if (isAnnouncementNoticeType(value)) {
@@ -155,25 +155,25 @@ export function NoticePage() {
     },
     {
       key: "priority",
-      label: t("system.content.priority"),
+      label: t("pages.notice.priority"),
       type: "select",
       required: true,
       options: [
-        { label: t("system.content.priorityNormal"), value: "normal" },
-        { label: t("system.content.priorityImportant"), value: "important" },
-        { label: t("system.content.priorityUrgent"), value: "urgent" },
+        { label: t("pages.notice.priorityNormal"), value: "normal" },
+        { label: t("pages.notice.priorityImportant"), value: "important" },
+        { label: t("pages.notice.priorityUrgent"), value: "urgent" },
       ],
     },
     {
       key: "isPinned",
-      label: t("system.content.isPinned"),
+      label: t("pages.notice.isPinned"),
       type: "switch",
-      switchDescriptionOn: t("system.content.isPinnedOn"),
-      switchDescriptionOff: t("system.content.isPinnedOff"),
+      switchDescriptionOn: t("pages.notice.isPinnedOn"),
+      switchDescriptionOff: t("pages.notice.isPinnedOff"),
     },
     {
       key: "publishAt",
-      label: t("system.content.publishAt"),
+      label: t("pages.notice.publishAt"),
       type: "datetime",
       // Same rule as the backend: strictly later than now. With minute-precision
       // picking this means the next minute at the earliest; 0 is not "unbounded".
@@ -185,30 +185,30 @@ export function NoticePage() {
       // publishAt is nullable: clearing the picker must leave the field empty
       // instead of restoring the default, otherwise the clear icon is a no-op.
     },
-    { key: "title", label: t("system.content.title"), required: true },
+    { key: "title", label: t("pages.notice.title"), required: true },
     {
       key: "content",
-      label: t("system.content.content"),
+      label: t("pages.notice.content"),
       type: "rich-text",
       required: true,
     },
     {
       key: "targetType",
-      label: t("system.content.targetType"),
+      label: t("pages.notice.targetType"),
       type: "select",
       required: true,
       dependencies: ["noticeType"],
       visibleWhen: (get) => normalizeNoticeType(get("noticeType")) === "notification",
       options: [
-        { label: t("system.content.targetUser"), value: "user" },
-        { label: t("system.content.targetDepartment"), value: "department" },
-        { label: t("system.content.targetRole"), value: "role" },
+        { label: t("pages.notice.targetUser"), value: "user" },
+        { label: t("pages.notice.targetDepartment"), value: "department" },
+        { label: t("pages.notice.targetRole"), value: "role" },
       ],
       onChange: (_value, { setFieldValue }) => setFieldValue("targetIds", []),
     },
     {
       key: "targetIds",
-      label: t("system.content.targetIds"),
+      label: t("pages.notice.targetIds"),
       type: "select",
       // 部门沿用部门管理「上级部门」那棵树：同一份层级、同一套展开/搜索，
       // 只是这里可多选；人员与角色仍是扁平多选下拉。
@@ -292,7 +292,7 @@ export function NoticePage() {
   return (
     <>
       <ResourceCrudPage
-        title={t("system.content.noticeTitle")}
+        title={t("pages.notice.noticeTitle")}
         endpoint="/system/notices"
         paged
         loadDetailOnEdit
@@ -302,7 +302,7 @@ export function NoticePage() {
         updateDisabled={readonlyStatus}
         deleteDisabled={readonlyStatus}
         hideStatusFilter
-        searchPlaceholder={t("system.content.searchPlaceholder")}
+        searchPlaceholder={t("pages.notice.searchPlaceholder")}
         extraSearchFilters={[
           {
             key: "status",
@@ -318,17 +318,17 @@ export function NoticePage() {
             key: "noticeType",
             label: t("common.type"),
             options: [
-              { label: t("system.content.announcement"), value: "announcement" },
-              { label: t("system.content.notification"), value: "notification" },
+              { label: t("pages.notice.announcement"), value: "announcement" },
+              { label: t("pages.notice.notification"), value: "notification" },
             ],
           },
           {
             key: "priority",
-            label: t("system.content.priority"),
+            label: t("pages.notice.priority"),
             options: [
-              { label: t("system.content.priorityNormal"), value: "normal" },
-              { label: t("system.content.priorityImportant"), value: "important" },
-              { label: t("system.content.priorityUrgent"), value: "urgent" },
+              { label: t("pages.notice.priorityNormal"), value: "normal" },
+              { label: t("pages.notice.priorityImportant"), value: "important" },
+              { label: t("pages.notice.priorityUrgent"), value: "urgent" },
             ],
           },
           {
@@ -344,32 +344,32 @@ export function NoticePage() {
       mapSubmitValues={mapNoticeSubmitValues}
       rowActions={actions}
       columns={[
-        { title: t("system.content.title"), dataIndex: "title" },
+        { title: t("pages.notice.title"), dataIndex: "title" },
         {
           title: t("common.type"),
           dataIndex: "noticeType",
           width: 100,
           labelMap: {
-            announcement: t("system.content.announcement"),
-            notice: t("system.content.announcement"),
-            notification: t("system.content.notification"),
+            announcement: t("pages.notice.announcement"),
+            notice: t("pages.notice.announcement"),
+            notification: t("pages.notice.notification"),
           },
         },
         {
-          title: t("system.content.priority"),
+          title: t("pages.notice.priority"),
           dataIndex: "priority",
           width: 120,
           render: (value) => <NoticePriorityTag priority={value} />,
         },
         {
-          title: t("system.content.targetType"),
+          title: t("pages.notice.targetType"),
           dataIndex: "targetType",
           width: 110,
           labelMap: {
-            all: t("system.content.targetAll"),
-            user: t("system.content.targetUser"),
-            department: t("system.content.targetDepartment"),
-            role: t("system.content.targetRole"),
+            all: t("pages.notice.targetAll"),
+            user: t("pages.notice.targetUser"),
+            department: t("pages.notice.targetDepartment"),
+            role: t("pages.notice.targetRole"),
           },
         },
         {
@@ -386,14 +386,14 @@ export function NoticePage() {
           },
         },
         {
-          title: t("system.content.publishedAt"),
+          title: t("pages.notice.publishedAt"),
           dataIndex: "publishAt",
           width: 180,
           render: (value) =>
             value ? formatDateTime(value as string | number | Date) : "—",
         },
         {
-          title: t("system.content.publishedBy"),
+          title: t("pages.notice.publishedBy"),
           dataIndex: "publisherName",
           width: 140,
         },
@@ -416,9 +416,9 @@ export function NoticePage() {
           detail
             ? `${
                 normalizeNoticeType(detail.noticeType) === "notification"
-                  ? t("system.content.notification")
-                  : t("system.content.announcement")
-              }${t("system.content.detailSuffix")}`
+                  ? t("pages.notice.notification")
+                  : t("pages.notice.announcement")
+              }${t("pages.notice.detailSuffix")}`
             : ""
         }
         styles={{

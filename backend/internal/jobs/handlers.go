@@ -138,8 +138,8 @@ func RunHandler(ctx context.Context, env HandlerEnv, job store.ScheduledJob) (st
 		})
 	case "notice.publish_due":
 		// A draft may carry a future publish_at. Promote due drafts so the
-		// due-notify dispatcher (noticenotify.StartDispatcher, which admin-api
-		// runs in-process every 30s) delivers them in the same cycle.
+		// due-notify dispatcher (the notice plugin's Runner, which admin-api
+		// starts in-process every 30s) delivers them in the same cycle.
 		// published_by falls back to the author: the publish is system-triggered,
 		// but recipients still expect someone in the 发布人 column.
 		err = runPlatformScope(ctx, env.DB, func(tx *store.Tx) error {

@@ -141,21 +141,6 @@ func Routes() []plugin.Route {
 		{Method: http.MethodDelete, Path: "/api/system/dictionary-items/:id", Platform: true, AnyOf: []string{"system:dict:item:delete", "system:dict:manage"}, Handler: deleteDictionaryItemHandler},
 		{Method: http.MethodGet, Path: "/api/system/dictionary-values/:code", Handler: dictionaryItemsByCodeHandler},
 
-		// ---- notices ----
-		{Method: http.MethodGet, Path: "/api/system/notices", Permission: "system:notice:query", Handler: listNoticesHandler},
-		// Audience picker: ids and labels only, under the notice permission so a
-		// notice manager needs no user/department/role access.
-		{Method: http.MethodGet, Path: "/api/system/notice-targets", Permission: "system:notice:targets", Handler: listNoticeTargetsHandler},
-		{Method: http.MethodGet, Path: "/api/system/notices/:id", Permission: "system:notice:detail", Handler: getNoticeHandler},
-		{Method: http.MethodPost, Path: "/api/system/notices", Permission: "system:notice:manage", Handler: createNoticeHandler},
-		{Method: http.MethodPut, Path: "/api/system/notices/:id", Permission: "system:notice:update", Handler: updateNoticeHandler},
-		{Method: http.MethodPost, Path: "/api/system/notices/:id/publish", Permission: "system:notice:publish", AuditAction: "publish", Handler: publishNoticeHandler},
-		{Method: http.MethodPost, Path: "/api/system/notices/:id/revoke", Permission: "system:notice:revoke", AuditAction: "revoke", Handler: revokeNoticeHandler},
-		{Method: http.MethodDelete, Path: "/api/system/notices/:id", Permission: "system:notice:delete", Handler: deleteNoticeHandler},
-		{Method: http.MethodGet, Path: "/api/system/my-notices", Handler: listMyNoticesHandler},
-		{Method: http.MethodGet, Path: "/api/system/my-notices/:id", Handler: getMyNoticeHandler},
-		{Method: http.MethodPost, Path: "/api/system/my-notices/:id/read", AuditModule: "system.notice", AuditAction: "update", Handler: markNoticeReadHandler},
-
 		// ---- files ----
 		{Method: http.MethodGet, Path: "/api/system/files", Permission: "system:file:query", Handler: listFilesHandler},
 		{Method: http.MethodGet, Path: "/api/system/files/:id", Permission: "system:file:detail", Handler: getFileHandler},
@@ -198,15 +183,12 @@ func Routes() []plugin.Route {
 		// Install runs migrations and stamps installed_at without enabling.
 		{Method: http.MethodPost, Path: "/api/system/plugins/:id/install", Platform: true, Permission: "system:plugin:install", Handler: installPluginHandler},
 
-		// ---- message center ----
-		// Appended after the plugin routes so routes.golden stays append-only
-		// for everything that already shipped. The WebSocket route is public
-		// on purpose: browsers cannot set Authorization on the upgrade, so
-		// wsHandler validates ?token= itself and skips the Bearer middleware.
-		{Method: http.MethodGet, Path: "/api/system/my-notifications", Handler: listMyNotificationsHandler},
-		{Method: http.MethodPost, Path: "/api/system/my-notifications/read-all", AuditModule: "system.notice", AuditAction: "update", Handler: markAllNotificationsReadHandler},
-		{Method: http.MethodPost, Path: "/api/system/my-notifications/:id/read", AuditModule: "system.notice", AuditAction: "update", Handler: markNotificationReadHandler},
-		{Method: http.MethodPost, Path: "/api/system/notifications/test", Permission: "system:notification:test", MenuCode: "system_notice", MenuName: "发送测试通知", AuditModule: "system.notice", AuditAction: "execute", Handler: testNotificationHandler},
+		// ---- websocket ----
+		// The notice/notification APIs live in plugins/notice; the socket itself
+		// stays core because it is shared transport, not a notice feature. The
+		// route is public on purpose: browsers cannot set Authorization on the
+		// upgrade, so wsHandler validates ?token= itself and skips the Bearer
+		// middleware.
 		{Method: http.MethodGet, Path: "/api/ws", Public: true, Handler: wsHandler},
 
 		// Login-only: reissue access for a tenant the caller belongs to, rotating
@@ -386,6 +368,10 @@ func Routes() []plugin.Route {
 		// the personal center's 社交绑定 page. Appended so routes.golden stays
 		// append-only.
 		{Method: http.MethodGet, Path: "/api/auth/social-providers", Handler: listSocialProvidersHandler},
+		// Login-only list of enabled plugin IDs so the shell can hide plugin
+		// widgets (notice bell, marquee, settings) when a plugin is disabled.
+		// Appended so routes.golden stays append-only.
+		{Method: http.MethodGet, Path: "/api/auth/plugins", Handler: enabledPluginsHandler},
 	}
 }
 
@@ -441,14 +427,15 @@ func requirePasswordChanged(next http.HandlerFunc) http.HandlerFunc {
 }
 
 // passwordChangeExempt covers the profile bootstrap (profile + codes + menus
-// are fetched together by the client) and the change itself. Logout is public,
-// so it never reaches this middleware.
+// + enabled plugins are fetched together by the client) and the change itself.
+// Logout is public, so it never reaches this middleware.
 func passwordChangeExempt(method, path string) bool {
 	switch {
 	case path == "/api/auth/change-password" && method == http.MethodPost:
 	case path == "/api/auth/profile" && method == http.MethodGet:
 	case path == "/api/auth/codes" && method == http.MethodGet:
 	case path == "/api/auth/menus" && method == http.MethodGet:
+	case path == "/api/auth/plugins" && method == http.MethodGet:
 	default:
 		return false
 	}

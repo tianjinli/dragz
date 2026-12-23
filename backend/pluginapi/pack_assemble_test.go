@@ -13,6 +13,8 @@ func TestPackAssembleRoundTrip(t *testing.T) {
 	pluginDir := filepath.Join(backend, "plugins", "demo")
 	mustMkdir(t, pluginDir)
 	mustMkdir(t, filepath.Join(backend, "plugins", "all"))
+	mustMkdir(t, filepath.Join(backend, "plugins", "system"))
+	mustWrite(t, filepath.Join(backend, "plugins", "system", "plugin.go"), "package system\n")
 	mustWrite(t, filepath.Join(backend, "plugins", "all", "all.go"), `package all
 
 import (
@@ -89,6 +91,8 @@ func All() []plugin.Plugin {
 	repo2 := t.TempDir()
 	backend2 := filepath.Join(repo2, "backend")
 	mustMkdir(t, filepath.Join(backend2, "plugins", "all"))
+	mustMkdir(t, filepath.Join(backend2, "plugins", "system"))
+	mustWrite(t, filepath.Join(backend2, "plugins", "system", "plugin.go"), "package system\n")
 	mustWrite(t, filepath.Join(backend2, "plugins", "all", "all.go"), `package all
 
 import (

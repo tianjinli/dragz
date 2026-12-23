@@ -345,6 +345,24 @@
         ]
       }
     },
+    "/api/auth/plugins": {
+      "get": {
+        "operationId": "get_api_auth_plugins",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/auth/profile": {
       "get": {
         "operationId": "get_api_auth_profile",
@@ -2018,7 +2036,7 @@
           }
         ],
         "tags": [
-          "system"
+          "notice"
         ]
       }
     },
@@ -2036,7 +2054,7 @@
           }
         ],
         "tags": [
-          "system"
+          "notice"
         ]
       }
     },
@@ -2054,7 +2072,7 @@
           }
         ],
         "tags": [
-          "system"
+          "notice"
         ]
       }
     },
@@ -2072,7 +2090,7 @@
           }
         ],
         "tags": [
-          "system"
+          "notice"
         ]
       }
     },
@@ -2090,7 +2108,7 @@
           }
         ],
         "tags": [
-          "system"
+          "notice"
         ]
       }
     },
@@ -2108,7 +2126,7 @@
           }
         ],
         "tags": [
-          "system"
+          "notice"
         ]
       }
     },
@@ -2126,7 +2144,7 @@
           }
         ],
         "tags": [
-          "system"
+          "notice"
         ]
       }
     },
@@ -2144,7 +2162,7 @@
           }
         ],
         "tags": [
-          "system"
+          "notice"
         ]
       },
       "post": {
@@ -2160,7 +2178,7 @@
           }
         ],
         "tags": [
-          "system"
+          "notice"
         ]
       }
     },
@@ -2178,7 +2196,7 @@
           }
         ],
         "tags": [
-          "system"
+          "notice"
         ]
       },
       "get": {
@@ -2194,7 +2212,7 @@
           }
         ],
         "tags": [
-          "system"
+          "notice"
         ]
       },
       "put": {
@@ -2210,7 +2228,7 @@
           }
         ],
         "tags": [
-          "system"
+          "notice"
         ]
       }
     },
@@ -2228,7 +2246,7 @@
           }
         ],
         "tags": [
-          "system"
+          "notice"
         ]
       }
     },
@@ -2246,7 +2264,7 @@
           }
         ],
         "tags": [
-          "system"
+          "notice"
         ]
       }
     },
@@ -2264,7 +2282,7 @@
           }
         ],
         "tags": [
-          "system"
+          "notice"
         ]
       }
     },

@@ -33,8 +33,9 @@ plugins/<id>/
 
 Host engine version and allowed dependencies live in `pluginapi` (currently `EngineVersion = 1.0.0`). After assemble, plugin Go code should only depend on:
 
-- `internal/plugin` — `Meta` / `Route` / `Migrator`
+- `internal/plugin` — `Meta` / `Route` / `Migrator` / `Runner`
 - `internal/app` — `*app.Context`
+- `platform/httpx` — the core response envelope and request helpers (`OK` / `Fail` / `FailHTTP` / `Decode` / `Localized` / `CurrentUserID` / `PathID` / `QueryInt`); do not copy your own
 - `platform/eventbus` — cross-plugin async collaboration
 - `pluginapi` — optional; engine version / delivery types
 
@@ -50,6 +51,17 @@ type Plugin interface {
 ```
 
 Implement the optional `Migrator` capability (`Migrations() []Migration`) only when you need to create tables — capability interfaces are collected by type assertion, so a plugin picks only the parts it needs.
+
+For long-running background work (pollers, due-date dispatchers) implement the optional `Runner` capability:
+
+```go
+// Start is called once after the plugin runtime snapshot is ready (ctx.Plugins
+// is usable by then). It must not block; the returned stop function is
+// registered with app.Context.Defer (nil means nothing to stop).
+func (Plugin) Start(ctx *app.Context) func() { ... }
+```
+
+`Start` is called on every boot regardless of whether the plugin is enabled, so a long-lived loop must gate its work on `ctx.Plugins.Enabled("<id>")` (see `plugins/notice`).
 
 ```go
 type Plugin struct{}
@@ -116,11 +128,12 @@ plugin-<id>-v<semver>/
   manifest.json
   backend/
   frontend/
-    pages/...
+    page-map.json             # page-map entries recorded at pack time (including fixed routes like /system/message/index)
+    pages/...                 # the plugin's whole page directory
     locales/en.json|zh.json   # pages.<id> fragment only
 ```
 
-`manifest.json` fields: `id`, `name`, `version`, `dependsOn`, `engineRange` (e.g. `>=1.0.0 <2.0.0`), `components`. The host `pluginapi.EngineVersion` must satisfy `engineRange`.
+`manifest.json` fields: `id`, `name`, `version`, `dependsOn`, `engineRange` (e.g. `>=1.0.0 <2.0.0`), `components`; optional dependency fields: `dependsOnRepos`, `goRequires`, `npmDependencies` (see "Dependency handling" below). The host `pluginapi.EngineVersion` must satisfy `engineRange`.
 
 ```bash
 go run ./cmd/pack-plugin -id demo -o dist/plugin-demo-v0.1.0.zip
@@ -130,6 +143,69 @@ bash scripts/check-imports.sh
 go build ./...
 go run ./cmd/gen-api
 ```
+
+### Plugin frontend: self-contained page directory + shell slots
+
+A plugin's admin UI lives entirely under its page directory `src/pages/<dir>/` (pages, `api.ts`, stores, components, tests). The core shell contains no plugin-specific implementation:
+
+- **Page entries**: at pack time `src/router/page-map.tsx` is scanned and every entry whose import points into the plugin's page directory is written to `frontend/page-map.json`; assemble restores each entry into `page-map.tsx` and `page-map.test.tsx`. A plugin may own several entries, e.g. the menu page `/system/notice/index` plus the fixed route `/system/message/index`.
+- **Shell slots**: when the page directory contains `plugin-ui.tsx` (default export implementing `PluginUI`), assemble registers it in `src/plugins/registry.tsx` at the `// scaffold:imports` and `// scaffold:insert` markers (idempotent).
+
+`PluginUI` slots and their consumers:
+
+| Field | Consumed by | Purpose |
+|-------|-------------|---------|
+| `headerWidgets` | `HeaderWidgets` | Header component for a `WidgetKey` (e.g. the `notification` bell) |
+| `widgetActions` | `HeaderWidgets` | Action when the same key is placed in the user dropdown |
+| `listBanners` | `ListPagePanel` | Banner above list search panels (e.g. the urgent marquee) |
+| `onSessionStart` / `onSessionStop` | `AdminLayout` / `stores/auth` | Start/stop plugin-owned polling or realtime on sign-in/sign-out |
+| `onLocaleChange` | `stores/locale` | Refresh plugin caches after a language switch |
+
+The core shell renders only registry contributions. In a clean host without the plugin, `widgetAvailable(key)` returns `false` for plugin-owned widgets (e.g. `notification`) so preferences and the user menu hide the entry; when the plugin is disabled server-side its endpoints answer 404 and the plugin components must degrade gracefully.
+
+### Source hosted in an external GitHub repository
+
+A plugin can also live in **a separate GitHub repository** instead of the host tree. The repository root uses the package layout directly (`manifest.json`, `backend/`, `frontend/`), with no zip artifact required.
+
+```bash
+# Export an in-host plugin as a repository layout (manifest.json at the root); push it to GitHub
+go run ./cmd/pack-plugin -id demo -dir dist/repo-demo
+
+# Fetch from GitHub and assemble at build time
+go run ./cmd/assemble-plugin -repo https://github.com/acme/dragz-plugin-demo
+go run ./cmd/assemble-plugin -repo acme/dragz-plugin-demo -ref v0.1.0
+# Several plugins in one repository: point at a subdirectory
+go run ./cmd/assemble-plugin -repo acme/dragz-plugins -subdir plugins/demo
+# Private repositories: -token or the GITHUB_TOKEN / GH_TOKEN environment variable
+# Also fetch dependency plugins from dependsOnRepos and install missing Go/npm deps
+go run ./cmd/assemble-plugin -repo acme/dragz-plugin-demo -with-deps -sync-deps
+```
+
+- `-repo` accepts `https://github.com/<owner>/<repo>`, `owner/repo`, and `git@github.com:<owner>/<repo>.git`, plus `/tree/<ref>` and `/releases/tag/<tag>` URLs (the ref may then be omitted). `-ref` accepts a branch, tag, or commit; empty means the repository default branch.
+- The tool downloads the GitHub archive zip (public: `/archive/<ref>.zip`; with a token: the API zipball) and then reuses the exact same validation and assembly path as `-zip` (`plugins/<id>`, `plugins/all`, page-map, locales). A rebuild is still required; the runtime model is unchanged.
+- `-repo` and `-zip` are mutually exclusive. `-subdir` must stay inside the archive (no absolute paths or `..`).
+- An external repository is **not** a Go module dependency: contract packages such as `internal/plugin` live under `internal/`, which Go forbids external modules from importing. Sources are therefore fetched into `plugins/<id>` before compilation, which also keeps them under `scripts/check-imports.sh`.
+
+### Dependency handling
+
+A plugin package **must not** contain `go.mod` / `go.sum` / `go.work` or `package.json` / lockfiles (both `pack-plugin` and `assemble-plugin` reject them): they would create a nested Go module or a separate npm project and break the host build. Third-party dependencies are declared in `manifest.json` and checked by `assemble-plugin`:
+
+```json
+{
+  "dependsOn": ["system", "notice"],
+  "dependsOnRepos": {
+    "notice": "https://github.com/acme/dragz-plugin-notice",
+    "extra": "acme/dragz-plugins#plugins/extra"
+  },
+  "goRequires": ["github.com/foo/bar@v1.2.3"],
+  "npmDependencies": {"some-lib": "^2.1.0"}
+}
+```
+
+- **Plugin-to-plugin** (`dependsOn`): `assemble-plugin` checks whether `plugins/<id>` exists. Missing with no `dependsOnRepos` entry fails immediately; with an entry but no `-with-deps` it fails with the repository URL; with `-with-deps` it fetches and assembles dependencies recursively (supports `#subdir` for monorepos and detects cycles). Runtime enable/disable/uninstall dependency checks remain in `plugincenter` (see §7).
+- **Go modules** (`goRequires`, `module@version`, semver required, one entry per module): compared with the host `backend/go.mod`; a host version equal or higher satisfies it. Missing entries fail with the exact `go get` command; `-sync-deps` runs `go get module@version`.
+- **npm packages** (`npmDependencies`, package name → version range): compared with `dependencies` / `devDependencies` in `frontend/admin/package.json`; an existing entry satisfies it (host version wins). Missing entries fail with the exact `npm install` command; `-sync-deps` merges them into `dependencies` and runs `npm install` (this modifies `package.json` and the lockfile).
+- Dependency checks and `-sync-deps` run before `plugins/<id>` is written, so a missing or failed dependency never leaves a half-installed plugin.
 
 | Action | Meaning |
 |--------|---------|
@@ -277,7 +353,7 @@ Before committing a new plugin:
 - [ ] The route baseline `internal/kernel/testdata/routes.golden` is updated (including the count on the first line)
 - [ ] On a fresh database, enable once, disable once, enable again; menus and permission codes are as expected
 - [ ] Uninstall once more, confirm tables, menus and migration records are gone, and that re-enabling gets back to the initial state
-- [ ] For independent delivery: `go run ./cmd/pack-plugin -id <id>` produces a zip that `assemble-plugin` can install into a clean worktree
+- [ ] For independent delivery: `go run ./cmd/pack-plugin -id <id>` produces a zip (or `-dir` exports a repository layout) that `assemble-plugin -zip` / `-repo` can install into a clean worktree
 
 Uninstall performs a real `DROP TABLE`; the unit tests only cover identifier validation. To exercise real DDL, start a one-off database:
 

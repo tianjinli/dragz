@@ -1,10 +1,11 @@
-package httpapi
+package notice
 
 import (
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -12,9 +13,22 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 
 	"dragz-admin/backend/internal/app"
+	"dragz-admin/backend/internal/auditlog"
+	"dragz-admin/backend/internal/pkg/ctxkey"
 	apierrors "dragz-admin/backend/internal/pkg/errors"
 	"dragz-admin/backend/internal/store"
+	"dragz-admin/backend/platform/httpx"
 )
+
+// systemPublicFileURL matches the core public content route
+// (/api/system/files/:id/content) that the browser resolves against its origin.
+func systemPublicFileURL(fileID uint64) string {
+	return "/api/system/files/" + strconv.FormatUint(fileID, 10) + "/content"
+}
+
+// ---------------------------------------------------------------------------
+// Notices
+// ---------------------------------------------------------------------------
 
 type saveNoticeRequest struct {
 	Title      string          `json:"title"`
@@ -30,12 +44,12 @@ type saveNoticeRequest struct {
 func listNoticesHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
-		page, pageSize := queryInt(query.Get("page"), 1), queryInt(query.Get("pageSize"), 20)
+		page, pageSize := httpx.QueryInt(query.Get("page"), 1), httpx.QueryInt(query.Get("pageSize"), 20)
 		var createdFrom, createdTo *time.Time
 		if value := strings.TrimSpace(query.Get("createdFrom")); value != "" {
 			parsed, err := time.Parse(time.RFC3339, value)
 			if err != nil {
-				fail(w, r, http.StatusBadRequest, 40001, "errors.bad_request")
+				httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.bad_request")
 				return
 			}
 			createdFrom = &parsed
@@ -43,7 +57,7 @@ func listNoticesHandler(ctx *app.Context) http.HandlerFunc {
 		if value := strings.TrimSpace(query.Get("createdTo")); value != "" {
 			parsed, err := time.Parse(time.RFC3339, value)
 			if err != nil {
-				fail(w, r, http.StatusBadRequest, 40001, "errors.bad_request")
+				httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.bad_request")
 				return
 			}
 			createdTo = &parsed
@@ -55,92 +69,92 @@ func listNoticesHandler(ctx *app.Context) http.HandlerFunc {
 			Page: page, PageSize: pageSize,
 		})
 		if err != nil {
-			fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_list_failed")
+			httpx.Fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_list_failed")
 			return
 		}
-		ok(w, r, map[string]any{"items": items, "total": total, "page": page, "pageSize": pageSize})
+		httpx.OK(w, r, map[string]any{"items": items, "total": total, "page": page, "pageSize": pageSize})
 	}
 }
 
 func getNoticeHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, valid := pathID(r)
+		id, valid := httpx.PathID(r)
 		if !valid {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.notice_id_invalid")
+			httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notice_id_invalid")
 			return
 		}
-		readerID, _ := currentUserID(r.Context())
+		readerID, _ := httpx.CurrentUserID(r.Context())
 		item, err := ctx.Auth.NoticeDetail(r.Context(), id, readerID)
 		if errors.Is(err, sql.ErrNoRows) {
-			fail(w, r, http.StatusNotFound, 40401, "errors.notice.not_found")
+			httpx.Fail(w, r, http.StatusNotFound, 40401, "errors.notice.not_found")
 			return
 		}
 		if err != nil {
-			fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_detail_failed")
+			httpx.Fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_detail_failed")
 			return
 		}
-		ok(w, r, item)
+		httpx.OK(w, r, item)
 	}
 }
 
 func createNoticeHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req saveNoticeRequest
-		if !decode(w, r, &req) || !validateNotice(ctx, w, r, req) {
+		if !httpx.Decode(w, r, &req) || !validateNotice(ctx, w, r, req) {
 			return
 		}
-		creatorID, _ := currentUserID(r.Context())
+		creatorID, _ := httpx.CurrentUserID(r.Context())
 		input := noticeInput(req)
 		id, err := ctx.Auth.CreateNotice(r.Context(), input, creatorID)
 		if err != nil {
-			fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_save_failed")
+			httpx.Fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_save_failed")
 			return
 		}
-		annotateAuditChange(r, "create", "notice", strconv.FormatUint(id, 10), input.Title,
+		auditlog.AnnotateChange(r, "create", "notice", strconv.FormatUint(id, 10), input.Title,
 			nil, noticeAuditFromInput(input))
-		ok(w, r, map[string]uint64{"id": id})
+		httpx.OK(w, r, map[string]uint64{"id": id})
 	}
 }
 
 func updateNoticeHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, valid := pathID(r)
+		id, valid := httpx.PathID(r)
 		if !valid {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.notice_id_invalid")
+			httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notice_id_invalid")
 			return
 		}
 		var req saveNoticeRequest
-		if !decode(w, r, &req) || !validateNotice(ctx, w, r, req) {
+		if !httpx.Decode(w, r, &req) || !validateNotice(ctx, w, r, req) {
 			return
 		}
-		readerID, _ := currentUserID(r.Context())
+		readerID, _ := httpx.CurrentUserID(r.Context())
 		input := noticeInput(req)
 		if current, err := ctx.Auth.NoticeDetail(r.Context(), id, readerID); err == nil {
-			annotateAuditChange(r, "update", "notice", strconv.FormatUint(id, 10), current.Title,
+			auditlog.AnnotateChange(r, "update", "notice", strconv.FormatUint(id, 10), current.Title,
 				noticeAuditFromDetail(current), noticeAuditFromInput(input))
 		}
 		if err := ctx.Auth.UpdateNotice(r.Context(), id, input); err != nil {
 			writeNoticeError(w, r, err)
 			return
 		}
-		ok(w, r, map[string]bool{"success": true})
+		httpx.OK(w, r, map[string]bool{"success": true})
 	}
 }
 
 func publishNoticeHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, valid := pathID(r)
+		id, valid := httpx.PathID(r)
 		if !valid {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.notice_id_invalid")
+			httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notice_id_invalid")
 			return
 		}
-		publisherID, _ := currentUserID(r.Context())
+		publisherID, _ := httpx.CurrentUserID(r.Context())
 		current, err := ctx.Auth.NoticeDetail(r.Context(), id, publisherID)
 		if err != nil {
 			writeNoticeError(w, r, err)
 			return
 		}
-		annotateAuditChange(r, "publish", "notice", strconv.FormatUint(id, 10), current.Title,
+		auditlog.AnnotateChange(r, "publish", "notice", strconv.FormatUint(id, 10), current.Title,
 			map[string]any{"status": current.Status},
 			map[string]any{"status": store.NoticeStatusPublished},
 		)
@@ -152,25 +166,25 @@ func publishNoticeHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		notifyNoticePublished(ctx, r, id, publisherID)
-		ok(w, r, map[string]bool{"success": true})
+		httpx.OK(w, r, map[string]bool{"success": true})
 	}
 }
 
 func revokeNoticeHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, valid := pathID(r)
+		id, valid := httpx.PathID(r)
 		if !valid {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.notice_id_invalid")
+			httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notice_id_invalid")
 			return
 		}
 		window, err := ctx.Auth.NoticeRevokeWindowMinutes(r.Context())
 		if err != nil {
-			fail(w, r, http.StatusInternalServerError, 50000, "errors.notice.failed")
+			httpx.Fail(w, r, http.StatusInternalServerError, 50000, "errors.notice.failed")
 			return
 		}
 		// Detail is fetched once while the notice is still published: it feeds
 		// both the revoke-window check and the broadcast decision below.
-		publisherID, _ := currentUserID(r.Context())
+		publisherID, _ := httpx.CurrentUserID(r.Context())
 		detail, err := ctx.Auth.NoticeDetail(r.Context(), id, publisherID)
 		if err != nil {
 			writeNoticeError(w, r, err)
@@ -180,7 +194,7 @@ func revokeNoticeHandler(ctx *app.Context) http.HandlerFunc {
 			writeNoticeError(w, r, store.ErrNoticeRevokeExpired)
 			return
 		}
-		annotateAuditChange(r, "revoke", "notice", strconv.FormatUint(id, 10), detail.Title,
+		auditlog.AnnotateChange(r, "revoke", "notice", strconv.FormatUint(id, 10), detail.Title,
 			map[string]any{"status": detail.Status},
 			map[string]any{"status": store.NoticeStatusRevoked},
 		)
@@ -205,38 +219,38 @@ func revokeNoticeHandler(ctx *app.Context) http.HandlerFunc {
 		default:
 			notifyNoticeRevoked(ctx, r, id, false, audienceIDs)
 		}
-		ok(w, r, map[string]bool{"success": true})
+		httpx.OK(w, r, map[string]bool{"success": true})
 	}
 }
 
 func deleteNoticeHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, valid := pathID(r)
+		id, valid := httpx.PathID(r)
 		if !valid {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.notice_id_invalid")
+			httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notice_id_invalid")
 			return
 		}
-		readerID, _ := currentUserID(r.Context())
+		readerID, _ := httpx.CurrentUserID(r.Context())
 		if current, err := ctx.Auth.NoticeDetail(r.Context(), id, readerID); err == nil {
-			annotateAuditChange(r, "delete", "notice", strconv.FormatUint(id, 10), current.Title,
+			auditlog.AnnotateChange(r, "delete", "notice", strconv.FormatUint(id, 10), current.Title,
 				noticeAuditFromDetail(current), nil)
 		}
 		if err := ctx.Auth.DeleteNotice(r.Context(), id); err != nil {
 			writeNoticeError(w, r, err)
 			return
 		}
-		ok(w, r, map[string]bool{"success": true})
+		httpx.OK(w, r, map[string]bool{"success": true})
 	}
 }
 
 func listMyNoticesHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID, _ := currentUserID(r.Context())
+		userID, _ := httpx.CurrentUserID(r.Context())
 		query := r.URL.Query()
-		page, pageSize := queryInt(query.Get("page"), 1), queryInt(query.Get("pageSize"), 20)
+		page, pageSize := httpx.QueryInt(query.Get("page"), 1), httpx.QueryInt(query.Get("pageSize"), 20)
 		items, total, err := ctx.Auth.ListMyNotices(r.Context(), userID, query.Get("unreadOnly") == "true", page, pageSize)
 		if err != nil {
-			fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_inbox_failed")
+			httpx.Fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_inbox_failed")
 			return
 		}
 		for i := range items {
@@ -244,48 +258,48 @@ func listMyNoticesHandler(ctx *app.Context) http.HandlerFunc {
 				items[i].PublisherAvatar = systemPublicFileURL(items[i].PublisherAvatarFileID)
 			}
 		}
-		ok(w, r, map[string]any{"items": items, "total": total, "page": page, "pageSize": pageSize})
+		httpx.OK(w, r, map[string]any{"items": items, "total": total, "page": page, "pageSize": pageSize})
 	}
 }
 
 func markNoticeReadHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, valid := pathID(r)
+		id, valid := httpx.PathID(r)
 		if !valid {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.notice_id_invalid")
+			httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notice_id_invalid")
 			return
 		}
-		userID, _ := currentUserID(r.Context())
+		userID, _ := httpx.CurrentUserID(r.Context())
 		if _, err := ctx.Auth.MyNoticeDetail(r.Context(), id, userID); err != nil {
-			fail(w, r, http.StatusNotFound, 40401, "errors.notice_message_not_found")
+			httpx.Fail(w, r, http.StatusNotFound, 40401, "errors.notice_message_not_found")
 			return
 		}
 		if err := ctx.Auth.MarkNoticeRead(r.Context(), id, userID); err != nil {
-			fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_mark_read_failed")
+			httpx.Fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_mark_read_failed")
 			return
 		}
-		ok(w, r, map[string]bool{"success": true})
+		httpx.OK(w, r, map[string]bool{"success": true})
 	}
 }
 
 func getMyNoticeHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, valid := pathID(r)
+		id, valid := httpx.PathID(r)
 		if !valid {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.notice_id_invalid")
+			httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notice_id_invalid")
 			return
 		}
-		userID, _ := currentUserID(r.Context())
+		userID, _ := httpx.CurrentUserID(r.Context())
 		item, err := ctx.Auth.MyNoticeDetail(r.Context(), id, userID)
 		if errors.Is(err, sql.ErrNoRows) {
-			fail(w, r, http.StatusNotFound, 40401, "errors.notice_message_not_found")
+			httpx.Fail(w, r, http.StatusNotFound, 40401, "errors.notice_message_not_found")
 			return
 		}
 		if err != nil {
-			fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_message_detail_failed")
+			httpx.Fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_message_detail_failed")
 			return
 		}
-		ok(w, r, item)
+		httpx.OK(w, r, item)
 	}
 }
 
@@ -316,7 +330,7 @@ func listNoticeTargetsHandler(ctx *app.Context) http.HandlerFunc {
 			// offer every colleague, the tenant super administrator included.
 			rows, err := ctx.Auth.ListNoticeTargetUsers(r.Context(), keyword)
 			if err != nil {
-				fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_list_failed")
+				httpx.Fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_list_failed")
 				return
 			}
 			for _, row := range rows {
@@ -341,7 +355,7 @@ func listNoticeTargetsHandler(ctx *app.Context) http.HandlerFunc {
 			// tree select does not orphan it under a node the picker dropped.
 			rows, err := ctx.Auth.ListDepartments(r.Context(), "", nil, nil)
 			if err != nil {
-				fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_list_failed")
+				httpx.Fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_list_failed")
 				return
 			}
 			enabledByID := make(map[uint64]bool, len(rows))
@@ -378,7 +392,7 @@ func listNoticeTargetsHandler(ctx *app.Context) http.HandlerFunc {
 		case "role":
 			rows, err := ctx.Auth.ListRoles(r.Context(), keyword, &enabledOnly)
 			if err != nil {
-				fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_list_failed")
+				httpx.Fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_list_failed")
 				return
 			}
 			for _, row := range rows {
@@ -392,10 +406,10 @@ func listNoticeTargetsHandler(ctx *app.Context) http.HandlerFunc {
 				items = append(items, noticeTargetOption{ID: row.ID, Label: label})
 			}
 		default:
-			fail(w, r, http.StatusBadRequest, 40001, "errors.validation")
+			httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.validation")
 			return
 		}
-		ok(w, r, map[string]any{"items": items})
+		httpx.OK(w, r, map[string]any{"items": items})
 	}
 }
 
@@ -417,27 +431,27 @@ const maxRichTextContentBytes = 1 << 20 // 1 MiB
 
 func validateNotice(ctx *app.Context, w http.ResponseWriter, r *http.Request, req saveNoticeRequest) bool {
 	if strings.TrimSpace(req.Title) == "" || len(req.Title) > 255 || strings.TrimSpace(req.Content) == "" {
-		fail(w, r, http.StatusBadRequest, 40001, "errors.notice_fields_invalid")
+		httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notice_fields_invalid")
 		return false
 	}
 	if len(req.Content) > maxRichTextContentBytes {
-		fail(w, r, http.StatusBadRequest, 40001, "errors.notice_content_too_long")
+		httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notice_content_too_long")
 		return false
 	}
 	if normalizeNoticeType(req.NoticeType) == "" {
-		fail(w, r, http.StatusBadRequest, 40001, "errors.notice_type_invalid")
+		httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notice_type_invalid")
 		return false
 	}
 	switch req.Priority {
 	case "normal", "important", "urgent":
 	default:
-		fail(w, r, http.StatusBadRequest, 40001, "errors.notice_priority_invalid")
+		httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notice_priority_invalid")
 		return false
 	}
 	// publishAt is a scheduled publish time, never a backdated one: a notice
 	// saved with a past time would be visible to recipients immediately.
 	if req.PublishAt != nil && !req.PublishAt.After(time.Now()) {
-		fail(w, r, http.StatusBadRequest, 40001, "errors.notice_publish_at_invalid")
+		httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notice_publish_at_invalid")
 		return false
 	}
 	return validateNoticeAudience(ctx, w, r, normalizeNoticeType(req.NoticeType), req.TargetType, req.TargetIDs)
@@ -460,12 +474,12 @@ func validateNoticeAudience(
 	switch targetType {
 	case "user", "department", "role":
 		if len(rawIDs) == 0 || !json.Valid(rawIDs) || string(rawIDs) == "[]" || string(rawIDs) == "null" {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.notice_targets_required")
+			httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notice_targets_required")
 			return false
 		}
 		var targetIDs []uint64
 		if err := json.Unmarshal(rawIDs, &targetIDs); err != nil {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.notice_targets_invalid")
+			httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notice_targets_invalid")
 			return false
 		}
 		liveIDs := make([]uint64, 0, len(targetIDs))
@@ -475,22 +489,22 @@ func validateNoticeAudience(
 			}
 		}
 		if len(liveIDs) == 0 {
-			fail(w, r, http.StatusBadRequest, 40001, "errors.notice_targets_required")
+			httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notice_targets_required")
 			return false
 		}
 		// A direct API call may name a target the picker no longer offers.
 		// Refuse it here so the saved audience cannot silently shrink later.
 		if err := ctx.Auth.ValidateNoticeTargets(r.Context(), targetType, liveIDs); err != nil {
 			if errors.Is(err, store.ErrNoticeTargetInvalid) {
-				fail(w, r, http.StatusBadRequest, 40001, "errors.notice_targets_invalid")
+				httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notice_targets_invalid")
 				return false
 			}
-			fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_list_failed")
+			httpx.Fail(w, r, http.StatusInternalServerError, 50000, "errors.notice_list_failed")
 			return false
 		}
 		return true
 	default:
-		fail(w, r, http.StatusBadRequest, 40001, "errors.notice_scope_invalid")
+		httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notice_scope_invalid")
 		return false
 	}
 }
@@ -541,5 +555,206 @@ func noticeAuditFromInput(input store.SaveNoticeInput) map[string]any {
 }
 
 func writeNoticeError(w http.ResponseWriter, r *http.Request, err error) {
-	failHTTP(w, r, apierrors.MapNotice(err))
+	httpx.FailHTTP(w, r, apierrors.MapNotice(err))
+}
+
+// ---------------------------------------------------------------------------
+// Inbox notifications
+// ---------------------------------------------------------------------------
+
+var notifyChannelPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,31}$`)
+
+type testNotificationRequest struct {
+	UserID  uint64 `json:"userId"`
+	Channel string `json:"channel"`
+	Title   string `json:"title"`
+	Content string `json:"content"`
+	BizType string `json:"bizType"`
+	BizID   string `json:"bizId"`
+}
+
+func listMyNotificationsHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, _ := httpx.CurrentUserID(r.Context())
+		query := r.URL.Query()
+		page, pageSize := httpx.QueryInt(query.Get("page"), 1), httpx.QueryInt(query.Get("pageSize"), 20)
+		items, total, err := ctx.Auth.ListMyNotifications(r.Context(), userID, query.Get("unreadOnly") == "true", query.Get("channel"), page, pageSize)
+		if err != nil {
+			httpx.Fail(w, r, http.StatusInternalServerError, 50000, "errors.notification_list_failed")
+			return
+		}
+		for i := range items {
+			items[i].Title = httpx.LocalizedStored(r, items[i].Title)
+			items[i].Content = httpx.LocalizedStored(r, items[i].Content)
+		}
+		httpx.OK(w, r, map[string]any{"items": items, "total": total, "page": page, "pageSize": pageSize})
+	}
+}
+
+func markNotificationReadHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, valid := httpx.PathID(r)
+		if !valid {
+			httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notification_id_invalid")
+			return
+		}
+		userID, _ := httpx.CurrentUserID(r.Context())
+		if err := ctx.Auth.MarkNotificationRead(r.Context(), id, userID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				httpx.Fail(w, r, http.StatusNotFound, 40401, "errors.notification_not_found")
+				return
+			}
+			httpx.Fail(w, r, http.StatusInternalServerError, 50000, "errors.notification_mark_read_failed")
+			return
+		}
+		httpx.OK(w, r, map[string]bool{"success": true})
+		pushUnread(ctx, r, userID)
+	}
+}
+
+func markAllNotificationsReadHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, _ := httpx.CurrentUserID(r.Context())
+		channel := strings.TrimSpace(r.URL.Query().Get("channel"))
+		if channel != "" && !validNotifyChannel(channel) {
+			httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notification_channel_invalid")
+			return
+		}
+		if err := ctx.Auth.MarkAllNotificationsRead(r.Context(), userID, channel); err != nil {
+			httpx.Fail(w, r, http.StatusInternalServerError, 50000, "errors.notification_read_all_failed")
+			return
+		}
+		httpx.OK(w, r, map[string]bool{"success": true})
+		pushUnread(ctx, r, userID)
+	}
+}
+
+func testNotificationHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req testNotificationRequest
+		if !httpx.Decode(w, r, &req) {
+			return
+		}
+		req.Channel = strings.TrimSpace(req.Channel)
+		if !validNotifyChannel(req.Channel) {
+			httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notification_channel_invalid")
+			return
+		}
+		title := strings.TrimSpace(req.Title)
+		if title == "" || len(title) > 255 {
+			httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notification_fields_invalid")
+			return
+		}
+		if len(req.Content) > maxRichTextContentBytes {
+			httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notification_fields_invalid")
+			return
+		}
+		userID := req.UserID
+		if userID == 0 {
+			userID, _ = httpx.CurrentUserID(r.Context())
+		}
+		if userID == 0 {
+			httpx.Fail(w, r, http.StatusBadRequest, 40001, "errors.notification_fields_invalid")
+			return
+		}
+		item, created, err := ctx.Auth.CreateUserNotification(r.Context(), store.SaveNotificationInput{
+			UserID: userID, Channel: req.Channel, Title: title, Content: req.Content,
+			BizType: strings.TrimSpace(req.BizType), BizID: strings.TrimSpace(req.BizID),
+		})
+		if err != nil {
+			httpx.Fail(w, r, http.StatusInternalServerError, 50000, "errors.notification_test_failed")
+			return
+		}
+		if created {
+			pushEvent(ctx, r, []uint64{userID}, map[string]any{"type": "notification", "data": item})
+			pushUnread(ctx, r, userID)
+		}
+		httpx.OK(w, r, map[string]any{"id": item.ID, "created": created})
+	}
+}
+
+func notifyNoticePublished(ctx *app.Context, r *http.Request, noticeID, publisherID uint64) {
+	if ctx.WS == nil {
+		return
+	}
+	item, err := ctx.Auth.NoticeDetail(r.Context(), noticeID, publisherID)
+	if err != nil {
+		logx.Errorf("notice %d detail: %v", noticeID, err)
+		return
+	}
+	// GetNoticeDetail predates the tenant-scoped push and returns no tenant;
+	// the publisher's request tenant is the notice's tenant under RLS.
+	if item.TenantID == 0 {
+		tenantID, _ := ctxkey.TenantIDFrom(r.Context())
+		item.TenantID = tenantID
+	}
+	if _, err := deliverOne(r.Context(), ctx.Auth, ctx.WS, item); err != nil {
+		logx.Errorf("notice %d deliver: %v", noticeID, err)
+	}
+}
+
+// notifyNoticeRevoked sync-deletes a revoked notice from client inboxes. For
+// broadcast notices it pushes a tenant-scoped envelope instead of an audience
+// list, so revoke cost stays O(connected sockets) at large audiences. The
+// targeted branch sends one batched push without per-user unread counts
+// (NOTICE-REV-001): clients already reconcile the badge from the event and
+// their periodic refresh, mirroring the publish path.
+func notifyNoticeRevoked(ctx *app.Context, r *http.Request, noticeID uint64, broadcast bool, audienceIDs []uint64) {
+	if ctx.WS == nil {
+		return
+	}
+	event := map[string]any{
+		"type": "notice_revoked",
+		"data": map[string]any{"id": noticeID},
+	}
+	if broadcast {
+		tenantID, _ := ctxkey.TenantIDFrom(r.Context())
+		if tenantID == 0 {
+			logx.Errorf("notice revoke broadcast skipped: no tenant on request")
+			return
+		}
+		if err := ctx.WS.PushTenant(tenantID, event); err != nil {
+			logx.Errorf("notice revoke broadcast: %v", err)
+		}
+		return
+	}
+	if len(audienceIDs) == 0 {
+		return
+	}
+	pushEvent(ctx, r, audienceIDs, event)
+}
+
+func pushUnread(ctx *app.Context, r *http.Request, userIDs ...uint64) {
+	if ctx.WS == nil {
+		return
+	}
+	for _, userID := range userIDs {
+		counts, err := ctx.Auth.UnreadMessageCounts(r.Context(), userID)
+		if err != nil {
+			logx.Errorf("unread counts for %d: %v", userID, err)
+			continue
+		}
+		pushEvent(ctx, r, []uint64{userID}, map[string]any{"type": "unread", "data": counts})
+	}
+}
+
+// pushEvent delivers a realtime event inside the request's tenant. The tenant
+// comes from ctx rather than from the caller so no handler can accidentally
+// address another tenant's sockets.
+func pushEvent(ctx *app.Context, r *http.Request, userIDs []uint64, payload any) {
+	if ctx == nil || ctx.WS == nil || len(userIDs) == 0 {
+		return
+	}
+	tenantID, _ := ctxkey.TenantIDFrom(r.Context())
+	if tenantID == 0 {
+		logx.Errorf("notification push skipped: no tenant on request")
+		return
+	}
+	if err := ctx.WS.Push(tenantID, userIDs, payload); err != nil {
+		logx.Errorf("notification push: %v", err)
+	}
+}
+
+func validNotifyChannel(channel string) bool {
+	return notifyChannelPattern.MatchString(channel)
 }

@@ -1,4 +1,4 @@
-package noticenotify
+package notice
 
 import (
 	"context"
@@ -33,11 +33,11 @@ func (p *fakePusher) PushTenant(tenantID uint64, payload any) error {
 func TestDeliverOneSkipsFuturePublishAt(t *testing.T) {
 	future := time.Now().Add(time.Hour)
 	pusher := &fakePusher{}
-	ok, err := DeliverOne(context.Background(), nil, pusher, store.Notice{
+	ok, err := deliverOne(context.Background(), nil, pusher, store.Notice{
 		ID: 1, Title: "later", PublishAt: &future,
 	})
 	if err != nil {
-		t.Fatalf("DeliverOne: %v", err)
+		t.Fatalf("deliverOne: %v", err)
 	}
 	if ok {
 		t.Fatal("expected future notice to be skipped")
@@ -65,11 +65,11 @@ func TestDeliverOneBroadcastsAllAudience(t *testing.T) {
 
 	repo := store.NewAuthRepository(&store.DB{DB: db})
 	pusher := &fakePusher{}
-	ok, err := DeliverOne(ctxkey.WithTenantID(context.Background(), 3), repo, pusher, store.Notice{
+	ok, err := deliverOne(ctxkey.WithTenantID(context.Background(), 3), repo, pusher, store.Notice{
 		ID: 9, TenantID: 3, Title: "everyone", TargetType: "all",
 	})
 	if err != nil {
-		t.Fatalf("DeliverOne: %v", err)
+		t.Fatalf("deliverOne: %v", err)
 	}
 	if !ok {
 		t.Fatal("expected broadcast notice to be marked notified")

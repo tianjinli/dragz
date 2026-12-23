@@ -7,7 +7,7 @@ import (
 	"dragz-admin/backend/internal/app"
 	"dragz-admin/backend/internal/httpapi/svc"
 	"dragz-admin/backend/internal/pkg/ctxkey"
-	pkgi18n "dragz-admin/backend/internal/pkg/i18n"
+	platformhttpx "dragz-admin/backend/platform/httpx"
 )
 
 func logicContext(ctx *app.Context) *svc.ServiceContext {
@@ -29,21 +29,13 @@ func localizeHook(ctx *app.Context) func(next http.HandlerFunc) http.HandlerFunc
 }
 
 func localized(r *http.Request, message string, templateData ...map[string]any) string {
-	translator, _ := r.Context().Value(ctxkey.Translator).(*pkgi18n.Translator)
-	if translator != nil {
-		return translator.T(r, message, templateData...)
-	}
-	return message
+	return platformhttpx.Localized(r, message, templateData...)
 }
 
 // localizedStored renders a DB text column that holds a message ID or a
 // pkgi18n.StoredMessage envelope (see i18n.StoredMessage).
 func localizedStored(r *http.Request, raw string) string {
-	translator, _ := r.Context().Value(ctxkey.Translator).(*pkgi18n.Translator)
-	if translator != nil {
-		return translator.LocalizeStored(r, raw)
-	}
-	return raw
+	return platformhttpx.LocalizedStored(r, raw)
 }
 
 func withUserContext(r *http.Request, userID uint64, username string) *http.Request {

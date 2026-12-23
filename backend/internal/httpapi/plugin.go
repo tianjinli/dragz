@@ -37,6 +37,33 @@ func NotFoundHandler(ctx *app.Context) http.Handler {
 	return localizeHook(ctx)(handler)
 }
 
+// enabledPluginsHandler is the login-only view of which plugins are live.
+// Unlike listPluginsHandler (platform operator only), every signed-in user can
+// read it so the admin shell hides plugin-contributed widgets — e.g. the notice
+// bell — as soon as the plugin is disabled. It exposes IDs only, with no
+// operator metadata, migration state or error strings.
+func enabledPluginsHandler(ctx *app.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ids := make([]string, 0)
+		if ctx.Plugins == nil {
+			ok(w, r, ids)
+			return
+		}
+		items, err := ctx.Plugins.List(r.Context())
+		if err != nil {
+			logx.WithContext(r.Context()).Errorf("list enabled plugins: %v", err)
+			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.plugin.list_failed")
+			return
+		}
+		for _, item := range items {
+			if item.Enabled {
+				ids = append(ids, item.ID)
+			}
+		}
+		ok(w, r, ids)
+	}
+}
+
 func listPluginsHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if ctx.Plugins == nil {

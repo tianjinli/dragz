@@ -72,8 +72,8 @@ vi.mock('@/components/DataTablePage', () => ({
   },
 }));
 
-import { NoticePage } from './notices';
-import { NoticeDetailTable } from '@/components/NoticeDetailDrawer';
+import { NoticePage } from './index';
+import { NoticeDetailTable } from './notice-detail-drawer';
 import { useSystemConfigStore } from '@/stores/system-config';
 
 type NoticeRowAction = {

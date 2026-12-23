@@ -2,71 +2,46 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 
-	"github.com/zeromicro/go-zero/rest/httpx"
 	"github.com/zeromicro/go-zero/rest/pathvar"
 
 	"dragz-admin/backend/internal/pkg/ctxkey"
 	apierrors "dragz-admin/backend/internal/pkg/errors"
+	platformhttpx "dragz-admin/backend/platform/httpx"
 )
-
-type envelope struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-	Data    any    `json:"data,omitempty"`
-}
 
 func pathvarValue(r *http.Request, key string) string {
 	return pathvar.Vars(r)[key]
 }
 
+// envelope is kept as an alias so tests in this package can decode responses
+// without importing the platform package; the wire shape lives in one place.
+type envelope = platformhttpx.Envelope
+
+// The response helpers below are thin wrappers around platform/httpx, which is
+// also what plugins use. Keeping one implementation means the core API and a
+// plugin can never answer with a different envelope or error code.
+
 func ok(w http.ResponseWriter, r *http.Request, data any) {
-	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, envelope{Code: apierrors.CodeOK, Message: localized(r, "common.ok"), Data: data})
+	platformhttpx.OK(w, r, data)
 }
 
 func fail(w http.ResponseWriter, r *http.Request, status, code int, message string, templateData ...map[string]any) {
-	httpx.WriteJsonCtx(r.Context(), w, status, envelope{Code: code, Message: localized(r, message, templateData...)})
+	platformhttpx.Fail(w, r, status, code, message, templateData...)
 }
 
 func failData(w http.ResponseWriter, r *http.Request, status, code int, message string, data any, templateData ...map[string]any) {
-	httpx.WriteJsonCtx(r.Context(), w, status, envelope{Code: code, Message: localized(r, message, templateData...), Data: data})
+	platformhttpx.FailData(w, r, status, code, message, data, templateData...)
 }
 
 func failHTTP(w http.ResponseWriter, r *http.Request, mapped apierrors.HTTPError) {
-	data := mapped.Data
-	if data != nil {
-		if subjectKey, ok := data["SubjectKey"].(string); ok && subjectKey != "" {
-			cloned := make(map[string]any, len(data)+1)
-			for k, v := range data {
-				if k == "SubjectKey" {
-					continue
-				}
-				cloned[k] = v
-			}
-			cloned["Subject"] = localized(r, subjectKey)
-			fail(w, r, mapped.Status, mapped.Code, mapped.Message, cloned)
-			return
-		}
-	}
-	fail(w, r, mapped.Status, mapped.Code, mapped.Message, data)
+	platformhttpx.FailHTTP(w, r, mapped)
 }
 
 func decode(w http.ResponseWriter, r *http.Request, value any) bool {
-	if r.Body != nil && strings.Contains(r.Header.Get("Content-Type"), "application/json") {
-		if err := json.NewDecoder(r.Body).Decode(value); err != nil {
-			fail(w, r, http.StatusBadRequest, apierrors.CodeBadRequest, "errors.bad_request")
-			return false
-		}
-		return true
-	}
-	if err := httpx.ParseJsonBody(r, value); err != nil {
-		fail(w, r, http.StatusBadRequest, apierrors.CodeBadRequest, "errors.bad_request")
-		return false
-	}
-	return true
+	return platformhttpx.Decode(w, r, value)
 }
 
 func currentUsername(ctx context.Context) string {

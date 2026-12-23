@@ -2,11 +2,11 @@ import { Button, Tooltip } from 'antd';
 import { Bell, Megaphone, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { getMyNoticeApi, type ResourceRecord } from '@/api/system';
-import { InboxDetailDrawer } from '@/components/InboxDetailDrawer';
-import { NoticePriorityTag } from '@/components/NoticePriorityTag';
-import { useMessagesStore, type InboxItem } from '@/stores/messages';
-import { normalizeNoticeType } from '@/utils/notice';
+import { getMyNoticeApi, type ResourceRecord } from './api';
+import { InboxDetailDrawer } from './inbox-detail-drawer';
+import { NoticePriorityTag } from './notice-priority-tag';
+import { useMessagesStore, type InboxItem } from './messages';
+import { normalizeNoticeType } from './notice-utils';
 import { richTextToPlainText } from '@/utils/rich-text';
 
 const MIN_SCROLL_SECONDS = 8;
@@ -105,8 +105,8 @@ function NoticeMarqueeBanner({ items, onOpen }: { items: InboxItem[]; onOpen: (i
           <Icon
             aria-label={
               isNotification
-                ? t('system.content.inboxNotifications')
-                : t('system.content.inboxNotices')
+                ? t('pages.notice.inboxNotifications')
+                : t('pages.notice.inboxNotices')
             }
             className="notice-marquee-icon"
             size={15}
@@ -190,8 +190,8 @@ export function NoticeRealtimeAlerts() {
         open={!!selectedItem}
         source={detail ?? selectedItem?.raw ?? { id: 0 }}
         typeLabel={t(isNotification
-          ? 'system.content.notification'
-          : 'system.content.announcement')}
+          ? 'pages.notice.notification'
+          : 'pages.notice.announcement')}
       />
     </>
   );

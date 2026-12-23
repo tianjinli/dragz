@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   getUserInfoApi: vi.fn(),
   getAccessCodesApi: vi.fn(),
   getMenusApi: vi.fn(),
+  getEnabledPluginsApi: vi.fn(),
   loginApi: vi.fn(),
   logoutApi: vi.fn(),
   refreshTokenApi: vi.fn(),
@@ -15,6 +16,7 @@ vi.mock('@/api/auth', () => mocks);
 
 import { useAccessStore } from './access';
 import { useAuthStore } from './auth';
+import { usePluginsStore } from './plugins';
 import { useTabsStore } from './tabs';
 
 function user(tenantId: number): AdminUserInfo {
@@ -42,6 +44,7 @@ describe('auth store tenant switch', () => {
     mocks.getUserInfoApi.mockResolvedValue(user(2));
     mocks.getAccessCodesApi.mockResolvedValue([]);
     mocks.getMenusApi.mockResolvedValue([]);
+    mocks.getEnabledPluginsApi.mockResolvedValue([]);
   });
 
   it('clears stale tabs and refreshes access for the new tenant', async () => {
@@ -56,6 +59,16 @@ describe('auth store tenant switch', () => {
     // callers, so the layout does not re-add the previous route's tab early.
     expect(useTabsStore.getState().resetEpoch).toBe(0);
     expect(useTabsStore.getState().suppressRebuild).toBe(false);
+  });
+
+  it('syncs enabled plugin IDs with the server on every access load', async () => {
+    mocks.getEnabledPluginsApi.mockResolvedValueOnce(['system', 'notice']);
+    await useAuthStore.getState().loadAccess();
+    expect(usePluginsStore.getState().enabled).toEqual(['system', 'notice']);
+
+    mocks.getEnabledPluginsApi.mockResolvedValueOnce(['system']);
+    await useAuthStore.getState().loadAccess();
+    expect(usePluginsStore.getState().enabled).toEqual(['system']);
   });
 
   it('rebuilds the current tab after a reset (invite accept)', () => {

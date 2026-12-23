@@ -34,6 +34,12 @@ export const loginChallengeApi = (username: string) =>
   apiGet<LoginChallengeResult>('/auth/login-challenge', { params: { username } });
 export const getAccessCodesApi = () => apiGet<string[]>('/auth/codes');
 export const getMenusApi = () => apiGet<MenuRoute[]>('/auth/menus');
+/**
+ * Login-only list of enabled plugin IDs, used to hide plugin-contributed UI.
+ * Silent: an older server without this route should not break the whole
+ * bootstrap; the empty result simply hides plugin widgets until it upgrades.
+ */
+export const getEnabledPluginsApi = () => apiGet<string[]>('/auth/plugins', { silent: true });
 export const getUserInfoApi = () => apiGet<AdminUserInfo>('/auth/profile');
 export const updateProfileApi = (data: {
   avatarFileId?: number;

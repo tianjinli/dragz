@@ -3,7 +3,7 @@ import dayjs from 'dayjs';
 import i18n from '@/i18n';
 import { useAccessStore } from './access';
 import { useLocaleStore } from './locale';
-import { useMessagesStore } from './messages';
+import { useMessagesStore } from '@/pages/system/notice/messages';
 import { usePreferencesStore } from './preferences';
 import { useTabsStore } from './tabs';
 

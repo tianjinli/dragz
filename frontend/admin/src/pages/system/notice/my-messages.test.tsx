@@ -13,18 +13,16 @@ const mocks = vi.hoisted(() => ({
   reload: vi.fn(async () => undefined),
 }));
 
-vi.mock('@/api/system', () => ({
+vi.mock('./api', () => ({
   getMyNoticeApi: mocks.getMyNoticeApi,
   listMyNoticesApi: mocks.listMyNoticesApi,
   listMyNotificationsApi: mocks.listMyNotificationsApi,
   markNoticeReadApi: mocks.markNoticeReadApi,
   markNotificationReadApi: mocks.markNotificationReadApi,
-  listUsersApi: vi.fn(async () => ({ items: [], total: 0 })),
-  listDepartmentsApi: vi.fn(async () => []),
-  listRolesApi: vi.fn(async () => []),
+  listNoticeTargetsApi: vi.fn(async () => ({ items: [] })),
 }));
 
-vi.mock('@/stores/messages', () => ({
+vi.mock('./messages', () => ({
   useMessagesStore: (selector: (state: { refresh: () => Promise<void> }) => unknown) =>
     selector({ refresh: mocks.refresh }),
 }));

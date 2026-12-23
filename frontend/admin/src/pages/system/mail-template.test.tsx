@@ -211,16 +211,42 @@ describe('MailTemplatePage', () => {
     expect(emailRow).toHaveTextContent('账号安全');
     expect(emailRow).toHaveTextContent('简体中文');
     expect(within(emailRow).getByRole('switch')).toBeDisabled();
+    expect(within(emailRow).getByRole('switch')).toHaveTextContent('启用');
 
     const inviteRow = screen.getByTestId('row-tenant_member_invite');
     expect(inviteRow).toHaveTextContent('成员管理');
     expect(inviteRow).toHaveTextContent('默认');
     expect(within(inviteRow).getByRole('switch')).toBeEnabled();
+    expect(within(inviteRow).getByRole('switch')).toHaveTextContent('启用');
 
     const reservedRow = screen.getByTestId('row-user_register_code');
     expect(reservedRow).not.toHaveTextContent('预留');
     expect(within(reservedRow).getByRole('button', { name: '编辑' })).toBeEnabled();
     expect(within(reservedRow).getByRole('switch')).toBeDisabled();
+  });
+
+  it('toggles an unlocked template status with enabled/disabled labels', async () => {
+    apiMocks.listMailTemplatesApi
+      .mockResolvedValueOnce(templates)
+      .mockResolvedValueOnce(
+        templates.map((row) =>
+          row.code === 'tenant_member_invite' ? { ...row, enabled: false } : row,
+        ),
+      );
+
+    render(<MailTemplatePage />);
+    const row = await screen.findByTestId('row-tenant_member_invite');
+    fireEvent.click(within(row).getByRole('switch'));
+
+    await waitFor(() =>
+      expect(apiMocks.setMailTemplateEnabledApi).toHaveBeenCalledWith(
+        'tenant_member_invite',
+        false,
+      ),
+    );
+    await waitFor(() =>
+      expect(within(row).getByRole('switch')).toHaveTextContent('停用'),
+    );
   });
 
   it('edits a language tab and saves the changed language', async () => {

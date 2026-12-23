@@ -17,11 +17,11 @@ import (
 
 	"dragz-admin/backend/internal/app"
 	"dragz-admin/backend/internal/httpapi/logic"
-	"dragz-admin/backend/internal/pkg/ctxkey"
 	apierrors "dragz-admin/backend/internal/pkg/errors"
 	"dragz-admin/backend/internal/security"
 	"dragz-admin/backend/internal/store"
 	"dragz-admin/backend/internal/validation"
+	platformhttpx "dragz-admin/backend/platform/httpx"
 )
 
 const dummyPasswordHash = "$2a$10$4N0mDjsKXQ16kQOyJVXMV.NfP5jgv5FQLm9K3dU8Jq4jf9fctG/Ju"
@@ -768,20 +768,7 @@ func buildRouteTree(menus []store.Menu) []*routeNode {
 }
 
 func currentUserID(ctx context.Context) (uint64, bool) {
-	value := ctx.Value(ctxkey.UserID)
-	switch typed := value.(type) {
-	case float64:
-		return uint64(typed), typed > 0
-	case int64:
-		return uint64(typed), typed > 0
-	case uint64:
-		return typed, typed > 0
-	case string:
-		parsed, err := strconv.ParseUint(typed, 10, 64)
-		return parsed, err == nil && parsed > 0
-	default:
-		return 0, false
-	}
+	return platformhttpx.CurrentUserID(ctx)
 }
 
 // clientIP resolves the caller address for audit rows, login logs, the PV

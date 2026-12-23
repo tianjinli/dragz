@@ -4,9 +4,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 
 	"dragz-admin/backend/internal/plugin"
+)
+
+var (
+	goModulePathPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~/-]*$`)
+	npmPackagePattern   = regexp.MustCompile(`^(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*$`)
 )
 
 // Manifest is the on-disk contract for an independently delivered plugin
@@ -17,6 +23,16 @@ type Manifest struct {
 	Version     string   `json:"version"`
 	Description string   `json:"description,omitempty"`
 	DependsOn   []string `json:"dependsOn,omitempty"`
+	// DependsOnRepos maps a plugin id from DependsOn to the GitHub repository
+	// that delivers it, optionally with "#subdir" for monorepos, e.g.
+	// "https://github.com/acme/dragz-plugin-notice#plugins/notice".
+	DependsOnRepos map[string]string `json:"dependsOnRepos,omitempty"`
+	// GoRequires lists third-party Go modules as "module@version"; assemble
+	// checks them against the host backend/go.mod.
+	GoRequires []string `json:"goRequires,omitempty"`
+	// NpmDependencies lists extra admin npm packages as name → version range;
+	// assemble checks them against frontend/admin/package.json.
+	NpmDependencies map[string]string `json:"npmDependencies,omitempty"`
 	// EngineRange is a space-separated list of constraints against
 	// EngineVersion, e.g. ">=1.0.0 <2.0.0". Empty means DefaultEngineRange.
 	EngineRange string   `json:"engineRange"`
@@ -87,6 +103,57 @@ func (m Manifest) Validate() error {
 	for _, dep := range m.DependsOn {
 		if !plugin.ValidID(dep) {
 			return fmt.Errorf("manifest: invalid dependsOn id %q", dep)
+		}
+	}
+	depSet := make(map[string]bool, len(m.DependsOn))
+	for _, dep := range m.DependsOn {
+		depSet[dep] = true
+	}
+	for depID, spec := range m.DependsOnRepos {
+		if !plugin.ValidID(depID) {
+			return fmt.Errorf("manifest: invalid dependsOnRepos id %q", depID)
+		}
+		if !depSet[depID] {
+			return fmt.Errorf("manifest: dependsOnRepos[%q] must also be listed in dependsOn", depID)
+		}
+		spec = strings.TrimSpace(spec)
+		if spec == "" {
+			return fmt.Errorf("manifest: dependsOnRepos[%q] is empty", depID)
+		}
+		repoPart, sub, _ := strings.Cut(spec, "#")
+		if _, err := ParseRepoRef(repoPart, ""); err != nil {
+			return fmt.Errorf("manifest: dependsOnRepos[%q]: %w", depID, err)
+		}
+		if _, err := cleanSubdir(sub); err != nil {
+			return fmt.Errorf("manifest: dependsOnRepos[%q]: %w", depID, err)
+		}
+	}
+	seenGo := make(map[string]bool, len(m.GoRequires))
+	for _, entry := range m.GoRequires {
+		e := strings.TrimSpace(entry)
+		at := strings.LastIndex(e, "@")
+		if at <= 0 || at == len(e)-1 {
+			return fmt.Errorf("manifest: invalid goRequires entry %q (want module@version)", entry)
+		}
+		mod, ver := e[:at], e[at+1:]
+		if !goModulePathPattern.MatchString(mod) {
+			return fmt.Errorf("manifest: invalid goRequires module %q", mod)
+		}
+		if err := validateSemver(ver); err != nil {
+			return fmt.Errorf("manifest: goRequires %q: %w", entry, err)
+		}
+		if seenGo[mod] {
+			return fmt.Errorf("manifest: goRequires lists %q more than once", mod)
+		}
+		seenGo[mod] = true
+	}
+	for name, ver := range m.NpmDependencies {
+		if !npmPackagePattern.MatchString(name) {
+			return fmt.Errorf("manifest: invalid npmDependencies package %q", name)
+		}
+		v := strings.TrimSpace(ver)
+		if v == "" || strings.HasPrefix(v, "-") || strings.ContainsAny(v, "\r\n\t") {
+			return fmt.Errorf("manifest: invalid npmDependencies version for %q: %q", name, ver)
 		}
 	}
 	if m.Builtin {

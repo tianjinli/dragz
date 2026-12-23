@@ -331,7 +331,7 @@ export function FilePreviewOverlay({
 
   const cornerButtonStyle: React.CSSProperties = {
     position: "fixed",
-    top: 16,
+    top: 6,
     zIndex: 1101,
     width: 36,
     height: 36,

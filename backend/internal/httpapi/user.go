@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zeromicro/go-zero/rest/pathvar"
 	"golang.org/x/crypto/bcrypt"
 
 	"dragz-admin/backend/internal/app"
@@ -16,6 +15,7 @@ import (
 	apierrors "dragz-admin/backend/internal/pkg/errors"
 	"dragz-admin/backend/internal/store"
 	"dragz-admin/backend/internal/validation"
+	platformhttpx "dragz-admin/backend/platform/httpx"
 )
 
 type saveUserRequest struct {
@@ -550,17 +550,11 @@ func writeSaveUserError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func pathID(r *http.Request) (uint64, bool) {
-	value := pathvar.Vars(r)["id"]
-	parsed, err := strconv.ParseUint(value, 10, 64)
-	return parsed, err == nil && parsed > 0
+	return platformhttpx.PathID(r)
 }
 
 func queryInt(value string, fallback int) int {
-	parsed, err := strconv.Atoi(value)
-	if err != nil || parsed < 1 {
-		return fallback
-	}
-	return parsed
+	return platformhttpx.QueryInt(value, fallback)
 }
 
 func queryUint64(value string) uint64 {

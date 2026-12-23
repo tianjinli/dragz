@@ -1,6 +1,6 @@
 import { Drawer, Tag } from 'antd';
 import { useTranslation } from 'react-i18next';
-import type { ResourceRecord } from '@/api/system';
+import type { ResourceRecord } from './api';
 import { RichTextContent } from '@/components/RichTextEditor';
 import { formatDateTime } from '@/utils/format-time';
 
@@ -46,7 +46,7 @@ export function InboxDetailDrawer({
           person: String(source.creatorName ?? ''),
         },
         {
-          label: t('system.content.publishedAt'),
+          label: t('pages.notice.publishedAt'),
           time: String(source.publishAt ?? ''),
           person: String(source.publisherName ?? ''),
         },
@@ -67,11 +67,11 @@ export function InboxDetailDrawer({
           {isNotification ? null : (
             <>
               <span>
-                {t('system.content.readCount')} {Number(source.readCount ?? 0)}
+                {t('pages.notice.readCount')} {Number(source.readCount ?? 0)}
               </span>
               {source.isPinned ? (
                 <Tag bordered={false} color="volcano">
-                  {t('system.content.isPinned')}
+                  {t('pages.notice.isPinned')}
                 </Tag>
               ) : null}
             </>

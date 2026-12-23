@@ -1,6 +1,6 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { NoticePriorityTag } from './NoticePriorityTag';
+import { NoticePriorityTag } from './notice-priority-tag';
 
 describe('NoticePriorityTag', () => {
   afterEach(cleanup);

@@ -16,7 +16,6 @@ import (
 	"dragz-admin/backend/internal/jobs"
 	jobasynq "dragz-admin/backend/internal/jobs/asynq"
 	"dragz-admin/backend/internal/metrics"
-	"dragz-admin/backend/internal/noticenotify"
 	"dragz-admin/backend/internal/pkg/casbinx"
 	pkgi18n "dragz-admin/backend/internal/pkg/i18n"
 	"dragz-admin/backend/internal/pluginstate"
@@ -243,7 +242,6 @@ func NewContext(c config.Config) (*Context, error) {
 		WS:              hub,
 	}
 	appCtx.Defer(hub.Close)
-	appCtx.Defer(noticenotify.StartDispatcher(authRepo, hub, 30*time.Second))
 	// Authorization is NOT loaded here. The policy query reads sys_plugin,
 	// which only exists after the plugin bootstrap DDL runs (it is not in
 	// migrations/001_system_init.sql). api.RegisterRoutes reloads the enforcer

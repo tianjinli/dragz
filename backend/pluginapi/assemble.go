@@ -3,6 +3,7 @@ package pluginapi
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -11,25 +12,60 @@ import (
 	"strings"
 )
 
-// AssembleOptions controls Assemble.
+// AssembleOptions controls Assemble. Provide either ZipPath (a local delivery
+// zip) or Repo (a GitHub repository holding the package layout directly:
+// manifest.json, backend/, frontend/).
 type AssembleOptions struct {
 	Host      HostPaths
 	ZipPath   string
-	Force     bool // overwrite existing plugins/<id> and frontend pages
-	SkipPatch bool // for tests: copy files only
+	Repo      string // GitHub repository URL or owner/repo, alternative to ZipPath
+	Ref       string // branch/tag/commit for Repo (default: repository default branch)
+	Subdir    string // subdirectory inside the repo/zip holding manifest.json (monorepos)
+	Token     string // GitHub token for private repositories
+	Force     bool   // overwrite existing plugins/<id> and frontend pages
+	SkipPatch bool   // for tests: copy files only
+	// SyncDeps installs missing Go/npm dependencies declared in manifest.json
+	// (runs go get / npm install). Without it a missing dependency is an error.
+	SyncDeps bool
+	// WithDeps fetches dependency plugins declared in manifest.json
+	// dependsOnRepos when they are not installed yet.
+	WithDeps bool
 }
 
 // AssembleResult summarizes what was written into the host tree.
 type AssembleResult struct {
-	Manifest  Manifest
-	PluginDir string
+	Manifest      Manifest
+	PluginDir     string
+	InstalledDeps []string // dependency plugin ids installed via dependsOnRepos
 }
 
-// Assemble unpacks a delivery zip into the host monorepo: backend/plugins/<id>,
-// plugins/all registration, frontend pages, page-map, and locale fragments.
+type assembleState struct {
+	visiting  map[string]bool
+	installed map[string]bool
+}
+
+// Assemble unpacks a delivery zip (or a GitHub repository archive) into the
+// host monorepo: backend/plugins/<id>, plugins/all registration, frontend
+// pages, page-map, and locale fragments.
 func Assemble(opts AssembleOptions) (AssembleResult, error) {
-	if strings.TrimSpace(opts.ZipPath) == "" {
-		return AssembleResult{}, fmt.Errorf("assemble: zip path is required")
+	return assembleOne(opts, &assembleState{
+		visiting:  make(map[string]bool),
+		installed: make(map[string]bool),
+	})
+}
+
+func assembleOne(opts AssembleOptions, st *assembleState) (AssembleResult, error) {
+	zipPath := strings.TrimSpace(opts.ZipPath)
+	repoRaw := strings.TrimSpace(opts.Repo)
+	switch {
+	case zipPath == "" && repoRaw == "":
+		return AssembleResult{}, fmt.Errorf("assemble: either zip path or repo is required")
+	case zipPath != "" && repoRaw != "":
+		return AssembleResult{}, fmt.Errorf("assemble: zip path and repo are mutually exclusive")
+	}
+	subdir, err := cleanSubdir(opts.Subdir)
+	if err != nil {
+		return AssembleResult{}, err
 	}
 	staging, err := os.MkdirTemp("", "dragz-plugin-assemble-*")
 	if err != nil {
@@ -37,7 +73,18 @@ func Assemble(opts AssembleOptions) (AssembleResult, error) {
 	}
 	defer os.RemoveAll(staging)
 
-	pkgRoot, err := unzipPlugin(opts.ZipPath, staging)
+	if repoRaw != "" {
+		repo, err := ParseRepoRef(repoRaw, opts.Ref)
+		if err != nil {
+			return AssembleResult{}, err
+		}
+		zipPath = filepath.Join(staging, "source.zip")
+		if err := DownloadRepoArchive(context.Background(), repo, opts.Token, zipPath); err != nil {
+			return AssembleResult{}, fmt.Errorf("assemble: %w", err)
+		}
+	}
+
+	pkgRoot, err := unzipPlugin(zipPath, staging, subdir)
 	if err != nil {
 		return AssembleResult{}, err
 	}
@@ -45,16 +92,39 @@ func Assemble(opts AssembleOptions) (AssembleResult, error) {
 	if err != nil {
 		return AssembleResult{}, err
 	}
+	if err := validatePackageTree(pkgRoot); err != nil {
+		return AssembleResult{}, fmt.Errorf("assemble: %w", err)
+	}
+	if st.visiting[manifest.ID] {
+		return AssembleResult{}, fmt.Errorf("assemble: dependency cycle involving plugin %q", manifest.ID)
+	}
+	st.visiting[manifest.ID] = true
+	defer delete(st.visiting, manifest.ID)
 
 	pluginDir := filepath.Join(opts.Host.BackendRoot, "plugins", manifest.ID)
 	if _, err := os.Stat(pluginDir); err == nil && !opts.Force {
 		return AssembleResult{}, fmt.Errorf("assemble: plugins/%s already exists (pass -force to overwrite)", manifest.ID)
-	} else if err == nil && opts.Force {
+	} else if err != nil && !os.IsNotExist(err) {
+		return AssembleResult{}, err
+	}
+
+	installedDeps, err := resolvePluginDeps(opts, manifest, st)
+	if err != nil {
+		return AssembleResult{}, err
+	}
+
+	ctx := context.Background()
+	if err := ensureGoRequires(ctx, opts.Host.BackendRoot, manifest.GoRequires, opts.SyncDeps); err != nil {
+		return AssembleResult{}, fmt.Errorf("assemble: %w", err)
+	}
+	if err := ensureNpmDependencies(ctx, opts.Host.RepoRoot, manifest.NpmDependencies, opts.SyncDeps); err != nil {
+		return AssembleResult{}, fmt.Errorf("assemble: %w", err)
+	}
+
+	if opts.Force {
 		if err := os.RemoveAll(pluginDir); err != nil {
 			return AssembleResult{}, err
 		}
-	} else if err != nil && !os.IsNotExist(err) {
-		return AssembleResult{}, err
 	}
 
 	backendSrc := filepath.Join(pkgRoot, BackendDirName)
@@ -108,28 +178,109 @@ func Assemble(opts AssembleOptions) (AssembleResult, error) {
 		if err := PatchAllGo(filepath.Join(opts.Host.BackendRoot, "plugins", "all", "all.go"), manifest.ID); err != nil {
 			return AssembleResult{}, err
 		}
-		exportName := exportNameFromID(manifest.ID)
+		entries, err := loadPageMapEntries(pkgRoot, manifest)
+		if err != nil {
+			return AssembleResult{}, err
+		}
+		for _, entry := range entries {
+			if err := PatchPageMap(
+				filepath.Join(opts.Host.RepoRoot, "frontend", "admin", "src", "router", "page-map.tsx"),
+				filepath.Join(opts.Host.RepoRoot, "frontend", "admin", "src", "router", "page-map.test.tsx"),
+				entry.Component,
+				entry.Module,
+				entry.Export,
+			); err != nil {
+				return AssembleResult{}, err
+			}
+		}
+		// A plugin that contributes to the admin shell ships a plugin-ui.tsx
+		// next to its page; register its default export in the UI registry.
 		for _, component := range manifest.Components {
 			pageRel, err := componentToPageDir(component)
 			if err != nil {
 				return AssembleResult{}, err
 			}
-			if err := PatchPageMap(
-				filepath.Join(opts.Host.RepoRoot, "frontend", "admin", "src", "router", "page-map.tsx"),
-				filepath.Join(opts.Host.RepoRoot, "frontend", "admin", "src", "router", "page-map.test.tsx"),
-				component,
+			uiPath := filepath.Join(opts.Host.RepoRoot, "frontend", "admin", "src", "pages", filepath.FromSlash(pageRel), "plugin-ui.tsx")
+			if _, err := os.Stat(uiPath); err != nil {
+				continue
+			}
+			if err := PatchPluginUI(
+				filepath.Join(opts.Host.RepoRoot, "frontend", "admin", "src", "plugins", "registry.tsx"),
+				manifest.ID,
 				pageRel,
-				exportName,
 			); err != nil {
 				return AssembleResult{}, err
 			}
 		}
 	}
 
-	return AssembleResult{Manifest: manifest, PluginDir: pluginDir}, nil
+	return AssembleResult{Manifest: manifest, PluginDir: pluginDir, InstalledDeps: installedDeps}, nil
 }
 
-func unzipPlugin(zipPath, staging string) (pkgRoot string, err error) {
+// resolvePluginDeps makes sure every plugin listed in manifest.DependsOn is
+// present under plugins/. Missing dependencies with a dependsOnRepos entry are
+// fetched recursively when opts.WithDeps is set; otherwise it fails early with
+// a hint instead of letting `go build` or startup discovery fail later.
+func resolvePluginDeps(opts AssembleOptions, manifest Manifest, st *assembleState) ([]string, error) {
+	var installed []string
+	for _, dep := range manifest.DependsOn {
+		if dep == manifest.ID {
+			return nil, fmt.Errorf("assemble: plugin %q lists itself in dependsOn", manifest.ID)
+		}
+		if st.installed[dep] {
+			continue
+		}
+		depDir := filepath.Join(opts.Host.BackendRoot, "plugins", dep)
+		if _, err := os.Stat(depDir); err == nil {
+			continue
+		} else if !os.IsNotExist(err) {
+			return nil, err
+		}
+		spec, ok := manifest.DependsOnRepos[dep]
+		if !ok || strings.TrimSpace(spec) == "" {
+			return nil, fmt.Errorf("assemble: plugin %q depends on %q, which is not installed and has no dependsOnRepos entry in manifest.json", manifest.ID, dep)
+		}
+		if !opts.WithDeps {
+			return nil, fmt.Errorf("assemble: plugin %q depends on %q, which is not installed; pass -with-deps to fetch %s automatically", manifest.ID, dep, spec)
+		}
+		depOpts, err := depAssembleOptions(opts, spec)
+		if err != nil {
+			return nil, fmt.Errorf("assemble: dependsOnRepos[%q]: %w", dep, err)
+		}
+		res, err := assembleOne(depOpts, st)
+		if err != nil {
+			return nil, fmt.Errorf("assemble: dependency %q: %w", dep, err)
+		}
+		if res.Manifest.ID != dep {
+			return nil, fmt.Errorf("assemble: dependsOnRepos[%q] resolved to plugin %q", dep, res.Manifest.ID)
+		}
+		st.installed[dep] = true
+		installed = append(installed, res.InstalledDeps...)
+		installed = append(installed, dep)
+	}
+	return installed, nil
+}
+
+func depAssembleOptions(opts AssembleOptions, spec string) (AssembleOptions, error) {
+	repoPart, sub, _ := strings.Cut(spec, "#")
+	clean, err := cleanSubdir(sub)
+	if err != nil {
+		return AssembleOptions{}, err
+	}
+	depOpts := opts
+	depOpts.ZipPath = ""
+	depOpts.Repo = strings.TrimSpace(repoPart)
+	depOpts.Ref = ""
+	depOpts.Subdir = clean
+	depOpts.Force = false
+	return depOpts, nil
+}
+
+func unzipPlugin(zipPath, staging, subdir string) (pkgRoot string, err error) {
+	clean, err := cleanSubdir(subdir)
+	if err != nil {
+		return "", err
+	}
 	r, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return "", err
@@ -138,8 +289,11 @@ func unzipPlugin(zipPath, staging string) (pkgRoot string, err error) {
 
 	var top string
 	for _, f := range r.File {
+		if strings.HasPrefix(f.Name, "/") {
+			return "", fmt.Errorf("assemble: unsafe zip entry %q", f.Name)
+		}
 		name := filepath.Clean(filepath.FromSlash(f.Name))
-		if name == "." || strings.HasPrefix(name, "..") {
+		if name == "." || name == ".." || strings.HasPrefix(name, ".."+string(os.PathSeparator)) || filepath.IsAbs(name) {
 			return "", fmt.Errorf("assemble: unsafe zip entry %q", f.Name)
 		}
 		parts := strings.Split(name, string(os.PathSeparator))
@@ -169,10 +323,29 @@ func unzipPlugin(zipPath, staging string) (pkgRoot string, err error) {
 		return "", fmt.Errorf("assemble: empty zip")
 	}
 	root := filepath.Join(staging, top)
+	display := top
+	if clean != "" {
+		root = filepath.Join(root, clean)
+		display = top + "/" + filepath.ToSlash(clean)
+	}
 	if _, err := os.Stat(filepath.Join(root, ManifestFileName)); err != nil {
-		return "", fmt.Errorf("assemble: %s missing under %s", ManifestFileName, top)
+		return "", fmt.Errorf("assemble: %s missing under %s", ManifestFileName, display)
 	}
 	return root, nil
+}
+
+// cleanSubdir normalises an optional subdirectory inside the archive and
+// rejects absolute or escaping paths.
+func cleanSubdir(subdir string) (string, error) {
+	sub := strings.TrimSpace(subdir)
+	if sub == "" {
+		return "", nil
+	}
+	clean := filepath.Clean(filepath.FromSlash(sub))
+	if filepath.IsAbs(clean) || clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(os.PathSeparator)) {
+		return "", fmt.Errorf("assemble: invalid subdir %q", subdir)
+	}
+	return clean, nil
 }
 
 func writeZipFile(f *zip.File, target string) error {
@@ -259,17 +432,38 @@ func PatchPageMap(pageMapPath, testPath, component, pageImportRel, exportName st
 	if strings.Contains(s, "'"+component+"'") {
 		return nil
 	}
-	const needle = "const backendComponents=["
-	i := strings.Index(s, needle)
-	if i < 0 {
+	const needle = "const backendComponents"
+	decl := strings.Index(s, needle)
+	if decl < 0 {
 		return nil
 	}
-	j := strings.Index(s[i:], "];")
-	if j < 0 {
+	open := strings.Index(s[decl:], "[")
+	if open < 0 {
 		return nil
 	}
-	closeAt := i + j
-	s = s[:closeAt] + ",'" + component + "'" + s[closeAt:]
+	openAt := decl + open
+	closeRel := strings.Index(s[openAt:], "]")
+	if closeRel < 0 {
+		return nil
+	}
+	closeAt := openAt + closeRel
+	lineStart := strings.LastIndex(s[:closeAt], "\n") + 1
+	if strings.TrimSpace(s[lineStart:closeAt]) == "" {
+		// Multi-line list: append a line with the same indent as the previous
+		// entry, keeping the closing bracket on its own line.
+		indent := "  "
+		if lineStart > 0 {
+			prevEnd := lineStart - 1
+			prevStart := strings.LastIndex(s[:prevEnd], "\n") + 1
+			prev := s[prevStart:prevEnd]
+			if n := len(prev) - len(strings.TrimLeft(prev, " \t")); n > 0 {
+				indent = prev[:n]
+			}
+		}
+		s = s[:lineStart] + indent + "'" + component + "',\n" + s[lineStart:]
+	} else {
+		s = s[:closeAt] + ",'" + component + "'" + s[closeAt:]
+	}
 	return os.WriteFile(testPath, []byte(s), 0o644)
 }
 

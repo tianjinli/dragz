@@ -14,6 +14,7 @@ import (
 	"dragz-admin/backend/internal/httpapi"
 	"dragz-admin/backend/internal/kernel"
 	"dragz-admin/backend/internal/pkg/ctxkey"
+	"dragz-admin/backend/internal/plugin"
 	"dragz-admin/backend/internal/store"
 	"dragz-admin/backend/platform/plugincenter"
 	"dragz-admin/backend/plugins/all"
@@ -46,6 +47,17 @@ func RegisterRoutes(server *rest.Server, ctx *app.Context) {
 	startupCtx := ctxkey.WithTenantID(ctxkey.WithRLSBypass(context.Background(), true), 1)
 	logx.Must(plugins.RunStartup(startupCtx))
 	ctx.Plugins = plugins
+
+	// Plugins that own background work (e.g. the notice due-dispatcher) start
+	// here, after the runtime snapshot exists so they can gate on Enabled. The
+	// returned stop functions run on shutdown via ctx.Close.
+	for _, p := range registry.Plugins() {
+		if runner, ok := p.(plugin.Runner); ok {
+			if stop := runner.Start(ctx); stop != nil {
+				ctx.Defer(stop)
+			}
+		}
+	}
 
 	// Every replica keeps its own snapshot, so a toggle served by one replica
 	// has to become visible on the others without a restart. The watcher is

@@ -36,7 +36,6 @@ vi.mock('./FormDrawer', () => ({
   ),
 }));
 vi.mock('./Page', () => ({ Page: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
-vi.mock('@/components/NoticeRealtimeAlerts', () => ({ NoticeRealtimeAlerts: () => null }));
 
 // The delete Popconfirm measures its own trigger; jsdom has no ResizeObserver.
 class ResizeObserverStub {

@@ -135,6 +135,43 @@ func TestListPluginsHandlerWithoutRuntime(t *testing.T) {
 	}
 }
 
+func TestEnabledPluginsHandlerReturnsOnlyLiveIDs(t *testing.T) {
+	runtime := newRuntime()
+	runtime.infos = []pluginstate.Info{
+		{ID: "system", Builtin: true, Enabled: true},
+		{ID: "notice", Enabled: false},
+	}
+	ctx := newTestContext(t, runtime)
+
+	rec := httptest.NewRecorder()
+	enabledPluginsHandler(ctx)(rec, httptest.NewRequest(http.MethodGet, "/api/auth/plugins", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	var payload struct {
+		Data []string `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(payload.Data) != 1 || payload.Data[0] != "system" {
+		t.Fatalf("payload = %+v, want [system]", payload.Data)
+	}
+}
+
+func TestEnabledPluginsHandlerWithoutRuntime(t *testing.T) {
+	rec := httptest.NewRecorder()
+	enabledPluginsHandler(&app.Context{})(rec, httptest.NewRequest(http.MethodGet, "/api/auth/plugins", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"data":[]`) {
+		t.Fatalf("body = %s, want an empty list", rec.Body.String())
+	}
+}
+
 // The reload after a successful enable is best effort: it must not turn a
 // successful enable into an error response.
 func TestUpdatePluginStatusEnables(t *testing.T) {

@@ -1,4 +1,5 @@
 # routes.golden - P0 路由基线（202 条 = 21 公开 + 181 受保护）
+# 2026-12-23: 通知公告模块剥离为 plugins/notice 插件——15 条 notices/notice-targets/my-notices/my-notifications/notifications-test 路由从 system 插件移入 notice 插件（顺序后移，总数不变）。
 # 2026-12-23: 社交用户并入用户管理——删除 GET /api/system/social-users 与 DELETE /api/system/social-users/:id；新增 DELETE /api/system/users/:id/social-bindings/:bindingId（platform，权限 system:user:social-unbind，继承旧 system:social-user:unbind 授权，净 -1 受保护）。
 # 2026-12-21: 新增 POST /api/auth/oauth/:id/callback（Apple form_post 回调，+1 公开）与 POST /api/system/auth-providers/:id/test（第三方登录配置连通性测试，复用 system:config:auth-provider:update，+1 受保护）。
 # 2026-12-21: 新增 GET /api/system/logs/oauth（三方登录审计，权限 system:oauth-audit:query，+1 受保护）。
@@ -158,17 +159,6 @@ POST|/api/system/dictionaries/:id/items|platform|system:dict:item:create|protect
 PUT|/api/system/dictionary-items/:id|platform|system:dict:item:update|protected
 DELETE|/api/system/dictionary-items/:id|platform|system:dict:item:delete|protected
 GET|/api/system/dictionary-values/:code|-|-|protected
-GET|/api/system/notices|system:notice:query|-|protected
-GET|/api/system/notice-targets|system:notice:targets|-|protected
-GET|/api/system/notices/:id|system:notice:detail|-|protected
-POST|/api/system/notices|system:notice:manage|system:notice:manage|protected
-PUT|/api/system/notices/:id|system:notice:update|system:notice:update|protected
-POST|/api/system/notices/:id/publish|system:notice:publish|system:notice:publish|protected
-POST|/api/system/notices/:id/revoke|system:notice:revoke|system:notice:revoke|protected
-DELETE|/api/system/notices/:id|system:notice:delete|system:notice:delete|protected
-GET|/api/system/my-notices|-|-|protected
-GET|/api/system/my-notices/:id|-|-|protected
-POST|/api/system/my-notices/:id/read|-|-|protected
 GET|/api/system/files|system:file:query|-|protected
 GET|/api/system/files/:id|system:file:detail|-|protected
 POST|/api/system/files/upload|system:file:upload|system:file:upload|protected
@@ -197,10 +187,6 @@ GET|/api/system/plugins|platform|-|protected
 PUT|/api/system/plugins/:id/enabled|platform|system:plugin:manage|protected
 DELETE|/api/system/plugins/:id|platform|system:plugin:uninstall|protected
 POST|/api/system/plugins/:id/install|platform|system:plugin:install|protected
-GET|/api/system/my-notifications|-|-|protected
-POST|/api/system/my-notifications/read-all|-|-|protected
-POST|/api/system/my-notifications/:id/read|-|-|protected
-POST|/api/system/notifications/test|system:notification:test|system:notification:test|protected
 GET|/api/ws|-|-|public
 POST|/api/auth/switch-tenant|-|-|protected
 GET|/api/platform/tenants|platform|-|protected
@@ -274,3 +260,19 @@ DELETE|/api/auth/identities/:id|-|-|protected
 POST|/api/auth/oauth/:id/callback|-|-|public
 POST|/api/system/auth-providers/:id/test|platform|system:config:auth-provider:update|protected
 GET|/api/auth/social-providers|-|-|protected
+GET|/api/auth/plugins|-|-|protected
+GET|/api/system/notices|system:notice:query|-|protected
+GET|/api/system/notice-targets|system:notice:targets|-|protected
+GET|/api/system/notices/:id|system:notice:detail|-|protected
+POST|/api/system/notices|system:notice:manage|system:notice:manage|protected
+PUT|/api/system/notices/:id|system:notice:update|system:notice:update|protected
+POST|/api/system/notices/:id/publish|system:notice:publish|system:notice:publish|protected
+POST|/api/system/notices/:id/revoke|system:notice:revoke|system:notice:revoke|protected
+DELETE|/api/system/notices/:id|system:notice:delete|system:notice:delete|protected
+GET|/api/system/my-notices|-|-|protected
+GET|/api/system/my-notices/:id|-|-|protected
+POST|/api/system/my-notices/:id/read|-|-|protected
+GET|/api/system/my-notifications|-|-|protected
+POST|/api/system/my-notifications/read-all|-|-|protected
+POST|/api/system/my-notifications/:id/read|-|-|protected
+POST|/api/system/notifications/test|system:notification:test|system:notification:test|protected

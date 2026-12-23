@@ -5,8 +5,8 @@ import i18n from '@/i18n';
 import { dropPendingGetDedupes } from '@/api/request';
 import { applyDayjsLocale } from '@/constants/locales';
 import type { LocaleCode } from '@/types';
+import { refreshPluginSession } from '@/plugins/registry';
 import { useAccessStore } from './access';
-import { useMessagesStore } from './messages';
 import { useTabsStore } from './tabs';
 import { storageKey } from './storage';
 import { usePreferencesStore } from './preferences';
@@ -38,7 +38,7 @@ function applyLocale(locale: LocaleCode) {
   // Accept-Language. Public auth pages (login/register/invite) have no session:
   // fetching here would 401 and kick a signed-out invite visitor to login.
   if (useAccessStore.getState().accessToken) {
-    void useMessagesStore.getState().refresh();
+    refreshPluginSession();
   }
 }
 

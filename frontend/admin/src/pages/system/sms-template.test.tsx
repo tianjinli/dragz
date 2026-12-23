@@ -174,11 +174,40 @@ describe('SmsTemplatePage', () => {
     expect(row).toHaveTextContent('账号安全');
     expect(row).toHaveTextContent('简体中文');
     expect(within(row).getByRole('switch')).toBeDisabled();
+    expect(within(row).getByRole('switch')).toHaveTextContent('启用');
 
     const resetRow = screen.getByTestId('row-password_reset_code');
     expect(resetRow).toHaveTextContent('默认');
     expect(within(resetRow).getByRole('button', { name: '编辑' })).toBeEnabled();
     expect(within(resetRow).getByRole('switch')).toBeDisabled();
+    expect(within(resetRow).getByRole('switch')).toHaveTextContent('启用');
+  });
+
+  it('toggles an unlocked scene status with enabled/disabled labels', async () => {
+    const unlocked: SmsTemplate = {
+      ...templates[1],
+      code: 'mobile_change_code',
+      name: '更换手机号验证码',
+      disableLocked: false,
+    };
+    apiMocks.listSmsTemplatesApi
+      .mockResolvedValueOnce([unlocked])
+      .mockResolvedValueOnce([{ ...unlocked, enabled: false }]);
+
+    render(<SmsTemplatePage />);
+    const row = await screen.findByTestId('row-mobile_change_code');
+    expect(within(row).getByRole('switch')).toBeEnabled();
+    fireEvent.click(within(row).getByRole('switch'));
+
+    await waitFor(() =>
+      expect(apiMocks.setSmsTemplateEnabledApi).toHaveBeenCalledWith(
+        'mobile_change_code',
+        false,
+      ),
+    );
+    await waitFor(() =>
+      expect(within(row).getByRole('switch')).toHaveTextContent('停用'),
+    );
   });
 
   it('edits the provider template id and language content, saving atomically', async () => {

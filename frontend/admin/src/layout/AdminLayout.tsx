@@ -25,7 +25,8 @@ import { fallbackRouteTitle, findMenu, firstLeafPath, flattenMenus, iconNode, is
 import { LOGOUT_REDIRECT_FLAG, useAuthStore } from '@/stores/auth';
 import { useAccessStore } from '@/stores/access';
 import { useLockScreenStore } from '@/stores/lock-screen';
-import { useMessagesStore } from '@/stores/messages';
+import { stopPluginSession, syncPluginSession } from '@/plugins/registry';
+import { usePluginsStore } from '@/stores/plugins';
 import { effectiveDark, usePreferencesStore } from '@/stores/preferences';
 import { getCopyrightInfo, useSystemConfigStore } from '@/stores/system-config';
 import { syncTabsPersistence, useTabsStore } from '@/stores/tabs';
@@ -362,6 +363,7 @@ export function AdminLayout() {
   const homePath = useAccessStore((state) => state.userInfo?.homePath);
   const userInfo = useAccessStore((state) => state.userInfo);
   const accessToken = useAccessStore((state) => state.accessToken);
+  const enabledPlugins = usePluginsStore((state) => state.enabled);
   const prefs = usePreferencesStore((state) => state.preferences);
   const updatePrefs = usePreferencesStore((state) => state.update);
   // Footer identity is deployment-wide (sys_config), not a per-user preference.
@@ -458,13 +460,16 @@ export function AdminLayout() {
 
   useEffect(() => {
     if (!accessToken) {
-      useMessagesStore.getState().stopRealtime();
+      stopPluginSession();
       return;
     }
     void useSystemConfigStore.getState().refresh();
-    useMessagesStore.getState().startRealtime();
-    return () => useMessagesStore.getState().stopRealtime();
-  }, [accessToken]);
+    // Reconcile plugin-owned realtime/polling sessions whenever enablement
+    // changes, so toggling a plugin off stops its WebSocket immediately.
+    syncPluginSession();
+  }, [accessToken, enabledPlugins]);
+
+  useEffect(() => () => stopPluginSession(), []);
 
   const startSiderResize = (event: ReactMouseEvent) => {
     event.preventDefault();

@@ -2,7 +2,8 @@ import { useState, type ReactElement, type ReactNode } from "react";
 import { Button, Tooltip } from "antd";
 import { Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { NoticeRealtimeAlerts } from "@/components/NoticeRealtimeAlerts";
+import { listBanners } from "@/plugins/registry";
+import { usePluginsStore } from "@/stores/plugins";
 
 export interface ListPagePanelProps {
   title?: ReactNode;
@@ -25,12 +26,15 @@ export function ListPagePanel({
   children,
 }: ListPagePanelProps): ReactElement {
   const { t } = useTranslation();
+  // Re-render when plugin enablement changes so plugin banners (urgent notice
+  // marquee) hide as soon as their plugin is disabled.
+  usePluginsStore((state) => state.enabled);
   const [searchVisible, setSearchVisible] = useState(true);
 
   return (
     <div className="list-table-render-wrapper">
-      {/* Urgent marquee sits directly above the search-conditions panel. */}
-      {toolbar?.search ? <NoticeRealtimeAlerts /> : null}
+      {/* Plugin banners (e.g. the urgent notice marquee) sit directly above the search panel. */}
+      {toolbar?.search ? listBanners().map((Banner, index) => <Banner key={index} />) : null}
       {toolbar?.search && searchVisible ? (
         <div role="search" className="list-table-toolbar-search">
           {toolbar.search}

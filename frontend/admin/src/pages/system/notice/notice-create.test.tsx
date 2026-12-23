@@ -19,16 +19,18 @@ const apiMocks = vi.hoisted(() => ({
 vi.mock('@/api/system', () => ({
   createResourceApi: apiMocks.createResourceApi,
   deleteResourceApi: apiMocks.deleteResourceApi,
-  getNoticeApi: vi.fn(),
   getResourceApi: apiMocks.getResourceApi,
   listDepartmentsApi: apiMocks.listDepartmentsApi,
   listResourceApi: apiMocks.listResourceApi,
   listRolesApi: apiMocks.listRolesApi,
-  listNoticeTargetsApi: apiMocks.listNoticeTargetsApi,
   listUsersApi: apiMocks.listUsersApi,
   updateResourceApi: apiMocks.updateResourceApi,
   updateResourceStatusApi: apiMocks.updateResourceStatusApi,
   updateResourceEnabledApi: apiMocks.updateResourceStatusApi,
+}));
+vi.mock('./api', () => ({
+  getNoticeApi: vi.fn(),
+  listNoticeTargetsApi: apiMocks.listNoticeTargetsApi,
 }));
 vi.mock('@/stores/access', () => ({ hasAccessByCodes: () => true }));
 vi.mock('@/stores/preferences', () => ({
@@ -36,7 +38,6 @@ vi.mock('@/stores/preferences', () => ({
     getState: () => ({ preferences: { custom: { defaultTableSize: 20 } } }),
   }),
 }));
-vi.mock('@/components/NoticeRealtimeAlerts', () => ({ NoticeRealtimeAlerts: () => null }));
 
 class ResizeObserverStub {
   observe() {}
@@ -45,7 +46,7 @@ class ResizeObserverStub {
 }
 vi.stubGlobal('ResizeObserver', ResizeObserverStub);
 
-import { NoticePage } from './notices';
+import { NoticePage } from './index';
 
 describe('NoticePage create form', () => {
   afterEach(() => {

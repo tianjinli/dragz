@@ -490,14 +490,17 @@ export function MailTemplatePage({
                 dataIndex: 'enabled',
                 width: 120,
                 align: 'center',
+                ellipsis: false,
                 render: (_value: boolean, row: MailTemplate) => (
                   <Tooltip title={switchTooltip(row)}>
                     <span>
                       <Switch
                         aria-label={t('system.mailTemplate.status')}
                         checked={row.enabled}
+                        checkedChildren={t('common.enabled')}
                         disabled={!canToggle || row.disableLocked}
                         loading={toggling === row.code}
+                        unCheckedChildren={t('common.disabled')}
                         onChange={(checked) => void handleToggle(row, checked)}
                       />
                     </span>

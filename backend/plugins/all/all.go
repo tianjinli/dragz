@@ -5,6 +5,7 @@ package all
 
 import (
 	"dragz-admin/backend/internal/plugin"
+	"dragz-admin/backend/plugins/notice"
 	"dragz-admin/backend/plugins/system"
 )
 
@@ -13,6 +14,7 @@ import (
 func All() []plugin.Plugin {
 	return []plugin.Plugin{
 		system.Plugin{},
+		notice.Plugin{},
 		// scaffold:insert
 	}
 }

@@ -129,8 +129,8 @@ type Route struct {
 }
 
 // Plugin is the minimal contract every backend plugin implements.
-// Capability interfaces (Migrator, Seeder, Jobber, Subscriber) are collected
-// via type assertions, so a plugin opts in only to what it needs.
+// Capability interfaces (Migrator, Runner, ...) are collected via type
+// assertions, so a plugin opts in only to what it needs.
 type Plugin interface {
 	Meta() Meta
 	Routes() []Route
@@ -162,6 +162,15 @@ type MigrationSource struct {
 // is already recorded.
 type Migrator interface {
 	Migrations() []Migration
+}
+
+// Runner is the optional capability for plugins that own background work
+// (pollers, dispatchers). Start is called once after the plugin runtime is
+// ready, so ctx.Plugins is populated and Start can gate work on Enabled. It
+// must not block; the returned function stops the work and is registered with
+// app.Context.Defer (nil means nothing to stop).
+type Runner interface {
+	Start(ctx *app.Context) func()
 }
 
 // Hooks carries the middleware implementations the kernel wires into the two
