@@ -1,11 +1,15 @@
 -- Consolidated core schema baseline.
 --
--- This single file replaces the former 001..005 migration chain (002 storage
--- config invariants, 003 mail config invariants, 004 sms config and 005 sms
--- templates were folded in): it creates the final schema, seed rows, functions,
--- triggers, indexes, constraints and RLS policies directly. Apply it to an empty database; admin-api records it
--- in schema_migration and refuses to start if its checksum changes, so any
--- future schema change must be a new NNN_snake_name.sql file.
+-- This single file replaces the former 001..013 migration chain (002 seed
+-- mobile-change SMS template, 003 oauth audit log, 004 oauth hardening, 005
+-- social config cleanup, 006 oauth audit location, 007 auth provider remark,
+-- 008 rename social bind log, 009 rename social tables, 010 operation-log
+-- module check, 011 plugin table guards, 012 plugin audit catalog, 013 plugin
+-- tenant settings were folded in): it creates the final schema, seed rows,
+-- functions, triggers, indexes, constraints and RLS policies directly. Apply it
+-- to an empty database; admin-api records it in schema_migration and refuses to
+-- start if its checksum changes, so any future schema change must be a new
+-- NNN_snake_name.sql file.
 --
 -- BEGIN/COMMIT and the RLS bypass setting are required: the file also runs
 -- when applied by the non-superuser dragz_migrate role, and every seed row
@@ -135,6 +139,116 @@ BEGIN
 END;
 $$;
 
+-- Name: dragz_audit_action_valid(text); Type: FUNCTION; Schema: public; Owner: -
+
+CREATE FUNCTION public.dragz_audit_action_valid(p_action text) RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.sys_audit_catalog
+    WHERE kind = 'action' AND code = p_action
+  );
+$$;
+
+-- Name: dragz_audit_module_valid(text); Type: FUNCTION; Schema: public; Owner: -
+
+CREATE FUNCTION public.dragz_audit_module_valid(p_module text) RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.sys_audit_catalog
+    WHERE kind = 'module' AND code = p_module
+  );
+$$;
+
+-- Name: dragz_count_unread_notices(bigint); Type: FUNCTION; Schema: public; Owner: -
+
+CREATE FUNCTION public.dragz_count_unread_notices(p_user_id bigint) RETURNS bigint
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'public', 'pg_temp'
+    AS $_$
+DECLARE
+  v_count bigint := 0;
+BEGIN
+  IF to_regclass('public.sys_notice') IS NULL
+     OR to_regclass('public.sys_notice_read') IS NULL THEN
+    RETURN 0;
+  END IF;
+  EXECUTE $q$
+    SELECT COUNT(*) FROM sys_notice n
+    WHERE n.deleted_at IS NULL AND n.status = 'published'
+      AND (n.publish_at IS NULL OR n.publish_at <= NOW())
+      AND NOT EXISTS (
+        SELECT 1 FROM sys_notice_read nr
+        WHERE nr.notice_id = n.id AND nr.user_id = $1)
+  $q$ INTO v_count USING p_user_id;
+  RETURN v_count;
+END;
+$_$;
+
+-- Name: dragz_count_unread_notifications(bigint); Type: FUNCTION; Schema: public; Owner: -
+
+CREATE FUNCTION public.dragz_count_unread_notifications(p_user_id bigint) RETURNS bigint
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'public', 'pg_temp'
+    AS $_$
+DECLARE
+  v_count bigint := 0;
+BEGIN
+  IF to_regclass('public.sys_notification') IS NULL THEN
+    RETURN 0;
+  END IF;
+  EXECUTE $q$
+    SELECT COUNT(*) FROM sys_notification nt
+    WHERE nt.user_id = $1 AND nt.read_at IS NULL
+  $q$ INTO v_count USING p_user_id;
+  RETURN v_count;
+END;
+$_$;
+
+-- Name: dragz_delete_tenant_inbox(bigint, bigint); Type: FUNCTION; Schema: public; Owner: -
+
+CREATE FUNCTION public.dragz_delete_tenant_inbox(p_tenant_id bigint, p_user_id bigint) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
+    AS $_$
+BEGIN
+  IF to_regclass('public.sys_notification') IS NOT NULL THEN
+    EXECUTE $q$
+      DELETE FROM sys_notification WHERE tenant_id = $1 AND user_id = $2
+    $q$ USING p_tenant_id, p_user_id;
+  END IF;
+  IF to_regclass('public.sys_notice_read') IS NOT NULL THEN
+    EXECUTE $q$
+      DELETE FROM sys_notice_read WHERE tenant_id = $1 AND user_id = $2
+    $q$ USING p_tenant_id, p_user_id;
+  END IF;
+END;
+$_$;
+
+-- Name: dragz_notify_invite_user(bigint, bigint, text, text, text); Type: FUNCTION; Schema: public; Owner: -
+
+CREATE FUNCTION public.dragz_notify_invite_user(p_tenant_id bigint, p_user_id bigint, p_title text, p_content text, p_biz_id text) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  IF to_regclass('public.sys_notification') IS NULL THEN
+    RETURN;
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM sys_notification
+    WHERE user_id = p_user_id AND biz_type = 'tenant_invite' AND biz_id = p_biz_id
+  ) THEN
+    RETURN;
+  END IF;
+  INSERT INTO sys_notification (tenant_id, user_id, channel, title, content, biz_type, biz_id)
+  VALUES (p_tenant_id, p_user_id, 'invite', p_title, p_content, 'tenant_invite', p_biz_id);
+END;
+$$;
+
 -- Name: ensure_default_storage_config(); Type: FUNCTION; Schema: public; Owner: -
 
 CREATE FUNCTION public.ensure_default_storage_config() RETURNS trigger
@@ -169,49 +283,16 @@ SET default_tablespace = '';
 
 SET default_table_access_method = heap;
 
--- Name: sys_auth_provider; Type: TABLE; Schema: public; Owner: -
+-- Name: sys_audit_catalog; Type: TABLE; Schema: public; Owner: -
 
-CREATE TABLE public.sys_auth_provider (
-    id bigint NOT NULL,
-    provider_type character varying(32) NOT NULL,
-    name character varying(128) NOT NULL,
-    icon character varying(255) DEFAULT ''::character varying NOT NULL,
-    client_id character varying(255) NOT NULL,
-    client_secret_encrypted text NOT NULL,
-    authorization_url character varying(500) DEFAULT ''::character varying NOT NULL,
-    token_url character varying(500) DEFAULT ''::character varying NOT NULL,
-    user_info_url character varying(500) DEFAULT ''::character varying NOT NULL,
-    issuer_url character varying(500) DEFAULT ''::character varying NOT NULL,
-    callback_url character varying(500) NOT NULL,
-    scopes character varying(1000) DEFAULT ''::character varying NOT NULL,
-    auto_register boolean DEFAULT false NOT NULL,
-    default_role_id bigint,
-    binding_rule character varying(32) DEFAULT 'manual'::character varying NOT NULL,
-    enabled boolean DEFAULT false NOT NULL,
-    sort integer DEFAULT 0 NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    deleted_at timestamp with time zone,
-    created_by bigint DEFAULT 0 NOT NULL,
-    updated_by bigint DEFAULT 0 NOT NULL
+CREATE TABLE public.sys_audit_catalog (
+    kind text NOT NULL,
+    code text NOT NULL,
+    label_zh text DEFAULT ''::text NOT NULL,
+    label_en text DEFAULT ''::text NOT NULL,
+    owner_plugin text DEFAULT ''::text NOT NULL,
+    CONSTRAINT sys_audit_catalog_kind_check CHECK ((kind = ANY (ARRAY['module'::text, 'action'::text])))
 );
-
--- Name: COLUMN sys_auth_provider.enabled; Type: COMMENT; Schema: public; Owner: -
-
-COMMENT ON COLUMN public.sys_auth_provider.enabled IS 'FALSE = disabled, TRUE = enabled. Providers start disabled until an operator enables them.';
-
--- Name: sys_auth_provider_id_seq; Type: SEQUENCE; Schema: public; Owner: -
-
-CREATE SEQUENCE public.sys_auth_provider_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
--- Name: sys_auth_provider_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
-
-ALTER SEQUENCE public.sys_auth_provider_id_seq OWNED BY public.sys_auth_provider.id;
 
 -- Name: sys_config; Type: TABLE; Schema: public; Owner: -
 
@@ -231,7 +312,9 @@ CREATE TABLE public.sys_config (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by bigint DEFAULT 0 NOT NULL,
     updated_by bigint DEFAULT 0 NOT NULL,
-    tenant_overridable boolean DEFAULT false NOT NULL
+    tenant_overridable boolean DEFAULT false NOT NULL,
+    owner_plugin character varying(32) DEFAULT ''::character varying NOT NULL,
+    plugin_meta jsonb DEFAULT '{}'::jsonb NOT NULL
 );
 
 -- Name: sys_config_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -529,7 +612,7 @@ CREATE TABLE public.sys_mail_config (
     sender_name character varying(128) DEFAULT ''::character varying NOT NULL,
     sender_email character varying(255) DEFAULT ''::character varying NOT NULL,
     CONSTRAINT ck_mail_config_default_enabled CHECK (((NOT is_default) OR enabled)),
-    CONSTRAINT ck_mail_config_encryption CHECK (((encryption)::text = ANY ((ARRAY['tls'::character varying, 'starttls'::character varying])::text[])))
+    CONSTRAINT ck_mail_config_encryption CHECK (((encryption)::text = ANY (ARRAY[('tls'::character varying)::text, ('starttls'::character varying)::text])))
 );
 
 -- Name: sys_mail_config_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -561,8 +644,6 @@ CREATE TABLE public.sys_mail_log (
     sent_at timestamp with time zone,
     template_code character varying(100) DEFAULT ''::character varying NOT NULL,
     template_lang character varying(16) DEFAULT ''::character varying NOT NULL,
-    -- Snapshot column (no FK, no ON DELETE action): the account name travels
-    -- with each log row so deleting an account never rewrites history.
     mail_config_name character varying(128) DEFAULT ''::character varying NOT NULL
 );
 
@@ -786,7 +867,9 @@ CREATE TABLE public.sys_operation_log (
     error_message character varying(1000) DEFAULT ''::character varying NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     tenant_id bigint NOT NULL,
-    created_by bigint DEFAULT 0 NOT NULL
+    created_by bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT ck_sys_operation_log_action_catalog CHECK (public.dragz_audit_action_valid((action)::text)),
+    CONSTRAINT ck_sys_operation_log_module_catalog CHECK (public.dragz_audit_module_valid((module)::text))
 );
 
 ALTER TABLE ONLY public.sys_operation_log FORCE ROW LEVEL SECURITY;
@@ -1103,7 +1186,7 @@ CREATE TABLE public.sys_sms_config (
     updated_by bigint DEFAULT 0 NOT NULL,
     deleted_at timestamp with time zone,
     CONSTRAINT ck_sms_config_default_enabled CHECK (((NOT is_default) OR enabled)),
-    CONSTRAINT ck_sms_config_provider CHECK (((provider)::text = ANY ((ARRAY['aliyun'::character varying, 'tencent'::character varying, 'custom'::character varying])::text[])))
+    CONSTRAINT ck_sms_config_provider CHECK (((provider)::text = ANY (ARRAY[('aliyun'::character varying)::text, ('tencent'::character varying)::text, ('custom'::character varying)::text])))
 );
 
 -- Name: sys_sms_config_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -1138,19 +1221,6 @@ CREATE TABLE public.sys_sms_template (
     updated_by bigint DEFAULT 0 NOT NULL
 );
 
--- Name: sys_sms_template_id_seq; Type: SEQUENCE; Schema: public; Owner: -
-
-CREATE SEQUENCE public.sys_sms_template_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
--- Name: sys_sms_template_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
-
-ALTER SEQUENCE public.sys_sms_template_id_seq OWNED BY public.sys_sms_template.id;
-
 -- Per-language override for an SMS scene template. An absent row means "use
 -- the code default" — the same layering as sys_mail_template_content.
 
@@ -1177,6 +1247,124 @@ CREATE SEQUENCE public.sys_sms_template_content_id_seq
 -- Name: sys_sms_template_content_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
 
 ALTER SEQUENCE public.sys_sms_template_content_id_seq OWNED BY public.sys_sms_template_content.id;
+
+-- Name: sys_sms_template_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+
+CREATE SEQUENCE public.sys_sms_template_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: sys_sms_template_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+
+ALTER SEQUENCE public.sys_sms_template_id_seq OWNED BY public.sys_sms_template.id;
+
+-- Name: sys_social_bind_log; Type: TABLE; Schema: public; Owner: -
+
+CREATE TABLE public.sys_social_bind_log (
+    id bigint NOT NULL,
+    tenant_id bigint DEFAULT 0 NOT NULL,
+    event character varying(32) NOT NULL,
+    provider_id bigint DEFAULT 0 NOT NULL,
+    provider_type character varying(32) DEFAULT ''::character varying NOT NULL,
+    provider_name character varying(128) DEFAULT ''::character varying NOT NULL,
+    user_id bigint DEFAULT 0 NOT NULL,
+    username character varying(64) DEFAULT ''::character varying NOT NULL,
+    external_user_id character varying(255) DEFAULT ''::character varying NOT NULL,
+    success boolean DEFAULT true NOT NULL,
+    failure_reason character varying(255) DEFAULT ''::character varying NOT NULL,
+    ip character varying(64) DEFAULT ''::character varying NOT NULL,
+    user_agent character varying(1000) DEFAULT ''::character varying NOT NULL,
+    device_name character varying(128) DEFAULT ''::character varying NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by bigint DEFAULT 0 NOT NULL,
+    location character varying(255) DEFAULT ''::character varying NOT NULL
+);
+
+ALTER TABLE ONLY public.sys_social_bind_log FORCE ROW LEVEL SECURITY;
+
+-- Name: sys_social_bind_log_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+
+CREATE SEQUENCE public.sys_social_bind_log_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: sys_social_bind_log_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+
+ALTER SEQUENCE public.sys_social_bind_log_id_seq OWNED BY public.sys_social_bind_log.id;
+
+-- Name: sys_social_provider; Type: TABLE; Schema: public; Owner: -
+
+CREATE TABLE public.sys_social_provider (
+    id bigint NOT NULL,
+    provider_type character varying(32) NOT NULL,
+    name character varying(128) NOT NULL,
+    client_id character varying(255) NOT NULL,
+    client_secret_encrypted text NOT NULL,
+    authorization_url character varying(500) DEFAULT ''::character varying NOT NULL,
+    token_url character varying(500) DEFAULT ''::character varying NOT NULL,
+    user_info_url character varying(500) DEFAULT ''::character varying NOT NULL,
+    callback_url character varying(500) NOT NULL,
+    scopes character varying(1000) DEFAULT ''::character varying NOT NULL,
+    enabled boolean DEFAULT false NOT NULL,
+    sort integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    deleted_at timestamp with time zone,
+    created_by bigint DEFAULT 0 NOT NULL,
+    updated_by bigint DEFAULT 0 NOT NULL,
+    agent_id character varying(64) DEFAULT ''::character varying NOT NULL,
+    remark character varying(500) DEFAULT ''::character varying NOT NULL
+);
+
+-- Name: COLUMN sys_social_provider.enabled; Type: COMMENT; Schema: public; Owner: -
+
+COMMENT ON COLUMN public.sys_social_provider.enabled IS 'FALSE = disabled, TRUE = enabled. Providers start disabled until an operator enables them.';
+
+-- Name: sys_social_provider_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+
+CREATE SEQUENCE public.sys_social_provider_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: sys_social_provider_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+
+ALTER SEQUENCE public.sys_social_provider_id_seq OWNED BY public.sys_social_provider.id;
+
+-- Name: sys_social_user; Type: TABLE; Schema: public; Owner: -
+
+CREATE TABLE public.sys_social_user (
+    id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    provider_id bigint NOT NULL,
+    external_user_id character varying(255) NOT NULL,
+    external_username character varying(255) DEFAULT ''::character varying NOT NULL,
+    external_email character varying(255) DEFAULT ''::character varying NOT NULL,
+    profile_json jsonb,
+    bound_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_login_at timestamp with time zone
+);
+
+-- Name: sys_social_user_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+
+CREATE SEQUENCE public.sys_social_user_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+-- Name: sys_social_user_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+
+ALTER SEQUENCE public.sys_social_user_id_seq OWNED BY public.sys_social_user.id;
 
 -- Name: sys_storage_config; Type: TABLE; Schema: public; Owner: -
 
@@ -1421,7 +1609,7 @@ CREATE TABLE public.sys_tenant_subscription (
     plan_snapshot jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_by bigint DEFAULT 0 NOT NULL,
     updated_by bigint DEFAULT 0 NOT NULL,
-    CONSTRAINT ck_subscription_status CHECK (((status)::text = ANY ((ARRAY['trial'::character varying, 'active'::character varying, 'overdue'::character varying, 'cancelled'::character varying])::text[])))
+    CONSTRAINT ck_subscription_status CHECK (((status)::text = ANY (ARRAY[('trial'::character varying)::text, ('active'::character varying)::text, ('overdue'::character varying)::text, ('cancelled'::character varying)::text])))
 );
 
 ALTER TABLE ONLY public.sys_tenant_subscription FORCE ROW LEVEL SECURITY;
@@ -1480,6 +1668,7 @@ CREATE TABLE public.sys_user (
     updated_by bigint DEFAULT 0 NOT NULL,
     birthday date,
     bio character varying(500) DEFAULT ''::character varying NOT NULL,
+    password_usable boolean DEFAULT true NOT NULL,
     CONSTRAINT ck_sys_user_gender CHECK ((gender = ANY (ARRAY[0, 1, 2])))
 );
 
@@ -1495,33 +1684,6 @@ CREATE SEQUENCE public.sys_user_id_seq
 -- Name: sys_user_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
 
 ALTER SEQUENCE public.sys_user_id_seq OWNED BY public.sys_user.id;
-
--- Name: sys_user_identity; Type: TABLE; Schema: public; Owner: -
-
-CREATE TABLE public.sys_user_identity (
-    id bigint NOT NULL,
-    user_id bigint NOT NULL,
-    provider_id bigint NOT NULL,
-    external_user_id character varying(255) NOT NULL,
-    external_username character varying(255) DEFAULT ''::character varying NOT NULL,
-    external_email character varying(255) DEFAULT ''::character varying NOT NULL,
-    profile_json jsonb,
-    bound_at timestamp with time zone DEFAULT now() NOT NULL,
-    last_login_at timestamp with time zone
-);
-
--- Name: sys_user_identity_id_seq; Type: SEQUENCE; Schema: public; Owner: -
-
-CREATE SEQUENCE public.sys_user_identity_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
--- Name: sys_user_identity_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
-
-ALTER SEQUENCE public.sys_user_identity_id_seq OWNED BY public.sys_user_identity.id;
 
 -- Name: sys_user_position; Type: TABLE; Schema: public; Owner: -
 
@@ -1546,10 +1708,6 @@ CREATE TABLE public.sys_user_role (
 );
 
 ALTER TABLE ONLY public.sys_user_role FORCE ROW LEVEL SECURITY;
-
--- Name: sys_auth_provider id; Type: DEFAULT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.sys_auth_provider ALTER COLUMN id SET DEFAULT nextval('public.sys_auth_provider_id_seq'::regclass);
 
 -- Name: sys_config id; Type: DEFAULT; Schema: public; Owner: -
 
@@ -1663,6 +1821,18 @@ ALTER TABLE ONLY public.sys_sms_template ALTER COLUMN id SET DEFAULT nextval('pu
 
 ALTER TABLE ONLY public.sys_sms_template_content ALTER COLUMN id SET DEFAULT nextval('public.sys_sms_template_content_id_seq'::regclass);
 
+-- Name: sys_social_bind_log id; Type: DEFAULT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.sys_social_bind_log ALTER COLUMN id SET DEFAULT nextval('public.sys_social_bind_log_id_seq'::regclass);
+
+-- Name: sys_social_provider id; Type: DEFAULT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.sys_social_provider ALTER COLUMN id SET DEFAULT nextval('public.sys_social_provider_id_seq'::regclass);
+
+-- Name: sys_social_user id; Type: DEFAULT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.sys_social_user ALTER COLUMN id SET DEFAULT nextval('public.sys_social_user_id_seq'::regclass);
+
 -- Name: sys_storage_config id; Type: DEFAULT; Schema: public; Owner: -
 
 ALTER TABLE ONLY public.sys_storage_config ALTER COLUMN id SET DEFAULT nextval('public.sys_storage_config_id_seq'::regclass);
@@ -1695,118 +1865,352 @@ ALTER TABLE ONLY public.sys_tenant_subscription ALTER COLUMN id SET DEFAULT next
 
 ALTER TABLE ONLY public.sys_user ALTER COLUMN id SET DEFAULT nextval('public.sys_user_id_seq'::regclass);
 
--- Name: sys_user_identity id; Type: DEFAULT; Schema: public; Owner: -
+--
+-- Data for Name: sys_audit_catalog; Type: TABLE DATA; Schema: public; Owner: -
+--
 
-ALTER TABLE ONLY public.sys_user_identity ALTER COLUMN id SET DEFAULT nextval('public.sys_user_identity_id_seq'::regclass);
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'auth.session', '登录会话', 'Authentication', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'auth.profile', '个人资料', 'Profile', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'auth.password', '登录密码', 'Password', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'auth.contact', '联系方式', 'Contact Info', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'auth.register', '账号注册', 'Registration', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'system.user', '用户管理', 'User Management', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'system.department', '部门管理', 'Departments', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'system.position', '岗位管理', 'Positions', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'system.role', '角色管理', 'Roles', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'system.menu', '菜单管理', 'Menus', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'system.dict', '字典管理', 'Dictionaries', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'system.config', '系统配置', 'System Settings', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'system.translation', '翻译管理', 'Translations', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'system.notice', '通知公告', 'Notices', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'system.file', '文件管理', 'Files', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'system.member', '成员管理', 'Members', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'system.session', '在线用户', 'Sessions', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'system.job', '定时任务', 'Scheduled Jobs', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'system.plugin', '插件管理', 'Plugins', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'system.tenantconfig', '租户设置', 'Tenant Settings', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'system.mail_template', '邮件模板', 'Mail Templates', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'system.sms_template', '短信模板', 'SMS Templates', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'platform.tenant', '租户管理', 'Tenants', '');
+INSERT INTO public.sys_audit_catalog VALUES ('module', 'platform.plan', '套餐管理', 'Plans', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'create', '新增记录', 'Create Record', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'update', '修改记录', 'Update Record', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'delete', '删除记录', 'Delete Record', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'batch_delete', '批量删除', 'Bulk Delete', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'batch_update', '批量修改', 'Bulk Update', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'publish', '发布公告', 'Publish Notice', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'revoke', '撤回公告', 'Revoke Notice', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'grant', '授予权限', 'Grant Permission', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'invite', '邀请成员', 'Invite Member', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'upload', '上传文件', 'Upload File', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'import', '导入数据', 'Import Data', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'export', '导出数据', 'Export Data', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'login', '账号登录', 'Account Sign In', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'logout', '退出登录', 'Sign Out', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'refresh', '刷新令牌', 'Refresh Token', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'reset', '恢复默认', 'Restore Defaults', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'reset_password', '重置密码', 'Reset Password', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'change_password', '修改密码', 'Change Password', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'change_email', '修改邮箱', 'Change Email', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'change_mobile', '修改手机', 'Change Mobile', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'change_contact', '修改联系方式', 'Change Contact Info', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'force_logout', '强制下线', 'Force Sign Out', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'impersonate', '模拟登录', 'Impersonate', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'revoke_impersonation', '撤销模拟登录', 'Revoke Impersonation', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'unbind_oauth', '解绑社交账号', 'Unbind Social Account', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'switch_tenant', '切换租户', 'Switch Tenant', '');
+INSERT INTO public.sys_audit_catalog VALUES ('action', 'execute', '执行请求', 'Execute Request', '');
 
--- Data for Name: sys_auth_provider; Type: TABLE DATA; Schema: public; Owner: -
-
+--
 -- Data for Name: sys_config; Type: TABLE DATA; Schema: public; Owner: -
+--
 
-INSERT INTO public.sys_config VALUES
-	(7, 'security', 'security.login.maxAttempts', 'config.label.security_login_maxAttempts', 'number', '5', '5', false, false, 'immediate', 'config.desc.security_login_maxAttempts', '2026-12-19 10:57:25.430496+00', '2026-12-19 10:57:25.430496+00', 0, 0, false),
-	(8, 'security', 'security.login.lockMinutes', 'config.label.security_login_lockMinutes', 'number', '30', '30', false, false, 'immediate', 'config.desc.security_login_lockMinutes', '2026-12-19 10:57:25.430496+00', '2026-12-19 10:57:25.430496+00', 0, 0, false),
-	(9, 'security', 'security.password.minLength', 'config.label.security_password_minLength', 'number', '8', '8', false, false, 'immediate', 'config.desc.security_password_minLength', '2026-12-19 10:57:25.430496+00', '2026-12-19 10:57:25.430496+00', 0, 0, false),
-	(11, 'internal', 'migration.039.admin_without_department', 'Admin department migration', 'string', 'done', NULL, false, true, 'immediate', '', '2026-12-19 10:57:34.392294+00', '2026-12-19 10:57:34.392294+00', 0, 0, false),
-	(12, 'security', 'security.captcha.type', 'config.label.security_captcha_type', 'number', '0', '0', false, false, 'immediate', 'config.desc.security_captcha_type', '2026-12-19 10:57:37.678099+00', '2026-12-19 10:57:37.930753+00', 0, 0, false),
-	(1, 'basic', 'system.dateTimeFormat', 'config.label.system_dateTimeFormat', 'string', 'YYYY-MM-DD HH:mm:ss', 'YYYY-MM-DD HH:mm:ss', false, false, 'immediate', 'config.desc.system_dateTimeFormat', '2026-12-19 10:57:25.430496+00', '2026-12-19 10:57:43.695688+00', 0, 0, true),
-	(10, 'notice', 'notice.revokeWindowMinutes', 'config.label.notice_revokeWindowMinutes', 'number', '5', '5', false, false, 'immediate', 'config.desc.notice_revokeWindowMinutes', '2026-12-19 10:57:26.616356+00', '2026-12-19 10:57:43.695688+00', 0, 0, true),
-	(14, 'security', 'security.inviteTtlHours', 'config.label.security_inviteTtlHours', 'number', '72', '72', false, false, 'immediate', 'config.desc.security_inviteTtlHours', '2026-12-19 10:57:40.247827+00', '2026-12-19 10:57:43.931173+00', 0, 0, false),
-	(2, 'basic', 'system.companyName', 'config.label.system_companyName', 'string', '', '', false, false, 'immediate', 'config.desc.system_companyName', '2026-12-19 10:57:25.430496+00', '2026-12-19 10:57:43.931173+00', 0, 0, true),
-	(3, 'basic', 'system.companySiteLink', 'config.label.system_companySiteLink', 'string', '', '', false, false, 'immediate', 'config.desc.system_companySiteLink', '2026-12-19 10:57:25.430496+00', '2026-12-19 10:57:43.931173+00', 0, 0, true),
-	(4, 'basic', 'system.copyright', 'config.label.system_copyright', 'string', '', '', false, false, 'immediate', 'config.desc.system_copyright', '2026-12-19 10:57:25.430496+00', '2026-12-19 10:57:43.931173+00', 0, 0, true),
-	(5, 'basic', 'system.icp', 'config.label.system_icp', 'string', '', '', false, false, 'immediate', 'config.desc.system_icp', '2026-12-19 10:57:25.430496+00', '2026-12-19 10:57:43.931173+00', 0, 0, true),
-	(6, 'basic', 'system.icpLink', 'config.label.system_icpLink', 'string', '', '', false, false, 'immediate', 'config.desc.system_icpLink', '2026-12-19 10:57:25.430496+00', '2026-12-19 10:57:43.931173+00', 0, 0, true);
+INSERT INTO public.sys_config VALUES (7, 'security', 'security.login.maxAttempts', 'config.label.security_login_maxAttempts', 'number', '5', '5', false, false, 'immediate', 'config.desc.security_login_maxAttempts', '2026-12-19 18:57:25.430496+08', '2026-12-19 18:57:25.430496+08', 0, 0, false, '', '{}');
+INSERT INTO public.sys_config VALUES (8, 'security', 'security.login.lockMinutes', 'config.label.security_login_lockMinutes', 'number', '30', '30', false, false, 'immediate', 'config.desc.security_login_lockMinutes', '2026-12-19 18:57:25.430496+08', '2026-12-19 18:57:25.430496+08', 0, 0, false, '', '{}');
+INSERT INTO public.sys_config VALUES (9, 'security', 'security.password.minLength', 'config.label.security_password_minLength', 'number', '8', '8', false, false, 'immediate', 'config.desc.security_password_minLength', '2026-12-19 18:57:25.430496+08', '2026-12-19 18:57:25.430496+08', 0, 0, false, '', '{}');
+INSERT INTO public.sys_config VALUES (11, 'internal', 'migration.039.admin_without_department', 'Admin department migration', 'string', 'done', NULL, false, true, 'immediate', '', '2026-12-19 18:57:34.392294+08', '2026-12-19 18:57:34.392294+08', 0, 0, false, '', '{}');
+INSERT INTO public.sys_config VALUES (12, 'security', 'security.captcha.type', 'config.label.security_captcha_type', 'number', '0', '0', false, false, 'immediate', 'config.desc.security_captcha_type', '2026-12-19 18:57:37.678099+08', '2026-12-19 18:57:37.930753+08', 0, 0, false, '', '{}');
+INSERT INTO public.sys_config VALUES (1, 'basic', 'system.dateTimeFormat', 'config.label.system_dateTimeFormat', 'string', 'YYYY-MM-DD HH:mm:ss', 'YYYY-MM-DD HH:mm:ss', false, false, 'immediate', 'config.desc.system_dateTimeFormat', '2026-12-19 18:57:25.430496+08', '2026-12-19 18:57:43.695688+08', 0, 0, true, '', '{}');
+INSERT INTO public.sys_config VALUES (10, 'notice', 'notice.revokeWindowMinutes', 'config.label.notice_revokeWindowMinutes', 'number', '5', '5', false, false, 'immediate', 'config.desc.notice_revokeWindowMinutes', '2026-12-19 18:57:26.616356+08', '2026-12-19 18:57:43.695688+08', 0, 0, true, '', '{}');
+INSERT INTO public.sys_config VALUES (14, 'security', 'security.inviteTtlHours', 'config.label.security_inviteTtlHours', 'number', '72', '72', false, false, 'immediate', 'config.desc.security_inviteTtlHours', '2026-12-19 18:57:40.247827+08', '2026-12-19 18:57:43.931173+08', 0, 0, false, '', '{}');
+INSERT INTO public.sys_config VALUES (2, 'basic', 'system.companyName', 'config.label.system_companyName', 'string', '', '', false, false, 'immediate', 'config.desc.system_companyName', '2026-12-19 18:57:25.430496+08', '2026-12-19 18:57:43.931173+08', 0, 0, true, '', '{}');
+INSERT INTO public.sys_config VALUES (3, 'basic', 'system.companySiteLink', 'config.label.system_companySiteLink', 'string', '', '', false, false, 'immediate', 'config.desc.system_companySiteLink', '2026-12-19 18:57:25.430496+08', '2026-12-19 18:57:43.931173+08', 0, 0, true, '', '{}');
+INSERT INTO public.sys_config VALUES (4, 'basic', 'system.copyright', 'config.label.system_copyright', 'string', '', '', false, false, 'immediate', 'config.desc.system_copyright', '2026-12-19 18:57:25.430496+08', '2026-12-19 18:57:43.931173+08', 0, 0, true, '', '{}');
+INSERT INTO public.sys_config VALUES (5, 'basic', 'system.icp', 'config.label.system_icp', 'string', '', '', false, false, 'immediate', 'config.desc.system_icp', '2026-12-19 18:57:25.430496+08', '2026-12-19 18:57:43.931173+08', 0, 0, true, '', '{}');
+INSERT INTO public.sys_config VALUES (6, 'basic', 'system.icpLink', 'config.label.system_icpLink', 'string', '', '', false, false, 'immediate', 'config.desc.system_icpLink', '2026-12-19 18:57:25.430496+08', '2026-12-19 18:57:43.931173+08', 0, 0, true, '', '{}');
 
+--
 -- Data for Name: sys_config_log; Type: TABLE DATA; Schema: public; Owner: -
+--
 
+--
 -- Data for Name: sys_department; Type: TABLE DATA; Schema: public; Owner: -
+--
 
+--
 -- Data for Name: sys_dict_item; Type: TABLE DATA; Schema: public; Owner: -
+--
 
-INSERT INTO public.sys_dict_item VALUES
-	(1, 1, '男', 'male', 'blue', '', 1, true, false, '', '2026-12-19 10:57:25.447352+00', '2026-12-19 10:57:25.447352+00', NULL, 0, 0),
-	(2, 1, '女', 'female', 'pink', '', 2, true, false, '', '2026-12-19 10:57:25.447352+00', '2026-12-19 10:57:25.447352+00', NULL, 0, 0),
-	(3, 1, '保密', 'unknown', '', '', 3, true, true, '', '2026-12-19 10:57:25.447352+00', '2026-12-19 10:57:43.431968+00', NULL, 0, 0),
-	(5, 2, '邀请邮件', 'invite', 'blue', '', 2, true, false, '', '2026-12-19 10:57:43.431968+00', '2026-12-19 10:57:43.431968+00', NULL, 0, 0),
-	(6, 2, '验证码邮件', 'verify', 'green', '', 3, true, false, '', '2026-12-19 10:57:43.431968+00', '2026-12-19 10:57:43.431968+00', NULL, 0, 0);
+INSERT INTO public.sys_dict_item VALUES (1, 1, '男', 'male', 'blue', '', 1, true, false, '', '2026-12-19 18:57:25.447352+08', '2026-12-19 18:57:25.447352+08', NULL, 0, 0);
+INSERT INTO public.sys_dict_item VALUES (2, 1, '女', 'female', 'pink', '', 2, true, false, '', '2026-12-19 18:57:25.447352+08', '2026-12-19 18:57:25.447352+08', NULL, 0, 0);
+INSERT INTO public.sys_dict_item VALUES (3, 1, '保密', 'unknown', '', '', 3, true, true, '', '2026-12-19 18:57:25.447352+08', '2026-12-19 18:57:43.431968+08', NULL, 0, 0);
+INSERT INTO public.sys_dict_item VALUES (5, 2, '邀请邮件', 'invite', 'blue', '', 2, true, false, '', '2026-12-19 18:57:43.431968+08', '2026-12-19 18:57:43.431968+08', NULL, 0, 0);
+INSERT INTO public.sys_dict_item VALUES (6, 2, '验证码邮件', 'verify', 'green', '', 3, true, false, '', '2026-12-19 18:57:43.431968+08', '2026-12-19 18:57:43.431968+08', NULL, 0, 0);
 
+--
 -- Data for Name: sys_dict_type; Type: TABLE DATA; Schema: public; Owner: -
+--
 
-INSERT INTO public.sys_dict_type VALUES
-	(1, 'user_sex', '性别', 'segmented', true, true, '通用性别选项', '2026-12-19 10:57:25.443961+00', '2026-12-19 10:57:25.443961+00', NULL, 0, 0),
-	(2, 'mail_source', '邮件来源', 'dropdown', true, true, '系统邮件来源选项', '2026-12-19 10:57:43.431968+00', '2026-12-19 10:57:43.431968+00', NULL, 0, 0);
+INSERT INTO public.sys_dict_type VALUES (1, 'user_sex', '性别', 'segmented', true, true, '通用性别选项', '2026-12-19 18:57:25.443961+08', '2026-12-19 18:57:25.443961+08', NULL, 0, 0);
+INSERT INTO public.sys_dict_type VALUES (2, 'mail_source', '邮件来源', 'dropdown', true, true, '系统邮件来源选项', '2026-12-19 18:57:43.431968+08', '2026-12-19 18:57:43.431968+08', NULL, 0, 0);
 
+--
 -- Data for Name: sys_file; Type: TABLE DATA; Schema: public; Owner: -
+--
 
+--
 -- Data for Name: sys_file_reference; Type: TABLE DATA; Schema: public; Owner: -
+--
 
+--
 -- Data for Name: sys_login_log; Type: TABLE DATA; Schema: public; Owner: -
+--
 
+--
 -- Data for Name: sys_mail_config; Type: TABLE DATA; Schema: public; Owner: -
+--
 
+--
 -- Data for Name: sys_mail_log; Type: TABLE DATA; Schema: public; Owner: -
+--
 
+--
 -- Data for Name: sys_mail_template; Type: TABLE DATA; Schema: public; Owner: -
+--
 
-INSERT INTO public.sys_mail_template VALUES
-	(1, 'user_register_code', 'security', true, '2026-12-19 10:57:48.924318+00', '2026-12-19 10:57:48.924318+00', 0),
-	(2, 'password_reset_code', 'security', true, '2026-12-19 10:57:48.924318+00', '2026-12-19 10:57:48.924318+00', 0),
-	(3, 'email_change_code', 'security', true, '2026-12-19 10:57:48.924318+00', '2026-12-19 10:57:48.924318+00', 0),
-	(4, 'tenant_member_invite', 'member', true, '2026-12-19 10:57:48.924318+00', '2026-12-19 10:57:48.924318+00', 0);
+INSERT INTO public.sys_mail_template VALUES (1, 'user_register_code', 'security', true, '2026-12-19 18:57:48.924318+08', '2026-12-19 18:57:48.924318+08', 0);
+INSERT INTO public.sys_mail_template VALUES (2, 'password_reset_code', 'security', true, '2026-12-19 18:57:48.924318+08', '2026-12-19 18:57:48.924318+08', 0);
+INSERT INTO public.sys_mail_template VALUES (3, 'email_change_code', 'security', true, '2026-12-19 18:57:48.924318+08', '2026-12-19 18:57:48.924318+08', 0);
+INSERT INTO public.sys_mail_template VALUES (4, 'tenant_member_invite', 'member', true, '2026-12-19 18:57:48.924318+08', '2026-12-19 18:57:48.924318+08', 0);
 
+--
 -- Data for Name: sys_mail_template_content; Type: TABLE DATA; Schema: public; Owner: -
+--
 
+--
 -- Data for Name: sys_menu; Type: TABLE DATA; Schema: public; Owner: -
+--
 
-INSERT INTO public.sys_menu VALUES
-	(1, 0, 'page', '工作台', 'dashboard', '/analytics', '/dashboard/analytics/index', '', 'lucide:layout-dashboard', 0, true, '2026-12-19 10:57:25.436446+00', '2026-12-19 10:57:25.436446+00', NULL, '', false, 0, 0, true),
-	(15, 10, 'page', '菜单管理', 'system_menu', '/organization/menus', '/system/menu/index', '', 'lucide:list-tree', 15, true, '2026-12-19 10:57:25.436446+00', '2026-12-19 10:57:25.436446+00', NULL, '', false, 0, 0, true),
-	(21, 20, 'page', '字典管理', 'system_dict', '/settings/dictionaries', '/system/dict/index', '', 'lucide:book-key', 21, true, '2026-12-19 10:57:25.436446+00', '2026-12-19 10:57:25.436446+00', NULL, '', false, 0, 0, true),
-	(22, 20, 'page', '配置管理', 'system_config', '/settings/config', '/system/config/index', '', 'lucide:sliders-horizontal', 24, true, '2026-12-19 10:57:25.436446+00', '2026-12-19 10:57:25.436446+00', NULL, '', false, 0, 0, true),
-	(31, 20, 'page', '通知公告', 'system_notice', '/settings/notices', '/system/notice/index', '', 'lucide:megaphone', 25, true, '2026-12-19 10:57:25.436446+00', '2026-12-19 10:57:25.436446+00', NULL, '', false, 0, 0, true),
-	(50, 0, 'directory', '运维审计', 'operations', '/operations', '', '/operations/online-users', 'lucide:shield', 50, true, '2026-12-19 10:57:25.436446+00', '2026-12-19 10:57:25.436446+00', NULL, '', false, 0, 0, true),
-	(61, 50, 'page', '定时任务', 'system_job', '/operations/jobs', '/system/job/index', '', 'lucide:clock-3', 54, true, '2026-12-19 10:57:25.436446+00', '2026-12-19 10:57:25.436446+00', NULL, '', false, 0, 0, true),
-	(12, 20, 'page', '部门管理', 'system_department', '/settings/departments', '/system/department/index', '', 'lucide:network', 22, true, '2026-12-19 10:57:25.436446+00', '2026-12-19 10:57:40.719309+00', NULL, '', false, 0, 0, true),
-	(41, 20, 'page', '文件管理', 'system_file', '/settings/files', '/system/file/index', '', 'lucide:files', 26, true, '2026-12-19 10:57:25.436446+00', '2026-12-19 10:57:40.719309+00', NULL, '', false, 0, 0, true),
-	(13, 20, 'page', '岗位管理', 'system_position', '/settings/positions', '/system/position/index', '', 'lucide:briefcase-business', 23, true, '2026-12-19 10:57:25.436446+00', '2026-12-19 10:57:40.719309+00', NULL, '', false, 0, 0, true),
-	(14, 20, 'page', '角色管理', 'system_role', '/settings/roles', '/system/role/index', '', 'lucide:user-round-cog', 24, true, '2026-12-19 10:57:25.436446+00', '2026-12-19 10:57:40.719309+00', NULL, '', false, 0, 0, true),
-	(11, 20, 'page', '用户管理', 'system_user', '/settings/users', '/system/user/index', '', 'lucide:users', 21, true, '2026-12-19 10:57:25.436446+00', '2026-12-19 10:57:40.719309+00', NULL, '', false, 0, 0, true),
-	(10, 0, 'directory', '组织权限', 'organization', '/organization', '', '/organization/users', 'lucide:shield-check', 10, true, '2026-12-19 10:57:25.436446+00', '2026-12-19 10:57:40.719309+00', '2026-12-19 10:57:40.719309+00', '', false, 0, 0, true),
-	(20, 0, 'directory', '系统管理', 'settings', '/settings', '', '/settings/departments', 'lucide:settings', 20, true, '2026-12-19 10:57:25.436446+00', '2026-12-19 10:57:41.223879+00', NULL, '', false, 0, 0, true),
-	(62, 50, 'page', '邮件日志', 'system_mail_log', '/operations/mail-logs', '/system/mail-log/index', '', 'lucide:mail-check', 51, true, '2026-12-19 10:57:41.697798+00', '2026-12-19 10:57:41.697798+00', NULL, '', false, 0, 0, true),
-	(51, 50, 'page', '在线用户', 'system_online', '/operations/online-users', '/system/security/online-user', '', 'lucide:monitor-smartphone', 52, true, '2026-12-19 10:57:25.436446+00', '2026-12-19 10:57:41.697798+00', NULL, '', false, 0, 0, true),
-	(53, 50, 'page', '登录日志', 'system_login_log', '/operations/login-logs', '/system/log/login', '', 'lucide:log-in', 53, true, '2026-12-19 10:57:25.436446+00', '2026-12-19 10:57:41.697798+00', NULL, '', false, 0, 0, true),
-	(54, 50, 'page', '操作日志', 'system_operation_log', '/operations/operation-logs', '/system/log/operation', '', 'lucide:history', 54, true, '2026-12-19 10:57:25.436446+00', '2026-12-19 10:57:41.697798+00', NULL, '', false, 0, 0, true),
-	(63, 20, 'page', '租户设置', 'system_tenant_config', '/settings/tenant-config', '/system/tenant-config/index', '', 'lucide:sliders-vertical', 28, true, '2026-12-19 10:57:43.695688+00', '2026-12-19 10:57:43.695688+00', NULL, '', false, 0, 0, true),
-	(64, 22, 'page', '网站配置', 'system_config_website', '/platform/config?tab=website', '/system/config/index', '', 'lucide:globe', 1, true, '2026-12-19 10:57:49.899687+00', '2026-12-19 10:57:49.899687+00', NULL, '', false, 0, 0, false),
-	(65, 22, 'page', '邮件配置', 'system_config_mail', '/platform/config?tab=mail', '/system/config/index', '', 'lucide:mail', 2, true, '2026-12-19 10:57:49.899687+00', '2026-12-19 10:57:49.899687+00', NULL, '', false, 0, 0, false),
-	(66, 22, 'page', '邮件模板', 'system_config_mail_template', '/platform/config?tab=mail-template', '/system/config/index', '', 'lucide:mails', 3, true, '2026-12-19 10:57:49.899687+00', '2026-12-19 10:57:49.899687+00', NULL, '', false, 0, 0, false),
-	(67, 22, 'page', '存储配置', 'system_config_storage', '/platform/config?tab=storage', '/system/config/index', '', 'lucide:database-zap', 4, true, '2026-12-19 10:57:49.899687+00', '2026-12-19 10:57:49.899687+00', NULL, '', false, 0, 0, false);
+INSERT INTO public.sys_menu VALUES (1, 0, 'page', '工作台', 'dashboard', '/analytics', '/dashboard/analytics/index', '', 'lucide:layout-dashboard', 0, true, '2026-12-19 18:57:25.436446+08', '2026-12-19 18:57:25.436446+08', NULL, '', false, 0, 0, true);
+INSERT INTO public.sys_menu VALUES (15, 10, 'page', '菜单管理', 'system_menu', '/organization/menus', '/system/menu/index', '', 'lucide:list-tree', 15, true, '2026-12-19 18:57:25.436446+08', '2026-12-19 18:57:25.436446+08', NULL, '', false, 0, 0, true);
+INSERT INTO public.sys_menu VALUES (21, 20, 'page', '字典管理', 'system_dict', '/settings/dictionaries', '/system/dict/index', '', 'lucide:book-key', 21, true, '2026-12-19 18:57:25.436446+08', '2026-12-19 18:57:25.436446+08', NULL, '', false, 0, 0, true);
+INSERT INTO public.sys_menu VALUES (22, 20, 'page', '配置管理', 'system_config', '/settings/config', '/system/config/index', '', 'lucide:sliders-horizontal', 24, true, '2026-12-19 18:57:25.436446+08', '2026-12-19 18:57:25.436446+08', NULL, '', false, 0, 0, true);
+INSERT INTO public.sys_menu VALUES (31, 20, 'page', '通知公告', 'system_notice', '/settings/notices', '/system/notice/index', '', 'lucide:megaphone', 25, true, '2026-12-19 18:57:25.436446+08', '2026-12-19 18:57:25.436446+08', NULL, '', false, 0, 0, true);
+INSERT INTO public.sys_menu VALUES (50, 0, 'directory', '运维审计', 'operations', '/operations', '', '/operations/online-users', 'lucide:shield', 50, true, '2026-12-19 18:57:25.436446+08', '2026-12-19 18:57:25.436446+08', NULL, '', false, 0, 0, true);
+INSERT INTO public.sys_menu VALUES (61, 50, 'page', '定时任务', 'system_job', '/operations/jobs', '/system/job/index', '', 'lucide:clock-3', 54, true, '2026-12-19 18:57:25.436446+08', '2026-12-19 18:57:25.436446+08', NULL, '', false, 0, 0, true);
+INSERT INTO public.sys_menu VALUES (12, 20, 'page', '部门管理', 'system_department', '/settings/departments', '/system/department/index', '', 'lucide:network', 22, true, '2026-12-19 18:57:25.436446+08', '2026-12-19 18:57:40.719309+08', NULL, '', false, 0, 0, true);
+INSERT INTO public.sys_menu VALUES (41, 20, 'page', '文件管理', 'system_file', '/settings/files', '/system/file/index', '', 'lucide:files', 26, true, '2026-12-19 18:57:25.436446+08', '2026-12-19 18:57:40.719309+08', NULL, '', false, 0, 0, true);
+INSERT INTO public.sys_menu VALUES (13, 20, 'page', '岗位管理', 'system_position', '/settings/positions', '/system/position/index', '', 'lucide:briefcase-business', 23, true, '2026-12-19 18:57:25.436446+08', '2026-12-19 18:57:40.719309+08', NULL, '', false, 0, 0, true);
+INSERT INTO public.sys_menu VALUES (14, 20, 'page', '角色管理', 'system_role', '/settings/roles', '/system/role/index', '', 'lucide:user-round-cog', 24, true, '2026-12-19 18:57:25.436446+08', '2026-12-19 18:57:40.719309+08', NULL, '', false, 0, 0, true);
+INSERT INTO public.sys_menu VALUES (11, 20, 'page', '用户管理', 'system_user', '/settings/users', '/system/user/index', '', 'lucide:users', 21, true, '2026-12-19 18:57:25.436446+08', '2026-12-19 18:57:40.719309+08', NULL, '', false, 0, 0, true);
+INSERT INTO public.sys_menu VALUES (10, 0, 'directory', '组织权限', 'organization', '/organization', '', '/organization/users', 'lucide:shield-check', 10, true, '2026-12-19 18:57:25.436446+08', '2026-12-19 18:57:40.719309+08', '2026-12-19 18:57:40.719309+08', '', false, 0, 0, true);
+INSERT INTO public.sys_menu VALUES (20, 0, 'directory', '系统管理', 'settings', '/settings', '', '/settings/departments', 'lucide:settings', 20, true, '2026-12-19 18:57:25.436446+08', '2026-12-19 18:57:41.223879+08', NULL, '', false, 0, 0, true);
+INSERT INTO public.sys_menu VALUES (62, 50, 'page', '邮件日志', 'system_mail_log', '/operations/mail-logs', '/system/mail-log/index', '', 'lucide:mail-check', 51, true, '2026-12-19 18:57:41.697798+08', '2026-12-19 18:57:41.697798+08', NULL, '', false, 0, 0, true);
+INSERT INTO public.sys_menu VALUES (51, 50, 'page', '在线用户', 'system_online', '/operations/online-users', '/system/security/online-user', '', 'lucide:monitor-smartphone', 52, true, '2026-12-19 18:57:25.436446+08', '2026-12-19 18:57:41.697798+08', NULL, '', false, 0, 0, true);
+INSERT INTO public.sys_menu VALUES (53, 50, 'page', '登录日志', 'system_login_log', '/operations/login-logs', '/system/log/login', '', 'lucide:log-in', 53, true, '2026-12-19 18:57:25.436446+08', '2026-12-19 18:57:41.697798+08', NULL, '', false, 0, 0, true);
+INSERT INTO public.sys_menu VALUES (54, 50, 'page', '操作日志', 'system_operation_log', '/operations/operation-logs', '/system/log/operation', '', 'lucide:history', 54, true, '2026-12-19 18:57:25.436446+08', '2026-12-19 18:57:41.697798+08', NULL, '', false, 0, 0, true);
+INSERT INTO public.sys_menu VALUES (63, 20, 'page', '租户设置', 'system_tenant_config', '/settings/tenant-config', '/system/tenant-config/index', '', 'lucide:sliders-vertical', 28, true, '2026-12-19 18:57:43.695688+08', '2026-12-19 18:57:43.695688+08', NULL, '', false, 0, 0, true);
+INSERT INTO public.sys_menu VALUES (64, 22, 'page', '网站配置', 'system_config_website', '/platform/config?tab=website', '/system/config/index', '', 'lucide:globe', 1, true, '2026-12-19 18:57:49.899687+08', '2026-12-19 18:57:49.899687+08', NULL, '', false, 0, 0, false);
+INSERT INTO public.sys_menu VALUES (65, 22, 'page', '邮件配置', 'system_config_mail', '/platform/config?tab=mail', '/system/config/index', '', 'lucide:mail', 2, true, '2026-12-19 18:57:49.899687+08', '2026-12-19 18:57:49.899687+08', NULL, '', false, 0, 0, false);
+INSERT INTO public.sys_menu VALUES (66, 22, 'page', '邮件模板', 'system_config_mail_template', '/platform/config?tab=mail-template', '/system/config/index', '', 'lucide:mails', 3, true, '2026-12-19 18:57:49.899687+08', '2026-12-19 18:57:49.899687+08', NULL, '', false, 0, 0, false);
+INSERT INTO public.sys_menu VALUES (67, 22, 'page', '存储配置', 'system_config_storage', '/platform/config?tab=storage', '/system/config/index', '', 'lucide:database-zap', 4, true, '2026-12-19 18:57:49.899687+08', '2026-12-19 18:57:49.899687+08', NULL, '', false, 0, 0, false);
 
+--
 -- Data for Name: sys_notice; Type: TABLE DATA; Schema: public; Owner: -
+--
 
+--
 -- Data for Name: sys_notice_read; Type: TABLE DATA; Schema: public; Owner: -
+--
 
+--
 -- Data for Name: sys_notification; Type: TABLE DATA; Schema: public; Owner: -
+--
 
+--
 -- Data for Name: sys_operation_log; Type: TABLE DATA; Schema: public; Owner: -
+--
 
+--
 -- Data for Name: sys_page_view; Type: TABLE DATA; Schema: public; Owner: -
+--
 
+--
 -- Data for Name: sys_plan; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_plan_entitlement; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_plan_menu; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_plan_version; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_position; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_refresh_token; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_role; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.sys_role VALUES (1, 'super_admin', '超级管理员', 0, 0, true, true, '系统内置角色，不允许删除', '2026-12-19 18:57:25.423461+08', '2026-12-19 18:57:25.423461+08', NULL, 1, 0, 0);
+
+--
+-- Data for Name: sys_role_department; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_role_menu; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.sys_role_menu VALUES (1, 1, 1);
+INSERT INTO public.sys_role_menu VALUES (1, 50, 1);
+INSERT INTO public.sys_role_menu VALUES (1, 20, 1);
+INSERT INTO public.sys_role_menu VALUES (1, 22, 1);
+INSERT INTO public.sys_role_menu VALUES (1, 12, 1);
+INSERT INTO public.sys_role_menu VALUES (1, 21, 1);
+INSERT INTO public.sys_role_menu VALUES (1, 41, 1);
+INSERT INTO public.sys_role_menu VALUES (1, 61, 1);
+INSERT INTO public.sys_role_menu VALUES (1, 53, 1);
+INSERT INTO public.sys_role_menu VALUES (1, 15, 1);
+INSERT INTO public.sys_role_menu VALUES (1, 31, 1);
+INSERT INTO public.sys_role_menu VALUES (1, 51, 1);
+INSERT INTO public.sys_role_menu VALUES (1, 54, 1);
+INSERT INTO public.sys_role_menu VALUES (1, 13, 1);
+INSERT INTO public.sys_role_menu VALUES (1, 14, 1);
+INSERT INTO public.sys_role_menu VALUES (1, 11, 1);
+INSERT INTO public.sys_role_menu VALUES (1, 62, 1);
+INSERT INTO public.sys_role_menu VALUES (1, 63, 1);
+
+--
+-- Data for Name: sys_scheduled_job; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.sys_scheduled_job VALUES (7, '自动发布到期公告', 'notice.publish_due', '* * * * *', '{}', 60, 1, true, NULL, '2026-12-19 18:58:44.191119+08', '2026-12-19 18:57:44.191119+08', '2026-12-19 18:57:44.191119+08', NULL, 0, 0);
+INSERT INTO public.sys_scheduled_job VALUES (1, '清理过期登录会话', 'cleanup.refresh_tokens', '15 3 * * *', '{"retentionDays": 7}', 120, 1, true, NULL, '2026-12-20 18:57:25.434281+08', '2026-12-19 18:57:25.434281+08', '2026-12-19 18:57:44.679829+08', NULL, 0, 0);
+INSERT INTO public.sys_scheduled_job VALUES (2, '清理历史审计日志', 'cleanup.audit_logs', '30 3 * * 0', '{"retentionDays": 180}', 300, 1, true, NULL, '2026-12-20 18:57:25.434281+08', '2026-12-19 18:57:25.434281+08', '2026-12-19 18:57:44.679829+08', NULL, 0, 0);
+INSERT INTO public.sys_scheduled_job VALUES (3, '清理上传失败记录', 'cleanup.failed_uploads', '45 3 * * *', '{"retentionDays": 7}', 120, 1, true, NULL, '2026-12-20 18:57:25.434281+08', '2026-12-19 18:57:25.434281+08', '2026-12-19 18:57:44.679829+08', NULL, 0, 0);
+INSERT INTO public.sys_scheduled_job VALUES (4, '清理存储测试文件', 'cleanup.storage_test_files', '*/15 * * * *', '{"retentionHours": 1}', 300, 3, true, NULL, '2026-12-19 19:57:25.434281+08', '2026-12-19 18:57:25.434281+08', '2026-12-19 18:57:44.679829+08', NULL, 0, 0);
+INSERT INTO public.sys_scheduled_job VALUES (5, '清理孤儿文件', 'cleanup.orphan_files', '0 4 * * *', '{"maxFiles": 1000, "graceDays": 7, "recycleDays": 30}', 300, 1, true, NULL, '2026-12-20 18:57:25.434281+08', '2026-12-19 18:57:25.434281+08', '2026-12-19 18:57:44.679829+08', NULL, 0, 0);
+
+--
+-- Data for Name: sys_scheduled_job_log; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_sms_config; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_sms_template; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.sys_sms_template VALUES (1, 'user_register_code', 'security', '', true, '2026-12-19 18:57:48.924318+08', '2026-12-19 18:57:48.924318+08', 0);
+INSERT INTO public.sys_sms_template VALUES (2, 'password_reset_code', 'security', '', true, '2026-12-19 18:57:48.924318+08', '2026-12-19 18:57:48.924318+08', 0);
+INSERT INTO public.sys_sms_template VALUES (3, 'email_change_code', 'security', '', true, '2026-12-19 18:57:48.924318+08', '2026-12-19 18:57:48.924318+08', 0);
+INSERT INTO public.sys_sms_template VALUES (4, 'mobile_change_code', 'security', '', true, '2026-12-24 00:52:56.347671+08', '2026-12-24 00:52:56.347671+08', 0);
+
+--
+-- Data for Name: sys_sms_template_content; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_social_bind_log; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_social_provider; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_social_user; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_storage_config; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.sys_storage_config VALUES (1, '本地存储', 'local', '', '', '', NULL, NULL, './data/uploads', '', true, true, 104857600, NULL, true, true, '2026-12-19 18:57:25.432529+08', '2026-12-19 18:57:25.432529+08', NULL, 0, 0, false);
+
+--
+-- Data for Name: sys_tenant; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_tenant_config; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_tenant_domain; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_tenant_impersonation; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_tenant_invite; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_tenant_member; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_tenant_quota; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_tenant_subscription; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_usage_counter; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_user; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.sys_user VALUES (1, 'admin', '$2a$10$nuqZMV9zJg1WabE0tlp1c.UaaBi28cYdl0gS3jm0bMONTrBdYnn0C', 'Administrator', '', '', NULL, 0, true, true, false, NULL, NULL, '', 0, NULL, 0, '', '2026-12-19 18:57:25.42554+08', '2026-12-19 18:57:25.42554+08', NULL, 0, 0, NULL, '', true);
+
+--
+-- Data for Name: sys_user_position; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+--
+-- Data for Name: sys_user_role; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.sys_user_role VALUES (1, 1, '2026-12-19 18:57:25.427563+08', 1, 0);
+
+-- Name: sys_config_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 
 -- [seed disabled: tenant/plan] INSERT INTO public.sys_plan VALUES
 -- [seed disabled: tenant/plan] 	(1, 'free', '免费版', '平台内置免费套餐', true, 0, '2026-12-19 10:57:26.860481+00', '2026-12-19 10:57:26.860481+00', 1, 0, 0);
-
--- Data for Name: sys_plan_entitlement; Type: TABLE DATA; Schema: public; Owner: -
-
 -- [seed disabled: tenant/plan] INSERT INTO public.sys_plan_entitlement VALUES
 -- [seed disabled: tenant/plan] 	(1, 1, 'quota.seats', '100', '2026-12-19 10:57:26.860481+00', '2026-12-19 10:57:26.860481+00', 0, 0),
 -- [seed disabled: tenant/plan] 	(2, 1, 'quota.storage_bytes', '10737418240', '2026-12-19 10:57:38.484166+00', '2026-12-19 10:57:38.484166+00', 0, 0);
-
--- Data for Name: sys_plan_menu; Type: TABLE DATA; Schema: public; Owner: -
-
 -- [seed disabled: tenant/plan] INSERT INTO public.sys_plan_menu VALUES
 -- [seed disabled: tenant/plan] 	(1, 1, '2026-12-19 10:57:38.484166+00'),
 -- [seed disabled: tenant/plan] 	(1, 12, '2026-12-19 10:57:38.484166+00'),
@@ -1819,123 +2223,18 @@ INSERT INTO public.sys_menu VALUES
 -- [seed disabled: tenant/plan] 	(1, 41, '2026-12-19 10:57:38.484166+00'),
 -- [seed disabled: tenant/plan] 	(1, 62, '2026-12-19 10:57:41.697798+00'),
 -- [seed disabled: tenant/plan] 	(1, 63, '2026-12-19 10:57:43.695688+00');
-
--- Data for Name: sys_plan_version; Type: TABLE DATA; Schema: public; Owner: -
-
 -- [seed disabled: tenant/plan] INSERT INTO public.sys_plan_version VALUES
 -- [seed disabled: tenant/plan] 	(1, 1, 1, '{"code": "free", "name": "免费版", "planId": 1, "version": 1, "entitlements": {"quota.seats": "100"}}', 0, '2026-12-19 10:57:28.905655+00');
-
--- Data for Name: sys_position; Type: TABLE DATA; Schema: public; Owner: -
-
--- Data for Name: sys_refresh_token; Type: TABLE DATA; Schema: public; Owner: -
-
--- Data for Name: sys_role; Type: TABLE DATA; Schema: public; Owner: -
-
-INSERT INTO public.sys_role VALUES
-	(1, 'super_admin', '超级管理员', 0, 0, true, true, '系统内置角色，不允许删除', '2026-12-19 10:57:25.423461+00', '2026-12-19 10:57:25.423461+00', NULL, 1, 0, 0);
-
--- Data for Name: sys_role_department; Type: TABLE DATA; Schema: public; Owner: -
-
--- Data for Name: sys_role_menu; Type: TABLE DATA; Schema: public; Owner: -
-
-INSERT INTO public.sys_role_menu VALUES
-	(1, 1, 1),
-	(1, 50, 1),
-	(1, 20, 1),
-	(1, 22, 1),
-	(1, 12, 1),
-	(1, 21, 1),
-	(1, 41, 1),
-	(1, 61, 1),
-	(1, 53, 1),
-	(1, 15, 1),
-	(1, 31, 1),
-	(1, 51, 1),
-	(1, 54, 1),
-	(1, 13, 1),
-	(1, 14, 1),
-	(1, 11, 1),
-	(1, 62, 1),
-	(1, 63, 1);
-
--- Data for Name: sys_scheduled_job; Type: TABLE DATA; Schema: public; Owner: -
-
-INSERT INTO public.sys_scheduled_job VALUES
-	(7, '自动发布到期公告', 'notice.publish_due', '* * * * *', '{}', 60, 1, true, NULL, '2026-12-19 10:58:44.191119+00', '2026-12-19 10:57:44.191119+00', '2026-12-19 10:57:44.191119+00', NULL, 0, 0),
-	(1, '清理过期登录会话', 'cleanup.refresh_tokens', '15 3 * * *', '{"retentionDays": 7}', 120, 1, true, NULL, '2026-12-20 10:57:25.434281+00', '2026-12-19 10:57:25.434281+00', '2026-12-19 10:57:44.679829+00', NULL, 0, 0),
-	(2, '清理历史审计日志', 'cleanup.audit_logs', '30 3 * * 0', '{"retentionDays": 180}', 300, 1, true, NULL, '2026-12-20 10:57:25.434281+00', '2026-12-19 10:57:25.434281+00', '2026-12-19 10:57:44.679829+00', NULL, 0, 0),
-	(3, '清理上传失败记录', 'cleanup.failed_uploads', '45 3 * * *', '{"retentionDays": 7}', 120, 1, true, NULL, '2026-12-20 10:57:25.434281+00', '2026-12-19 10:57:25.434281+00', '2026-12-19 10:57:44.679829+00', NULL, 0, 0),
-	(4, '清理存储测试文件', 'cleanup.storage_test_files', '*/15 * * * *', '{"retentionHours": 1}', 300, 3, true, NULL, '2026-12-19 11:57:25.434281+00', '2026-12-19 10:57:25.434281+00', '2026-12-19 10:57:44.679829+00', NULL, 0, 0),
-	(5, '清理孤儿文件', 'cleanup.orphan_files', '0 4 * * *', '{"maxFiles": 1000, "graceDays": 7, "recycleDays": 30}', 300, 1, true, NULL, '2026-12-20 10:57:25.434281+00', '2026-12-19 10:57:25.434281+00', '2026-12-19 10:57:44.679829+00', NULL, 0, 0);
-
--- Data for Name: sys_scheduled_job_log; Type: TABLE DATA; Schema: public; Owner: -
-
--- Data for Name: sys_sms_config; Type: TABLE DATA; Schema: public; Owner: -
-
--- Data for Name: sys_sms_template; Type: TABLE DATA; Schema: public; Owner: -
-
-INSERT INTO public.sys_sms_template VALUES
-	(1, 'user_register_code', 'security', '', true, '2026-12-19 10:57:48.924318+00', '2026-12-19 10:57:48.924318+00', 0),
-	(2, 'password_reset_code', 'security', '', true, '2026-12-19 10:57:48.924318+00', '2026-12-19 10:57:48.924318+00', 0),
-	(3, 'email_change_code', 'security', '', true, '2026-12-19 10:57:48.924318+00', '2026-12-19 10:57:48.924318+00', 0);
-
--- Data for Name: sys_sms_template_content; Type: TABLE DATA; Schema: public; Owner: -
-
--- Data for Name: sys_storage_config; Type: TABLE DATA; Schema: public; Owner: -
-
-INSERT INTO public.sys_storage_config VALUES
-	(1, '本地存储', 'local', '', '', '', NULL, NULL, './data/uploads', '', true, true, 104857600, NULL, true, true, '2026-12-19 10:57:25.432529+00', '2026-12-19 10:57:25.432529+00', NULL, 0, 0, false);
-
--- Data for Name: sys_tenant; Type: TABLE DATA; Schema: public; Owner: -
-
 -- [seed disabled: tenant/plan] INSERT INTO public.sys_tenant VALUES
 -- [seed disabled: tenant/plan] 	(1, 'default', '默认租户', true, '', '2026-12-19 10:57:26.860481+00', '2026-12-19 10:57:27.577859+00', NULL, NULL, '', 'default', 0, 0);
-
--- Data for Name: sys_tenant_config; Type: TABLE DATA; Schema: public; Owner: -
-
--- Data for Name: sys_tenant_domain; Type: TABLE DATA; Schema: public; Owner: -
-
--- Data for Name: sys_tenant_impersonation; Type: TABLE DATA; Schema: public; Owner: -
-
--- Data for Name: sys_tenant_invite; Type: TABLE DATA; Schema: public; Owner: -
-
--- Data for Name: sys_tenant_member; Type: TABLE DATA; Schema: public; Owner: -
-
 -- [seed disabled: tenant/plan] INSERT INTO public.sys_tenant_member VALUES
 -- [seed disabled: tenant/plan] 	(1, 1, NULL, true, true, '2026-12-19 10:57:26.860481+00', '2026-12-19 10:57:26.860481+00', 0, 0, NULL);
-
--- Data for Name: sys_tenant_quota; Type: TABLE DATA; Schema: public; Owner: -
-
 -- [seed disabled: tenant/plan] INSERT INTO public.sys_tenant_quota VALUES
 -- [seed disabled: tenant/plan] 	(1, 'storage_bytes', 10737418240, 0, '2026-12-19 10:57:38.484166+00', 0),
 -- [seed disabled: tenant/plan] 	(1, 'seats', 100, 1, '2026-12-19 10:57:38.484166+00', 0);
-
--- Data for Name: sys_tenant_subscription; Type: TABLE DATA; Schema: public; Owner: -
-
 -- [seed disabled: tenant/plan] INSERT INTO public.sys_tenant_subscription VALUES
 -- [seed disabled: tenant/plan] 	(1, 1, 1, 'active', '2026-12-19 10:57:26.860481+00', NULL, '2026-12-19 10:57:26.860481+00', '2026-12-19 10:57:26.860481+00', NULL, NULL, 1, '{"code": "free", "name": "免费版", "planId": 1, "version": 1, "entitlements": {"quota.seats": "100"}}', 0, 0);
 
--- Data for Name: sys_usage_counter; Type: TABLE DATA; Schema: public; Owner: -
-
--- Data for Name: sys_user; Type: TABLE DATA; Schema: public; Owner: -
-
-INSERT INTO public.sys_user VALUES
-	(1, 'admin', '$2a$10$nuqZMV9zJg1WabE0tlp1c.UaaBi28cYdl0gS3jm0bMONTrBdYnn0C', 'Administrator', '', '', NULL, 0, true, true, false, NULL, NULL, '', 0, NULL, 0, '', '2026-12-19 10:57:25.42554+00', '2026-12-19 10:57:25.42554+00', NULL, 0, 0, NULL, '');
-
--- Data for Name: sys_user_identity; Type: TABLE DATA; Schema: public; Owner: -
-
--- Data for Name: sys_user_position; Type: TABLE DATA; Schema: public; Owner: -
-
--- Data for Name: sys_user_role; Type: TABLE DATA; Schema: public; Owner: -
-
-INSERT INTO public.sys_user_role VALUES
-	(1, 1, '2026-12-19 10:57:25.427563+00', 1, 0);
-
--- Name: sys_auth_provider_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
-
-SELECT pg_catalog.setval('public.sys_auth_provider_id_seq', 1, false);
-
--- Name: sys_config_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 
 SELECT pg_catalog.setval('public.sys_config_id_seq', 15, true);
 
@@ -2039,13 +2338,25 @@ SELECT pg_catalog.setval('public.sys_scheduled_job_id_seq', 7, true);
 
 SELECT pg_catalog.setval('public.sys_sms_config_id_seq', 1, false);
 
--- Name: sys_sms_template_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
-
-SELECT pg_catalog.setval('public.sys_sms_template_id_seq', 3, true);
-
 -- Name: sys_sms_template_content_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 
 SELECT pg_catalog.setval('public.sys_sms_template_content_id_seq', 1, false);
+
+-- Name: sys_sms_template_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+
+SELECT pg_catalog.setval('public.sys_sms_template_id_seq', 4, true);
+
+-- Name: sys_social_bind_log_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+
+SELECT pg_catalog.setval('public.sys_social_bind_log_id_seq', 1, false);
+
+-- Name: sys_social_provider_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+
+SELECT pg_catalog.setval('public.sys_social_provider_id_seq', 1, false);
+
+-- Name: sys_social_user_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+
+SELECT pg_catalog.setval('public.sys_social_user_id_seq', 1, false);
 
 -- Name: sys_storage_config_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 
@@ -2079,34 +2390,30 @@ SELECT pg_catalog.setval('public.sys_tenant_subscription_id_seq', 1, true);
 
 SELECT pg_catalog.setval('public.sys_user_id_seq', 1, true);
 
--- Name: sys_user_identity_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
-
-SELECT pg_catalog.setval('public.sys_user_identity_id_seq', 1, false);
-
 -- Name: sys_file ck_sys_file_status; Type: CHECK CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE public.sys_file
-    ADD CONSTRAINT ck_sys_file_status CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'ready'::character varying, 'failed'::character varying, 'recycled'::character varying, 'purged'::character varying])::text[]))) NOT VALID;
+    ADD CONSTRAINT ck_sys_file_status CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('ready'::character varying)::text, ('failed'::character varying)::text, ('recycled'::character varying)::text, ('purged'::character varying)::text]))) NOT VALID;
 
 -- Name: sys_mail_log ck_sys_mail_log_status; Type: CHECK CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE public.sys_mail_log
-    ADD CONSTRAINT ck_sys_mail_log_status CHECK (((status)::text = ANY ((ARRAY['sent'::character varying, 'failed'::character varying, 'skipped'::character varying])::text[]))) NOT VALID;
+    ADD CONSTRAINT ck_sys_mail_log_status CHECK (((status)::text = ANY (ARRAY[('sent'::character varying)::text, ('failed'::character varying)::text, ('skipped'::character varying)::text]))) NOT VALID;
 
 -- Name: sys_notice ck_sys_notice_status; Type: CHECK CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE public.sys_notice
-    ADD CONSTRAINT ck_sys_notice_status CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'published'::character varying, 'revoked'::character varying])::text[]))) NOT VALID;
+    ADD CONSTRAINT ck_sys_notice_status CHECK (((status)::text = ANY (ARRAY[('draft'::character varying)::text, ('published'::character varying)::text, ('revoked'::character varying)::text]))) NOT VALID;
 
 -- Name: sys_tenant_invite ck_sys_tenant_invite_status; Type: CHECK CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE public.sys_tenant_invite
-    ADD CONSTRAINT ck_sys_tenant_invite_status CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'accepted'::character varying, 'revoked'::character varying, 'expired'::character varying])::text[]))) NOT VALID;
+    ADD CONSTRAINT ck_sys_tenant_invite_status CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('accepted'::character varying)::text, ('revoked'::character varying)::text, ('expired'::character varying)::text]))) NOT VALID;
 
--- Name: sys_auth_provider sys_auth_provider_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: sys_audit_catalog sys_audit_catalog_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 
-ALTER TABLE ONLY public.sys_auth_provider
-    ADD CONSTRAINT sys_auth_provider_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.sys_audit_catalog
+    ADD CONSTRAINT sys_audit_catalog_pkey PRIMARY KEY (kind, code);
 
 -- Name: sys_config_log sys_config_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 
@@ -2288,6 +2595,16 @@ ALTER TABLE ONLY public.sys_sms_template_content
 ALTER TABLE ONLY public.sys_sms_template
     ADD CONSTRAINT sys_sms_template_pkey PRIMARY KEY (id);
 
+-- Name: sys_social_provider sys_social_provider_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.sys_social_provider
+    ADD CONSTRAINT sys_social_provider_pkey PRIMARY KEY (id);
+
+-- Name: sys_social_user sys_social_user_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.sys_social_user
+    ADD CONSTRAINT sys_social_user_pkey PRIMARY KEY (id);
+
 -- Name: sys_storage_config sys_storage_config_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY public.sys_storage_config
@@ -2337,11 +2654,6 @@ ALTER TABLE ONLY public.sys_tenant_subscription
 
 ALTER TABLE ONLY public.sys_usage_counter
     ADD CONSTRAINT sys_usage_counter_pkey PRIMARY KEY (tenant_id, quota_key, period_key);
-
--- Name: sys_user_identity sys_user_identity_pkey; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.sys_user_identity
-    ADD CONSTRAINT sys_user_identity_pkey PRIMARY KEY (id);
 
 -- Name: sys_user sys_user_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 
@@ -2398,6 +2710,16 @@ ALTER TABLE ONLY public.sys_refresh_token
 ALTER TABLE ONLY public.sys_role
     ADD CONSTRAINT uk_role_tenant_id UNIQUE (tenant_id, id);
 
+-- Name: sys_social_user uk_social_user_external; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.sys_social_user
+    ADD CONSTRAINT uk_social_user_external UNIQUE (provider_id, external_user_id);
+
+-- Name: sys_social_user uk_social_user_user; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY public.sys_social_user
+    ADD CONSTRAINT uk_social_user_user UNIQUE (user_id, provider_id);
+
 -- Name: sys_config uk_sys_config_key; Type: CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY public.sys_config
@@ -2407,20 +2729,6 @@ ALTER TABLE ONLY public.sys_config
 
 ALTER TABLE ONLY public.sys_tenant_config
     ADD CONSTRAINT uk_tenant_config_key UNIQUE (tenant_id, config_key);
-
--- Name: sys_user_identity uk_user_identity_external; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.sys_user_identity
-    ADD CONSTRAINT uk_user_identity_external UNIQUE (provider_id, external_user_id);
-
--- Name: sys_user_identity uk_user_identity_user; Type: CONSTRAINT; Schema: public; Owner: -
-
-ALTER TABLE ONLY public.sys_user_identity
-    ADD CONSTRAINT uk_user_identity_user UNIQUE (user_id, provider_id);
-
--- Name: idx_auth_provider_type; Type: INDEX; Schema: public; Owner: -
-
-CREATE INDEX idx_auth_provider_type ON public.sys_auth_provider USING btree (provider_type);
 
 -- Name: idx_config_group; Type: INDEX; Schema: public; Owner: -
 
@@ -2574,9 +2882,33 @@ CREATE INDEX idx_role_menu_menu ON public.sys_role_menu USING btree (menu_id);
 
 CREATE INDEX idx_sms_config_deleted ON public.sys_sms_config USING btree (deleted_at);
 
+-- Name: idx_social_bind_log_event; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX idx_social_bind_log_event ON public.sys_social_bind_log USING btree (event, created_at DESC);
+
+-- Name: idx_social_bind_log_provider; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX idx_social_bind_log_provider ON public.sys_social_bind_log USING btree (provider_id, created_at DESC);
+
+-- Name: idx_social_bind_log_tenant_created; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX idx_social_bind_log_tenant_created ON public.sys_social_bind_log USING btree (tenant_id, created_at DESC, id DESC);
+
+-- Name: idx_social_bind_log_user; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX idx_social_bind_log_user ON public.sys_social_bind_log USING btree (user_id, created_at DESC);
+
+-- Name: idx_social_provider_type; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX idx_social_provider_type ON public.sys_social_provider USING btree (provider_type);
+
 -- Name: idx_storage_default; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX idx_storage_default ON public.sys_storage_config USING btree (is_default, enabled);
+
+-- Name: idx_sys_config_owner_plugin; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX idx_sys_config_owner_plugin ON public.sys_config USING btree (owner_plugin) WHERE ((owner_plugin)::text <> ''::text);
 
 -- Name: idx_tenant_config_tenant; Type: INDEX; Schema: public; Owner: -
 
@@ -2708,7 +3040,7 @@ CREATE UNIQUE INDEX uk_tenant_slug ON public.sys_tenant USING btree (slug) WHERE
 
 -- Name: uk_tenant_subscription_open; Type: INDEX; Schema: public; Owner: -
 
-CREATE UNIQUE INDEX uk_tenant_subscription_open ON public.sys_tenant_subscription USING btree (tenant_id) WHERE ((status)::text = ANY ((ARRAY['trial'::character varying, 'active'::character varying, 'overdue'::character varying])::text[]));
+CREATE UNIQUE INDEX uk_tenant_subscription_open ON public.sys_tenant_subscription USING btree (tenant_id) WHERE ((status)::text = ANY (ARRAY[('trial'::character varying)::text, ('active'::character varying)::text, ('overdue'::character varying)::text]));
 
 -- Name: uk_user_email; Type: INDEX; Schema: public; Owner: -
 
@@ -2725,6 +3057,12 @@ CREATE UNIQUE INDEX uk_user_username ON public.sys_user USING btree (lower((user
 -- Name: sys_department trg_department_parent_tenant; Type: TRIGGER; Schema: public; Owner: -
 
 CREATE TRIGGER trg_department_parent_tenant BEFORE INSERT OR UPDATE OF parent_id, tenant_id ON public.sys_department FOR EACH ROW EXECUTE FUNCTION public.app_check_department_parent_tenant();
+
+-- Deferred so a single transaction may demote the old default before
+-- promoting the replacement (create and set-default both do exactly that).
+-- Name: sys_storage_config trg_ensure_default_storage_config; Type: TRIGGER; Schema: public; Owner: -
+
+CREATE CONSTRAINT TRIGGER trg_ensure_default_storage_config AFTER INSERT OR DELETE OR UPDATE OF is_default, enabled, deleted_at ON public.sys_storage_config DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.ensure_default_storage_config();
 
 -- Name: sys_department trg_fill_tenant_id; Type: TRIGGER; Schema: public; Owner: -
 
@@ -2810,10 +3148,6 @@ CREATE TRIGGER trg_fill_tenant_id BEFORE INSERT ON public.sys_user_role FOR EACH
 
 CREATE TRIGGER trg_guard_deleted_user_membership BEFORE INSERT OR UPDATE ON public.sys_tenant_member FOR EACH ROW EXECUTE FUNCTION public.app_guard_deleted_user_membership();
 
--- Name: sys_auth_provider trg_touch_updated_at; Type: TRIGGER; Schema: public; Owner: -
-
-CREATE TRIGGER trg_touch_updated_at BEFORE UPDATE ON public.sys_auth_provider FOR EACH ROW EXECUTE FUNCTION public.app_touch_updated_at();
-
 -- Name: sys_config trg_touch_updated_at; Type: TRIGGER; Schema: public; Owner: -
 
 CREATE TRIGGER trg_touch_updated_at BEFORE UPDATE ON public.sys_config FOR EACH ROW EXECUTE FUNCTION public.app_touch_updated_at();
@@ -2862,15 +3196,9 @@ CREATE TRIGGER trg_touch_updated_at BEFORE UPDATE ON public.sys_role FOR EACH RO
 
 CREATE TRIGGER trg_touch_updated_at BEFORE UPDATE ON public.sys_scheduled_job FOR EACH ROW EXECUTE FUNCTION public.app_touch_updated_at();
 
--- Name: sys_storage_config trg_ensure_default_storage_config; Type: TRIGGER; Schema: public; Owner: -
+-- Name: sys_social_provider trg_touch_updated_at; Type: TRIGGER; Schema: public; Owner: -
 
--- Deferred so a single transaction may demote the old default before
--- promoting the replacement (create and set-default both do exactly that).
-CREATE CONSTRAINT TRIGGER trg_ensure_default_storage_config
-AFTER INSERT OR UPDATE OF is_default, enabled, deleted_at OR DELETE
-ON public.sys_storage_config
-DEFERRABLE INITIALLY DEFERRED
-FOR EACH ROW EXECUTE FUNCTION public.ensure_default_storage_config();
+CREATE TRIGGER trg_touch_updated_at BEFORE UPDATE ON public.sys_social_provider FOR EACH ROW EXECUTE FUNCTION public.app_touch_updated_at();
 
 -- Name: sys_storage_config trg_touch_updated_at; Type: TRIGGER; Schema: public; Owner: -
 
@@ -3133,6 +3461,10 @@ CREATE POLICY tenant_isolation ON public.sys_role_department USING ((public.app_
 -- Name: sys_role_menu tenant_isolation; Type: POLICY; Schema: public; Owner: -
 
 CREATE POLICY tenant_isolation ON public.sys_role_menu USING ((public.app_rls_bypass() OR (tenant_id = public.app_current_tenant_id()))) WITH CHECK ((public.app_rls_bypass() OR (tenant_id = public.app_current_tenant_id())));
+
+-- Name: sys_social_bind_log tenant_isolation; Type: POLICY; Schema: public; Owner: -
+
+CREATE POLICY tenant_isolation ON public.sys_social_bind_log USING ((public.app_rls_bypass() OR (tenant_id = public.app_current_tenant_id()))) WITH CHECK ((public.app_rls_bypass() OR (tenant_id = public.app_current_tenant_id())));
 
 -- Name: sys_tenant tenant_isolation; Type: POLICY; Schema: public; Owner: -
 

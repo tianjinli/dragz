@@ -48,68 +48,26 @@ func TestLiteralList(t *testing.T) {
 }
 
 // TestCheckCatalogueMatchesCode guards against drift between the Go catalogue
-// and the frozen CHECK lists in migration 010 plus the catalogue table seeded
-// by migration 012 (which replaced the static CHECKs with function-backed ones).
+// and the sys_audit_catalog seed rows in the consolidated core baseline
+// (001_system_init.sql), which backs the function-backed CHECK constraints.
 func TestCheckCatalogueMatchesCode(t *testing.T) {
 	moduleList, actionList := catalogueStrings(auditlog.Modules()),
 		catalogueStrings(auditlog.Actions())
-	path010 := filepath.Join("..", "..", "migrations", "010_operation_log_module_check.sql")
-	body010, err := os.ReadFile(path010)
+	path001 := filepath.Join("..", "..", "migrations", "001_system_init.sql")
+	body001, err := os.ReadFile(path001)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []struct {
-		marker string
-		codes  []string
-	}{
-		{"CHECK (module IN (\n", moduleList},
-		{"CHECK (action IN (\n", actionList},
-	} {
-		start := strings.Index(string(body010), want.marker)
-		if start < 0 {
-			t.Fatalf("%s: missing %q", path010, want.marker)
-		}
-		rest := string(body010)[start+len(want.marker):]
-		end := strings.Index(rest, "))")
-		if end < 0 {
-			t.Fatalf("%s: unterminated CHECK list", path010)
-		}
-		var got []string
-		for _, item := range strings.Split(rest[:end], ",") {
-			item = strings.TrimSpace(item)
-			if item == "" {
-				continue
-			}
-			got = append(got, strings.Trim(item, "'"))
-		}
-		if strings.Join(got, "|") != strings.Join(want.codes, "|") {
-			t.Fatalf("%s: CHECK list drifted from internal/auditlog:\ngot:  %v\nwant: %v", path010, got, want.codes)
-		}
-	}
-
-	path012 := filepath.Join("..", "..", "migrations", "012_plugin_audit_catalog.sql")
-	body012, err := os.ReadFile(path012)
-	if err != nil {
-		t.Fatal(err)
-	}
-	seedStart := strings.Index(string(body012), "VALUES\n")
-	if seedStart < 0 {
-		t.Fatalf("%s: missing catalogue seed VALUES", path012)
-	}
-	seedEnd := strings.Index(string(body012)[seedStart:], "ON CONFLICT")
-	if seedEnd < 0 {
-		t.Fatalf("%s: unterminated catalogue seed", path012)
-	}
-	seed := string(body012)[seedStart : seedStart+seedEnd]
+	const prefix = "INSERT INTO public.sys_audit_catalog VALUES ("
 	seedModules, seedActions := []string{}, []string{}
-	for _, line := range strings.Split(seed, "\n") {
+	for _, line := range strings.Split(string(body001), "\n") {
 		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "('module', ") && !strings.HasPrefix(line, "('action', ") {
+		if !strings.HasPrefix(line, prefix) {
 			continue
 		}
-		parts := strings.Split(line, ",")
-		kind := strings.Trim(parts[0], "(' ")
-		code := strings.Trim(parts[1], " '")
+		parts := strings.Split(strings.TrimPrefix(line, prefix), ",")
+		kind := strings.Trim(parts[0], "' ")
+		code := strings.Trim(parts[1], "' ")
 		if kind == "module" {
 			seedModules = append(seedModules, code)
 		} else {
@@ -119,7 +77,7 @@ func TestCheckCatalogueMatchesCode(t *testing.T) {
 	if strings.Join(seedModules, "|") != strings.Join(moduleList, "|") ||
 		strings.Join(seedActions, "|") != strings.Join(actionList, "|") {
 		t.Fatalf("%s: catalogue seed drifted from internal/auditlog:\nmodules: %v\nwant:    %v\nactions: %v\nwant:    %v",
-			path012, seedModules, moduleList, seedActions, actionList)
+			path001, seedModules, moduleList, seedActions, actionList)
 	}
 }
 
