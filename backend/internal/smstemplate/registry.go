@@ -53,9 +53,9 @@ type Definition struct {
 	Names    map[string]string
 	// DisableLocked marks templates that may not be turned off (security
 	// verification codes).
-	DisableLocked bool
-	Variables     []Variable
-	MockVars      map[string]map[string]string
+	DisableLocked  bool
+	Variables      []Variable
+	MockVars       map[string]map[string]string
 	DefaultContent map[string]string
 }
 
@@ -134,9 +134,9 @@ func expireMinutesVariable() Variable {
 // — the brand prefix is Aliyun/custom-only and rendered into the content.
 func codeTemplate(code, nameZh, nameEn, contentZh, contentEn string) Definition {
 	return Definition{
-		Code:          code,
-		Category:      CategorySecurity,
-		Names:         map[string]string{"zh": nameZh, "en": nameEn},
+		Code:     code,
+		Category: CategorySecurity,
+		Names:    map[string]string{"zh": nameZh, "en": nameEn},
 		// Verification codes protect account flows: the enabled toggle stays
 		// locked even though the content is editable.
 		DisableLocked: true,

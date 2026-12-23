@@ -440,7 +440,7 @@ func fetchDingTalkProfile(ctx context.Context, provider store.AuthProvider, secr
 		// Enterprise directory fields are admin-managed, so they count as verified.
 		Email: email, EmailVerified: email != "",
 		Mobile: mobile, MobileVerified: mobile != "",
-		Avatar: firstString(profileValues, "avatarUrl"),
+		Avatar:  firstString(profileValues, "avatarUrl"),
 		RawJSON: raw,
 	}, nil
 }
@@ -492,7 +492,7 @@ func fetchFeiShuProfile(ctx context.Context, provider store.AuthProvider, secret
 		// Enterprise directory fields are admin-managed, so they count as verified.
 		Email: email, EmailVerified: email != "",
 		Mobile: mobile, MobileVerified: mobile != "",
-		Avatar: avatar,
+		Avatar:  avatar,
 		RawJSON: raw,
 	}, nil
 }

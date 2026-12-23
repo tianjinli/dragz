@@ -172,7 +172,7 @@ func (r *AuthRepository) ListUserIdentities(ctx context.Context, userID uint64) 
 	for _, row := range rows {
 		item := UserIdentitySummary{
 			ID: uint64(row.ID), ProviderID: row.ProviderID, ProviderType: row.ProviderType,
-			ProviderName: row.ProviderName,
+			ProviderName:     row.ProviderName,
 			ExternalUsername: row.ExternalUsername, ExternalEmail: row.ExternalEmail,
 			BoundAt: row.BoundAt,
 		}

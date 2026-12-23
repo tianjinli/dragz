@@ -9,26 +9,26 @@ import (
 	"time"
 
 	"dragz-admin/backend/internal/app"
-	"dragz-admin/backend/internal/smstemplate"
 	apierrors "dragz-admin/backend/internal/pkg/errors"
 	pkgi18n "dragz-admin/backend/internal/pkg/i18n"
 	"dragz-admin/backend/internal/sms"
+	"dragz-admin/backend/internal/smstemplate"
 	"dragz-admin/backend/internal/store"
 )
 
 // smsTemplateItem is one row of the 短信模板 list: the code-defined template
 // merged with its database state.
 type smsTemplateItem struct {
-	Code               string                  `json:"code"`
-	Name               string                  `json:"name"`
-	Category           string                  `json:"category"`
-	DisableLocked      bool                    `json:"disableLocked"`
-	Enabled            bool                    `json:"enabled"`
-	ProviderTemplateID string                  `json:"providerTemplateId"`
-	Langs              []string                `json:"langs"`
-	Overridden         bool                    `json:"overridden"`
-	UpdatedAt          *time.Time              `json:"updatedAt"`
-	Variables          []smstemplate.Variable  `json:"variables"`
+	Code               string                 `json:"code"`
+	Name               string                 `json:"name"`
+	Category           string                 `json:"category"`
+	DisableLocked      bool                   `json:"disableLocked"`
+	Enabled            bool                   `json:"enabled"`
+	ProviderTemplateID string                 `json:"providerTemplateId"`
+	Langs              []string               `json:"langs"`
+	Overridden         bool                   `json:"overridden"`
+	UpdatedAt          *time.Time             `json:"updatedAt"`
+	Variables          []smstemplate.Variable `json:"variables"`
 }
 
 type smsTemplateContentResponse struct {

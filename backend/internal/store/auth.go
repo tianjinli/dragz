@@ -56,15 +56,15 @@ type User struct {
 	// PasswordUsable is false for OAuth auto-registered accounts: their hash
 	// is random and unlearnable, so they cannot sign in with a password and
 	// must keep at least one third-party binding.
-	PasswordUsable     bool
-	FailedLoginCount   int
-	LockedUntil        sql.NullTime
-	TokenVersion       int64
-	AvatarFileID       sql.NullInt64
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	LastLoginAt        sql.NullTime
-	PasswordChangedAt  sql.NullTime
+	PasswordUsable    bool
+	FailedLoginCount  int
+	LockedUntil       sql.NullTime
+	TokenVersion      int64
+	AvatarFileID      sql.NullInt64
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	LastLoginAt       sql.NullTime
+	PasswordChangedAt sql.NullTime
 }
 
 // SelfProfileInput is the subset of fields a user may change without contact verification.
