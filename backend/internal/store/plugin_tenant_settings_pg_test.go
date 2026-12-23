@@ -27,7 +27,7 @@ func TestPluginTenantSettingsAgainstPostgres(t *testing.T) {
 	defer cancel()
 
 	for _, statement := range []string{
-		`DROP TABLE IF EXISTS sys_config_log, sys_tenant_config, sys_config, sys_plugin`,
+		`DROP TABLE IF EXISTS sys_config_log, sys_tenant_config, sys_config, sys_plugin, sys_plugin_migration, sys_role_menu, sys_menu`,
 		`CREATE TABLE sys_config (
 		   id BIGSERIAL PRIMARY KEY,
 		   config_group VARCHAR(64) NOT NULL,
@@ -69,7 +69,27 @@ func TestPluginTenantSettingsAgainstPostgres(t *testing.T) {
 		   plugin_id VARCHAR(16) PRIMARY KEY,
 		   enabled BOOLEAN NOT NULL DEFAULT FALSE
 		 )`,
+		// UninstallPlugin also clears the migration and menu catalogs; mirror
+		// the columns its DELETE statements touch so the full path runs here.
+		`CREATE TABLE sys_plugin_migration (
+		   plugin_id VARCHAR(16) NOT NULL,
+		   version VARCHAR(32) NOT NULL,
+		   PRIMARY KEY (plugin_id, version)
+		 )`,
+		`CREATE TABLE sys_menu (
+		   id BIGSERIAL PRIMARY KEY,
+		   code VARCHAR(64) NOT NULL DEFAULT '',
+		   plugin_id VARCHAR(16) NOT NULL DEFAULT ''
+		 )`,
+		`CREATE TABLE sys_role_menu (
+		   role_id BIGINT NOT NULL,
+		   menu_id BIGINT NOT NULL,
+		   PRIMARY KEY (role_id, menu_id)
+		 )`,
 		`INSERT INTO sys_plugin (plugin_id, enabled) VALUES ('demo', TRUE), ('other', TRUE)`,
+		`INSERT INTO sys_plugin_migration (plugin_id, version) VALUES ('demo', '001')`,
+		`INSERT INTO sys_menu (code, plugin_id) VALUES ('demo_page', 'demo')`,
+		`INSERT INTO sys_role_menu (role_id, menu_id) SELECT 1, id FROM sys_menu WHERE plugin_id = 'demo'`,
 	} {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
 			t.Fatalf("prepare (%s): %v", statement[:min(40, len(statement))], err)
@@ -160,7 +180,7 @@ func TestPluginTenantSettingsAgainstPostgres(t *testing.T) {
 		t.Fatalf("stale overrides = %d, err = %v", count, err)
 	}
 
-	// Uninstall removes config + overrides in one transaction.
+	// Uninstall removes config, overrides and the plugin's catalog rows in one transaction.
 	if err := pluginRepo.SyncTenantSettings(ctx, demoPlugins, []TenantSettingEntry{entry}); err != nil {
 		t.Fatalf("re-sync: %v", err)
 	}
@@ -170,10 +190,18 @@ func TestPluginTenantSettingsAgainstPostgres(t *testing.T) {
 	if err := pluginRepo.UninstallPlugin(ctx, "demo", nil); err != nil {
 		t.Fatalf("uninstall: %v", err)
 	}
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sys_config WHERE owner_plugin = 'demo'`).Scan(&count); err != nil || count != 0 {
-		t.Fatalf("post-uninstall config rows = %d, err = %v", count, err)
-	}
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sys_tenant_config`).Scan(&count); err != nil || count != 0 {
-		t.Fatalf("post-uninstall overrides = %d, err = %v", count, err)
+	for _, check := range []struct {
+		query string
+		what  string
+	}{
+		{`SELECT count(*) FROM sys_config WHERE owner_plugin = 'demo'`, "post-uninstall config rows"},
+		{`SELECT count(*) FROM sys_tenant_config`, "post-uninstall overrides"},
+		{`SELECT count(*) FROM sys_plugin_migration WHERE plugin_id = 'demo'`, "post-uninstall migration rows"},
+		{`SELECT count(*) FROM sys_menu WHERE plugin_id = 'demo'`, "post-uninstall menus"},
+		{`SELECT count(*) FROM sys_role_menu`, "post-uninstall grants"},
+	} {
+		if err := db.QueryRowContext(ctx, check.query).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("%s = %d, err = %v", check.what, count, err)
+		}
 	}
 }
