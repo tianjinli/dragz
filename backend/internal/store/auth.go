@@ -53,6 +53,10 @@ type User struct {
 	Enabled            bool
 	IsSuperAdmin       bool
 	MustChangePassword bool
+	// PasswordUsable is false for OAuth auto-registered accounts: their hash
+	// is random and unlearnable, so they cannot sign in with a password and
+	// must keep at least one third-party binding.
+	PasswordUsable     bool
 	FailedLoginCount   int
 	LockedUntil        sql.NullTime
 	TokenVersion       int64

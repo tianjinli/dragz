@@ -50,23 +50,21 @@ type TenantConfigItem struct {
 	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
-// AuthProvider is one sys_auth_provider row. ClientSecret holds ciphertext, and the list query masks it.
+// AuthProvider is one sys_social_provider row. ClientSecret holds ciphertext at
+// the repository boundary; the HTTP list handler decrypts it for the edit form.
 type AuthProvider struct {
 	ID               uint64    `json:"id"`
 	ProviderType     string    `json:"providerType"`
 	Name             string    `json:"name"`
-	Icon             string    `json:"icon"`
+	Remark           string    `json:"remark"`
 	ClientID         string    `json:"clientId"`
 	ClientSecret     string    `json:"clientSecret"`
 	AuthorizationURL string    `json:"authorizationUrl"`
 	TokenURL         string    `json:"tokenUrl"`
 	UserInfoURL      string    `json:"userInfoUrl"`
-	IssuerURL        string    `json:"issuerUrl"`
+	AgentID          string    `json:"agentId"`
 	CallbackURL      string    `json:"callbackUrl"`
 	Scopes           string    `json:"scopes"`
-	AutoRegister     bool      `json:"autoRegister"`
-	DefaultRoleID    *uint64   `json:"defaultRoleId"`
-	BindingRule      string    `json:"bindingRule"`
 	Enabled          bool      `json:"enabled"`
 	Sort             int       `json:"sort"`
 	UpdatedAt        time.Time `json:"updatedAt"`
@@ -76,18 +74,15 @@ type AuthProvider struct {
 type SaveAuthProviderInput struct {
 	ProviderType          string
 	Name                  string
-	Icon                  string
+	Remark                string
 	ClientID              string
 	ClientSecretEncrypted string
 	AuthorizationURL      string
 	TokenURL              string
 	UserInfoURL           string
-	IssuerURL             string
+	AgentID               string
 	CallbackURL           string
 	Scopes                string
-	AutoRegister          bool
-	DefaultRoleID         *uint64
-	BindingRule           string
 	Enabled               bool
 	Sort                  int
 }
@@ -567,18 +562,19 @@ func (r *AuthRepository) ResetTenantOverride(ctx context.Context, key string, op
 	return tx.Commit()
 }
 
-func mapAuthProviderRow(id int64, providerType, name, icon, clientID, secret, authURL, tokenURL, userInfoURL, issuerURL, callbackURL, scopes string, autoRegister bool, roleID sql.NullInt64, bindingRule string, enabled bool, sort int32, updatedAt time.Time) AuthProvider {
+func mapAuthProviderRow(id int64, providerType, name, remark, clientID, secret, authURL, tokenURL, userInfoURL, agentID, callbackURL, scopes string, enabled bool, sort int32, updatedAt time.Time) AuthProvider {
 	item := AuthProvider{
-		ID: uint64(id), ProviderType: providerType, Name: name, Icon: icon, ClientID: clientID,
+		ID: uint64(id), ProviderType: providerType, Name: name, Remark: remark, ClientID: clientID,
 		ClientSecret: secret, AuthorizationURL: authURL, TokenURL: tokenURL, UserInfoURL: userInfoURL,
-		IssuerURL: issuerURL, CallbackURL: callbackURL, Scopes: scopes, AutoRegister: autoRegister,
-		DefaultRoleID: nullInt64Ptr(roleID), BindingRule: bindingRule, Enabled: enabled, Sort: int(sort), UpdatedAt: updatedAt,
+		AgentID: agentID, CallbackURL: callbackURL, Scopes: scopes,
+		Enabled: enabled, Sort: int(sort), UpdatedAt: updatedAt,
 	}
 	return item
 }
 
 // ListAuthProviders returns every third-party login provider with the client
-// secret still encrypted. The HTTP layer decrypts it for the edit form.
+// secret still encrypted. The HTTP layer decrypts it for the edit form (原文回显)
+// before returning the list.
 func (r *AuthRepository) ListAuthProviders(ctx context.Context) ([]AuthProvider, error) {
 	rows, err := r.queries.ListAuthProviders(ctx)
 	if err != nil {
@@ -586,9 +582,9 @@ func (r *AuthRepository) ListAuthProviders(ctx context.Context) ([]AuthProvider,
 	}
 	items := make([]AuthProvider, 0, len(rows))
 	for _, row := range rows {
-		item := mapAuthProviderRow(row.ID, row.ProviderType, row.Name, row.Icon, row.ClientID, row.ClientSecretEncrypted,
-			row.AuthorizationUrl, row.TokenUrl, row.UserInfoUrl, row.IssuerUrl, row.CallbackUrl, row.Scopes,
-			row.AutoRegister, row.DefaultRoleID, row.BindingRule, row.Enabled, row.Sort, row.UpdatedAt)
+		item := mapAuthProviderRow(row.ID, row.ProviderType, row.Name, row.Remark, row.ClientID, row.ClientSecretEncrypted,
+			row.AuthorizationUrl, row.TokenUrl, row.UserInfoUrl, row.AgentID, row.CallbackUrl, row.Scopes,
+			row.Enabled, row.Sort, row.UpdatedAt)
 		items = append(items, item)
 	}
 	return items, nil
@@ -602,11 +598,10 @@ func (r *AuthRepository) AuthProviderSecret(ctx context.Context, providerID uint
 // CreateAuthProvider inserts a third-party login provider.
 func (r *AuthRepository) CreateAuthProvider(ctx context.Context, input SaveAuthProviderInput, operatorID uint64) (uint64, error) {
 	id, err := r.queries.CreateAuthProvider(ctx, sqlcstore.CreateAuthProviderParams{
-		ProviderType: input.ProviderType, Name: input.Name, Icon: input.Icon, ClientID: input.ClientID,
+		ProviderType: input.ProviderType, Name: input.Name, Remark: input.Remark, ClientID: input.ClientID,
 		ClientSecretEncrypted: input.ClientSecretEncrypted, AuthorizationUrl: input.AuthorizationURL,
-		TokenUrl: input.TokenURL, UserInfoUrl: input.UserInfoURL, IssuerUrl: input.IssuerURL,
-		CallbackUrl: input.CallbackURL, Scopes: input.Scopes, AutoRegister: input.AutoRegister,
-		DefaultRoleID: ptrUint64Null(input.DefaultRoleID), BindingRule: input.BindingRule,
+		TokenUrl: input.TokenURL, UserInfoUrl: input.UserInfoURL, AgentID: input.AgentID,
+		CallbackUrl: input.CallbackURL, Scopes: input.Scopes,
 		Enabled: input.Enabled, Sort: int32(input.Sort),
 		CreatedBy: operatorID,
 	})
@@ -614,23 +609,36 @@ func (r *AuthRepository) CreateAuthProvider(ctx context.Context, input SaveAuthP
 }
 
 // UpdateAuthProvider rewrites a provider, including its encrypted client
-// secret. An empty secret is encrypted and stored as a real value.
+// secret.
 func (r *AuthRepository) UpdateAuthProvider(ctx context.Context, providerID uint64, input SaveAuthProviderInput, operatorID uint64) error {
 	base := sqlcstore.UpdateAuthProviderParams{
-		ProviderType: input.ProviderType, Name: input.Name, Icon: input.Icon, ClientID: input.ClientID,
+		ProviderType: input.ProviderType, Name: input.Name, Remark: input.Remark, ClientID: input.ClientID,
 		AuthorizationUrl: input.AuthorizationURL, TokenUrl: input.TokenURL, UserInfoUrl: input.UserInfoURL,
-		IssuerUrl: input.IssuerURL, CallbackUrl: input.CallbackURL, Scopes: input.Scopes,
-		AutoRegister: input.AutoRegister, DefaultRoleID: ptrUint64Null(input.DefaultRoleID),
-		BindingRule: input.BindingRule, Enabled: input.Enabled, Sort: int32(input.Sort), ID: int64(providerID),
+		AgentID: input.AgentID, CallbackUrl: input.CallbackURL, Scopes: input.Scopes,
+		Enabled: input.Enabled, Sort: int32(input.Sort), ID: int64(providerID),
 		UpdatedBy: operatorID,
 	}
 	affected, err := r.queries.UpdateAuthProviderWithSecret(ctx, sqlcstore.UpdateAuthProviderWithSecretParams{
-		ProviderType: base.ProviderType, Name: base.Name, Icon: base.Icon, ClientID: base.ClientID,
+		ProviderType: base.ProviderType, Name: base.Name, Remark: base.Remark, ClientID: base.ClientID,
 		AuthorizationUrl: base.AuthorizationUrl, TokenUrl: base.TokenUrl, UserInfoUrl: base.UserInfoUrl,
-		IssuerUrl: base.IssuerUrl, CallbackUrl: base.CallbackUrl, Scopes: base.Scopes,
-		AutoRegister: base.AutoRegister, DefaultRoleID: base.DefaultRoleID, BindingRule: base.BindingRule,
+		AgentID: base.AgentID, CallbackUrl: base.CallbackUrl, Scopes: base.Scopes,
 		Enabled: base.Enabled, Sort: base.Sort, ClientSecretEncrypted: input.ClientSecretEncrypted, ID: base.ID,
 		UpdatedBy: operatorID,
+	})
+	if err != nil {
+		return err
+	}
+	if affected != 1 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetAuthProviderCallbackURL stores the callback URL derived from the request
+// origin after insert, when the operator left the field empty.
+func (r *AuthRepository) SetAuthProviderCallbackURL(ctx context.Context, providerID uint64, callbackURL string, operatorID uint64) error {
+	affected, err := r.queries.UpdateAuthProviderCallbackURL(ctx, sqlcstore.UpdateAuthProviderCallbackURLParams{
+		CallbackUrl: callbackURL, ID: int64(providerID), UpdatedBy: operatorID,
 	})
 	if err != nil {
 		return err
@@ -1290,8 +1298,8 @@ func (r *AuthRepository) CreateSmsConfig(ctx context.Context, input SaveSmsConfi
 		AccessKeyEncrypted: input.AccessKeyEncrypted,
 		SecretKeyEncrypted: input.SecretKeyEncrypted,
 		SignName:           input.SignName, TemplateID: input.TemplateID,
-		AppID:     input.AppID,
-		Region:    input.Region, Endpoint: input.Endpoint,
+		AppID:  input.AppID,
+		Region: input.Region, Endpoint: input.Endpoint,
 		IsDefault: input.IsDefault, Enabled: input.Enabled, CreatedBy: operatorID,
 	})
 	if err != nil {
@@ -1329,8 +1337,8 @@ func (r *AuthRepository) UpdateSmsConfig(ctx context.Context, id uint64, input S
 		AccessKeyEncrypted: input.AccessKeyEncrypted,
 		SecretKeyEncrypted: input.SecretKeyEncrypted,
 		SignName:           input.SignName, TemplateID: input.TemplateID,
-		AppID:     input.AppID,
-		Region:    input.Region, Endpoint: input.Endpoint,
+		AppID:  input.AppID,
+		Region: input.Region, Endpoint: input.Endpoint,
 		IsDefault: input.IsDefault, Enabled: input.Enabled,
 		UpdatedBy: operatorID, ID: int64(id),
 	})

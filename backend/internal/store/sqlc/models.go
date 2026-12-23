@@ -18,31 +18,6 @@ type SchemaMigration struct {
 	AppliedAt time.Time `json:"applied_at"`
 }
 
-type SysAuthProvider struct {
-	ID                    int64         `json:"id"`
-	ProviderType          string        `json:"provider_type"`
-	Name                  string        `json:"name"`
-	Icon                  string        `json:"icon"`
-	ClientID              string        `json:"client_id"`
-	ClientSecretEncrypted string        `json:"client_secret_encrypted"`
-	AuthorizationUrl      string        `json:"authorization_url"`
-	TokenUrl              string        `json:"token_url"`
-	UserInfoUrl           string        `json:"user_info_url"`
-	IssuerUrl             string        `json:"issuer_url"`
-	CallbackUrl           string        `json:"callback_url"`
-	Scopes                string        `json:"scopes"`
-	AutoRegister          bool          `json:"auto_register"`
-	DefaultRoleID         sql.NullInt64 `json:"default_role_id"`
-	BindingRule           string        `json:"binding_rule"`
-	Enabled               bool          `json:"enabled"`
-	Sort                  int32         `json:"sort"`
-	CreatedAt             time.Time     `json:"created_at"`
-	CreatedBy             uint64        `json:"created_by"`
-	UpdatedAt             time.Time     `json:"updated_at"`
-	UpdatedBy             uint64        `json:"updated_by"`
-	DeletedAt             sql.NullTime  `json:"deleted_at"`
-}
-
 type SysConfig struct {
 	ID                int64          `json:"id"`
 	ConfigGroup       string         `json:"config_group"`
@@ -543,6 +518,60 @@ type SysSmsTemplateContent struct {
 	UpdatedBy  uint64    `json:"updated_by"`
 }
 
+type SysSocialBindLog struct {
+	ID             int64     `json:"id"`
+	TenantID       uint64    `json:"tenant_id"`
+	Event          string    `json:"event"`
+	ProviderID     uint64    `json:"provider_id"`
+	ProviderType   string    `json:"provider_type"`
+	ProviderName   string    `json:"provider_name"`
+	UserID         uint64    `json:"user_id"`
+	Username       string    `json:"username"`
+	ExternalUserID string    `json:"external_user_id"`
+	Success        bool      `json:"success"`
+	FailureReason  string    `json:"failure_reason"`
+	Ip             string    `json:"ip"`
+	UserAgent      string    `json:"user_agent"`
+	DeviceName     string    `json:"device_name"`
+	Location       string    `json:"location"`
+	CreatedAt      time.Time `json:"created_at"`
+	CreatedBy      uint64    `json:"created_by"`
+}
+
+type SysSocialProvider struct {
+	ID                    int64        `json:"id"`
+	ProviderType          string       `json:"provider_type"`
+	Name                  string       `json:"name"`
+	Remark                string       `json:"remark"`
+	ClientID              string       `json:"client_id"`
+	ClientSecretEncrypted string       `json:"client_secret_encrypted"`
+	AuthorizationUrl      string       `json:"authorization_url"`
+	TokenUrl              string       `json:"token_url"`
+	UserInfoUrl           string       `json:"user_info_url"`
+	AgentID               string       `json:"agent_id"`
+	CallbackUrl           string       `json:"callback_url"`
+	Scopes                string       `json:"scopes"`
+	Enabled               bool         `json:"enabled"`
+	Sort                  int32        `json:"sort"`
+	CreatedAt             time.Time    `json:"created_at"`
+	CreatedBy             uint64       `json:"created_by"`
+	UpdatedAt             time.Time    `json:"updated_at"`
+	UpdatedBy             uint64       `json:"updated_by"`
+	DeletedAt             sql.NullTime `json:"deleted_at"`
+}
+
+type SysSocialUser struct {
+	ID               int64                 `json:"id"`
+	UserID           uint64                `json:"user_id"`
+	ProviderID       uint64                `json:"provider_id"`
+	ExternalUserID   string                `json:"external_user_id"`
+	ExternalUsername string                `json:"external_username"`
+	ExternalEmail    string                `json:"external_email"`
+	ProfileJson      pqtype.NullRawMessage `json:"profile_json"`
+	BoundAt          time.Time             `json:"bound_at"`
+	LastLoginAt      sql.NullTime          `json:"last_login_at"`
+}
+
 type SysStorageConfig struct {
 	ID                 int64          `json:"id"`
 	Name               string         `json:"name"`
@@ -701,6 +730,7 @@ type SysUser struct {
 	Enabled            bool          `json:"enabled"`
 	IsSuperAdmin       bool          `json:"is_super_admin"`
 	MustChangePassword bool          `json:"must_change_password"`
+	PasswordUsable     bool          `json:"password_usable"`
 	PasswordChangedAt  sql.NullTime  `json:"password_changed_at"`
 	LastLoginAt        sql.NullTime  `json:"last_login_at"`
 	LastLoginIp        string        `json:"last_login_ip"`
@@ -713,18 +743,6 @@ type SysUser struct {
 	UpdatedAt          time.Time     `json:"updated_at"`
 	UpdatedBy          uint64        `json:"updated_by"`
 	DeletedAt          sql.NullTime  `json:"deleted_at"`
-}
-
-type SysUserIdentity struct {
-	ID               int64                 `json:"id"`
-	UserID           uint64                `json:"user_id"`
-	ProviderID       uint64                `json:"provider_id"`
-	ExternalUserID   string                `json:"external_user_id"`
-	ExternalUsername string                `json:"external_username"`
-	ExternalEmail    string                `json:"external_email"`
-	ProfileJson      pqtype.NullRawMessage `json:"profile_json"`
-	BoundAt          time.Time             `json:"bound_at"`
-	LastLoginAt      sql.NullTime          `json:"last_login_at"`
 }
 
 type SysUserPosition struct {

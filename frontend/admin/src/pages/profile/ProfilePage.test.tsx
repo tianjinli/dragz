@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   uploadAvatarApi: vi.fn(),
   changePasswordApi: vi.fn(),
   listDictionaryValuesApi: vi.fn(),
+  listSocialProvidersApi: vi.fn(),
+  listMyIdentitiesApi: vi.fn(),
   loadAccess: vi.fn(),
   logout: vi.fn(),
   navigate: vi.fn(),
@@ -27,6 +29,10 @@ vi.mock('@/api/auth', () => ({
   uploadAvatarApi: mocks.uploadAvatarApi,
   changePasswordApi: mocks.changePasswordApi,
   verifyPasswordApi: vi.fn(),
+  listSocialProvidersApi: mocks.listSocialProvidersApi,
+  listMyIdentitiesApi: mocks.listMyIdentitiesApi,
+  startOAuthApi: vi.fn(),
+  unbindIdentityApi: vi.fn(),
 }));
 
 vi.mock('@/api/system', () => ({
@@ -111,6 +117,10 @@ describe('ProfilePage', () => {
       ],
     });
     mocks.uploadAvatarApi.mockReset().mockResolvedValue({ id: 42, success: true });
+    mocks.listSocialProvidersApi.mockReset().mockResolvedValue([
+      { enabled: true, id: 1, name: 'GitHub', providerType: 'github', remark: '', sort: 0 },
+    ]);
+    mocks.listMyIdentitiesApi.mockReset().mockResolvedValue([]);
     mocks.loadAccess.mockReset().mockResolvedValue(undefined);
     mocks.logout.mockReset().mockResolvedValue(undefined);
     mocks.navigate.mockReset();
@@ -123,7 +133,7 @@ describe('ProfilePage', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders the centered identity block and two settings sections', () => {
+  it('renders the centered identity block and two settings sections', async () => {
     renderPage();
 
     expect(screen.getByText('张三')).toBeInTheDocument();
@@ -141,8 +151,36 @@ describe('ProfilePage', () => {
     expect(screen.getByText('更新')).toBeInTheDocument();
 
     const nav = screen.getByRole('navigation', { name: '个人中心' });
-    expect(within(nav).getAllByRole('button')).toHaveLength(2);
+    await waitFor(() => expect(within(nav).getAllByRole('button')).toHaveLength(3));
+    // 社交绑定 sits below 账号安全 in the rail.
+    expect(within(nav).getAllByRole('button').map((node) => node.textContent)).toEqual([
+      '基本资料',
+      '账号安全',
+      '社交绑定',
+    ]);
     expect(within(nav).getByRole('button', { name: '基本资料' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('hides 社交绑定 when no social config is configured', async () => {
+    mocks.listSocialProvidersApi.mockResolvedValue([]);
+    renderPage();
+
+    const nav = screen.getByRole('navigation', { name: '个人中心' });
+    await waitFor(() => expect(mocks.listSocialProvidersApi).toHaveBeenCalled());
+    expect(within(nav).queryByRole('button', { name: '社交绑定' })).toBeNull();
+    expect(within(nav).getAllByRole('button').map((node) => node.textContent)).toEqual([
+      '基本资料',
+      '账号安全',
+    ]);
+  });
+
+  it('lists configured social providers under 社交绑定', async () => {
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: '社交绑定' }));
+    expect(await screen.findByRole('heading', { name: '社交绑定' })).toBeInTheDocument();
+    expect(screen.getAllByText('GitHub').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: '绑定' })).not.toBeDisabled();
   });
 
   it('switches settings sections with the rail navigation', async () => {

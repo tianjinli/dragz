@@ -273,4 +273,12 @@ describe('ConfigPage form layout', () => {
     expect(screen.queryByText('安全策略')).not.toBeInTheDocument();
   });
 
+  it('places 存储配置 and 社交配置 right after 网站配置', async () => {
+    render(<StrictMode><ConfigPage /></StrictMode>);
+
+    await screen.findByText('网站配置');
+    const labels = screen.getAllByRole('tab').map((tab) => tab.textContent);
+    expect(labels.slice(0, 3)).toEqual(['网站配置', '存储配置', '社交配置']);
+  });
+
 });

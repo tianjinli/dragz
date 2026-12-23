@@ -25,7 +25,7 @@ func (q *Queries) BumpUserTokenVersion(ctx context.Context, id int64) error {
 
 const changeSelfPassword = `-- name: ChangeSelfPassword :execrows
 UPDATE sys_user
-SET password_hash = $1, must_change_password = FALSE, password_changed_at = NOW(),
+SET password_hash = $1, must_change_password = FALSE, password_usable = TRUE, password_changed_at = NOW(),
   failed_login_count = 0, locked_until = NULL, token_version = token_version + 1, updated_at = NOW()
 WHERE id = $2 AND password_hash = $3 AND deleted_at IS NULL
 `
@@ -96,11 +96,19 @@ WHERE u.deleted_at IS NULL
   AND ($4::boolean IS NULL OR u.enabled = $4)
   AND ($5::timestamptz IS NULL OR u.created_at >= $5)
   AND ($6::timestamptz IS NULL OR u.created_at <= $6)
+  AND ($7::boolean IS NULL
+       OR EXISTS (SELECT 1 FROM sys_social_user sb WHERE sb.user_id = u.id) = $7::boolean)
+  AND ($8::text IS NULL
+       OR EXISTS (
+         SELECT 1 FROM sys_social_user sp
+         INNER JOIN sys_social_provider pr ON pr.id = sp.provider_id
+         WHERE sp.user_id = u.id AND pr.provider_type = $8::text
+       ))
   AND (
-    $7::boolean
-    OR ($8::bigint IS NOT NULL AND u.id = $8)
-    OR (cardinality(COALESCE($9::bigint[], '{}'::bigint[])) > 0
-        AND m.department_id = ANY(COALESCE($9::bigint[], '{}'::bigint[])))
+    $9::boolean
+    OR ($10::bigint IS NOT NULL AND u.id = $10)
+    OR (cardinality(COALESCE($11::bigint[], '{}'::bigint[])) > 0
+        AND m.department_id = ANY(COALESCE($11::bigint[], '{}'::bigint[])))
   )
 `
 
@@ -111,6 +119,8 @@ type CountUsersFilteredParams struct {
 	Enabled        sql.NullBool   `json:"enabled"`
 	CreatedFrom    sql.NullTime   `json:"created_from"`
 	CreatedTo      sql.NullTime   `json:"created_to"`
+	SocialBound    sql.NullBool   `json:"social_bound"`
+	SocialProvider sql.NullString `json:"social_provider"`
 	ScopeAll       bool           `json:"scope_all"`
 	SelfUserID     sql.NullInt64  `json:"self_user_id"`
 	DepartmentIds  []uint64       `json:"department_ids"`
@@ -129,6 +139,8 @@ func (q *Queries) CountUsersFiltered(ctx context.Context, arg CountUsersFiltered
 		arg.Enabled,
 		arg.CreatedFrom,
 		arg.CreatedTo,
+		arg.SocialBound,
+		arg.SocialProvider,
 		arg.ScopeAll,
 		arg.SelfUserID,
 		pq.Array(arg.DepartmentIds),
@@ -152,35 +164,6 @@ type CreateBootstrapAdminParams struct {
 
 func (q *Queries) CreateBootstrapAdmin(ctx context.Context, arg CreateBootstrapAdminParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, createBootstrapAdmin, arg.Username, arg.PasswordHash)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
-const createOAuthUser = `-- name: CreateOAuthUser :one
-INSERT INTO sys_user
-  (username, password_hash, nickname, email, mobile, enabled,
-   must_change_password, password_changed_at)
-VALUES ($1, $2, $3, $4, $5, TRUE, FALSE, NOW())
-RETURNING id
-`
-
-type CreateOAuthUserParams struct {
-	Username     string `json:"username"`
-	PasswordHash string `json:"password_hash"`
-	Nickname     string `json:"nickname"`
-	Email        string `json:"email"`
-	Mobile       string `json:"mobile"`
-}
-
-func (q *Queries) CreateOAuthUser(ctx context.Context, arg CreateOAuthUserParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, createOAuthUser,
-		arg.Username,
-		arg.PasswordHash,
-		arg.Nickname,
-		arg.Email,
-		arg.Mobile,
-	)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
@@ -274,7 +257,7 @@ func (q *Queries) FindUserIDByMobile(ctx context.Context, mobile string) (int64,
 
 const getUserByID = `-- name: GetUserByID :one
 SELECT id, username, password_hash, nickname, email, mobile, enabled,
-  is_super_admin, must_change_password, failed_login_count, locked_until, token_version, avatar_file_id,
+  is_super_admin, must_change_password, password_usable, failed_login_count, locked_until, token_version, avatar_file_id,
   gender, birthday, bio, created_at, updated_at, last_login_at, password_changed_at
 FROM sys_user
 WHERE id = $1 AND deleted_at IS NULL
@@ -291,6 +274,7 @@ type GetUserByIDRow struct {
 	Enabled            bool          `json:"enabled"`
 	IsSuperAdmin       bool          `json:"is_super_admin"`
 	MustChangePassword bool          `json:"must_change_password"`
+	PasswordUsable     bool          `json:"password_usable"`
 	FailedLoginCount   int32         `json:"failed_login_count"`
 	LockedUntil        sql.NullTime  `json:"locked_until"`
 	TokenVersion       uint64        `json:"token_version"`
@@ -317,6 +301,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (GetUserByIDRow, er
 		&i.Enabled,
 		&i.IsSuperAdmin,
 		&i.MustChangePassword,
+		&i.PasswordUsable,
 		&i.FailedLoginCount,
 		&i.LockedUntil,
 		&i.TokenVersion,
@@ -334,7 +319,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (GetUserByIDRow, er
 
 const getUserByUsername = `-- name: GetUserByUsername :one
 SELECT id, username, password_hash, nickname, email, mobile, enabled,
-  is_super_admin, must_change_password, failed_login_count, locked_until, token_version
+  is_super_admin, must_change_password, password_usable, failed_login_count, locked_until, token_version
 FROM sys_user
 WHERE lower(username) = lower($1) AND deleted_at IS NULL
 LIMIT 1
@@ -350,6 +335,7 @@ type GetUserByUsernameRow struct {
 	Enabled            bool         `json:"enabled"`
 	IsSuperAdmin       bool         `json:"is_super_admin"`
 	MustChangePassword bool         `json:"must_change_password"`
+	PasswordUsable     bool         `json:"password_usable"`
 	FailedLoginCount   int32        `json:"failed_login_count"`
 	LockedUntil        sql.NullTime `json:"locked_until"`
 	TokenVersion       uint64       `json:"token_version"`
@@ -369,6 +355,7 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (GetUs
 		&i.Enabled,
 		&i.IsSuperAdmin,
 		&i.MustChangePassword,
+		&i.PasswordUsable,
 		&i.FailedLoginCount,
 		&i.LockedUntil,
 		&i.TokenVersion,
@@ -621,21 +608,6 @@ func (q *Queries) InsertUserRole(ctx context.Context, arg InsertUserRoleParams) 
 	return err
 }
 
-const insertUserRoleIfActive = `-- name: InsertUserRoleIfActive :exec
-INSERT INTO sys_user_role (user_id, role_id, created_by)
-SELECT $1, id, $1 FROM sys_role WHERE id = $2 AND enabled = TRUE AND deleted_at IS NULL
-`
-
-type InsertUserRoleIfActiveParams struct {
-	UserID uint64 `json:"user_id"`
-	ID     int64  `json:"id"`
-}
-
-func (q *Queries) InsertUserRoleIfActive(ctx context.Context, arg InsertUserRoleIfActiveParams) error {
-	_, err := q.db.ExecContext(ctx, insertUserRoleIfActive, arg.UserID, arg.ID)
-	return err
-}
-
 const listActiveAdminTenants = `-- name: ListActiveAdminTenants :many
 SELECT t.id, t.name
 FROM sys_tenant_member m
@@ -785,6 +757,60 @@ func (q *Queries) ListUserRoleIDs(ctx context.Context, userID uint64) ([]uint64,
 	return items, nil
 }
 
+const listUserSocialBindings = `-- name: ListUserSocialBindings :many
+SELECT i.id, COALESCE(p.provider_type, '') AS provider_type, COALESCE(p.name, '') AS provider_name,
+       i.external_user_id, i.external_username, i.external_email, i.bound_at, i.last_login_at
+FROM sys_social_user i
+LEFT JOIN sys_social_provider p ON p.id = i.provider_id
+WHERE i.user_id = $1
+ORDER BY i.bound_at DESC, i.id DESC
+`
+
+type ListUserSocialBindingsRow struct {
+	ID               int64        `json:"id"`
+	ProviderType     string       `json:"provider_type"`
+	ProviderName     string       `json:"provider_name"`
+	ExternalUserID   string       `json:"external_user_id"`
+	ExternalUsername string       `json:"external_username"`
+	ExternalEmail    string       `json:"external_email"`
+	BoundAt          time.Time    `json:"bound_at"`
+	LastLoginAt      sql.NullTime `json:"last_login_at"`
+}
+
+// Bindings of one account for the user detail drawer. LEFT JOIN keeps a
+// binding of a soft-deleted provider visible so an operator can still remove it.
+func (q *Queries) ListUserSocialBindings(ctx context.Context, userID uint64) ([]ListUserSocialBindingsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUserSocialBindings, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUserSocialBindingsRow{}
+	for rows.Next() {
+		var i ListUserSocialBindingsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProviderType,
+			&i.ProviderName,
+			&i.ExternalUserID,
+			&i.ExternalUsername,
+			&i.ExternalEmail,
+			&i.BoundAt,
+			&i.LastLoginAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserTenants = `-- name: ListUserTenants :many
 SELECT m.tenant_id,
   COALESCE(t.code, '') AS tenant_code,
@@ -869,7 +895,20 @@ SELECT u.id, m.department_id, COALESCE(d.name, '') AS department_name,
     WHERE tm2.user_id = u.id
       AND tm2.tenant_id = $3::bigint
       AND tm2.enabled = TRUE
-  ) AS tenant_member
+  ) AS tenant_member,
+  COALESCE((SELECT json_agg(json_build_object(
+      'id', i.id,
+      'providerType', COALESCE(p.provider_type, ''),
+      'providerName', COALESCE(p.name, ''),
+      'externalUserId', i.external_user_id,
+      'externalUsername', i.external_username,
+      'externalEmail', i.external_email,
+      'boundAt', i.bound_at,
+      'lastLoginAt', i.last_login_at
+    ) ORDER BY i.bound_at DESC, i.id DESC)::text
+    FROM sys_social_user i
+    LEFT JOIN sys_social_provider p ON p.id = i.provider_id
+    WHERE i.user_id = u.id), '[]')::text AS social_bindings
 FROM sys_user u
 LEFT JOIN sys_tenant_member m
   ON m.user_id = u.id AND m.tenant_id = $4::bigint AND m.enabled = TRUE
@@ -883,11 +922,19 @@ WHERE u.deleted_at IS NULL
   AND ($7::boolean IS NULL OR u.enabled = $7)
   AND ($8::timestamptz IS NULL OR u.created_at >= $8)
   AND ($9::timestamptz IS NULL OR u.created_at <= $9)
+  AND ($10::boolean IS NULL
+       OR EXISTS (SELECT 1 FROM sys_social_user sb WHERE sb.user_id = u.id) = $10::boolean)
+  AND ($11::text IS NULL
+       OR EXISTS (
+         SELECT 1 FROM sys_social_user sp
+         INNER JOIN sys_social_provider pr ON pr.id = sp.provider_id
+         WHERE sp.user_id = u.id AND pr.provider_type = $11::text
+       ))
   AND (
-    $10::boolean
-    OR ($11::bigint IS NOT NULL AND u.id = $11)
-    OR (cardinality(COALESCE($12::bigint[], '{}'::bigint[])) > 0
-        AND m.department_id = ANY(COALESCE($12::bigint[], '{}'::bigint[])))
+    $12::boolean
+    OR ($13::bigint IS NOT NULL AND u.id = $13)
+    OR (cardinality(COALESCE($14::bigint[], '{}'::bigint[])) > 0
+        AND m.department_id = ANY(COALESCE($14::bigint[], '{}'::bigint[])))
   )
 ORDER BY u.id DESC
 LIMIT $1 OFFSET $2
@@ -903,6 +950,8 @@ type ListUsersFilteredParams struct {
 	Enabled         sql.NullBool   `json:"enabled"`
 	CreatedFrom     sql.NullTime   `json:"created_from"`
 	CreatedTo       sql.NullTime   `json:"created_to"`
+	SocialBound     sql.NullBool   `json:"social_bound"`
+	SocialProvider  sql.NullString `json:"social_provider"`
 	ScopeAll        bool           `json:"scope_all"`
 	SelfUserID      sql.NullInt64  `json:"self_user_id"`
 	DepartmentIds   []uint64       `json:"department_ids"`
@@ -931,6 +980,7 @@ type ListUsersFilteredRow struct {
 	CreatedAt          time.Time     `json:"created_at"`
 	MembershipCount    uint64        `json:"membership_count"`
 	TenantMember       bool          `json:"tenant_member"`
+	SocialBindings     string        `json:"social_bindings"`
 }
 
 // The department, role and position names are preset data, so they travel with
@@ -950,6 +1000,8 @@ func (q *Queries) ListUsersFiltered(ctx context.Context, arg ListUsersFilteredPa
 		arg.Enabled,
 		arg.CreatedFrom,
 		arg.CreatedTo,
+		arg.SocialBound,
+		arg.SocialProvider,
 		arg.ScopeAll,
 		arg.SelfUserID,
 		pq.Array(arg.DepartmentIds),
@@ -984,6 +1036,7 @@ func (q *Queries) ListUsersFiltered(ctx context.Context, arg ListUsersFilteredPa
 			&i.CreatedAt,
 			&i.MembershipCount,
 			&i.TenantMember,
+			&i.SocialBindings,
 		); err != nil {
 			return nil, err
 		}
@@ -1035,7 +1088,7 @@ func (q *Queries) RecordLoginSuccessUser(ctx context.Context, arg RecordLoginSuc
 }
 
 const resetUserPassword = `-- name: ResetUserPassword :execrows
-UPDATE sys_user SET password_hash = $1, must_change_password = $2,
+UPDATE sys_user SET password_hash = $1, must_change_password = $2, password_usable = TRUE,
   password_changed_at = NOW(), failed_login_count = 0, locked_until = NULL,
   token_version = token_version + 1
 WHERE id = $3 AND deleted_at IS NULL AND is_super_admin = FALSE

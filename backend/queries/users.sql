@@ -1,6 +1,6 @@
 -- name: GetUserByID :one
 SELECT id, username, password_hash, nickname, email, mobile, enabled,
-  is_super_admin, must_change_password, failed_login_count, locked_until, token_version, avatar_file_id,
+  is_super_admin, must_change_password, password_usable, failed_login_count, locked_until, token_version, avatar_file_id,
   gender, birthday, bio, created_at, updated_at, last_login_at, password_changed_at
 FROM sys_user
 WHERE id = $1 AND deleted_at IS NULL
@@ -9,7 +9,7 @@ LIMIT 1;
 -- name: GetUserByUsername :one
 -- Username uniqueness is on lower(username); login must match the same way.
 SELECT id, username, password_hash, nickname, email, mobile, enabled,
-  is_super_admin, must_change_password, failed_login_count, locked_until, token_version
+  is_super_admin, must_change_password, password_usable, failed_login_count, locked_until, token_version
 FROM sys_user
 WHERE lower(username) = lower(sqlc.arg(username)) AND deleted_at IS NULL
 LIMIT 1;
@@ -52,7 +52,7 @@ WHERE id = $3 AND deleted_at IS NULL;
 -- admin reset landing between the handler's read and this write) cannot both
 -- succeed: the loser sees zero affected rows and must re-authenticate.
 UPDATE sys_user
-SET password_hash = $1, must_change_password = FALSE, password_changed_at = NOW(),
+SET password_hash = $1, must_change_password = FALSE, password_usable = TRUE, password_changed_at = NOW(),
   failed_login_count = 0, locked_until = NULL, token_version = token_version + 1, updated_at = NOW()
 WHERE id = $2 AND password_hash = $3 AND deleted_at IS NULL;
 
@@ -100,6 +100,16 @@ WHERE u.id = sqlc.arg(id) AND u.deleted_at IS NULL
     sqlc.narg('tenant_id')::bigint IS NULL
     OR m.user_id IS NOT NULL
   );
+
+-- name: ListUserSocialBindings :many
+-- Bindings of one account for the user detail drawer. LEFT JOIN keeps a
+-- binding of a soft-deleted provider visible so an operator can still remove it.
+SELECT i.id, COALESCE(p.provider_type, '') AS provider_type, COALESCE(p.name, '') AS provider_name,
+       i.external_user_id, i.external_username, i.external_email, i.bound_at, i.last_login_at
+FROM sys_social_user i
+LEFT JOIN sys_social_provider p ON p.id = i.provider_id
+WHERE i.user_id = $1
+ORDER BY i.bound_at DESC, i.id DESC;
 
 -- name: ListActiveAdminTenants :many
 -- Tenants where the account is an active administrator (enabled on both the
@@ -166,7 +176,7 @@ UPDATE sys_user SET deleted_at = NOW(), enabled = FALSE, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL AND is_super_admin = FALSE;
 
 -- name: ResetUserPassword :execrows
-UPDATE sys_user SET password_hash = $1, must_change_password = $2,
+UPDATE sys_user SET password_hash = $1, must_change_password = $2, password_usable = TRUE,
   password_changed_at = NOW(), failed_login_count = 0, locked_until = NULL,
   token_version = token_version + 1
 WHERE id = $3 AND deleted_at IS NULL AND is_super_admin = FALSE;
@@ -216,17 +226,6 @@ LIMIT 1;
 -- name: FindUserIDByMobile :one
 SELECT id FROM sys_user WHERE mobile = $1 AND enabled = TRUE AND deleted_at IS NULL LIMIT 1;
 
--- name: CreateOAuthUser :one
-INSERT INTO sys_user
-  (username, password_hash, nickname, email, mobile, enabled,
-   must_change_password, password_changed_at)
-VALUES ($1, $2, $3, $4, $5, TRUE, FALSE, NOW())
-RETURNING id;
-
--- name: InsertUserRoleIfActive :exec
-INSERT INTO sys_user_role (user_id, role_id, created_by)
-SELECT $1, id, $1 FROM sys_role WHERE id = $2 AND enabled = TRUE AND deleted_at IS NULL;
-
 -- name: ClearLoginState :exec
 UPDATE sys_user SET failed_login_count = 0, locked_until = NULL,
   last_login_at = NOW(), last_login_ip = $1 WHERE id = $2;
@@ -249,6 +248,14 @@ WHERE u.deleted_at IS NULL
   AND (sqlc.narg('enabled')::boolean IS NULL OR u.enabled = sqlc.narg('enabled'))
   AND (sqlc.narg('created_from')::timestamptz IS NULL OR u.created_at >= sqlc.narg('created_from'))
   AND (sqlc.narg('created_to')::timestamptz IS NULL OR u.created_at <= sqlc.narg('created_to'))
+  AND (sqlc.narg('social_bound')::boolean IS NULL
+       OR EXISTS (SELECT 1 FROM sys_social_user sb WHERE sb.user_id = u.id) = sqlc.narg('social_bound')::boolean)
+  AND (sqlc.narg('social_provider')::text IS NULL
+       OR EXISTS (
+         SELECT 1 FROM sys_social_user sp
+         INNER JOIN sys_social_provider pr ON pr.id = sp.provider_id
+         WHERE sp.user_id = u.id AND pr.provider_type = sqlc.narg('social_provider')::text
+       ))
   AND (
     sqlc.arg('scope_all')::boolean
     OR (sqlc.narg('self_user_id')::bigint IS NOT NULL AND u.id = sqlc.narg('self_user_id'))
@@ -285,7 +292,20 @@ SELECT u.id, m.department_id, COALESCE(d.name, '') AS department_name,
     WHERE tm2.user_id = u.id
       AND tm2.tenant_id = sqlc.narg('current_tenant_id')::bigint
       AND tm2.enabled = TRUE
-  ) AS tenant_member
+  ) AS tenant_member,
+  COALESCE((SELECT json_agg(json_build_object(
+      'id', i.id,
+      'providerType', COALESCE(p.provider_type, ''),
+      'providerName', COALESCE(p.name, ''),
+      'externalUserId', i.external_user_id,
+      'externalUsername', i.external_username,
+      'externalEmail', i.external_email,
+      'boundAt', i.bound_at,
+      'lastLoginAt', i.last_login_at
+    ) ORDER BY i.bound_at DESC, i.id DESC)::text
+    FROM sys_social_user i
+    LEFT JOIN sys_social_provider p ON p.id = i.provider_id
+    WHERE i.user_id = u.id), '[]')::text AS social_bindings
 FROM sys_user u
 LEFT JOIN sys_tenant_member m
   ON m.user_id = u.id AND m.tenant_id = sqlc.narg('tenant_id')::bigint AND m.enabled = TRUE
@@ -299,6 +319,14 @@ WHERE u.deleted_at IS NULL
   AND (sqlc.narg('enabled')::boolean IS NULL OR u.enabled = sqlc.narg('enabled'))
   AND (sqlc.narg('created_from')::timestamptz IS NULL OR u.created_at >= sqlc.narg('created_from'))
   AND (sqlc.narg('created_to')::timestamptz IS NULL OR u.created_at <= sqlc.narg('created_to'))
+  AND (sqlc.narg('social_bound')::boolean IS NULL
+       OR EXISTS (SELECT 1 FROM sys_social_user sb WHERE sb.user_id = u.id) = sqlc.narg('social_bound')::boolean)
+  AND (sqlc.narg('social_provider')::text IS NULL
+       OR EXISTS (
+         SELECT 1 FROM sys_social_user sp
+         INNER JOIN sys_social_provider pr ON pr.id = sp.provider_id
+         WHERE sp.user_id = u.id AND pr.provider_type = sqlc.narg('social_provider')::text
+       ))
   AND (
     sqlc.arg('scope_all')::boolean
     OR (sqlc.narg('self_user_id')::bigint IS NOT NULL AND u.id = sqlc.narg('self_user_id'))

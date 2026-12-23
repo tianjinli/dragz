@@ -8,6 +8,7 @@ system:user:status|修改用户状态|system_user|PUT|/api/system/users/:id/enab
 system:user:delete|删除用户|system_user|DELETE|/api/system/users/:id
 system:user:reset-password|重置用户密码|system_user|POST|/api/system/users/:id/reset-password
 system:user:force-logout|用户强制下线|system_user|POST|/api/system/users/:id/logout
+system:user:social-unbind|解绑社交账号|system_user|DELETE|/api/system/users/:id/social-bindings/:bindingId
 system:department:query|查询部门|system_department|GET|/api/system/departments
 system:department:create|新增部门|system_department|POST|/api/system/departments
 system:department:update|修改部门|system_department|PUT|/api/system/departments/:id
@@ -33,11 +34,11 @@ system:menu:visible|修改菜单可见性|system_menu|PUT|/api/system/menus/:id/
 system:menu:delete|删除菜单|system_menu|DELETE|/api/system/menus/:id
 system:config:query|查询参数|system_config_website|GET|/api/system/configs
 system:config:update|修改参数|system_config_website|PUT|/api/system/configs/:key
-system:config:auth-provider|第三方登录|system_config_website|GET|/api/system/auth-providers
-system:config:auth-provider:create|新增第三方登录|system_config_website|POST|/api/system/auth-providers
-system:config:auth-provider:update|修改第三方登录|system_config_website|PUT|/api/system/auth-providers/:id
-system:config:auth-provider:status|修改第三方登录状态|system_config_website|PUT|/api/system/auth-providers/:id/enabled
-system:config:auth-provider:delete|删除第三方登录|system_config_website|DELETE|/api/system/auth-providers/:id
+system:config:auth-provider|社交配置|system_config_oauth|GET|/api/system/auth-providers
+system:config:auth-provider:create|新增社交配置|system_config_oauth|POST|/api/system/auth-providers
+system:config:auth-provider:update|修改社交配置|system_config_oauth|PUT|/api/system/auth-providers/:id
+system:config:auth-provider:status|修改社交配置状态|system_config_oauth|PUT|/api/system/auth-providers/:id/enabled
+system:config:auth-provider:delete|删除社交配置|system_config_oauth|DELETE|/api/system/auth-providers/:id
 system:config:storage|存储配置|system_config_storage|GET|/api/system/storage-configs
 system:config:storage:create|新增存储配置|system_config_storage|POST|/api/system/storage-configs
 system:config:storage:update|修改存储配置|system_config_storage|PUT|/api/system/storage-configs/:id
@@ -84,6 +85,7 @@ system:session:revoke|撤销会话|system_online|POST|/api/system/sessions/:id/r
 system:login-log:query|查询登录日志|system_login_log|GET|/api/system/logs/login
 system:operation-log:query|查询操作日志|system_operation_log|GET|/api/system/logs/operation
 system:operation-log:options|查询操作日志筛选项|system_operation_log|GET|/api/system/logs/operation/options
+system:oauth-audit:query|查询绑定日志|system_oauth_audit|GET|/api/system/logs/oauth
 system:job:manage|定时任务管理|system_job|GET|/api/system/jobs
 system:job:runtime|查询定时任务运行状态|system_job|GET|/api/system/jobs/status
 system:job:create|新增定时任务|system_job|POST|/api/system/jobs

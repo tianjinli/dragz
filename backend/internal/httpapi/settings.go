@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -22,22 +24,19 @@ type updateConfigRequest struct {
 }
 
 type saveAuthProviderRequest struct {
-	ProviderType     string  `json:"providerType"`
-	Name             string  `json:"name"`
-	Icon             string  `json:"icon"`
-	ClientID         string  `json:"clientId"`
-	ClientSecret     string  `json:"clientSecret"`
-	AuthorizationURL string  `json:"authorizationUrl"`
-	TokenURL         string  `json:"tokenUrl"`
-	UserInfoURL      string  `json:"userInfoUrl"`
-	IssuerURL        string  `json:"issuerUrl"`
-	CallbackURL      string  `json:"callbackUrl"`
-	Scopes           string  `json:"scopes"`
-	AutoRegister     bool    `json:"autoRegister"`
-	DefaultRoleID    *uint64 `json:"defaultRoleId"`
-	BindingRule      string  `json:"bindingRule"`
-	Enabled          bool    `json:"enabled"`
-	Sort             int     `json:"sort"`
+	ProviderType     string `json:"providerType"`
+	Name             string `json:"name"`
+	Remark           string `json:"remark"`
+	ClientID         string `json:"clientId"`
+	ClientSecret     string `json:"clientSecret"`
+	AuthorizationURL string `json:"authorizationUrl"`
+	TokenURL         string `json:"tokenUrl"`
+	UserInfoURL      string `json:"userInfoUrl"`
+	AgentID          string `json:"agentId"`
+	CallbackURL      string `json:"callbackUrl"`
+	Scopes           string `json:"scopes"`
+	Enabled          bool   `json:"enabled"`
+	Sort             int    `json:"sort"`
 }
 
 type saveStorageConfigRequest struct {
@@ -375,6 +374,8 @@ func listAuthProvidersHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.oauth_provider_list_failed")
 			return
 		}
+		// The edit form echoes the client secret in plaintext (原文回显), so the
+		// list decrypts the ciphertext before it leaves the server.
 		for i := range items {
 			items[i].ClientSecret = decryptForEdit(ctx, items[i].ClientSecret)
 		}
@@ -385,7 +386,7 @@ func listAuthProvidersHandler(ctx *app.Context) http.HandlerFunc {
 func createAuthProviderHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req saveAuthProviderRequest
-		if !decode(w, r, &req) || !validateAuthProvider(w, r, req) {
+		if !decode(w, r, &req) || !validateAuthProvider(w, r, ctx, req) {
 			return
 		}
 		secret, err := ctx.Secrets.Encrypt(req.ClientSecret)
@@ -394,10 +395,26 @@ func createAuthProviderHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		operatorID, _ := currentUserID(r.Context())
-		id, err := ctx.Auth.CreateAuthProvider(r.Context(), authProviderInput(req, secret), operatorID)
+		input := authProviderInput(req, secret)
+		applyProviderDefaults(&input)
+		id, err := ctx.Auth.CreateAuthProvider(r.Context(), input, operatorID)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.oauth_provider_save_failed")
 			return
+		}
+		// The callback URL embeds the provider id, which only exists after the
+		// insert. When the operator left it empty, derive it from the request
+		// origin now and store it so the admin page can show it for copying.
+		if input.CallbackURL == "" {
+			derived := derivedCallbackURL(r, id)
+			if derived == "" {
+				fail(w, r, http.StatusBadRequest, 40001, "errors.oauth_callback_url_required")
+				return
+			}
+			if err := ctx.Auth.SetAuthProviderCallbackURL(r.Context(), id, derived, operatorID); err != nil {
+				fail(w, r, http.StatusInternalServerError, 50000, "errors.oauth_provider_save_failed")
+				return
+			}
 		}
 		ok(w, r, map[string]uint64{"id": id})
 	}
@@ -411,16 +428,27 @@ func updateAuthProviderHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		var req saveAuthProviderRequest
-		if !decode(w, r, &req) || !validateAuthProvider(w, r, req) {
+		if !decode(w, r, &req) || !validateAuthProvider(w, r, ctx, req) {
 			return
 		}
-		secret, err := ctx.Secrets.Encrypt(req.ClientSecret)
+		encrypted, err := ctx.Secrets.Encrypt(req.ClientSecret)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.oauth_provider_encrypt_failed")
 			return
 		}
+		secret := encrypted
 		operatorID, _ := currentUserID(r.Context())
-		if err := ctx.Auth.UpdateAuthProvider(r.Context(), id, authProviderInput(req, secret), operatorID); err != nil {
+		input := authProviderInput(req, secret)
+		applyProviderDefaults(&input)
+		if input.CallbackURL == "" {
+			derived := derivedCallbackURL(r, id)
+			if derived == "" {
+				fail(w, r, http.StatusBadRequest, 40001, "errors.oauth_callback_url_required")
+				return
+			}
+			input.CallbackURL = derived
+		}
+		if err := ctx.Auth.UpdateAuthProvider(r.Context(), id, input, operatorID); err != nil {
 			writeSettingsError(w, r, err)
 			return
 		}
@@ -904,11 +932,31 @@ func validateConfigValue(valueType, value string) bool {
 	}
 }
 
-func validateAuthProvider(w http.ResponseWriter, r *http.Request, req saveAuthProviderRequest) bool {
-	if strings.TrimSpace(req.ProviderType) == "" || strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.ClientID) == "" {
+// authProviderTypes is the closed set of provider types the adapters know how
+// to drive. Anything else would silently fall through to the generic OAuth2
+// branch, so unknown values are rejected instead of guessed.
+var authProviderTypes = map[string]bool{
+	"github": true, "google": true, "gitlab": true,
+	"wechat": true, "dingtalk": true, "feishu": true, "wecom": true, "apple": true,
+}
+
+func validateAuthProvider(w http.ResponseWriter, r *http.Request, ctx *app.Context, req saveAuthProviderRequest) bool {
+	providerType := strings.TrimSpace(req.ProviderType)
+	if !authProviderTypes[providerType] || strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.ClientID) == "" {
 		fail(w, r, http.StatusBadRequest, 40001, "errors.oauth_provider_fields_invalid")
 		return false
 	}
+	if strings.TrimSpace(req.ClientSecret) == "" {
+		fail(w, r, http.StatusBadRequest, 40001, "errors.oauth_client_secret_required")
+		return false
+	}
+	if providerType == "wecom" && strings.TrimSpace(req.AgentID) == "" {
+		fail(w, r, http.StatusBadRequest, 40001, "errors.oauth_agent_id_required")
+		return false
+	}
+	allowPrivate := ctx != nil && ctx.Config.AllowDevSecrets
+	// Endpoints are optional (vendor defaults or blank) but any supplied value
+	// must be a valid, public HTTPS URL (HTTP/localhost is dev-only).
 	for _, endpoint := range []struct {
 		labelKey string
 		value    string
@@ -918,41 +966,105 @@ func validateAuthProvider(w http.ResponseWriter, r *http.Request, req saveAuthPr
 		{labelKey: "subjects.oauth_userinfo_url", value: req.UserInfoURL},
 		{labelKey: "subjects.oauth_callback_url", value: req.CallbackURL},
 	} {
-		if !validOAuthURL(endpoint.value) {
+		if strings.TrimSpace(endpoint.value) == "" {
+			continue
+		}
+		if !validOAuthURL(endpoint.value, allowPrivate) {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.oauth_endpoint_url_invalid", map[string]any{
 				"Label": localized(r, endpoint.labelKey),
 			})
 			return false
 		}
 	}
-	if strings.TrimSpace(req.IssuerURL) != "" && !validOAuthURL(req.IssuerURL) {
-		fail(w, r, http.StatusBadRequest, 40001, "errors.oauth_issuer_invalid")
+	if providerType == "apple" && strings.TrimSpace(req.ClientSecret) != "" {
+		if _, err := appleClientSecret(strings.TrimSpace(req.ClientID), req.ClientSecret); err != nil {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.oauth_apple_secret_invalid")
+			return false
+		}
+	}
+	return true
+}
+
+// validOAuthURL accepts absolute HTTP(S) URLs without credentials or fragment.
+// Production (allowPrivate=false) requires HTTPS and rejects loopback/private
+// literals; local development may use http://localhost / 127.0.0.1.
+func validOAuthURL(value string, allowPrivate bool) bool {
+	parsed, err := url.Parse(strings.TrimSpace(value))
+	if err != nil || !parsed.IsAbs() || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" {
 		return false
 	}
-	if req.BindingRule != "manual" && req.BindingRule != "email" && req.BindingRule != "mobile" {
-		fail(w, r, http.StatusBadRequest, 40001, "errors.oauth_binding_invalid")
+	host := strings.ToLower(parsed.Hostname())
+	if host == "" {
+		return false
+	}
+	switch parsed.Scheme {
+	case "https":
+	case "http":
+		if !allowPrivate {
+			return false
+		}
+	default:
+		return false
+	}
+	if !allowPrivate && isPrivateHost(host) {
 		return false
 	}
 	return true
 }
 
-func validOAuthURL(value string) bool {
-	parsed, err := url.Parse(strings.TrimSpace(value))
-	if err != nil || !parsed.IsAbs() || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" {
-		return false
+func isPrivateHost(host string) bool {
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") ||
+		strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
+		return true
 	}
-	return parsed.Scheme == "http" || parsed.Scheme == "https"
+	if ip := net.ParseIP(host); ip != nil {
+		return !isPublicIP(ip)
+	}
+	return false
+}
+
+// applyProviderDefaults fills blank endpoints/scopes from the vendor table so
+// rows saved through the admin form always carry the endpoints the runtime
+// uses.
+func applyProviderDefaults(input *store.SaveAuthProviderInput) {
+	defaults, ok := defaultEndpointsFor(input.ProviderType)
+	if !ok {
+		return
+	}
+	if input.AuthorizationURL == "" {
+		input.AuthorizationURL = defaults.AuthorizeURL
+	}
+	if input.TokenURL == "" {
+		input.TokenURL = defaults.TokenURL
+	}
+	if input.UserInfoURL == "" {
+		input.UserInfoURL = defaults.UserInfoURL
+	}
+	if input.Scopes == "" {
+		input.Scopes = defaults.Scopes
+	}
+}
+
+// derivedCallbackURL builds the callback URL from the browser-facing origin
+// and the provider id, mirroring the route the backend serves.
+func derivedCallbackURL(r *http.Request, providerID uint64) string {
+	origin := requestOrigin(r)
+	if origin == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s/api/auth/oauth/%d/callback", origin, providerID)
 }
 
 func authProviderInput(req saveAuthProviderRequest, encryptedSecret string) store.SaveAuthProviderInput {
 	return store.SaveAuthProviderInput{
 		ProviderType: strings.TrimSpace(req.ProviderType), Name: strings.TrimSpace(req.Name),
-		Icon: strings.TrimSpace(req.Icon), ClientID: strings.TrimSpace(req.ClientID),
+		Remark:                strings.TrimSpace(req.Remark),
+		ClientID:              strings.TrimSpace(req.ClientID),
 		ClientSecretEncrypted: encryptedSecret, AuthorizationURL: strings.TrimSpace(req.AuthorizationURL),
 		TokenURL: strings.TrimSpace(req.TokenURL), UserInfoURL: strings.TrimSpace(req.UserInfoURL),
-		IssuerURL: strings.TrimSpace(req.IssuerURL), CallbackURL: strings.TrimSpace(req.CallbackURL),
-		Scopes: strings.TrimSpace(req.Scopes), AutoRegister: req.AutoRegister,
-		DefaultRoleID: req.DefaultRoleID, BindingRule: req.BindingRule, Enabled: req.Enabled, Sort: req.Sort,
+		AgentID:     strings.TrimSpace(req.AgentID),
+		CallbackURL: strings.TrimSpace(req.CallbackURL),
+		Scopes:      strings.TrimSpace(req.Scopes), Enabled: req.Enabled, Sort: req.Sort,
 	}
 }
 
@@ -1056,8 +1168,8 @@ func smsConfigInput(req saveSmsConfigRequest, accessKey, secretKey string) store
 		Name: strings.TrimSpace(req.Name), Provider: req.Provider,
 		AccessKeyEncrypted: accessKey, SecretKeyEncrypted: secretKey,
 		SignName: strings.TrimSpace(req.SignName), TemplateID: strings.TrimSpace(req.TemplateID),
-		AppID:     strings.TrimSpace(req.AppID),
-		Region:    strings.TrimSpace(req.Region), Endpoint: strings.TrimSpace(req.Endpoint),
+		AppID:  strings.TrimSpace(req.AppID),
+		Region: strings.TrimSpace(req.Region), Endpoint: strings.TrimSpace(req.Endpoint),
 		IsDefault: req.IsDefault, Enabled: req.Enabled,
 	}
 }

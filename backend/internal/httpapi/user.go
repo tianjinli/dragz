@@ -52,6 +52,12 @@ func listUsersHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.user_status_invalid")
 			return
 		}
+		socialBound, socialBoundOK := optionalEnabled(query.Get("socialBound"))
+		if !socialBoundOK {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.bad_request")
+			return
+		}
+		socialProvider := strings.TrimSpace(query.Get("socialProvider"))
 		var createdFrom, createdTo *time.Time
 		if value := strings.TrimSpace(query.Get("createdFrom")); value != "" {
 			parsed, err := time.Parse(time.RFC3339, value)
@@ -75,6 +81,7 @@ func listUsersHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		items, total, err := logic.NewUserLogic(logicContext(ctx)).ListUsers(r.Context(), store.UserListFilter{
 			Keyword: query.Get("keyword"), DepartmentID: departmentID, Enabled: enabled,
+			SocialBound: socialBound, SocialProvider: socialProvider,
 			CreatedFrom: createdFrom, CreatedTo: createdTo,
 			Page: page, PageSize: pageSize, Scope: &scope,
 			// Platform user console asks for every global account. Both the

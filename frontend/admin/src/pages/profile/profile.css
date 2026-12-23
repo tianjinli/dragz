@@ -553,3 +553,135 @@
     flex-wrap: wrap;
   }
 }
+
+/* ---- 社交绑定 (connections) ---- */
+
+.settings-connections {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Each provider is a card: a header row (vendor, status, action) followed by
+   a divided detail block with bound / last-login timestamps side by side. */
+.settings-connection-row {
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  transition: border-color 0.15s ease;
+}
+
+.settings-connection-row:hover {
+  border-color: color-mix(in srgb, var(--primary) 32%, var(--border));
+}
+
+.settings-connection-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+}
+
+.settings-connection-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 12%, var(--surface-soft));
+  font-size: 18px;
+  line-height: 1;
+}
+
+.settings-connection-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.settings-connection-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 22px;
+}
+
+.settings-connection-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.settings-connection-status {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 0 7px;
+  border-radius: 9px;
+  background: #eaf7ef;
+  color: #2e9e5b;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 17px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.settings-connection-status-idle {
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+
+[data-theme='dark'] .settings-connection-status {
+  background: rgba(46, 158, 91, 0.16);
+  color: #5fd493;
+}
+
+[data-theme='dark'] .settings-connection-status-idle {
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+
+.settings-connection-meta {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-connection-meta-dot {
+  margin: 0 6px;
+}
+
+.settings-connection-action.ant-btn {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--muted);
+}
+
+.settings-connection-action.ant-btn:not(:disabled):hover {
+  background: var(--surface-soft);
+  color: var(--primary);
+}
+
+.settings-connection-action.ant-btn.ant-btn-dangerous:not(:disabled):hover {
+  color: #dc2626;
+}

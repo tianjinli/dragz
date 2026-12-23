@@ -16,6 +16,7 @@ const apiMocks = vi.hoisted(() => ({
   listUserTenantsApi: vi.fn(),
   resetUserPasswordApi: vi.fn(),
   saveRoleGrantsApi: vi.fn(),
+  unbindUserSocialBindingApi: vi.fn(),
   updateResourceApi: vi.fn(),
   updateResourceStatusApi: vi.fn(),
 }));
@@ -29,6 +30,7 @@ const {
   listRolesApi,
   listUserTenantsApi,
   resetUserPasswordApi,
+  unbindUserSocialBindingApi,
   updateResourceApi,
   updateResourceStatusApi,
 } = apiMocks;
@@ -72,6 +74,7 @@ vi.mock('@/api/system', () => ({
   createResourceApi: apiMocks.createResourceApi,
   deleteResourceApi: apiMocks.deleteResourceApi,
   getResourceApi: apiMocks.getResourceApi,
+  getUserApi: (id: number) => apiMocks.getResourceApi(`/system/users/${id}`),
   getRoleGrantsApi: apiMocks.getRoleGrantsApi,
   listDepartmentsApi: apiMocks.listDepartmentsApi,
   listDictionaryValuesApi: apiMocks.listDictionaryValuesApi,
@@ -84,6 +87,7 @@ vi.mock('@/api/system', () => ({
   resetUserPasswordApi: apiMocks.resetUserPasswordApi,
   saveRoleGrantsApi: apiMocks.saveRoleGrantsApi,
   storageFileContentUrl: (id: number) => `/api/system/files/${id}/content`,
+  unbindUserSocialBindingApi: apiMocks.unbindUserSocialBindingApi,
   updateResourceApi: apiMocks.updateResourceApi,
   updateResourceStatusApi: apiMocks.updateResourceStatusApi,
   updateResourceEnabledApi: apiMocks.updateResourceStatusApi,
@@ -226,6 +230,7 @@ describe('UserPage query form', () => {
     listUserTenantsApi.mockReset();
     createResourceApi.mockReset();
     getResourceApi.mockReset();
+    unbindUserSocialBindingApi.mockReset().mockResolvedValue(undefined);
     updateResourceApi.mockReset();
     updateResourceStatusApi.mockReset();
     listDepartmentsApi.mockResolvedValue([
@@ -296,7 +301,8 @@ describe('UserPage query form', () => {
     await waitFor(() => expect(listResourceApi).toHaveBeenCalled());
 
     const toolbar = screen.getByRole('search');
-    fireEvent.mouseDown(within(toolbar).getByRole('combobox'));
+    // The status select is the first combobox; the social filters follow it.
+    fireEvent.mouseDown(within(toolbar).getAllByRole('combobox')[0]);
     fireEvent.click(await screen.findByText('禁用'));
     fireEvent.click(screen.getByRole('button', { name: /查\s*询/ }));
 
@@ -306,6 +312,350 @@ describe('UserPage query form', () => {
         expect.objectContaining({ page: 1, pageSize: 20, enabled: false }),
       ),
     );
+  });
+
+  it('submits the social binding and provider filters', async () => {
+    render(<UserPage />);
+    await waitFor(() => expect(listResourceApi).toHaveBeenCalled());
+
+    const toolbar = screen.getByRole('search');
+    const comboboxes = within(toolbar).getAllByRole('combobox');
+    // [0] status, [1] binding status, [2] provider.
+    fireEvent.mouseDown(comboboxes[1]);
+    fireEvent.click(
+      await screen.findByText('已绑定', { selector: '.ant-select-item-option-content' }),
+    );
+    fireEvent.mouseDown(comboboxes[2]);
+    fireEvent.click(
+      await screen.findByText('GitHub', { selector: '.ant-select-item-option-content' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /查\s*询/ }));
+
+    await waitFor(() =>
+      expect(listResourceApi).toHaveBeenLastCalledWith(
+        '/system/users',
+        expect.objectContaining({
+          page: 1,
+          pageSize: 20,
+          socialBound: 'true',
+          socialProvider: 'github',
+        }),
+      ),
+    );
+  });
+
+  it('shows one tag per social binding in the list column', async () => {
+    mockUsersList({
+      items: [
+        {
+          id: 9,
+          username: 'alice',
+          nickname: 'Alice',
+          enabled: true,
+          socialBindings: [
+            {
+              id: 3,
+              providerType: 'github',
+              providerName: 'GitHub 生产',
+              externalUserId: '1001',
+              externalUsername: 'alice-gh',
+              externalEmail: 'alice@example.com',
+              boundAt: '2026-12-01T10:20:30+08:00',
+              lastLoginAt: null,
+            },
+            {
+              id: 4,
+              providerType: 'wechat',
+              providerName: '微信登录',
+              externalUserId: 'wx-1002',
+              externalUsername: 'alice-wx',
+              externalEmail: '',
+              boundAt: '2026-12-02T10:20:30+08:00',
+              lastLoginAt: '2026-12-03T09:00:00+08:00',
+            },
+          ],
+        },
+      ],
+      total: 1,
+    });
+
+    render(<UserPage />);
+    await screen.findByText('Alice');
+
+    const row = screen.getByText('Alice').closest('div[data-testid="user-table"] > div')!;
+    const visibleTags = Array.from(
+      row.querySelectorAll('.list-tag-cell > .ant-tag'),
+    ).map((node) => node.textContent);
+    expect(visibleTags).toEqual(['GitHub', '微信扫码']);
+  });
+
+  it('shows only the @username handle when hovering a social binding tag', async () => {
+    mockUsersList({
+      items: [
+        {
+          id: 9,
+          username: 'alice',
+          nickname: 'Alice',
+          enabled: true,
+          socialBindings: [
+            {
+              id: 3,
+              providerType: 'github',
+              providerName: 'GitHub 生产',
+              externalUserId: '1001',
+              externalUsername: 'alice-gh',
+              externalEmail: 'alice@example.com',
+              boundAt: '2026-12-01T10:20:30+08:00',
+              lastLoginAt: null,
+            },
+          ],
+        },
+      ],
+      total: 1,
+    });
+
+    render(<UserPage />);
+    await screen.findByText('Alice');
+
+    const row = screen.getByText('Alice').closest('div[data-testid="user-table"] > div')!;
+    const tag = row.querySelector('.list-tag-cell > .ant-tag') as HTMLElement;
+    expect(tag.textContent).toBe('GitHub');
+    fireEvent.mouseEnter(tag);
+
+    expect(await screen.findByText('@alice-gh')).toBeInTheDocument();
+    expect(screen.queryByText('GitHub · alice-gh')).toBeNull();
+  });
+
+  it('opens the whole user detail drawer when clicking a social binding tag', async () => {
+    const row = {
+      id: 9,
+      username: 'alice',
+      nickname: 'Alice',
+      gender: 2,
+      mobile: '13800000000',
+      email: 'alice@example.com',
+      enabled: true,
+      departmentName: '研发部',
+      roleNames: '普通员工',
+      positionNames: '前端工程师',
+      membershipCount: 1,
+      lastLoginAt: '2026-12-02T08:00:00+08:00',
+      lastLoginIp: '10.0.0.1',
+      createdAt: '2026-12-01T10:00:00+08:00',
+      socialBindings: [
+        {
+          id: 3,
+          providerType: 'github',
+          providerName: 'GitHub 生产',
+          externalUserId: '1001',
+          externalUsername: 'alice-gh',
+          externalEmail: 'alice-social@example.com',
+          boundAt: '2026-12-01T10:20:30+08:00',
+          lastLoginAt: '2026-12-02T08:00:00+08:00',
+        },
+      ],
+    };
+    mockUsersList({ items: [row], total: 1 });
+    getResourceApi.mockResolvedValue({ ...row, remark: '内部账号' });
+
+    render(<UserPage />);
+    await screen.findByText('Alice');
+
+    const tableRow = screen.getByText('Alice').closest('div[data-testid="user-table"] > div')!;
+    fireEvent.click(tableRow.querySelector('.list-tag-cell > .ant-tag') as HTMLElement);
+
+    expect(await screen.findByText('用户详情')).toBeInTheDocument();
+    await waitFor(() => expect(getResourceApi).toHaveBeenCalledWith('/system/users/9'));
+    const drawer = document.querySelector('.ant-drawer-section') as HTMLElement;
+    expect(await within(drawer).findByText('内部账号')).toBeInTheDocument();
+    expect(within(drawer).getByText('alice')).toBeInTheDocument();
+    expect(within(drawer).getByText('Alice')).toBeInTheDocument();
+    expect(within(drawer).getByText('女')).toBeInTheDocument();
+    expect(within(drawer).getByText('13800000000')).toBeInTheDocument();
+    expect(within(drawer).getByText('alice@example.com')).toBeInTheDocument();
+    expect(within(drawer).getByText('研发部')).toBeInTheDocument();
+    expect(within(drawer).getByText('普通员工')).toBeInTheDocument();
+    expect(within(drawer).getByText('前端工程师')).toBeInTheDocument();
+    expect(within(drawer).getByText('10.0.0.1')).toBeInTheDocument();
+    expect(within(drawer).getByText('@alice-gh')).toBeInTheDocument();
+    expect(within(drawer).getByText('alice-social@example.com')).toBeInTheDocument();
+    expect(within(drawer).getByText('1001')).toBeInTheDocument();
+
+    const card = drawer.querySelector('.social-binding-card') as HTMLElement;
+    expect(card).toBeInTheDocument();
+    expect(card.querySelector('.social-binding-icon')).toBeInTheDocument();
+    expect(within(card).getByText('已绑定')).toBeInTheDocument();
+    expect(card.querySelectorAll('.social-binding-fact')).toHaveLength(4);
+  });
+
+  it('shows an empty card in the user detail drawer when no social bindings exist', async () => {
+    mockUsersList({
+      items: [{ id: 9, username: 'alice', nickname: 'Alice', enabled: true }],
+      total: 1,
+    });
+    getResourceApi.mockResolvedValue({
+      id: 9,
+      username: 'alice',
+      nickname: 'Alice',
+      enabled: true,
+      socialBindings: [],
+    });
+
+    render(<UserPage />);
+    await waitForUserPageReady();
+    fireEvent.click(screen.getByRole('button', { name: /详\s*情/ }));
+
+    expect(await screen.findByText('用户详情')).toBeInTheDocument();
+    const drawer = document.querySelector('.ant-drawer-section') as HTMLElement;
+    expect(await within(drawer).findByText('该账号未绑定社交账号')).toBeInTheDocument();
+    expect(drawer.querySelector('.social-binding-empty')).toBeInTheDocument();
+    expect(drawer.querySelector('.social-binding-card')).toBeNull();
+  });
+
+  it('opens the whole user detail from the row detail action', async () => {
+    mockUsersList({
+      items: [{ id: 9, username: 'alice', nickname: 'Alice', enabled: true }],
+      total: 1,
+    });
+    getResourceApi.mockResolvedValue({
+      id: 9,
+      username: 'alice',
+      nickname: 'Alice',
+      enabled: true,
+      remark: '内部账号',
+      socialBindings: [
+        {
+          id: 3,
+          providerType: 'github',
+          providerName: 'GitHub 生产',
+          externalUserId: '1001',
+          externalUsername: 'alice-gh',
+          externalEmail: 'alice@example.com',
+          boundAt: '2026-12-01T10:20:30+08:00',
+          lastLoginAt: null,
+        },
+      ],
+    });
+
+    render(<UserPage />);
+    await waitForUserPageReady();
+    fireEvent.click(screen.getByRole('button', { name: /详\s*情/ }));
+
+    expect(await screen.findByText('用户详情')).toBeInTheDocument();
+    await waitFor(() => expect(getResourceApi).toHaveBeenCalledWith('/system/users/9'));
+    const drawer = document.querySelector('.ant-drawer-section') as HTMLElement;
+    expect(await within(drawer).findByText('内部账号')).toBeInTheDocument();
+    expect(within(drawer).getByText('@alice-gh')).toBeInTheDocument();
+  });
+
+  it('lists every binding in the edit drawer and unbinds them one at a time', async () => {
+    mockUsersList({
+      items: [{ id: 9, username: 'alice', nickname: 'Alice', enabled: true }],
+      total: 1,
+    });
+    const githubBinding = {
+      id: 3,
+      providerType: 'github',
+      providerName: 'GitHub 生产',
+      externalUserId: '1001',
+      externalUsername: 'alice-gh',
+      externalEmail: 'alice@example.com',
+      boundAt: '2026-12-01T10:20:30+08:00',
+      lastLoginAt: '2026-12-02T08:00:00+08:00',
+    };
+    const wechatBinding = {
+      id: 4,
+      providerType: 'wechat',
+      providerName: '微信登录',
+      externalUserId: 'wx-1002',
+      externalUsername: 'alice-wx',
+      externalEmail: '',
+      boundAt: '2026-12-02T10:20:30+08:00',
+      lastLoginAt: null,
+    };
+    const baseDetail = {
+      id: 9,
+      username: 'alice',
+      nickname: 'Alice',
+      enabled: true,
+      mustChangePassword: true,
+    };
+    getResourceApi
+      .mockResolvedValueOnce({ ...baseDetail, socialBindings: [githubBinding, wechatBinding] })
+      .mockResolvedValueOnce({ ...baseDetail, socialBindings: [wechatBinding] })
+      .mockResolvedValue({ ...baseDetail, socialBindings: [] });
+
+    render(<UserPage />);
+    await waitForUserPageReady();
+    fireEvent.click(await screen.findByRole('button', { name: '修改' }));
+    await waitFor(() => expect(getResourceApi).toHaveBeenCalledWith('/system/users/9'));
+
+    expect(await screen.findByText('alice-gh')).toBeInTheDocument();
+    expect(screen.getByText('alice-wx')).toBeInTheDocument();
+
+    // Unbind the first binding; the second row survives the detail reload.
+    fireEvent.click(screen.getAllByRole('button', { name: '解绑' })[0]);
+    await screen.findByText('解绑后该用户将无法再使用此社交账号登录。');
+    let confirmButtons = screen.getAllByRole('button', { name: /解\s*绑/ });
+    fireEvent.click(confirmButtons[confirmButtons.length - 1]);
+
+    await waitFor(() => expect(unbindUserSocialBindingApi).toHaveBeenCalledWith(9, 3));
+    await waitFor(() => expect(screen.queryByText('alice-gh')).not.toBeInTheDocument());
+    expect(screen.getByText('alice-wx')).toBeInTheDocument();
+
+    // The remaining row still targets its own binding.
+    fireEvent.click(screen.getAllByRole('button', { name: '解绑' })[0]);
+    await screen.findByText('解绑后该用户将无法再使用此社交账号登录。');
+    confirmButtons = screen.getAllByRole('button', { name: /解\s*绑/ });
+    fireEvent.click(confirmButtons[confirmButtons.length - 1]);
+
+    await waitFor(() => expect(unbindUserSocialBindingApi).toHaveBeenCalledWith(9, 4));
+    await waitFor(() => expect(listResourceApi).toHaveBeenCalledTimes(3));
+  });
+
+  it('lists social bindings in the edit drawer and unbinds one through the user route', async () => {
+    mockUsersList({
+      items: [{ id: 9, username: 'alice', nickname: 'Alice', enabled: true }],
+      total: 1,
+    });
+    const detail = {
+      id: 9,
+      username: 'alice',
+      nickname: 'Alice',
+      enabled: true,
+      mustChangePassword: true,
+      socialBindings: [
+        {
+          id: 3,
+          providerType: 'github',
+          providerName: 'GitHub 生产',
+          externalUserId: '1001',
+          externalUsername: 'alice-gh',
+          externalEmail: 'alice@example.com',
+          boundAt: '2026-12-01T10:20:30+08:00',
+          lastLoginAt: '2026-12-02T08:00:00+08:00',
+        },
+      ],
+    };
+    getResourceApi.mockResolvedValue(detail);
+
+    render(<UserPage />);
+    await waitForUserPageReady();
+    fireEvent.click(await screen.findByRole('button', { name: '修改' }));
+    await waitFor(() => expect(getResourceApi).toHaveBeenCalledWith('/system/users/9'));
+
+    expect(await screen.findByText('社交绑定')).toBeInTheDocument();
+    expect(screen.getByText('alice-gh')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '解绑' }));
+    await screen.findByText('解绑后该用户将无法再使用此社交账号登录。');
+    // The trigger and the Popconfirm OK share the label (antd inserts a space
+    // between two CJK characters on the plain OK button); the last is the confirm.
+    const confirmButtons = screen.getAllByRole('button', { name: /解\s*绑/ });
+    fireEvent.click(confirmButtons[confirmButtons.length - 1]);
+
+    await waitFor(() => expect(unbindUserSocialBindingApi).toHaveBeenCalledWith(9, 3));
+    await waitFor(() => expect(listResourceApi).toHaveBeenCalledTimes(2));
   });
 
   it('shows account and password rules as always-visible help under the fields', async () => {
@@ -405,6 +755,7 @@ describe('UserPage query form', () => {
 
   it('toggles user status through the dedicated endpoint', async () => {
     mockUsersList({ items: [{ id: 9, username: 'alice', nickname: 'Alice', enabled: true }], total: 1 });
+    getResourceApi.mockResolvedValue({ id: 9, adminTenantNames: [] });
 
     render(<UserPage />);
 
@@ -413,7 +764,9 @@ describe('UserPage query form', () => {
     fireEvent.click(statusSwitch);
 
     await waitFor(() => expect(updateResourceStatusApi).toHaveBeenCalledWith('/system/users', 9, false));
-    expect(getResourceApi).not.toHaveBeenCalled();
+    // Disabling checks adminTenantNames through the detail API first; the
+    // status change itself still goes through the dedicated endpoint.
+    expect(getResourceApi).toHaveBeenCalledWith('/system/users/9');
     expect(updateResourceApi).not.toHaveBeenCalled();
   });
 

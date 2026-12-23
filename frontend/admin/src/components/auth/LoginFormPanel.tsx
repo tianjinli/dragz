@@ -43,11 +43,12 @@ import {
 import { useAccessStore } from '@/stores/access';
 import { useAuthStore } from '@/stores/auth';
 import { usePreferencesStore } from '@/stores/preferences';
+import { SocialProviderIcon } from '@/pages/profile/SocialProviderIcon';
 import type { ApiEnvelope } from '@/types';
 import { safeRedirectPath } from '@/utils/redirect';
 import { asciiCredentialError, asciiCredentialFromInput, formValidator } from '@/utils/user-validation';
 
-type OAuthProvider = { id: number; name: string };
+type OAuthProvider = { id: number; name: string; providerType?: string };
 
 type CaptchaChallenge = {
   captchaId: string;
@@ -677,7 +678,15 @@ export function LoginFormPanel() {
 
   useEffect(() => {
     void publicAuthProvidersApi()
-      .then((items) => setProviders(items.filter((item): item is OAuthProvider => typeof item.id === 'number' && typeof item.name === 'string')))
+      .then((items) => setProviders(
+        items
+          .filter((item): item is OAuthProvider => typeof item.id === 'number' && typeof item.name === 'string')
+          .map((item) => ({
+            id: item.id,
+            name: item.name,
+            providerType: typeof item.providerType === 'string' ? item.providerType : '',
+          })),
+      ))
       .catch(() => setProviders([]));
   }, []);
 
@@ -1008,8 +1017,9 @@ export function LoginFormPanel() {
           <Divider plain>{t('auth.oauthDivider')}</Divider>
           <div className="auth-oauth-list">
             {providers.map((provider) => (
-              <Button block key={provider.id} loading={startingId === provider.id} onClick={() => void startOAuth(provider)}>
-                {provider.name}
+              <Button block className="auth-oauth-provider" key={provider.id} loading={startingId === provider.id} onClick={() => void startOAuth(provider)}>
+                <SocialProviderIcon className="auth-oauth-provider-icon" providerType={provider.providerType ?? ''} />
+                <span>{provider.name}</span>
               </Button>
             ))}
           </div>

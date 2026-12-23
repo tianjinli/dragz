@@ -48,6 +48,7 @@ CREATE TABLE sys_user (
   is_super_admin BOOLEAN NOT NULL DEFAULT FALSE,
 
   must_change_password BOOLEAN NOT NULL DEFAULT TRUE,
+  password_usable BOOLEAN NOT NULL DEFAULT TRUE,
   password_changed_at TIMESTAMPTZ NULL,
   last_login_at TIMESTAMPTZ NULL,
   last_login_ip VARCHAR(64) NOT NULL DEFAULT '',
@@ -241,22 +242,19 @@ CREATE TABLE sys_tenant_config (
   CONSTRAINT uk_tenant_config_key UNIQUE (tenant_id, config_key)
 );
 
-CREATE TABLE sys_auth_provider (
+CREATE TABLE sys_social_provider (
   id BIGSERIAL,
   provider_type VARCHAR(32) NOT NULL,
   name VARCHAR(128) NOT NULL,
-  icon VARCHAR(255) NOT NULL DEFAULT '',
+  remark VARCHAR(500) NOT NULL DEFAULT '',
   client_id VARCHAR(255) NOT NULL,
   client_secret_encrypted TEXT NOT NULL,
   authorization_url VARCHAR(500) NOT NULL DEFAULT '',
   token_url VARCHAR(500) NOT NULL DEFAULT '',
   user_info_url VARCHAR(500) NOT NULL DEFAULT '',
-  issuer_url VARCHAR(500) NOT NULL DEFAULT '',
+  agent_id VARCHAR(64) NOT NULL DEFAULT '',
   callback_url VARCHAR(500) NOT NULL,
   scopes VARCHAR(1000) NOT NULL DEFAULT '',
-  auto_register BOOLEAN NOT NULL DEFAULT FALSE,
-  default_role_id BIGINT NULL,
-  binding_rule VARCHAR(32) NOT NULL DEFAULT 'manual',
   enabled BOOLEAN NOT NULL DEFAULT FALSE,
   sort INT NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -267,7 +265,7 @@ CREATE TABLE sys_auth_provider (
   PRIMARY KEY (id)
 );
 
-CREATE TABLE sys_user_identity (
+CREATE TABLE sys_social_user (
   id BIGSERIAL,
   user_id BIGINT NOT NULL,
   provider_id BIGINT NOT NULL,
@@ -278,8 +276,8 @@ CREATE TABLE sys_user_identity (
   bound_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   last_login_at TIMESTAMPTZ NULL,
   PRIMARY KEY (id),
-  CONSTRAINT uk_user_identity_external UNIQUE (provider_id, external_user_id),
-  CONSTRAINT uk_user_identity_user UNIQUE (user_id, provider_id)
+  CONSTRAINT uk_social_user_external UNIQUE (provider_id, external_user_id),
+  CONSTRAINT uk_social_user_user UNIQUE (user_id, provider_id)
 );
 
 CREATE TABLE sys_storage_config (
@@ -553,6 +551,33 @@ CREATE TABLE sys_login_log (
   PRIMARY KEY (id)
 );
 
+CREATE TABLE sys_social_bind_log (
+  id BIGSERIAL,
+  tenant_id BIGINT NOT NULL DEFAULT 0,
+  event VARCHAR(32) NOT NULL,
+  provider_id BIGINT NOT NULL DEFAULT 0,
+  provider_type VARCHAR(32) NOT NULL DEFAULT '',
+  provider_name VARCHAR(128) NOT NULL DEFAULT '',
+  user_id BIGINT NOT NULL DEFAULT 0,
+  username VARCHAR(64) NOT NULL DEFAULT '',
+  external_user_id VARCHAR(255) NOT NULL DEFAULT '',
+  success BOOLEAN NOT NULL DEFAULT TRUE,
+  failure_reason VARCHAR(255) NOT NULL DEFAULT '',
+  ip VARCHAR(64) NOT NULL DEFAULT '',
+  user_agent VARCHAR(1000) NOT NULL DEFAULT '',
+  device_name VARCHAR(128) NOT NULL DEFAULT '',
+  location VARCHAR(255) NOT NULL DEFAULT '',
+
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_by BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (id)
+);
+
+CREATE INDEX idx_social_bind_log_tenant_created ON sys_social_bind_log (tenant_id, created_at DESC, id DESC);
+CREATE INDEX idx_social_bind_log_event ON sys_social_bind_log (event, created_at DESC);
+CREATE INDEX idx_social_bind_log_provider ON sys_social_bind_log (provider_id, created_at DESC);
+CREATE INDEX idx_social_bind_log_user ON sys_social_bind_log (user_id, created_at DESC);
+
 CREATE TABLE sys_operation_log (
   id BIGSERIAL,
   tenant_id BIGINT NOT NULL,
@@ -745,7 +770,7 @@ CREATE INDEX idx_config_group ON sys_config (config_group);
 
 CREATE INDEX idx_tenant_config_tenant ON sys_tenant_config (tenant_id);
 
-CREATE INDEX idx_auth_provider_type ON sys_auth_provider (provider_type);
+CREATE INDEX idx_social_provider_type ON sys_social_provider (provider_type);
 
 CREATE INDEX idx_storage_default ON sys_storage_config (is_default, enabled);
 

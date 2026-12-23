@@ -68,6 +68,7 @@ type SettingsStore interface {
 	ListAuthProviders(ctx context.Context) ([]AuthProvider, error)
 	CreateAuthProvider(ctx context.Context, input SaveAuthProviderInput, operatorID uint64) (uint64, error)
 	UpdateAuthProvider(ctx context.Context, providerID uint64, input SaveAuthProviderInput, operatorID uint64) error
+	SetAuthProviderCallbackURL(ctx context.Context, providerID uint64, callbackURL string, operatorID uint64) error
 	DeleteAuthProvider(ctx context.Context, providerID uint64) error
 	ListStorageConfigs(ctx context.Context) ([]StorageConfig, error)
 	DefaultStorageConfig(ctx context.Context) (StorageConfig, error)

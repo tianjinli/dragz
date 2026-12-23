@@ -4,7 +4,15 @@ type LazyPage = LazyExoticComponent<ComponentType>;
 const named = <T extends object, K extends keyof T>(
   loader: () => Promise<T>,
   name: K,
-): LazyPage => lazy(async () => ({ default: (await loader())[name] as unknown as ComponentType }));
+): LazyPage =>
+  lazy(async () => {
+    const module = await loader();
+    const Component = module[name] as unknown as ComponentType | undefined;
+    if (!Component) {
+      throw new Error(`page-map: missing named export "${String(name)}" in lazy-loaded page module`);
+    }
+    return { default: Component };
+  });
 
 export const pageMap: Record<string, LazyPage> = {
   '/dashboard/analytics/index': named(() => import('@/pages/dashboard/AnalyticsPage'), 'AnalyticsPage'),
@@ -30,6 +38,7 @@ export const pageMap: Record<string, LazyPage> = {
   '/system/security/online-user': named(() => import('@/pages/system/online-users'), 'OnlineUserPage'),
   '/system/log/login': named(() => import('@/pages/system/login-logs'), 'LoginLogPage'),
   '/system/log/operation': named(() => import('@/pages/system/operation-logs'), 'OperationLogPage'),
+  '/system/log/oauth': named(() => import('@/pages/system/oauth-audit'), 'OAuthAuditPage'),
   '/system/job/index': named(() => import('@/pages/system/jobs'), 'JobPage'),
   '/system/job/log/index': named(() => import('@/pages/system/job-logs'), 'JobLogPage'),
   '/profile/index': named(() => import('@/pages/profile/ProfilePage'), 'ProfilePage'),

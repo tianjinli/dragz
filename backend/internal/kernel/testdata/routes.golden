@@ -1,4 +1,8 @@
-# routes.golden - P0 路由基线（195 条 = 19 公开 + 176 受保护）
+# routes.golden - P0 路由基线（202 条 = 21 公开 + 181 受保护）
+# 2026-12-23: 社交用户并入用户管理——删除 GET /api/system/social-users 与 DELETE /api/system/social-users/:id；新增 DELETE /api/system/users/:id/social-bindings/:bindingId（platform，权限 system:user:social-unbind，继承旧 system:social-user:unbind 授权，净 -1 受保护）。
+# 2026-12-21: 新增 POST /api/auth/oauth/:id/callback（Apple form_post 回调，+1 公开）与 POST /api/system/auth-providers/:id/test（第三方登录配置连通性测试，复用 system:config:auth-provider:update，+1 受保护）。
+# 2026-12-21: 新增 GET /api/system/logs/oauth（三方登录审计，权限 system:oauth-audit:query，+1 受保护）。
+# 2026-12-22: 运维审计拆页——GET /api/system/logs/oauth 改名绑定日志；新增 GET /api/system/social-users（system:social-user:query，+1 受保护）与 DELETE /api/system/social-users/:id（system:social-user:unbind，+1 受保护）。
 # 2026-12-20: 新增登录可读的 GET /api/system/sms-status（无权限码，前端据此在未配置短信时禁用手机号自助修改，+1 受保护）。
 # 2026-12-20: 删除测试邮件功能与 mail_config_test 模板：POST /api/system/mail-configs/:id/test 与 POST /api/system/mail/test 移除（-2 受保护）。
 # 2026-12-19: 新增登录可读的 GET /api/system/mail-status（无权限码，前端据此在未配置邮件时禁用相关操作，+1 受保护）。
@@ -101,6 +105,7 @@ PUT|/api/system/users/:id/enabled|platform|system:user:status|protected
 DELETE|/api/system/users/:id|platform|system:user:delete|protected
 POST|/api/system/users/:id/reset-password|platform|system:user:reset-password|protected
 POST|/api/system/users/:id/logout|platform|system:user:force-logout|protected
+DELETE|/api/system/users/:id/social-bindings/:bindingId|platform|system:user:social-unbind|protected
 GET|/api/system/departments|system:department:query|-|protected
 POST|/api/system/departments|system:department:create|system:department:create|protected
 PUT|/api/system/departments/:id|system:department:update|system:department:update|protected
@@ -180,6 +185,7 @@ POST|/api/system/sessions/:id/revoke|system:session:revoke|system:session:revoke
 GET|/api/system/logs/login|system:login-log:query|-|protected
 GET|/api/system/logs/operation|system:operation-log:query|-|protected
 GET|/api/system/logs/operation/options|system:operation-log:options|-|protected
+GET|/api/system/logs/oauth|system:oauth-audit:query|-|protected
 GET|/api/system/jobs|platform|-|protected
 GET|/api/system/jobs/status|platform|-|protected
 POST|/api/system/jobs|platform|system:job:create|protected
@@ -262,3 +268,9 @@ POST|/api/system/sms-templates/:code/reset|platform|system:sms-template:reset|pr
 POST|/api/system/sms-templates/:code/preview|platform|system:sms-template:preview|protected
 POST|/api/system/sms-templates/:code/test|platform|system:sms-template:test|protected
 GET|/api/system/sms-status|-|-|protected
+POST|/api/auth/oauth/bind|-|-|public
+GET|/api/auth/identities|-|-|protected
+DELETE|/api/auth/identities/:id|-|-|protected
+POST|/api/auth/oauth/:id/callback|-|-|public
+POST|/api/system/auth-providers/:id/test|platform|system:config:auth-provider:update|protected
+GET|/api/auth/social-providers|-|-|protected

@@ -64,7 +64,8 @@ function isPublicAuthEndpoint(url?: string) {
 function shouldSilentPublicAuthError(status?: number, url?: string) {
   // LoginPage renders every login failure itself (lock countdown, captcha refresh,
   // keeping typed credentials). Letting the interceptor also toast would show two.
-  if (url === '/auth/login' || url === '/auth/tenant-context') return true;
+  // The OAuth bind page likewise shows its own authToast over the submit button.
+  if (url === '/auth/login' || url === '/auth/tenant-context' || url === '/auth/oauth/bind') return true;
   // The signup and invite pages own their error display: an invalid or expired
   // invite is an expected outcome there, not an unexpected request failure.
   if (url?.startsWith('/auth/register') || url?.startsWith('/auth/invites/')) return true;

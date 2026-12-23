@@ -12,7 +12,7 @@ import (
 
 const changeSelfPasswordSQL = `-- name: ChangeSelfPassword :execrows
 UPDATE sys_user
-SET password_hash = $1, must_change_password = FALSE, password_changed_at = NOW(),
+SET password_hash = $1, must_change_password = FALSE, password_usable = TRUE, password_changed_at = NOW(),
   failed_login_count = 0, locked_until = NULL, token_version = token_version + 1, updated_at = NOW()
 WHERE id = $2 AND password_hash = $3 AND deleted_at IS NULL
 `

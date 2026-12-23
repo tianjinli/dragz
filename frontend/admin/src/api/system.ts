@@ -56,6 +56,19 @@ export const listPositionOptionsApi = (params?: ListQuery) =>
   apiGet<PagedResult<ResourceRecord>>("/system/options/positions", { params });
 export const listRoleOptionsApi = (params?: ListQuery) =>
   apiGet<ResourceRecord[]>("/system/options/roles", { params });
+
+export interface AuthProviderTestCheck {
+  detail: string;
+  key: string;
+  ok: boolean;
+}
+/** Non-destructive connectivity probe for one social config provider. */
+export const testAuthProviderApi = (id: number, check?: string) =>
+  apiPost<{ checks: AuthProviderTestCheck[]; ok: boolean }>(
+    `/system/auth-providers/${id}/test`,
+    check ? { check } : undefined,
+    check ? { params: { check } } : undefined,
+  );
 export const getRoleGrantsApi = (id: number) =>
   apiGet<Record<string, unknown>>(`/system/roles/${id}/grants`);
 export const saveRoleGrantsApi = (id: number, data: unknown) =>
@@ -423,6 +436,14 @@ export const listLoginLogsApi = (
   },
 ) =>
   apiGet<PagedResult<ResourceRecord>>("/system/logs/login", { params });
+export const listOAuthAuditsApi = (
+  params?: ListQuery & {
+    event?: string;
+    providerType?: string;
+    success?: string;
+    keyword?: string;
+  },
+) => apiGet<PagedResult<ResourceRecord>>("/system/logs/oauth", { params });
 export const listOperationLogsApi = (
   params?: ListQuery & {
     username?: string;
@@ -551,8 +572,20 @@ export interface UserTenant {
   isTenantAdmin: boolean;
   joinedAt: string;
 }
+export interface UserSocialBinding {
+  id: number;
+  providerType: string;
+  providerName: string;
+  externalUserId: string;
+  externalUsername: string;
+  externalEmail: string;
+  boundAt: string;
+  lastLoginAt?: string | null;
+}
 export const listUserTenantsApi = (id: number) =>
   apiGet<{ items: UserTenant[] }>(`/system/users/${id}/tenants`);
+export const unbindUserSocialBindingApi = (userId: number, bindingId: number) =>
+  apiDelete<void>(`/system/users/${userId}/social-bindings/${bindingId}`);
 export const createUserApi = (data: UserInput) =>
   apiPost<{ id: number }>("/system/users", data);
 export const updateUserApi = (id: number, data: UserInput) =>

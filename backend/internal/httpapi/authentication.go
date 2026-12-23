@@ -10,6 +10,26 @@ import (
 	"dragz-admin/backend/internal/pkg/ctxkey"
 )
 
+// optionalCurrentUserID resolves the signed-in user from a Bearer token when
+// one is present, without rejecting the request. It is for public endpoints
+// (e.g. starting an OAuth flow) that behave differently for a signed-in user
+// but must stay usable anonymously. A bad or absent token yields (0, false).
+func optionalCurrentUserID(ctx *app.Context, r *http.Request) (uint64, bool) {
+	header := strings.TrimSpace(r.Header.Get("Authorization"))
+	if len(header) < 8 || !strings.EqualFold(header[:7], "Bearer ") {
+		return 0, false
+	}
+	claims, err := ctx.Tokens.ValidateAccess(strings.TrimSpace(header[7:]))
+	if err != nil {
+		return 0, false
+	}
+	user, err := ctx.Auth.FindUserByID(r.Context(), claims.UserID)
+	if err != nil || !user.Enabled || user.TokenVersion != claims.TokenVersion {
+		return 0, false
+	}
+	return user.ID, true
+}
+
 func authenticate(ctx *app.Context, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		header := strings.TrimSpace(r.Header.Get("Authorization"))

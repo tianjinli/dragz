@@ -32,6 +32,7 @@ import { MailConfigPage } from "./mail-config";
 import { MailTemplatePage } from "./mail-template";
 import { SmsConfigPage } from "./sms-config";
 import { SmsTemplatePage } from "./sms-template";
+import { AuthProviderPage } from "./auth-providers";
 import { MAIL_GUARD_STATE_KEY, takeMailGuardResume } from "@/hooks/useMailGuard";
 
 /** Config groups shown under each 配置管理 tab.
@@ -476,14 +477,16 @@ type ConfigTab =
   | "mail-template"
   | "storage"
   | "sms"
-  | "sms-template";
+  | "sms-template"
+  | "oauth";
 
 function parseConfigTab(value: string | null): ConfigTab {
   return value === "mail" ||
     value === "mail-template" ||
     value === "storage" ||
     value === "sms" ||
-    value === "sms-template"
+    value === "sms-template" ||
+    value === "oauth"
     ? value
     : "website";
 }
@@ -530,12 +533,13 @@ export function ConfigPage() {
       activeKey={activeTab}
       items={[
         { key: "website", label: t("system.settings.config.tabs.website") },
+        { key: "storage", label: t("system.settings.config.tabs.storage") },
+        { key: "oauth", label: t("system.settings.config.tabs.oauth") },
         { key: "mail", label: t("system.settings.config.tabs.mail") },
         {
           key: "mail-template",
           label: t("system.settings.config.tabs.mailTemplate"),
         },
-        { key: "storage", label: t("system.settings.config.tabs.storage") },
         { key: "sms", label: t("system.settings.config.tabs.sms") },
         {
           key: "sms-template",
@@ -552,13 +556,14 @@ export function ConfigPage() {
       {activeTab === "website" ? (
         <ConfigFormPanel groups={CONFIG_TAB_GROUPS.website} headerTabs={groupTabs} />
       ) : null}
+      {activeTab === "storage" ? <StorageConfigPage headerTabs={groupTabs} /> : null}
+      {activeTab === "oauth" ? <AuthProviderPage headerTabs={groupTabs} /> : null}
       {activeTab === "mail" ? (
         <MailConfigPage headerTabs={groupTabs} onChanged={handleMailChanged} />
       ) : null}
       {activeTab === "mail-template" ? (
         <MailTemplatePage headerTabs={groupTabs} />
       ) : null}
-      {activeTab === "storage" ? <StorageConfigPage headerTabs={groupTabs} /> : null}
       {activeTab === "sms" ? <SmsConfigPage headerTabs={groupTabs} /> : null}
       {activeTab === "sms-template" ? (
         <SmsTemplatePage headerTabs={groupTabs} />

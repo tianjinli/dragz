@@ -91,48 +91,54 @@ INSERT INTO sys_config_log (tenant_id, config_type, config_key, operator_id, bef
 VALUES ($1, $2, $3, $4, $5, $6, $4);
 
 -- name: ListAuthProviders :many
-SELECT id, provider_type, name, icon, client_id,
-  client_secret_encrypted, authorization_url, token_url, user_info_url, issuer_url,
-  callback_url, scopes, auto_register, default_role_id, binding_rule, enabled, sort, updated_at
-FROM sys_auth_provider
+SELECT id, provider_type, name, remark, client_id,
+  client_secret_encrypted, authorization_url, token_url, user_info_url, agent_id,
+  callback_url, scopes, enabled, sort, updated_at
+FROM sys_social_provider
 WHERE deleted_at IS NULL
 ORDER BY sort, id;
 
 -- name: GetAuthProviderSecret :one
-SELECT client_secret_encrypted FROM sys_auth_provider
+SELECT client_secret_encrypted FROM sys_social_provider
 WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: CreateAuthProvider :one
-INSERT INTO sys_auth_provider
-  (provider_type, name, icon, client_id, client_secret_encrypted, authorization_url,
-   token_url, user_info_url, issuer_url, callback_url, scopes, auto_register,
-   default_role_id, binding_rule, enabled, sort, created_by, updated_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)
+INSERT INTO sys_social_provider
+  (provider_type, name, remark, client_id, client_secret_encrypted, authorization_url,
+   token_url, user_info_url, agent_id, callback_url, scopes,
+   enabled, sort, created_by, updated_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14)
 RETURNING id;
 
 -- name: UpdateAuthProviderStatus :execrows
-UPDATE sys_auth_provider SET enabled = $1, updated_by = $3
+UPDATE sys_social_provider SET enabled = $1, updated_by = $3
 WHERE id = $2 AND deleted_at IS NULL;
 
 -- name: UpdateAuthProvider :execrows
-UPDATE sys_auth_provider SET provider_type = $1, name = $2, icon = $3, client_id = $4,
-  authorization_url = $5, token_url = $6, user_info_url = $7, issuer_url = $8, callback_url = $9,
-  scopes = $10, auto_register = $11, default_role_id = $12, binding_rule = $13, enabled = $14, sort = $15,
-  updated_by = $16
-WHERE id = $17 AND deleted_at IS NULL;
+UPDATE sys_social_provider SET provider_type = $1, name = $2, remark = $3, client_id = $4,
+  authorization_url = $5, token_url = $6, user_info_url = $7, agent_id = $8,
+  callback_url = $9, scopes = $10,
+  enabled = $11, sort = $12, updated_by = $13
+WHERE id = $14 AND deleted_at IS NULL;
 
 -- name: UpdateAuthProviderWithSecret :execrows
-UPDATE sys_auth_provider SET provider_type = $1, name = $2, icon = $3, client_id = $4,
-  authorization_url = $5, token_url = $6, user_info_url = $7, issuer_url = $8, callback_url = $9,
-  scopes = $10, auto_register = $11, default_role_id = $12, binding_rule = $13, enabled = $14, sort = $15,
-  client_secret_encrypted = $16, updated_by = $17
-WHERE id = $18 AND deleted_at IS NULL;
+UPDATE sys_social_provider SET provider_type = $1, name = $2, remark = $3, client_id = $4,
+  authorization_url = $5, token_url = $6, user_info_url = $7, agent_id = $8,
+  callback_url = $9, scopes = $10,
+  enabled = $11, sort = $12, client_secret_encrypted = $13, updated_by = $14
+WHERE id = $15 AND deleted_at IS NULL;
+
+-- name: UpdateAuthProviderCallbackURL :execrows
+-- The callback URL is derived from the request origin + provider id after
+-- insert when the operator leaves it empty, so the id it embeds always exists.
+UPDATE sys_social_provider SET callback_url = $1, updated_by = $3
+WHERE id = $2 AND deleted_at IS NULL;
 
 -- name: CountUserIdentitiesByProvider :one
-SELECT COUNT(*) FROM sys_user_identity WHERE provider_id = $1;
+SELECT COUNT(*) FROM sys_social_user WHERE provider_id = $1;
 
 -- name: SoftDeleteAuthProvider :execrows
-UPDATE sys_auth_provider SET deleted_at = NOW(), enabled = FALSE, updated_by = $2
+UPDATE sys_social_provider SET deleted_at = NOW(), enabled = FALSE, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ListStorageConfigs :many

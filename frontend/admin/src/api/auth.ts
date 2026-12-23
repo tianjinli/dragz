@@ -1,4 +1,4 @@
-import { apiGet, apiPost, apiPut, rawClient } from './request';
+import { apiDelete, apiGet, apiPost, apiPut, rawClient } from './request';
 import type { AdminUserInfo, ApiEnvelope, MenuRoute } from '@/types';
 
 export interface LoginInput {
@@ -66,6 +66,36 @@ export interface TenantContext {
 export const getTenantContextApi = () => apiGet<TenantContext>('/auth/tenant-context');
 export const startOAuthApi = (id: number, returnPath = '/auth/oauth-callback') => apiGet<{ authorizationUrl: string }>(`/auth/oauth/${id}/start`, { params: { returnPath } });
 export const exchangeOAuthApi = (code: string) => apiPost<TokenResult>('/auth/oauth/exchange', { code });
+/**
+ * Manual binding: swaps a one-time bindToken (issued by the callback when the
+ * external identity is unbound) plus existing account credentials for a full
+ * session. The identity lands on the account the credentials belong to.
+ */
+export const bindOAuthApi = (data: { bindToken: string; deviceName?: string; password: string; username: string }) =>
+  apiPost<TokenResult>('/auth/oauth/bind', data);
+/** One binding row for the personal center's "社交绑定" block. */
+export interface OAuthIdentity {
+  boundAt: string;
+  externalEmail: string;
+  externalUsername: string;
+  id: number;
+  lastLoginAt: string | null;
+  providerId: number;
+  providerName: string;
+  providerType: string;
+}
+export const listMyIdentitiesApi = () => apiGet<OAuthIdentity[]>('/auth/identities');
+export const unbindIdentityApi = (id: number) => apiDelete<void>(`/auth/identities/${id}`);
+/** One configured social sign-in entry, disabled ones included, for 社交绑定. */
+export interface SocialProvider {
+  enabled: boolean;
+  id: number;
+  name: string;
+  remark: string;
+  providerType: string;
+  sort: number;
+}
+export const listSocialProvidersApi = () => apiGet<SocialProvider[]>('/auth/social-providers');
 
 export async function refreshTokenApi() {
   const response = await rawClient.post<ApiEnvelope<TokenResult>>('/auth/refresh');

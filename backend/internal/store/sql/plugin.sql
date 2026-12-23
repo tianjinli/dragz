@@ -102,7 +102,7 @@ BEGIN
       ('sys_menu', TRUE),
       ('sys_dict_type', TRUE),
       ('sys_dict_item', TRUE),
-      ('sys_auth_provider', FALSE),
+      ('sys_social_provider', FALSE),
       ('sys_storage_config', TRUE),
       ('sys_scheduled_job', FALSE),
       ('sys_tenant', TRUE),
@@ -2096,10 +2096,10 @@ ALTER TABLE sys_config ADD COLUMN IF NOT EXISTS created_by BIGINT NOT NULL DEFAU
 ALTER TABLE sys_config ADD COLUMN IF NOT EXISTS updated_by BIGINT NOT NULL DEFAULT 0
 
 -- name: NewPluginRepositoryAlterSysAuthProvider
-ALTER TABLE sys_auth_provider ADD COLUMN IF NOT EXISTS created_by BIGINT NOT NULL DEFAULT 0
+ALTER TABLE sys_social_provider ADD COLUMN IF NOT EXISTS created_by BIGINT NOT NULL DEFAULT 0
 
 -- name: NewPluginRepositoryAlterSysAuthProvider2
-ALTER TABLE sys_auth_provider ADD COLUMN IF NOT EXISTS updated_by BIGINT NOT NULL DEFAULT 0
+ALTER TABLE sys_social_provider ADD COLUMN IF NOT EXISTS updated_by BIGINT NOT NULL DEFAULT 0
 
 -- name: NewPluginRepositoryAlterSysStorageConfig
 ALTER TABLE sys_storage_config ADD COLUMN IF NOT EXISTS created_by BIGINT NOT NULL DEFAULT 0
@@ -2263,6 +2263,19 @@ DELETE FROM sys_role_menu WHERE menu_id IN (
 
 -- name: NewPluginRepositoryDeleteSysMenu6
 DELETE FROM sys_menu WHERE code = 'platform_operators'
+
+-- name: NewPluginRepositoryDeleteSysRoleMenu9
+-- 社交用户 page (removed 2026-12-23): social bindings now live in 用户管理, so
+-- the standalone page and its role grants are gone. Its permission buttons
+-- (system:social-user:query/unbind) are soft-deleted by the startup route sync,
+-- which also keeps their grants available for the new system:user:social-unbind
+-- button to inherit on first insert.
+DELETE FROM sys_role_menu WHERE menu_id IN (
+  SELECT id FROM sys_menu WHERE code = 'system_social_user'
+)
+
+-- name: NewPluginRepositoryDeleteSysMenu8
+DELETE FROM sys_menu WHERE code = 'system_social_user'
 
 -- name: NewPluginRepositoryDropSysPlatformOperator
 DROP TABLE IF EXISTS sys_platform_operator
@@ -2882,7 +2895,6 @@ BEGIN
     FROM (VALUES
       ('sys_user', 'must_change_password', 'TRUE'),
       ('sys_menu', 'managed', 'FALSE'),
-      ('sys_auth_provider', 'auto_register', 'FALSE'),
       ('sys_storage_config', 'use_https', 'TRUE'),
       ('sys_storage_config', 'private_access', 'TRUE'),
       ('sys_login_log', 'success', NULL),
@@ -3022,12 +3034,67 @@ CROSS JOIN (VALUES
   ('邮件模板', 'system_config_mail_template', '/platform/config?tab=mail-template', 'lucide:mails', 3),
   ('存储配置', 'system_config_storage', '/platform/config?tab=storage', 'lucide:database-zap', 4),
   ('短信配置', 'system_config_sms', '/platform/config?tab=sms', 'lucide:message-square', 5),
-  ('短信模板', 'system_config_sms_template', '/platform/config?tab=sms-template', 'lucide:message-square-text', 6)
+  ('短信模板', 'system_config_sms_template', '/platform/config?tab=sms-template', 'lucide:message-square-text', 6),
+  ('社交配置', 'system_config_oauth', '/platform/config?tab=oauth', 'lucide:key-round', 7)
 ) AS v(name, code, route_path, icon, sort)
 WHERE p.code = 'system_config' AND p.deleted_at IS NULL
   AND NOT EXISTS (
     SELECT 1 FROM sys_menu m WHERE m.code = v.code AND m.deleted_at IS NULL
   )
+
+-- name: UpdateSysConfigOAuthMenuName
+-- 种子是 insert-if-missing,改种子名不会触及已存在的行;此处幂等修正老库上的页签名称。
+UPDATE sys_menu
+SET name = '社交配置', updated_at = NOW()
+WHERE code = 'system_config_oauth' AND deleted_at IS NULL AND name <> '社交配置'
+
+-- name: UpdateSysConfigOAuthButtonNames
+-- 权限按钮名称由 menuperm 生成,首次插入后不再随代码变化;此处幂等同步为社交配置相关文案。
+UPDATE sys_menu AS m
+SET name = v.name, updated_at = NOW()
+FROM (VALUES
+  ('system:config:auth-provider', '社交配置'),
+  ('system:config:auth-provider:create', '新增社交配置'),
+  ('system:config:auth-provider:update', '修改社交配置'),
+  ('system:config:auth-provider:status', '修改社交配置状态'),
+  ('system:config:auth-provider:delete', '删除社交配置')
+) AS v(code, name)
+WHERE m.code = v.code AND m.deleted_at IS NULL AND m.name <> v.name
+
+-- name: InsertSocialBindLogMenu
+-- 绑定日志 as a visible page under 运维审计 (operations), plus its
+-- query button. Idempotent: skipped when the page code already exists.
+INSERT INTO sys_menu
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, enabled, visible, plugin_id)
+SELECT p.id, 'page', '绑定日志', 'system_oauth_audit', '/operations/oauth-audit',
+       '/system/log/oauth', '', 'lucide:key-round', 55, TRUE, TRUE, ''
+FROM sys_menu p
+WHERE p.code = 'operations' AND p.deleted_at IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM sys_menu m WHERE m.code = 'system_oauth_audit' AND m.deleted_at IS NULL
+  )
+
+-- name: InsertSocialBindLogMenuButton
+-- The page's query permission button, parented to the page above.
+INSERT INTO sys_menu
+  (parent_id, type, name, code, route_path, component, redirect, icon, sort, enabled, visible, plugin_id)
+SELECT p.id, 'button', '查询绑定日志', 'system:oauth-audit:query', '', '', '', '', 10, TRUE, TRUE, ''
+FROM sys_menu p
+WHERE p.code = 'system_oauth_audit' AND p.deleted_at IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM sys_menu m WHERE m.code = 'system:oauth-audit:query' AND m.deleted_at IS NULL
+  )
+
+-- name: UpdateSocialBindLogMenuNames
+-- 种子是 insert-if-missing,改种子名不会触及已存在的行;此处幂等修正老库上的页面名与按钮名。
+UPDATE sys_menu
+SET name = '绑定日志', updated_at = NOW()
+WHERE code = 'system_oauth_audit' AND deleted_at IS NULL AND name <> '绑定日志'
+
+-- name: UpdateSocialBindLogButtonNames
+UPDATE sys_menu
+SET name = '查询绑定日志', updated_at = NOW()
+WHERE code = 'system:oauth-audit:query' AND deleted_at IS NULL AND name <> '查询绑定日志'
 
 -- name: NewPluginRepositoryUpdateSysMenuConfigTabButtons
 UPDATE sys_menu child
@@ -3036,7 +3103,7 @@ SET parent_id = p.id,
 FROM (VALUES
   ('system_config_website', 'system:config:query'),
   ('system_config_website', 'system:config:update'),
-  ('system_config_website', 'system:config:auth-provider'),
+  ('system_config_oauth', 'system:config:auth-provider'),
   ('system_config_mail', 'system:config:mail'),
   ('system_config_sms', 'system:config:sms'),
   ('system_config_mail_template', 'system:mail-template:query'),

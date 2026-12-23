@@ -167,9 +167,10 @@ func Name(route Route, code string) string {
 // revocation is never re-granted on the next boot.
 var splitGrantSources = map[string]string{
 	// users
-	"system:user:detail":  "system:user:query",
-	"system:user:tenants": "system:user:query",
-	"system:user:status":  "system:user:update",
+	"system:user:detail":        "system:user:query",
+	"system:user:tenants":       "system:user:query",
+	"system:user:status":        "system:user:update",
+	"system:user:social-unbind": "system:social-user:unbind",
 	// organization
 	"system:department:status": "system:department:update",
 	"system:position:status":   "system:position:update",
@@ -324,7 +325,7 @@ var nounLabels = map[string]string{
 	"dict":                 "字典",
 	"dict:item":            "字典项",
 	"config":               "参数",
-	"config:auth-provider": "第三方登录",
+	"config:auth-provider": "社交配置",
 	"config:storage":       "存储配置",
 	"config:mail":          "邮件配置",
 	"config:sms":           "短信配置",

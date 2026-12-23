@@ -623,3 +623,32 @@ describe('LoginPage 点选与旋转验证', () => {
     })));
   });
 });
+
+describe('LoginPage 社交账号登录图标', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    mocks.publicAuthProvidersApi.mockResolvedValue([
+      { id: 1, name: 'GitHub', providerType: 'github' },
+      { id: 2, name: 'Google', providerType: 'google' },
+    ]);
+    mocks.getTenantContextApi.mockResolvedValue({ resolved: false, tenantId: 0, slug: '', name: '' });
+    mocks.loginChallengeApi.mockResolvedValue({ captchaRequired: false });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it('每个社交登录按钮前显示对应 provider 图标', async () => {
+    render(<LoginPage />);
+    const github = await screen.findByRole('button', { name: /GitHub/ });
+    expect(github).toHaveClass('auth-oauth-provider');
+    const icon = github.querySelector('.auth-oauth-provider-icon');
+    expect(icon).not.toBeNull();
+    expect(icon?.querySelector('svg')).not.toBeNull();
+
+    const google = await screen.findByRole('button', { name: /Google/ });
+    expect(google.querySelector('.auth-oauth-provider-icon')).not.toBeNull();
+  });
+});

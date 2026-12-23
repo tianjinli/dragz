@@ -17,11 +17,15 @@ type UserListFilter struct {
 	Keyword      string
 	DepartmentID uint64
 	Enabled      *bool
-	CreatedFrom  *time.Time
-	CreatedTo    *time.Time
-	Page         int
-	PageSize     int
-	Scope        *DataScope
+	// SocialBound filters accounts with (true) or without (false) any social
+	// binding. SocialProvider narrows to accounts bound to that provider type.
+	SocialBound    *bool
+	SocialProvider string
+	CreatedFrom    *time.Time
+	CreatedTo      *time.Time
+	Page           int
+	PageSize       int
+	Scope          *DataScope
 	// AllTenants lists every global account for the platform user console.
 	// sys_tenant_member is RLS-protected, so the query runs on the platform
 	// identity: membership counts span tenants and the tenant membership flag
@@ -50,6 +54,19 @@ type PositionRef struct {
 	Enabled bool   `json:"enabled"`
 }
 
+// UserSocialBinding is one social account bound to a local user. It feeds the
+// 社交绑定 column and the edit drawer's binding section in 用户管理.
+type UserSocialBinding struct {
+	ID               uint64     `json:"id"`
+	ProviderType     string     `json:"providerType"`
+	ProviderName     string     `json:"providerName"`
+	ExternalUserID   string     `json:"externalUserId"`
+	ExternalUsername string     `json:"externalUsername"`
+	ExternalEmail    string     `json:"externalEmail"`
+	BoundAt          time.Time  `json:"boundAt"`
+	LastLoginAt      *time.Time `json:"lastLoginAt"`
+}
+
 // UserListItem is one row of the user list.
 type UserListItem struct {
 	ID                 uint64     `json:"id"`
@@ -75,6 +92,8 @@ type UserListItem struct {
 	// TenantMember reports an active membership in the caller's current
 	// tenant. It gates the tenant-scoped edit/status/reset actions.
 	TenantMember bool `json:"tenantMember"`
+	// SocialBindings lists the account's social bindings; empty when none.
+	SocialBindings []UserSocialBinding `json:"socialBindings"`
 
 	// Preset references, not part of the payload: the handler uses them to
 	// render DepartmentName/RoleNames/PositionNames in the request language.
@@ -138,6 +157,46 @@ func parseNamedRefs(raw string) []NamedRef {
 		return nil
 	}
 	return refs
+}
+
+// parseSocialBindings reads the JSON array the list query aggregates for a
+// user's social bindings. A malformed value yields an empty list.
+func parseSocialBindings(raw string) []UserSocialBinding {
+	bindings := []UserSocialBinding{}
+	if raw == "" {
+		return bindings
+	}
+	if json.Unmarshal([]byte(raw), &bindings) != nil {
+		return []UserSocialBinding{}
+	}
+	if bindings == nil {
+		return []UserSocialBinding{}
+	}
+	return bindings
+}
+
+// listUserSocialBindings loads the bindings of one account for the edit
+// drawer. It returns the same shape as the list aggregate so both payloads
+// agree, including the empty slice for an account with no bindings.
+func (r *AuthRepository) listUserSocialBindings(ctx context.Context, userID uint64) ([]UserSocialBinding, error) {
+	rows, err := r.queries.ListUserSocialBindings(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	bindings := make([]UserSocialBinding, 0, len(rows))
+	for _, row := range rows {
+		bindings = append(bindings, UserSocialBinding{
+			ID:               uint64(row.ID),
+			ProviderType:     row.ProviderType,
+			ProviderName:     row.ProviderName,
+			ExternalUserID:   row.ExternalUserID,
+			ExternalUsername: row.ExternalUsername,
+			ExternalEmail:    row.ExternalEmail,
+			BoundAt:          row.BoundAt,
+			LastLoginAt:      nullTimePtr(row.LastLoginAt),
+		})
+	}
+	return bindings, nil
 }
 
 // SaveUserInput is the payload shared by create and update. Update ignores Username and PasswordHash: neither can be changed after creation.
@@ -213,6 +272,8 @@ func (r *AuthRepository) listUsersWithQueries(ctx context.Context, q *sqlcstore.
 		Enabled:        optionalBool(filter.Enabled),
 		CreatedFrom:    nullTimeFromPtr(filter.CreatedFrom),
 		CreatedTo:      nullTimeFromPtr(filter.CreatedTo),
+		SocialBound:    optionalBool(filter.SocialBound),
+		SocialProvider: optionalString(filter.SocialProvider),
 		ScopeAll:       scopeAll,
 		SelfUserID:     selfUserID,
 		DepartmentIds:  departmentIDs,
@@ -229,6 +290,7 @@ func (r *AuthRepository) listUsersWithQueries(ctx context.Context, q *sqlcstore.
 		TenantID:        params.TenantID,
 		KeywordPattern:  params.KeywordPattern, DepartmentID: params.DepartmentID, Enabled: params.Enabled,
 		CreatedFrom: params.CreatedFrom, CreatedTo: params.CreatedTo,
+		SocialBound: params.SocialBound, SocialProvider: params.SocialProvider,
 		ScopeAll: params.ScopeAll, SelfUserID: params.SelfUserID, DepartmentIds: params.DepartmentIds,
 	})
 	if err != nil {
@@ -248,6 +310,7 @@ func (r *AuthRepository) listUsersWithQueries(ctx context.Context, q *sqlcstore.
 			Positions:      parseNamedRefs(row.Positions),
 			LastLoginAt:    nullTimePtr(row.LastLoginAt), LastLoginIP: row.LastLoginIp, CreatedAt: row.CreatedAt,
 			MembershipCount: row.MembershipCount, TenantMember: row.TenantMember,
+			SocialBindings: parseSocialBindings(row.SocialBindings),
 		})
 	}
 	return items, total, nil
@@ -277,6 +340,10 @@ func (r *AuthRepository) UserDetail(ctx context.Context, userID uint64) (UserDet
 		return UserDetail{}, err
 	}
 	detail.PositionIDs, err = r.queries.ListUserPositionIDs(ctx, userID)
+	if err != nil {
+		return detail, err
+	}
+	detail.SocialBindings, err = r.listUserSocialBindings(ctx, userID)
 	if err != nil {
 		return detail, err
 	}

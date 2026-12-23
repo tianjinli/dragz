@@ -1,0 +1,201 @@
+/* Social binding cards shared by the user detail drawer and the edit drawer.
+   Visual language matches 个人中心 → 社交绑定 (profile.css), using the theme
+   tokens from styles/base.css so light and dark modes both stay legible. */
+
+.social-binding-section {
+  container-type: inline-size;
+}
+
+.social-binding-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.social-binding-section-title {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.social-binding-section-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.social-binding-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.social-binding-card {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--surface);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.social-binding-card:hover {
+  border-color: color-mix(in srgb, var(--primary) 32%, var(--border));
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.social-binding-card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.social-binding-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 12%, var(--surface-soft));
+  font-size: 18px;
+  line-height: 1;
+}
+
+.social-binding-card-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.social-binding-card-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.social-binding-provider {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  cursor: help;
+}
+
+.social-binding-status {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 9px;
+  background: #eaf7ef;
+  color: #2e9e5b;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .social-binding-status {
+  background: rgba(46, 158, 91, 0.16);
+  color: #5fd493;
+}
+
+.social-binding-account {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.social-binding-card-action.ant-btn {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 8px;
+  color: var(--muted);
+}
+
+.social-binding-card-action.ant-btn:not(:disabled):hover {
+  background: var(--surface-soft);
+  color: #dc2626;
+}
+
+.social-binding-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 20px;
+  margin: 12px 0 0;
+  padding-top: 11px;
+  border-top: 1px solid var(--border);
+}
+
+.social-binding-fact {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.social-binding-fact dt {
+  flex: 0 0 auto;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.social-binding-fact dd {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.social-binding-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px 16px;
+  border: 1px dashed var(--border);
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@container (max-width: 480px) {
+  .social-binding-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .social-binding-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -2243,6 +2243,24 @@
   gap: 8px;
 }
 
+.auth-oauth-list .auth-oauth-provider {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.auth-oauth-provider-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  font-size: 20px;
+  line-height: 1;
+}
+
 @media (min-width: 768px) {
   .auth-toolbar-desktop {
     display: flex;

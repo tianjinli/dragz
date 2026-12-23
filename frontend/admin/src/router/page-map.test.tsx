@@ -22,6 +22,7 @@ const backendComponents = [
   '/system/security/online-user',
   '/system/log/login',
   '/system/log/operation',
+  '/system/log/oauth',
   '/system/job/index',
   '/system/plugin/index',
   '/platform/tenants/index',
@@ -31,6 +32,16 @@ const backendComponents = [
 describe('backend component map', () => {
   it.each(backendComponents)('maps %s to an explicit lazy React component', (component) => {
     expect(pageMap[component]).toBeDefined();
+  });
+
+  it('resolves each lazy page to a component', async () => {
+    for (const [component, lazyPage] of Object.entries(pageMap)) {
+      const loader = (lazyPage as unknown as { _payload?: { _result?: () => Promise<{ default?: unknown }> } })
+        ._payload?._result;
+      expect(loader, `missing loader for ${component}`).toBeTypeOf('function');
+      const mod = await loader!();
+      expect(mod?.default, `lazy page ${component} resolved to undefined`).toBeTypeOf('function');
+    }
   });
 
   it('does not keep page-map entries for retired sidebar pages', () => {

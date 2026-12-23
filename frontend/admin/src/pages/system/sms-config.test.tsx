@@ -122,6 +122,41 @@ describe('SmsConfigPage', () => {
     );
   });
 
+  it('shows the access key column left of the default column', async () => {
+    apiMocks.listResourceApi.mockResolvedValue([
+      {
+        id: 11,
+        name: '列顺序',
+        provider: 'aliyun',
+        accessKey: 'AK_COLUMN_ORDER',
+        secretKey: 'sk',
+        signName: '签名',
+        templateId: '',
+        region: '',
+        endpoint: '',
+        isDefault: true,
+        enabled: true,
+      },
+    ]);
+
+    render(
+      <StrictMode>
+        <SmsConfigPage />
+      </StrictMode>,
+    );
+
+    const row = await screen.findByTestId('row-11');
+    const cells = Array.from(row.children).map((cell) => ({
+      text: cell.textContent ?? '',
+      hasDefaultMark: cell.querySelector('[aria-label="默认"]') !== null,
+    }));
+    const keyIndex = cells.findIndex((cell) => cell.text.includes('AK_COLUMN_ORDER'));
+    const defaultIndex = cells.findIndex((cell) => cell.hasDefaultMark);
+    expect(keyIndex).toBeGreaterThanOrEqual(0);
+    expect(defaultIndex).toBeGreaterThanOrEqual(0);
+    expect(keyIndex).toBeLessThan(defaultIndex);
+  });
+
   it('disables the default action for a disabled gateway', async () => {
     apiMocks.listResourceApi.mockResolvedValue([
       {
@@ -162,6 +197,8 @@ describe('SmsConfigPage', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '新增' }));
     const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('API 访问 ID')).toBeInTheDocument();
+    expect(within(dialog).getByText('API 访问密钥')).toBeInTheDocument();
     expect(document.getElementById('secretKey')).toHaveAttribute('type', 'password');
     fireEvent.change(document.getElementById('name') as HTMLInputElement, {
       target: { value: '腾讯云短信' },
@@ -373,10 +410,10 @@ describe('SmsConfigPage', () => {
 
     expect(await screen.findByText('请输入配置名称')).toBeInTheDocument();
     expect(
-      screen.getByText('请输入AccessKey ID / SecretId'),
+      screen.getByText('请输入API 访问 ID'),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('请输入AccessKey Secret / SecretKey'),
+      screen.getByText('请输入API 访问密钥'),
     ).toBeInTheDocument();
     expect(screen.getByText('请输入短信签名')).toBeInTheDocument();
     expect(apiMocks.createResourceApi).not.toHaveBeenCalled();

@@ -39,7 +39,7 @@ func TestName(t *testing.T) {
 		"system:session:manage":       "会话管理",
 		"system:role:grant":           "角色授权",
 		"system:file:upload":          "上传文件",
-		"system:config:auth-provider": "第三方登录",
+		"system:config:auth-provider": "社交配置",
 		"system:config:storage":       "存储配置",
 		"system:config:mail":          "邮件配置",
 		"system:plugin:query":         "查询插件",

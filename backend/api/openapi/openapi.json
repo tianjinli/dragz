@@ -127,6 +127,42 @@
         ]
       }
     },
+    "/api/auth/identities": {
+      "get": {
+        "operationId": "get_api_auth_identities",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/auth/identities/:id": {
+      "delete": {
+        "operationId": "delete_api_auth_identities__id",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/auth/invites/:token": {
       "get": {
         "operationId": "get_api_auth_invites__token",
@@ -257,11 +293,35 @@
         "tags": [
           "system"
         ]
+      },
+      "post": {
+        "operationId": "post_api_auth_oauth__id_callback",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "system"
+        ]
       }
     },
     "/api/auth/oauth/:id/start": {
       "get": {
         "operationId": "get_api_auth_oauth__id_start",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/auth/oauth/bind": {
+      "post": {
+        "operationId": "post_api_auth_oauth_bind",
         "responses": {
           "200": {
             "description": "OK"
@@ -366,6 +426,24 @@
             "description": "OK"
           }
         },
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/auth/social-providers": {
+      "get": {
+        "operationId": "get_api_auth_social-providers",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "tags": [
           "system"
         ]
@@ -848,6 +926,24 @@
     "/api/system/auth-providers/:id/enabled": {
       "put": {
         "operationId": "put_api_system_auth-providers__id_enabled",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/auth-providers/:id/test": {
+      "post": {
+        "operationId": "post_api_system_auth-providers__id_test",
         "responses": {
           "200": {
             "description": "OK"
@@ -1455,6 +1551,24 @@
     "/api/system/logs/login": {
       "get": {
         "operationId": "get_api_system_logs_login",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/logs/oauth": {
+      "get": {
+        "operationId": "get_api_system_logs_oauth",
         "responses": {
           "200": {
             "description": "OK"
@@ -2678,6 +2792,24 @@
         ]
       }
     },
+    "/api/system/sms-status": {
+      "get": {
+        "operationId": "get_api_system_sms-status",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/api/system/sms-templates": {
       "get": {
         "operationId": "get_api_system_sms-templates",
@@ -3117,6 +3249,24 @@
     "/api/system/users/:id/reset-password": {
       "post": {
         "operationId": "post_api_system_users__id_reset-password",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/users/:id/social-bindings/:bindingId": {
+      "delete": {
+        "operationId": "delete_api_system_users__id_social-bindings__bindingId",
         "responses": {
           "200": {
             "description": "OK"

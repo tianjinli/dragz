@@ -94,6 +94,9 @@ type ConfigView struct {
 	RefreshCookieName string
 	CookieSecure      bool
 	CookieDomain      string
+	// AllowDevSecrets mirrors config.AllowDevSecrets: local development may
+	// use http:// endpoints and private-address OAuth providers.
+	AllowDevSecrets bool
 	// TenantBaseDomain is the parent of {slug}.{base} hosts. Empty disables
 	// slug subdomains; verified custom domains still resolve.
 	TenantBaseDomain string
@@ -214,6 +217,7 @@ func NewContext(c config.Config) (*Context, error) {
 			Issuer:            c.Auth.Issuer,
 			RefreshCookieName: c.Auth.RefreshCookieName,
 			CookieSecure:      c.Auth.CookieSecure,
+			AllowDevSecrets:   c.AllowDevSecrets,
 			CookieDomain:      c.Auth.CookieDomain,
 			TenantBaseDomain:  baseDomain,
 			PlatformHosts:     platformHosts,

@@ -607,6 +607,17 @@ interface Props {
   enrichRecordOnEdit?: (
     record: ResourceRecord,
   ) => Promise<ResourceRecord>;
+  /**
+   * Extra content rendered inside the drawer below the form (e.g. a user's
+   * social bindings section). `reloadDetail` re-fetches the record being
+   * edited without touching the form values, and `reloadList` refreshes the
+   * table while the drawer stays open.
+   */
+  drawerExtra?: (context: {
+    editing: ResourceRecord | null;
+    reloadDetail: () => Promise<void>;
+    reloadList: () => Promise<void>;
+  }) => ReactNode;
   /** Map API record values into form fields (e.g. bytes → MB). */
   mapRecordValues?: (
     values: Record<string, unknown>,
@@ -968,6 +979,7 @@ export function ResourceCrudPage({
   listClassName,
   loadDetailOnEdit = false,
   enrichRecordOnEdit,
+  drawerExtra,
   mapRecordValues,
   mapSubmitValues,
   onDelete,
@@ -1481,6 +1493,18 @@ export function ResourceCrudPage({
       void message.error(t("crud.detailLoadFailed"));
     }
   };
+  const reloadEditingDetail = useCallback(async () => {
+    if (!editing) return;
+    const recordId = identityOf(editing);
+    try {
+      const detail = await getResourceApi<ResourceRecord>(
+        `${endpoint}/${recordId}`,
+      );
+      setEditing(detail);
+    } catch {
+      void message.error(t("crud.detailLoadFailed"));
+    }
+  }, [editing, endpoint, identityOf, t]);
   const save = async () => {
     let values: Record<string, unknown>;
     try {
@@ -2687,6 +2711,13 @@ export function ResourceCrudPage({
               );
             })}
         </Form>
+        {drawerExtra
+          ? drawerExtra({
+              editing,
+              reloadDetail: reloadEditingDetail,
+              reloadList: load,
+            })
+          : null}
       </FormDrawer>
     </Page>
   );

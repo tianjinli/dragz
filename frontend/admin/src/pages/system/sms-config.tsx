@@ -80,6 +80,11 @@ export function SmsConfigPage({
           align: "center",
         },
         {
+          title: t("system.settings.sms.accessKey"),
+          dataIndex: "accessKey",
+          width: 160,
+        },
+        {
           title: t("system.settings.common.default"),
           dataIndex: "isDefault",
           width: 100,

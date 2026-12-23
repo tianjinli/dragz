@@ -3,12 +3,14 @@ package httpapi
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -16,7 +18,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"golang.org/x/crypto/bcrypt"
 
 	"dragz-admin/backend/internal/app"
 	"dragz-admin/backend/internal/store"
@@ -25,13 +26,24 @@ import (
 type oauthState struct {
 	ProviderID uint64 `json:"providerId"`
 	State      string `json:"state"`
+	Nonce      string `json:"nonce"`
 	Verifier   string `json:"verifier"`
 	ReturnPath string `json:"returnPath"`
+	// BindUserID is set when the flow starts from a signed-in session (the
+	// personal center's "bind" action). The encrypted state lets the callback
+	// bind the external identity straight to that account, no re-login needed.
+	BindUserID uint64 `json:"bindUserId,omitempty"`
 	ExpiresAt  int64  `json:"expiresAt"`
 }
 
 type oauthExchangeRequest struct {
 	Code string `json:"code"`
+}
+
+type oauthTokenResponse struct {
+	AccessToken string
+	IDToken     string
+	TokenType   string
 }
 
 func publicAuthProvidersHandler(ctx *app.Context) http.HandlerFunc {
@@ -58,39 +70,47 @@ func startOAuthHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		returnPath := safeReturnPath(r.URL.Query().Get("returnPath"))
+		// A signed-in session starting the flow means the user is binding the
+		// external identity to their own account (personal center). Carry the
+		// user ID inside the encrypted state so the callback can bind directly
+		// instead of bouncing through the credentials "bind and sign in" page.
+		bindUserID, _ := optionalCurrentUserID(ctx, r)
 		state := uuid.NewString()
+		nonce := uuid.NewString()
 		verifier := strings.ReplaceAll(uuid.NewString()+uuid.NewString(), "-", "")
 		challengeHash := sha256.Sum256([]byte(verifier))
 		challenge := base64.RawURLEncoding.EncodeToString(challengeHash[:])
 		statePayload := oauthState{
-			ProviderID: providerID, State: state, Verifier: verifier,
-			ReturnPath: returnPath, ExpiresAt: time.Now().Add(10 * time.Minute).Unix(),
+			ProviderID: providerID, State: state, Nonce: nonce, Verifier: verifier,
+			ReturnPath: returnPath, BindUserID: bindUserID,
+			ExpiresAt: time.Now().Add(10 * time.Minute).Unix(),
 		}
 		cookieValue, err := encodeOAuthState(ctx, statePayload)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.oauth_state_create_failed")
 			return
 		}
+		// The state is also kept server-side so POST callbacks (Apple's
+		// response_mode=form_post) still work when a SameSite=Lax cookie is
+		// not attached to the cross-site POST.
+		if payload, marshalErr := json.Marshal(statePayload); marshalErr == nil {
+			_ = ctx.Cache.SetexCtx(r.Context(), oauthStateKey(state), string(payload), 600)
+		}
+		sameSite := http.SameSiteLaxMode
+		if provider.ProviderType == "apple" && ctx.Config.CookieSecure {
+			sameSite = http.SameSiteNoneMode
+		}
 		http.SetCookie(w, &http.Cookie{
 			Name: oauthStateCookieName(providerID), Value: cookieValue,
 			Path: fmt.Sprintf("/api/auth/oauth/%d/callback", providerID), MaxAge: 600,
-			HttpOnly: true, Secure: ctx.Config.CookieSecure, SameSite: http.SameSiteLaxMode,
+			HttpOnly: true, Secure: ctx.Config.CookieSecure, SameSite: sameSite,
 		})
-		authorizationURL, err := url.Parse(provider.AuthorizationURL)
+		authorizationURL, err := buildOAuthAuthorizeURL(provider, state, challenge, nonce)
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.oauth_authorize_url_invalid")
 			return
 		}
-		query := authorizationURL.Query()
-		query.Set("response_type", "code")
-		query.Set("client_id", provider.ClientID)
-		query.Set("redirect_uri", provider.CallbackURL)
-		query.Set("scope", provider.Scopes)
-		query.Set("state", state)
-		query.Set("code_challenge", challenge)
-		query.Set("code_challenge_method", "S256")
-		authorizationURL.RawQuery = query.Encode()
-		ok(w, r, map[string]string{"authorizationUrl": authorizationURL.String()})
+		ok(w, r, map[string]string{"authorizationUrl": authorizationURL})
 	}
 }
 
@@ -101,17 +121,24 @@ func oauthCallbackHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusBadRequest, 40001, "errors.oauth_provider_id_invalid")
 			return
 		}
-		state, err := readOAuthState(ctx, r, providerID)
+		// Apple posts the authorization response back as a form
+		// (response_mode=form_post); every other provider uses GET query.
+		if r.Method == http.MethodPost {
+			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+			_ = r.ParseForm()
+		}
+		stateParam := r.FormValue("state")
+		state, stateErr := consumeOAuthState(ctx, r, providerID, stateParam)
 		clearOAuthStateCookie(w, ctx, providerID)
-		if err != nil || state.State != r.URL.Query().Get("state") || time.Now().Unix() > state.ExpiresAt {
+		if stateErr != nil || subtle.ConstantTimeCompare([]byte(state.State), []byte(stateParam)) != 1 || time.Now().Unix() > state.ExpiresAt {
 			fail(w, r, http.StatusUnauthorized, 40110, "errors.oauth_state_invalid")
 			return
 		}
-		if strings.TrimSpace(r.URL.Query().Get("error")) != "" {
+		if strings.TrimSpace(r.FormValue("error")) != "" {
 			fail(w, r, http.StatusUnauthorized, 40111, "errors.oauth_authorize_failed")
 			return
 		}
-		code := strings.TrimSpace(r.URL.Query().Get("code"))
+		code := strings.TrimSpace(r.FormValue("code"))
 		if code == "" {
 			fail(w, r, http.StatusBadRequest, 40002, "errors.oauth_code_required")
 			return
@@ -126,25 +153,90 @@ func oauthCallbackHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.oauth_secret_decrypt_failed")
 			return
 		}
-		accessToken, err := exchangeOAuthCode(r.Context(), provider, clientSecret, code, state.Verifier)
-		if err != nil {
-			fail(w, r, http.StatusBadGateway, 50210, "errors.oauth_token_exchange_failed")
-			return
-		}
-		profile, err := fetchExternalProfile(r.Context(), provider.UserInfoURL, accessToken)
+		profile, err := fetchOAuthProfile(r.Context(), provider, clientSecret, code, state.Verifier, state.Nonce, r.FormValue("user"), ctx.Config.AllowDevSecrets)
 		if err != nil {
 			fail(w, r, http.StatusBadGateway, 50211, "errors.oauth_userinfo_failed")
 			return
 		}
-		passwordHash, err := bcrypt.GenerateFromPassword([]byte(uuid.NewString()+uuid.NewString()), bcrypt.DefaultCost)
-		if err != nil {
-			fail(w, r, http.StatusInternalServerError, 50000, "errors.oauth_identity_init_failed")
-			return
-		}
-		user, err := ctx.Auth.ResolveExternalUser(r.Context(), provider, profile, string(passwordHash))
+		user, err := ctx.Auth.ResolveExternalUser(r.Context(), provider, profile)
 		if err != nil || !user.Enabled {
-			fail(w, r, http.StatusForbidden, 40310, "errors.oauth_not_bound")
-			return
+			if errors.Is(err, store.ErrOAuthBindingRequired) && user.ID == 0 {
+				if state.BindUserID != 0 {
+					// Signed-in user binding from the personal center: the
+					// encrypted state carries their account. Attach the external
+					// identity straight to it — no credentials form, no second
+					// login — then fall through to the normal session issuance.
+					bindTarget, findErr := ctx.Auth.FindUserByID(r.Context(), state.BindUserID)
+					if findErr != nil || !bindTarget.Enabled {
+						fail(w, r, http.StatusForbidden, 40301, "errors.account_disabled")
+						return
+					}
+					if bindErr := ctx.Auth.BindExternalIdentity(r.Context(), provider, profile, bindTarget.ID); bindErr != nil {
+						reason := "oauth_audit.reason.bind_failed"
+						switch {
+						case errors.Is(bindErr, store.ErrOAuthIdentityTaken):
+							reason = "oauth_audit.reason.identity_taken"
+							fail(w, r, http.StatusConflict, 40901, "errors.oauth_identity_taken")
+						case errors.Is(bindErr, store.ErrOAuthProviderBound):
+							reason = "oauth_audit.reason.provider_bound"
+							fail(w, r, http.StatusConflict, 40902, "errors.oauth_provider_bound")
+						default:
+							fail(w, r, http.StatusInternalServerError, 50000, "errors.oauth_identity_init_failed")
+						}
+						pid, ptype, pname := socialBindLogProvider(provider)
+						recordSocialBindLog(ctx, r, store.SocialBindLogInput{
+							ProviderID: pid, ProviderType: ptype, ProviderName: pname,
+							UserID: bindTarget.ID, Username: bindTarget.Username,
+							ExternalUserID: profile.ExternalUserID, Success: false, FailureReason: reason,
+						})
+						return
+					}
+					pid, ptype, pname := socialBindLogProvider(provider)
+					recordSocialBindLog(ctx, r, store.SocialBindLogInput{
+						Event: store.SocialBindLogBind, ProviderID: pid, ProviderType: ptype, ProviderName: pname,
+						UserID: bindTarget.ID, Username: bindTarget.Username,
+						ExternalUserID: profile.ExternalUserID, Success: true,
+					})
+					user, err = bindTarget, nil
+				} else {
+					// Anonymous sign-in with an unbound identity leaves with a
+					// one-time bind token; the bind page collects credentials.
+					bindToken := uuid.NewString()
+					payload, _ := json.Marshal(oauthBindState{
+						ProviderID: providerID, Profile: profile, ReturnPath: state.ReturnPath,
+					})
+					if storeErr := ctx.Cache.SetexCtx(r.Context(), oauthBindKey(bindToken), string(payload), oauthBindTTL); storeErr == nil {
+						pid, ptype, pname := socialBindLogProvider(provider)
+						recordSocialBindLog(ctx, r, store.SocialBindLogInput{
+							Event: store.SocialBindLogLogin, ProviderID: pid, ProviderType: ptype,
+							ProviderName: pname, ExternalUserID: profile.ExternalUserID,
+							Username: profile.Username, Success: false,
+							FailureReason: "oauth_audit.reason.binding_required",
+						})
+						http.Redirect(w, r, addQueryValue(state.ReturnPath, "bindToken", bindToken), http.StatusFound)
+						return
+					}
+				}
+			}
+			// Still unresolved (disabled account, resolve error, or a cache
+			// write failure on the anonymous bind token) ends here as before.
+			if err != nil || !user.Enabled {
+				reason := "oauth_audit.reason.not_bound"
+				switch {
+				case user.ID != 0 && !user.Enabled:
+					reason = "oauth_audit.reason.account_disabled"
+				case err != nil && !errors.Is(err, store.ErrOAuthBindingRequired):
+					reason = "oauth_audit.reason.resolve_failed"
+				}
+				pid, ptype, pname := socialBindLogProvider(provider)
+				recordSocialBindLog(ctx, r, store.SocialBindLogInput{
+					Event: store.SocialBindLogLogin, ProviderID: pid, ProviderType: ptype,
+					ProviderName: pname, ExternalUserID: profile.ExternalUserID,
+					Username: profile.Username, Success: false, FailureReason: reason,
+				})
+				fail(w, r, http.StatusForbidden, 40310, "errors.oauth_not_bound")
+				return
+			}
 		}
 		tenantID, tenantErr := issueTenantID(r.Context(), ctx, user.ID)
 		if failIssuedTenant(w, r, tenantErr) || failNoTenant(w, r, tenantID, user.IsSuperAdmin) {
@@ -167,6 +259,12 @@ func oauthCallbackHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		_ = ctx.Auth.RecordOAuthLogin(r.Context(), user.ID, tenantID, user.Username, loginMethod, clientIP(r), r.UserAgent())
+		pid, ptype, pname := socialBindLogProvider(provider)
+		recordSocialBindLog(ctx, r, store.SocialBindLogInput{
+			TenantID: tenantID, Event: store.SocialBindLogLogin, ProviderID: pid,
+			ProviderType: ptype, ProviderName: pname, UserID: user.ID,
+			Username: user.Username, ExternalUserID: profile.ExternalUserID, Success: true,
+		})
 		touchTenantLastUsed(ctx, r.Context(), user.ID, tenantID)
 		exchangeCode := uuid.NewString()
 		payload, _ := json.Marshal(pairResponse(ctx, pair))
@@ -204,48 +302,57 @@ func exchangeOAuthHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
-func exchangeOAuthCode(ctx context.Context, provider store.AuthProvider, secret, code, verifier string) (string, error) {
+func exchangeOAuthCode(ctx context.Context, provider store.AuthProvider, tokenURL, secret, code, verifier string, allowPrivate bool) (oauthTokenResponse, error) {
 	form := url.Values{
 		"grant_type": {"authorization_code"}, "code": {code},
 		"redirect_uri": {provider.CallbackURL}, "client_id": {provider.ClientID},
 		"client_secret": {secret}, "code_verifier": {verifier},
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, provider.TokenURL, strings.NewReader(form.Encode()))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
-		return "", err
+		return oauthTokenResponse{}, err
 	}
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Accept", "application/json")
-	response, err := oauthHTTPClient().Do(request)
+	response, err := oauthHTTPClient(allowPrivate).Do(request)
 	if err != nil {
-		return "", err
+		return oauthTokenResponse{}, err
 	}
 	defer response.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(response.Body, 1024*1024))
 	if err != nil || response.StatusCode < 200 || response.StatusCode >= 300 {
-		return "", errors.New("oauth token endpoint rejected request")
+		return oauthTokenResponse{}, errors.New("oauth token endpoint rejected request")
 	}
 	var payload struct {
 		AccessToken string `json:"access_token"`
+		IDToken     string `json:"id_token"`
+		TokenType   string `json:"token_type"`
 	}
-	if json.Unmarshal(body, &payload) == nil && payload.AccessToken != "" {
-		return payload.AccessToken, nil
+	if json.Unmarshal(body, &payload) == nil && (payload.AccessToken != "" || payload.IDToken != "") {
+		return oauthTokenResponse{AccessToken: payload.AccessToken, IDToken: payload.IDToken, TokenType: payload.TokenType}, nil
 	}
 	values, err := url.ParseQuery(string(body))
-	if err != nil || values.Get("access_token") == "" {
-		return "", errors.New("oauth access token is missing")
+	if err != nil || (values.Get("access_token") == "" && values.Get("id_token") == "") {
+		return oauthTokenResponse{}, errors.New("oauth access token is missing")
 	}
-	return values.Get("access_token"), nil
+	return oauthTokenResponse{AccessToken: values.Get("access_token"), IDToken: values.Get("id_token"), TokenType: values.Get("token_type")}, nil
 }
 
-func fetchExternalProfile(ctx context.Context, userInfoURL, accessToken string) (store.ExternalProfile, error) {
+// boolTrue reports whether a JSON claim is literally the boolean true. Missing
+// claims and non-boolean values count as unverified.
+func boolTrue(value any) bool {
+	flag, ok := value.(bool)
+	return ok && flag
+}
+
+func fetchExternalProfile(ctx context.Context, provider store.AuthProvider, userInfoURL, accessToken string, allowPrivate bool) (store.ExternalProfile, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, userInfoURL, nil)
 	if err != nil {
 		return store.ExternalProfile{}, err
 	}
 	request.Header.Set("Authorization", "Bearer "+accessToken)
 	request.Header.Set("Accept", "application/json")
-	response, err := oauthHTTPClient().Do(request)
+	response, err := oauthHTTPClient(allowPrivate).Do(request)
 	if err != nil {
 		return store.ExternalProfile{}, err
 	}
@@ -262,11 +369,27 @@ func fetchExternalProfile(ctx context.Context, userInfoURL, accessToken string) 
 	if externalID == "" {
 		return store.ExternalProfile{}, errors.New("oauth userinfo has no stable identifier")
 	}
+	// Email and mobile are only trusted when the provider explicitly marks
+	// them verified. An absent email_verified is NOT verification.
 	email := firstString(values, "email")
-	if verified, exists := values["email_verified"]; exists {
-		if valid, isBool := verified.(bool); isBool && !valid {
-			email = ""
+	emailVerified := boolTrue(values["email_verified"])
+	if provider.ProviderType == "gitlab" && email != "" && firstString(values, "confirmed_at") != "" {
+		emailVerified = true
+	}
+	if !emailVerified {
+		email = ""
+	}
+	if provider.ProviderType == "github" && !emailVerified {
+		// GitHub's /user omits the verified flag; the dedicated emails
+		// endpoint is the authoritative source for a verified address.
+		if verifiedEmail, emailErr := fetchGitHubVerifiedEmail(ctx, userInfoURL, accessToken, allowPrivate); emailErr == nil && verifiedEmail != "" {
+			email, emailVerified = verifiedEmail, true
 		}
+	}
+	mobile := firstString(values, "phone_number", "mobile")
+	mobileVerified := boolTrue(values["phone_number_verified"])
+	if !mobileVerified {
+		mobile = ""
 	}
 	raw := string(body)
 	if len(raw) > 32*1024 {
@@ -274,10 +397,55 @@ func fetchExternalProfile(ctx context.Context, userInfoURL, accessToken string) 
 	}
 	return store.ExternalProfile{
 		ExternalUserID: externalID, Username: firstString(values, "preferred_username", "login", "username"),
-		Nickname: firstString(values, "name", "nickname", "display_name"), Email: email,
-		Mobile: firstString(values, "phone_number", "mobile"), Avatar: firstString(values, "picture", "avatar_url"),
-		RawJSON: raw,
+		Nickname: firstString(values, "name", "nickname", "display_name"), Email: email, EmailVerified: emailVerified,
+		Mobile: mobile, MobileVerified: mobileVerified,
+		Avatar: firstString(values, "picture", "avatar_url"), RawJSON: raw,
 	}, nil
+}
+
+// fetchGitHubVerifiedEmail reads {userinfo}/emails and returns the primary
+// verified address (or the first verified one). Requires the user:email scope.
+// Deriving the URL from userinfo keeps GitHub Enterprise Server working.
+func fetchGitHubVerifiedEmail(ctx context.Context, userInfoURL, accessToken string, allowPrivate bool) (string, error) {
+	target := strings.TrimRight(strings.TrimSpace(userInfoURL), "/")
+	if target == "" {
+		target = gitHubUserinfoDefault
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target+"/emails", nil)
+	if err != nil {
+		return "", err
+	}
+	request.Header.Set("Authorization", "Bearer "+accessToken)
+	request.Header.Set("Accept", "application/vnd.github+json")
+	response, err := oauthHTTPClient(allowPrivate).Do(request)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return "", errors.New("github emails endpoint rejected request")
+	}
+	var emails []struct {
+		Email    string `json:"email"`
+		Primary  bool   `json:"primary"`
+		Verified bool   `json:"verified"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 256*1024)).Decode(&emails); err != nil {
+		return "", err
+	}
+	fallback := ""
+	for _, item := range emails {
+		if !item.Verified || strings.TrimSpace(item.Email) == "" {
+			continue
+		}
+		if item.Primary {
+			return strings.TrimSpace(item.Email), nil
+		}
+		if fallback == "" {
+			fallback = strings.TrimSpace(item.Email)
+		}
+	}
+	return fallback, nil
 }
 
 func firstString(values map[string]any, keys ...string) string {
@@ -296,10 +464,47 @@ func firstString(values map[string]any, keys ...string) string {
 	return ""
 }
 
-func oauthHTTPClient() *http.Client {
-	return &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{
-		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
-	}}
+// oauthHTTPClient returns the outbound client for token/userinfo/discovery
+// calls. Unless allowPrivate is set (local development), the dialer resolves
+// the host once and refuses non-public addresses, so an operator-supplied URL
+// cannot be pointed at loopback, RFC1918 or cloud metadata endpoints.
+func oauthHTTPClient(allowPrivate bool) *http.Client {
+	transport := &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12},
+		TLSHandshakeTimeout: 10 * time.Second,
+	}
+	if !allowPrivate {
+		base := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+		transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+			if err != nil {
+				return nil, err
+			}
+			if len(ips) == 0 {
+				return nil, errors.New("oauth endpoint has no address")
+			}
+			for _, ip := range ips {
+				if !isPublicIP(ip.IP) {
+					return nil, errors.New("oauth endpoint resolves to a non-public address")
+				}
+			}
+			var lastErr error
+			for _, ip := range ips {
+				conn, err := base.DialContext(ctx, network, net.JoinHostPort(ip.IP.String(), port))
+				if err == nil {
+					return conn, nil
+				}
+				lastErr = err
+			}
+			return nil, lastErr
+		}
+	}
+	return &http.Client{Timeout: 15 * time.Second, Transport: transport}
 }
 
 func encodeOAuthState(ctx *app.Context, state oauthState) (string, error) {
@@ -314,6 +519,10 @@ func encodeOAuthState(ctx *app.Context, state oauthState) (string, error) {
 	return base64.RawURLEncoding.EncodeToString([]byte(encrypted)), nil
 }
 
+func oauthStateKey(state string) string {
+	return "oauth:state:" + state
+}
+
 func readOAuthState(ctx *app.Context, r *http.Request, providerID uint64) (oauthState, error) {
 	cookie, err := r.Cookie(oauthStateCookieName(providerID))
 	if err != nil {
@@ -326,6 +535,33 @@ func readOAuthState(ctx *app.Context, r *http.Request, providerID uint64) (oauth
 	payload, err := ctx.Secrets.Decrypt(string(encrypted))
 	if err != nil {
 		return oauthState{}, err
+	}
+	var state oauthState
+	if err := json.Unmarshal([]byte(payload), &state); err != nil || state.ProviderID != providerID {
+		return oauthState{}, errors.New("oauth state is invalid")
+	}
+	return state, nil
+}
+
+// consumeOAuthState validates the callback's state. The encrypted cookie is
+// the primary source (it binds the flow to this browser); when a POST callback
+// arrives without it (Apple form_post on an insecure dev origin), the
+// server-side Redis copy is the fallback. Both are single-use.
+func consumeOAuthState(ctx *app.Context, r *http.Request, providerID uint64, stateParam string) (oauthState, error) {
+	if _, cookieErr := r.Cookie(oauthStateCookieName(providerID)); cookieErr == nil {
+		state, err := readOAuthState(ctx, r, providerID)
+		if err != nil {
+			return oauthState{}, err
+		}
+		_, _ = ctx.Cache.GetDelCtx(r.Context(), oauthStateKey(state.State))
+		return state, nil
+	}
+	if r.Method != http.MethodPost || strings.TrimSpace(stateParam) == "" {
+		return oauthState{}, errors.New("oauth state cookie is missing")
+	}
+	payload, err := ctx.Cache.GetDelCtx(r.Context(), oauthStateKey(stateParam))
+	if err != nil || payload == "" {
+		return oauthState{}, errors.New("oauth state is missing or expired")
 	}
 	var state oauthState
 	if err := json.Unmarshal([]byte(payload), &state); err != nil || state.ProviderID != providerID {

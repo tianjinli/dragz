@@ -740,6 +740,12 @@ var retiredModuleStatements = []string{
 	// 邮件模板独立页面 (removed 2026-12-17). It is now a tab of 配置管理 next to
 	// 邮件配置 (migrations/103); the permission buttons move under system_config.
 	sqlQuery("RetireMailTemplatePageMenu"),
+	// 社交用户 (removed 2026-12-23). Bindings now live in 用户管理's edit drawer;
+	// the standalone page and its role grants go. The route sync retires the old
+	// buttons (system:social-user:*) and the new system:user:social-unbind button
+	// inherits their grants on first insert.
+	sqlQuery("NewPluginRepositoryDeleteSysRoleMenu9"),
+	sqlQuery("NewPluginRepositoryDeleteSysMenu8"),
 }
 
 // seedStatements are idempotent DML. They run after bootstrap, under the same
@@ -878,6 +884,15 @@ var seedStatements = []string{
 	// menu / grant tree without adding anything to the sidebar.
 	sqlQuery("NewPluginRepositoryInsertSysMenuConfigTabs"),
 	sqlQuery("NewPluginRepositoryUpdateSysMenuConfigTabButtons"),
+
+	// 绑定日志 page under 运维审计 (operations), with its query button. The
+	// standalone 社交用户 page was retired: bindings live in 用户管理 now.
+	sqlQuery("UpdateSysConfigOAuthMenuName"),
+	sqlQuery("UpdateSysConfigOAuthButtonNames"),
+	sqlQuery("InsertSocialBindLogMenu"),
+	sqlQuery("InsertSocialBindLogMenuButton"),
+	sqlQuery("UpdateSocialBindLogMenuNames"),
+	sqlQuery("UpdateSocialBindLogButtonNames"),
 
 	// migrations/001_system_init.sql seeds rows with EXPLICIT ids, which leaves
 	// the owning sequence at its initial value. The first row created through

@@ -23,8 +23,8 @@ func Routes() []plugin.Route {
 		// Cookie-based: must stay public so an expired access token still ends the session.
 		{Method: http.MethodPost, Path: "/api/auth/logout", Public: true, AuditModule: "auth.session", AuditAction: "logout", Handler: logoutHandler},
 		{Method: http.MethodGet, Path: "/api/auth/providers", Public: true, Handler: publicAuthProvidersHandler},
-		{Method: http.MethodGet, Path: "/api/auth/oauth/:id/start", Public: true, Handler: startOAuthHandler},
-		{Method: http.MethodGet, Path: "/api/auth/oauth/:id/callback", Public: true, Handler: oauthCallbackHandler},
+		{Method: http.MethodGet, Path: "/api/auth/oauth/:id/start", Public: true, RateLimit: loginRateLimit, Handler: startOAuthHandler},
+		{Method: http.MethodGet, Path: "/api/auth/oauth/:id/callback", Public: true, RateLimit: loginRateLimit, Handler: oauthCallbackHandler},
 		{Method: http.MethodPost, Path: "/api/auth/oauth/exchange", Public: true, RateLimit: loginRateLimit, AuditModule: "auth.session", AuditAction: "login", Handler: exchangeOAuthHandler},
 		{Method: http.MethodGet, Path: "/api/health", Public: true, Handler: healthHandlerAdapter},
 		{Method: http.MethodGet, Path: "/api/ready", Public: true, Handler: readyHandler},
@@ -67,6 +67,7 @@ func Routes() []plugin.Route {
 		{Method: http.MethodDelete, Path: "/api/system/users/:id", Platform: true, Permission: "system:user:delete", Handler: deleteUserHandler},
 		{Method: http.MethodPost, Path: "/api/system/users/:id/reset-password", Platform: true, Permission: "system:user:reset-password", Handler: resetUserPasswordHandler},
 		{Method: http.MethodPost, Path: "/api/system/users/:id/logout", Platform: true, Permission: "system:user:force-logout", Handler: forceLogoutUserHandler},
+		{Method: http.MethodDelete, Path: "/api/system/users/:id/social-bindings/:bindingId", Platform: true, Permission: "system:user:social-unbind", MenuName: "解绑社交账号", Handler: unbindUserSocialBindingHandler},
 
 		// ---- departments ----
 		{Method: http.MethodGet, Path: "/api/system/departments", Permission: "system:department:query", Handler: listDepartmentsHandler},
@@ -108,11 +109,11 @@ func Routes() []plugin.Route {
 		// ---- configs / providers / storage ----
 		{Method: http.MethodGet, Path: "/api/system/configs", Platform: true, Permission: "system:config:query", MenuCode: "system_config_website", Handler: listConfigsHandler},
 		{Method: http.MethodPut, Path: "/api/system/configs/:key", Platform: true, Permission: "system:config:update", MenuCode: "system_config_website", Handler: updateConfigHandler},
-		{Method: http.MethodGet, Path: "/api/system/auth-providers", Platform: true, Permission: "system:config:auth-provider", MenuCode: "system_config_website", Handler: listAuthProvidersHandler},
-		{Method: http.MethodPost, Path: "/api/system/auth-providers", Platform: true, Permission: "system:config:auth-provider:create", MenuCode: "system_config_website", Handler: createAuthProviderHandler},
-		{Method: http.MethodPut, Path: "/api/system/auth-providers/:id", Platform: true, Permission: "system:config:auth-provider:update", MenuCode: "system_config_website", Handler: updateAuthProviderHandler},
-		{Method: http.MethodPut, Path: "/api/system/auth-providers/:id/enabled", Platform: true, Permission: "system:config:auth-provider:status", MenuCode: "system_config_website", Handler: updateAuthProviderStatusHandler},
-		{Method: http.MethodDelete, Path: "/api/system/auth-providers/:id", Platform: true, Permission: "system:config:auth-provider:delete", MenuCode: "system_config_website", Handler: deleteAuthProviderHandler},
+		{Method: http.MethodGet, Path: "/api/system/auth-providers", Platform: true, Permission: "system:config:auth-provider", MenuCode: "system_config_oauth", Handler: listAuthProvidersHandler},
+		{Method: http.MethodPost, Path: "/api/system/auth-providers", Platform: true, Permission: "system:config:auth-provider:create", MenuCode: "system_config_oauth", Handler: createAuthProviderHandler},
+		{Method: http.MethodPut, Path: "/api/system/auth-providers/:id", Platform: true, Permission: "system:config:auth-provider:update", MenuCode: "system_config_oauth", Handler: updateAuthProviderHandler},
+		{Method: http.MethodPut, Path: "/api/system/auth-providers/:id/enabled", Platform: true, Permission: "system:config:auth-provider:status", MenuCode: "system_config_oauth", Handler: updateAuthProviderStatusHandler},
+		{Method: http.MethodDelete, Path: "/api/system/auth-providers/:id", Platform: true, Permission: "system:config:auth-provider:delete", MenuCode: "system_config_oauth", Handler: deleteAuthProviderHandler},
 		{Method: http.MethodGet, Path: "/api/system/storage-configs", Platform: true, Permission: "system:config:storage", MenuCode: "system_config_storage", Handler: listStorageConfigsHandler},
 		{Method: http.MethodPost, Path: "/api/system/storage-configs", Platform: true, Permission: "system:config:storage:create", MenuCode: "system_config_storage", Handler: createStorageConfigHandler},
 		{Method: http.MethodPut, Path: "/api/system/storage-configs/:id", Platform: true, Permission: "system:config:storage:update", MenuCode: "system_config_storage", Handler: updateStorageConfigHandler},
@@ -177,6 +178,7 @@ func Routes() []plugin.Route {
 		{Method: http.MethodGet, Path: "/api/system/logs/login", Permission: "system:login-log:query", Handler: listLoginLogsHandler},
 		{Method: http.MethodGet, Path: "/api/system/logs/operation", Permission: "system:operation-log:query", Handler: listOperationLogsHandler},
 		{Method: http.MethodGet, Path: "/api/system/logs/operation/options", Permission: "system:operation-log:options", Handler: operationLogOptionsHandler},
+		{Method: http.MethodGet, Path: "/api/system/logs/oauth", Permission: "system:oauth-audit:query", MenuCode: "system_oauth_audit", MenuName: "查询绑定日志", Handler: listSocialBindLogsHandler},
 
 		// ---- jobs ----
 		{Method: http.MethodGet, Path: "/api/system/jobs", Platform: true, Permission: "system:job:manage", Handler: listJobsHandler},
@@ -361,6 +363,29 @@ func Routes() []plugin.Route {
 		// profile page disables self-service mobile editing up front when no
 		// gateway is promoted. Appended so routes.golden stays append-only.
 		{Method: http.MethodGet, Path: "/api/system/sms-status", Handler: smsStatusHandler},
+
+		// ---- third-party identity binding ----
+		// Binding closes the loop the callback opens: an unbound external
+		// identity leaves the callback with a one-time bind token, and this
+		// endpoint swaps it (plus existing account credentials) for a full
+		// session. GET/DELETE /identities back the personal center's
+		// "社交绑定" block. Appended so routes.golden stays append-only.
+		{Method: http.MethodPost, Path: "/api/auth/oauth/bind", Public: true, RateLimit: loginRateLimit, AuditModule: "auth.session", AuditAction: "login", Handler: bindOAuthHandler},
+		{Method: http.MethodGet, Path: "/api/auth/identities", Handler: listMyIdentitiesHandler},
+		{Method: http.MethodDelete, Path: "/api/auth/identities/:id", AuditModule: "auth.profile", AuditAction: "unbind_oauth", Handler: unbindIdentityHandler},
+
+		// Apple posts the authorization response back as a form
+		// (response_mode=form_post), so the callback accepts POST too.
+		// Appended so routes.golden stays append-only.
+		{Method: http.MethodPost, Path: "/api/auth/oauth/:id/callback", Public: true, RateLimit: loginRateLimit, Handler: oauthCallbackHandler},
+		// Connectivity probe for one configured provider (discovery, endpoint
+		// reachability, credentials shape). Reuses the update permission so no
+		// new menu button is needed. Appended so routes.golden stays append-only.
+		{Method: http.MethodPost, Path: "/api/system/auth-providers/:id/test", Platform: true, Permission: "system:config:auth-provider:update", AuditAction: "execute", MenuCode: "system_config_oauth", Handler: testAuthProviderHandler},
+		// Every configured social sign-in entry (disabled ones included) for
+		// the personal center's 社交绑定 page. Appended so routes.golden stays
+		// append-only.
+		{Method: http.MethodGet, Path: "/api/auth/social-providers", Handler: listSocialProvidersHandler},
 	}
 }
 

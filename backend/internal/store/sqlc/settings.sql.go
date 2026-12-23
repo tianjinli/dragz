@@ -68,7 +68,7 @@ func (q *Queries) ClearOtherDefaultStorageConfigs(ctx context.Context, id int64)
 }
 
 const countUserIdentitiesByProvider = `-- name: CountUserIdentitiesByProvider :one
-SELECT COUNT(*) FROM sys_user_identity WHERE provider_id = $1
+SELECT COUNT(*) FROM sys_social_user WHERE provider_id = $1
 `
 
 func (q *Queries) CountUserIdentitiesByProvider(ctx context.Context, providerID uint64) (int64, error) {
@@ -79,50 +79,44 @@ func (q *Queries) CountUserIdentitiesByProvider(ctx context.Context, providerID 
 }
 
 const createAuthProvider = `-- name: CreateAuthProvider :one
-INSERT INTO sys_auth_provider
-  (provider_type, name, icon, client_id, client_secret_encrypted, authorization_url,
-   token_url, user_info_url, issuer_url, callback_url, scopes, auto_register,
-   default_role_id, binding_rule, enabled, sort, created_by, updated_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)
+INSERT INTO sys_social_provider
+  (provider_type, name, remark, client_id, client_secret_encrypted, authorization_url,
+   token_url, user_info_url, agent_id, callback_url, scopes,
+   enabled, sort, created_by, updated_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14)
 RETURNING id
 `
 
 type CreateAuthProviderParams struct {
-	ProviderType          string        `json:"provider_type"`
-	Name                  string        `json:"name"`
-	Icon                  string        `json:"icon"`
-	ClientID              string        `json:"client_id"`
-	ClientSecretEncrypted string        `json:"client_secret_encrypted"`
-	AuthorizationUrl      string        `json:"authorization_url"`
-	TokenUrl              string        `json:"token_url"`
-	UserInfoUrl           string        `json:"user_info_url"`
-	IssuerUrl             string        `json:"issuer_url"`
-	CallbackUrl           string        `json:"callback_url"`
-	Scopes                string        `json:"scopes"`
-	AutoRegister          bool          `json:"auto_register"`
-	DefaultRoleID         sql.NullInt64 `json:"default_role_id"`
-	BindingRule           string        `json:"binding_rule"`
-	Enabled               bool          `json:"enabled"`
-	Sort                  int32         `json:"sort"`
-	CreatedBy             uint64        `json:"created_by"`
+	ProviderType          string `json:"provider_type"`
+	Name                  string `json:"name"`
+	Remark                string `json:"remark"`
+	ClientID              string `json:"client_id"`
+	ClientSecretEncrypted string `json:"client_secret_encrypted"`
+	AuthorizationUrl      string `json:"authorization_url"`
+	TokenUrl              string `json:"token_url"`
+	UserInfoUrl           string `json:"user_info_url"`
+	AgentID               string `json:"agent_id"`
+	CallbackUrl           string `json:"callback_url"`
+	Scopes                string `json:"scopes"`
+	Enabled               bool   `json:"enabled"`
+	Sort                  int32  `json:"sort"`
+	CreatedBy             uint64 `json:"created_by"`
 }
 
 func (q *Queries) CreateAuthProvider(ctx context.Context, arg CreateAuthProviderParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, createAuthProvider,
 		arg.ProviderType,
 		arg.Name,
-		arg.Icon,
+		arg.Remark,
 		arg.ClientID,
 		arg.ClientSecretEncrypted,
 		arg.AuthorizationUrl,
 		arg.TokenUrl,
 		arg.UserInfoUrl,
-		arg.IssuerUrl,
+		arg.AgentID,
 		arg.CallbackUrl,
 		arg.Scopes,
-		arg.AutoRegister,
-		arg.DefaultRoleID,
-		arg.BindingRule,
 		arg.Enabled,
 		arg.Sort,
 		arg.CreatedBy,
@@ -288,7 +282,7 @@ func (q *Queries) DeleteTenantConfig(ctx context.Context, arg DeleteTenantConfig
 }
 
 const getAuthProviderSecret = `-- name: GetAuthProviderSecret :one
-SELECT client_secret_encrypted FROM sys_auth_provider
+SELECT client_secret_encrypted FROM sys_social_provider
 WHERE id = $1 AND deleted_at IS NULL
 `
 
@@ -901,33 +895,30 @@ func (q *Queries) ListAllConfigs(ctx context.Context) ([]ListAllConfigsRow, erro
 }
 
 const listAuthProviders = `-- name: ListAuthProviders :many
-SELECT id, provider_type, name, icon, client_id,
-  client_secret_encrypted, authorization_url, token_url, user_info_url, issuer_url,
-  callback_url, scopes, auto_register, default_role_id, binding_rule, enabled, sort, updated_at
-FROM sys_auth_provider
+SELECT id, provider_type, name, remark, client_id,
+  client_secret_encrypted, authorization_url, token_url, user_info_url, agent_id,
+  callback_url, scopes, enabled, sort, updated_at
+FROM sys_social_provider
 WHERE deleted_at IS NULL
 ORDER BY sort, id
 `
 
 type ListAuthProvidersRow struct {
-	ID                    int64         `json:"id"`
-	ProviderType          string        `json:"provider_type"`
-	Name                  string        `json:"name"`
-	Icon                  string        `json:"icon"`
-	ClientID              string        `json:"client_id"`
-	ClientSecretEncrypted string        `json:"client_secret_encrypted"`
-	AuthorizationUrl      string        `json:"authorization_url"`
-	TokenUrl              string        `json:"token_url"`
-	UserInfoUrl           string        `json:"user_info_url"`
-	IssuerUrl             string        `json:"issuer_url"`
-	CallbackUrl           string        `json:"callback_url"`
-	Scopes                string        `json:"scopes"`
-	AutoRegister          bool          `json:"auto_register"`
-	DefaultRoleID         sql.NullInt64 `json:"default_role_id"`
-	BindingRule           string        `json:"binding_rule"`
-	Enabled               bool          `json:"enabled"`
-	Sort                  int32         `json:"sort"`
-	UpdatedAt             time.Time     `json:"updated_at"`
+	ID                    int64     `json:"id"`
+	ProviderType          string    `json:"provider_type"`
+	Name                  string    `json:"name"`
+	Remark                string    `json:"remark"`
+	ClientID              string    `json:"client_id"`
+	ClientSecretEncrypted string    `json:"client_secret_encrypted"`
+	AuthorizationUrl      string    `json:"authorization_url"`
+	TokenUrl              string    `json:"token_url"`
+	UserInfoUrl           string    `json:"user_info_url"`
+	AgentID               string    `json:"agent_id"`
+	CallbackUrl           string    `json:"callback_url"`
+	Scopes                string    `json:"scopes"`
+	Enabled               bool      `json:"enabled"`
+	Sort                  int32     `json:"sort"`
+	UpdatedAt             time.Time `json:"updated_at"`
 }
 
 func (q *Queries) ListAuthProviders(ctx context.Context) ([]ListAuthProvidersRow, error) {
@@ -943,18 +934,15 @@ func (q *Queries) ListAuthProviders(ctx context.Context) ([]ListAuthProvidersRow
 			&i.ID,
 			&i.ProviderType,
 			&i.Name,
-			&i.Icon,
+			&i.Remark,
 			&i.ClientID,
 			&i.ClientSecretEncrypted,
 			&i.AuthorizationUrl,
 			&i.TokenUrl,
 			&i.UserInfoUrl,
-			&i.IssuerUrl,
+			&i.AgentID,
 			&i.CallbackUrl,
 			&i.Scopes,
-			&i.AutoRegister,
-			&i.DefaultRoleID,
-			&i.BindingRule,
 			&i.Enabled,
 			&i.Sort,
 			&i.UpdatedAt,
@@ -1426,7 +1414,7 @@ func (q *Queries) SetStorageConfigDefault(ctx context.Context, arg SetStorageCon
 }
 
 const softDeleteAuthProvider = `-- name: SoftDeleteAuthProvider :execrows
-UPDATE sys_auth_provider SET deleted_at = NOW(), enabled = FALSE, updated_by = $2
+UPDATE sys_social_provider SET deleted_at = NOW(), enabled = FALSE, updated_by = $2
 WHERE id = $1 AND deleted_at IS NULL
 `
 
@@ -1536,48 +1524,42 @@ func (q *Queries) UnsetSmsConfigDefault(ctx context.Context, arg UnsetSmsConfigD
 }
 
 const updateAuthProvider = `-- name: UpdateAuthProvider :execrows
-UPDATE sys_auth_provider SET provider_type = $1, name = $2, icon = $3, client_id = $4,
-  authorization_url = $5, token_url = $6, user_info_url = $7, issuer_url = $8, callback_url = $9,
-  scopes = $10, auto_register = $11, default_role_id = $12, binding_rule = $13, enabled = $14, sort = $15,
-  updated_by = $16
-WHERE id = $17 AND deleted_at IS NULL
+UPDATE sys_social_provider SET provider_type = $1, name = $2, remark = $3, client_id = $4,
+  authorization_url = $5, token_url = $6, user_info_url = $7, agent_id = $8,
+  callback_url = $9, scopes = $10,
+  enabled = $11, sort = $12, updated_by = $13
+WHERE id = $14 AND deleted_at IS NULL
 `
 
 type UpdateAuthProviderParams struct {
-	ProviderType     string        `json:"provider_type"`
-	Name             string        `json:"name"`
-	Icon             string        `json:"icon"`
-	ClientID         string        `json:"client_id"`
-	AuthorizationUrl string        `json:"authorization_url"`
-	TokenUrl         string        `json:"token_url"`
-	UserInfoUrl      string        `json:"user_info_url"`
-	IssuerUrl        string        `json:"issuer_url"`
-	CallbackUrl      string        `json:"callback_url"`
-	Scopes           string        `json:"scopes"`
-	AutoRegister     bool          `json:"auto_register"`
-	DefaultRoleID    sql.NullInt64 `json:"default_role_id"`
-	BindingRule      string        `json:"binding_rule"`
-	Enabled          bool          `json:"enabled"`
-	Sort             int32         `json:"sort"`
-	UpdatedBy        uint64        `json:"updated_by"`
-	ID               int64         `json:"id"`
+	ProviderType     string `json:"provider_type"`
+	Name             string `json:"name"`
+	Remark           string `json:"remark"`
+	ClientID         string `json:"client_id"`
+	AuthorizationUrl string `json:"authorization_url"`
+	TokenUrl         string `json:"token_url"`
+	UserInfoUrl      string `json:"user_info_url"`
+	AgentID          string `json:"agent_id"`
+	CallbackUrl      string `json:"callback_url"`
+	Scopes           string `json:"scopes"`
+	Enabled          bool   `json:"enabled"`
+	Sort             int32  `json:"sort"`
+	UpdatedBy        uint64 `json:"updated_by"`
+	ID               int64  `json:"id"`
 }
 
 func (q *Queries) UpdateAuthProvider(ctx context.Context, arg UpdateAuthProviderParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateAuthProvider,
 		arg.ProviderType,
 		arg.Name,
-		arg.Icon,
+		arg.Remark,
 		arg.ClientID,
 		arg.AuthorizationUrl,
 		arg.TokenUrl,
 		arg.UserInfoUrl,
-		arg.IssuerUrl,
+		arg.AgentID,
 		arg.CallbackUrl,
 		arg.Scopes,
-		arg.AutoRegister,
-		arg.DefaultRoleID,
-		arg.BindingRule,
 		arg.Enabled,
 		arg.Sort,
 		arg.UpdatedBy,
@@ -1589,8 +1571,29 @@ func (q *Queries) UpdateAuthProvider(ctx context.Context, arg UpdateAuthProvider
 	return result.RowsAffected()
 }
 
+const updateAuthProviderCallbackURL = `-- name: UpdateAuthProviderCallbackURL :execrows
+UPDATE sys_social_provider SET callback_url = $1, updated_by = $3
+WHERE id = $2 AND deleted_at IS NULL
+`
+
+type UpdateAuthProviderCallbackURLParams struct {
+	CallbackUrl string `json:"callback_url"`
+	ID          int64  `json:"id"`
+	UpdatedBy   uint64 `json:"updated_by"`
+}
+
+// The callback URL is derived from the request origin + provider id after
+// insert when the operator leaves it empty, so the id it embeds always exists.
+func (q *Queries) UpdateAuthProviderCallbackURL(ctx context.Context, arg UpdateAuthProviderCallbackURLParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateAuthProviderCallbackURL, arg.CallbackUrl, arg.ID, arg.UpdatedBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateAuthProviderStatus = `-- name: UpdateAuthProviderStatus :execrows
-UPDATE sys_auth_provider SET enabled = $1, updated_by = $3
+UPDATE sys_social_provider SET enabled = $1, updated_by = $3
 WHERE id = $2 AND deleted_at IS NULL
 `
 
@@ -1609,49 +1612,43 @@ func (q *Queries) UpdateAuthProviderStatus(ctx context.Context, arg UpdateAuthPr
 }
 
 const updateAuthProviderWithSecret = `-- name: UpdateAuthProviderWithSecret :execrows
-UPDATE sys_auth_provider SET provider_type = $1, name = $2, icon = $3, client_id = $4,
-  authorization_url = $5, token_url = $6, user_info_url = $7, issuer_url = $8, callback_url = $9,
-  scopes = $10, auto_register = $11, default_role_id = $12, binding_rule = $13, enabled = $14, sort = $15,
-  client_secret_encrypted = $16, updated_by = $17
-WHERE id = $18 AND deleted_at IS NULL
+UPDATE sys_social_provider SET provider_type = $1, name = $2, remark = $3, client_id = $4,
+  authorization_url = $5, token_url = $6, user_info_url = $7, agent_id = $8,
+  callback_url = $9, scopes = $10,
+  enabled = $11, sort = $12, client_secret_encrypted = $13, updated_by = $14
+WHERE id = $15 AND deleted_at IS NULL
 `
 
 type UpdateAuthProviderWithSecretParams struct {
-	ProviderType          string        `json:"provider_type"`
-	Name                  string        `json:"name"`
-	Icon                  string        `json:"icon"`
-	ClientID              string        `json:"client_id"`
-	AuthorizationUrl      string        `json:"authorization_url"`
-	TokenUrl              string        `json:"token_url"`
-	UserInfoUrl           string        `json:"user_info_url"`
-	IssuerUrl             string        `json:"issuer_url"`
-	CallbackUrl           string        `json:"callback_url"`
-	Scopes                string        `json:"scopes"`
-	AutoRegister          bool          `json:"auto_register"`
-	DefaultRoleID         sql.NullInt64 `json:"default_role_id"`
-	BindingRule           string        `json:"binding_rule"`
-	Enabled               bool          `json:"enabled"`
-	Sort                  int32         `json:"sort"`
-	ClientSecretEncrypted string        `json:"client_secret_encrypted"`
-	UpdatedBy             uint64        `json:"updated_by"`
-	ID                    int64         `json:"id"`
+	ProviderType          string `json:"provider_type"`
+	Name                  string `json:"name"`
+	Remark                string `json:"remark"`
+	ClientID              string `json:"client_id"`
+	AuthorizationUrl      string `json:"authorization_url"`
+	TokenUrl              string `json:"token_url"`
+	UserInfoUrl           string `json:"user_info_url"`
+	AgentID               string `json:"agent_id"`
+	CallbackUrl           string `json:"callback_url"`
+	Scopes                string `json:"scopes"`
+	Enabled               bool   `json:"enabled"`
+	Sort                  int32  `json:"sort"`
+	ClientSecretEncrypted string `json:"client_secret_encrypted"`
+	UpdatedBy             uint64 `json:"updated_by"`
+	ID                    int64  `json:"id"`
 }
 
 func (q *Queries) UpdateAuthProviderWithSecret(ctx context.Context, arg UpdateAuthProviderWithSecretParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateAuthProviderWithSecret,
 		arg.ProviderType,
 		arg.Name,
-		arg.Icon,
+		arg.Remark,
 		arg.ClientID,
 		arg.AuthorizationUrl,
 		arg.TokenUrl,
 		arg.UserInfoUrl,
-		arg.IssuerUrl,
+		arg.AgentID,
 		arg.CallbackUrl,
 		arg.Scopes,
-		arg.AutoRegister,
-		arg.DefaultRoleID,
-		arg.BindingRule,
 		arg.Enabled,
 		arg.Sort,
 		arg.ClientSecretEncrypted,

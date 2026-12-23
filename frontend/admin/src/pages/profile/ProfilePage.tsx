@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Avatar, message } from 'antd';
 import {
   AtSign,
@@ -7,11 +7,12 @@ import {
   CalendarClock,
   CalendarPlus,
   Camera,
+  Link2,
   ShieldCheck,
   UserRound,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { uploadAvatarApi } from '@/api/auth';
+import { listSocialProvidersApi, uploadAvatarApi, type SocialProvider } from '@/api/auth';
 import { AvatarCropModal } from '@/components/AvatarCropModal';
 import { EntityTags } from '@/components/EntityTags';
 import { avatarInitial } from '@/components/UserAvatar';
@@ -21,14 +22,16 @@ import { useAccessStore } from '@/stores/access';
 import { useAuthStore } from '@/stores/auth';
 import { formatDateTime } from '@/utils/format-time';
 import { BasicSettings } from './BasicSettings';
+import { ConnectionsSettings } from './ConnectionsSettings';
 import { PasswordSettings } from './PasswordSettings';
 import './profile.css';
 
-type SectionKey = 'basic' | 'password';
+type SectionKey = 'basic' | 'connections' | 'password';
 
 const SECTIONS: Array<{ icon: typeof UserRound; key: SectionKey; labelKey: string }> = [
   { icon: UserRound, key: 'basic', labelKey: 'pages.profile.basicTab' },
   { icon: ShieldCheck, key: 'password', labelKey: 'pages.profile.passwordTab' },
+  { icon: Link2, key: 'connections', labelKey: 'pages.profile.connectionsTab' },
 ];
 
 /**
@@ -46,13 +49,35 @@ export function ProfilePage() {
   const avatarText = avatarInitial(user?.nickname || user?.username);
   const loadAccess = useAuthStore((state) => state.loadAccess);
   const [section, setSection] = useState<SectionKey>('basic');
+  const [socialProviders, setSocialProviders] = useState<SocialProvider[] | null>(null);
   const [_dirty, setDirty] = useState(false);
   const [cropFile, setCropFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // 社交绑定 only exists when at least one social config is present; an
+  // unconfigured install (or a failed probe) hides the nav entry entirely.
+  useEffect(() => {
+    let cancelled = false;
+    listSocialProvidersApi()
+      .then((items) => {
+        if (!cancelled) setSocialProviders(items);
+      })
+      .catch(() => {
+        if (!cancelled) setSocialProviders([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const hasConnections = (socialProviders?.length ?? 0) > 0;
+  const sections = SECTIONS.filter(({ key }) => key !== 'connections' || hasConnections);
+  const activeSection: SectionKey =
+    section === 'connections' && !hasConnections ? 'basic' : section;
+
   const switchSection = (next: SectionKey) => {
-    if (next === section) return;
+    if (next === activeSection) return;
     setDirty(false);
     setSection(next);
   };
@@ -113,7 +138,10 @@ export function ProfilePage() {
 
   const panel = (() => {
     if (!user) return null;
-    if (section === 'password') return <PasswordSettings user={user} />;
+    if (activeSection === 'password') return <PasswordSettings user={user} />;
+    if (activeSection === 'connections') {
+      return <ConnectionsSettings providers={socialProviders ?? []} />;
+    }
     return <BasicSettings onDirty={setDirty} user={user} />;
   })();
 
@@ -167,10 +195,10 @@ export function ProfilePage() {
           <hr className="settings-rail-sep" />
 
           <nav aria-label={t('pages.profile.title')} className="settings-nav">
-            {SECTIONS.map(({ icon: Icon, key, labelKey }) => (
+            {sections.map(({ icon: Icon, key, labelKey }) => (
               <button
-                aria-current={section === key ? 'page' : undefined}
-                className={`settings-nav-item${section === key ? ' is-active' : ''}`}
+                aria-current={activeSection === key ? 'page' : undefined}
+                className={`settings-nav-item${activeSection === key ? ' is-active' : ''}`}
                 key={key}
                 onClick={() => switchSection(key)}
                 type="button"

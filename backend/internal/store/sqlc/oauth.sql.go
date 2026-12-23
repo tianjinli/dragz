@@ -13,33 +13,59 @@ import (
 	"github.com/sqlc-dev/pqtype"
 )
 
+const countUserIdentitiesByUser = `-- name: CountUserIdentitiesByUser :one
+SELECT COUNT(*) FROM sys_social_user WHERE user_id = $1
+`
+
+func (q *Queries) CountUserIdentitiesByUser(ctx context.Context, userID uint64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUserIdentitiesByUser, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deleteUserIdentity = `-- name: DeleteUserIdentity :execrows
+DELETE FROM sys_social_user WHERE id = $1 AND user_id = $2
+`
+
+type DeleteUserIdentityParams struct {
+	ID     int64  `json:"id"`
+	UserID uint64 `json:"user_id"`
+}
+
+// :execrows keeps "no such binding (or not owned by this user)" observable
+// instead of silently succeeding on a stale UI row.
+func (q *Queries) DeleteUserIdentity(ctx context.Context, arg DeleteUserIdentityParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteUserIdentity, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getActiveAuthProvider = `-- name: GetActiveAuthProvider :one
-SELECT id, provider_type, name, icon, client_id,
-  client_secret_encrypted, authorization_url, token_url, user_info_url, issuer_url,
-  callback_url, scopes, auto_register, default_role_id, binding_rule, enabled, sort, updated_at
-FROM sys_auth_provider
+SELECT id, provider_type, name, client_id,
+  client_secret_encrypted, authorization_url, token_url, user_info_url, agent_id,
+  callback_url, scopes, enabled, sort, updated_at
+FROM sys_social_provider
 WHERE id = $1 AND enabled = TRUE AND deleted_at IS NULL
 `
 
 type GetActiveAuthProviderRow struct {
-	ID                    int64         `json:"id"`
-	ProviderType          string        `json:"provider_type"`
-	Name                  string        `json:"name"`
-	Icon                  string        `json:"icon"`
-	ClientID              string        `json:"client_id"`
-	ClientSecretEncrypted string        `json:"client_secret_encrypted"`
-	AuthorizationUrl      string        `json:"authorization_url"`
-	TokenUrl              string        `json:"token_url"`
-	UserInfoUrl           string        `json:"user_info_url"`
-	IssuerUrl             string        `json:"issuer_url"`
-	CallbackUrl           string        `json:"callback_url"`
-	Scopes                string        `json:"scopes"`
-	AutoRegister          bool          `json:"auto_register"`
-	DefaultRoleID         sql.NullInt64 `json:"default_role_id"`
-	BindingRule           string        `json:"binding_rule"`
-	Enabled               bool          `json:"enabled"`
-	Sort                  int32         `json:"sort"`
-	UpdatedAt             time.Time     `json:"updated_at"`
+	ID                    int64     `json:"id"`
+	ProviderType          string    `json:"provider_type"`
+	Name                  string    `json:"name"`
+	ClientID              string    `json:"client_id"`
+	ClientSecretEncrypted string    `json:"client_secret_encrypted"`
+	AuthorizationUrl      string    `json:"authorization_url"`
+	TokenUrl              string    `json:"token_url"`
+	UserInfoUrl           string    `json:"user_info_url"`
+	AgentID               string    `json:"agent_id"`
+	CallbackUrl           string    `json:"callback_url"`
+	Scopes                string    `json:"scopes"`
+	Enabled               bool      `json:"enabled"`
+	Sort                  int32     `json:"sort"`
+	UpdatedAt             time.Time `json:"updated_at"`
 }
 
 func (q *Queries) GetActiveAuthProvider(ctx context.Context, id int64) (GetActiveAuthProviderRow, error) {
@@ -49,18 +75,14 @@ func (q *Queries) GetActiveAuthProvider(ctx context.Context, id int64) (GetActiv
 		&i.ID,
 		&i.ProviderType,
 		&i.Name,
-		&i.Icon,
 		&i.ClientID,
 		&i.ClientSecretEncrypted,
 		&i.AuthorizationUrl,
 		&i.TokenUrl,
 		&i.UserInfoUrl,
-		&i.IssuerUrl,
+		&i.AgentID,
 		&i.CallbackUrl,
 		&i.Scopes,
-		&i.AutoRegister,
-		&i.DefaultRoleID,
-		&i.BindingRule,
 		&i.Enabled,
 		&i.Sort,
 		&i.UpdatedAt,
@@ -69,7 +91,7 @@ func (q *Queries) GetActiveAuthProvider(ctx context.Context, id int64) (GetActiv
 }
 
 const getUserIdentityUserID = `-- name: GetUserIdentityUserID :one
-SELECT user_id FROM sys_user_identity
+SELECT user_id FROM sys_social_user
 WHERE provider_id = $1 AND external_user_id = $2
 `
 
@@ -86,7 +108,7 @@ func (q *Queries) GetUserIdentityUserID(ctx context.Context, arg GetUserIdentity
 }
 
 const insertUserIdentity = `-- name: InsertUserIdentity :exec
-INSERT INTO sys_user_identity
+INSERT INTO sys_social_user
   (user_id, provider_id, external_user_id, external_username, external_email, profile_json, last_login_at)
 VALUES ($1, $2, $3, $4, $5, $6, NOW())
 `
@@ -112,15 +134,48 @@ func (q *Queries) InsertUserIdentity(ctx context.Context, arg InsertUserIdentity
 	return err
 }
 
+const insertUserIdentityBind = `-- name: InsertUserIdentityBind :exec
+INSERT INTO sys_social_user
+  (user_id, provider_id, external_user_id, external_username, external_email, profile_json, last_login_at)
+VALUES ($1, $2, $3, $4, $5, $6, NOW())
+`
+
+type InsertUserIdentityBindParams struct {
+	UserID           uint64                `json:"user_id"`
+	ProviderID       uint64                `json:"provider_id"`
+	ExternalUserID   string                `json:"external_user_id"`
+	ExternalUsername string                `json:"external_username"`
+	ExternalEmail    string                `json:"external_email"`
+	ProfileJson      pqtype.NullRawMessage `json:"profile_json"`
+}
+
+// Manual binding writes the same row the login flow expects; the unique
+// constraints (uk_social_user_user / uk_social_user_external) are the
+// authority on double-binding, and the store maps their names to errors.
+func (q *Queries) InsertUserIdentityBind(ctx context.Context, arg InsertUserIdentityBindParams) error {
+	_, err := q.db.ExecContext(ctx, insertUserIdentityBind,
+		arg.UserID,
+		arg.ProviderID,
+		arg.ExternalUserID,
+		arg.ExternalUsername,
+		arg.ExternalEmail,
+		arg.ProfileJson,
+	)
+	return err
+}
+
 const listPublicAuthProviders = `-- name: ListPublicAuthProviders :many
-SELECT id, provider_type, name, icon, sort
-FROM sys_auth_provider
+SELECT id, provider_type, name, sort
+FROM sys_social_provider
 WHERE enabled = TRUE
   AND deleted_at IS NULL
   AND NULLIF(TRIM(client_id), '') IS NOT NULL
   AND NULLIF(TRIM(client_secret_encrypted), '') IS NOT NULL
-  AND NULLIF(TRIM(authorization_url), '') IS NOT NULL
-  AND NULLIF(TRIM(token_url), '') IS NOT NULL
+  -- 微信/钉钉/飞书/企业微信/Apple 走厂商默认端点（见 oauth_adapters.go 的
+  -- *Default 常量），端点留空是合法配置，不能因此把它们从登录页过滤掉。
+  AND (provider_type IN ('wechat', 'dingtalk', 'feishu', 'wecom', 'apple')
+       OR (NULLIF(TRIM(authorization_url), '') IS NOT NULL
+           AND NULLIF(TRIM(token_url), '') IS NOT NULL))
 ORDER BY sort, id
 `
 
@@ -128,7 +183,6 @@ type ListPublicAuthProvidersRow struct {
 	ID           int64  `json:"id"`
 	ProviderType string `json:"provider_type"`
 	Name         string `json:"name"`
-	Icon         string `json:"icon"`
 	Sort         int32  `json:"sort"`
 }
 
@@ -145,7 +199,6 @@ func (q *Queries) ListPublicAuthProviders(ctx context.Context) ([]ListPublicAuth
 			&i.ID,
 			&i.ProviderType,
 			&i.Name,
-			&i.Icon,
 			&i.Sort,
 		); err != nil {
 			return nil, err
@@ -161,8 +214,112 @@ func (q *Queries) ListPublicAuthProviders(ctx context.Context) ([]ListPublicAuth
 	return items, nil
 }
 
+const listSocialProviders = `-- name: ListSocialProviders :many
+SELECT id, provider_type, name, remark, sort, enabled
+FROM sys_social_provider
+WHERE deleted_at IS NULL
+ORDER BY sort, id
+`
+
+type ListSocialProvidersRow struct {
+	ID           int64  `json:"id"`
+	ProviderType string `json:"provider_type"`
+	Name         string `json:"name"`
+	Remark       string `json:"remark"`
+	Sort         int32  `json:"sort"`
+	Enabled      bool   `json:"enabled"`
+}
+
+// ListSocialProviders backs the personal center's "社交绑定" page: unlike the
+// login page's ListPublicAuthProviders it also returns disabled configs, so
+// the page can keep them listed with binding turned off instead of hiding them.
+func (q *Queries) ListSocialProviders(ctx context.Context) ([]ListSocialProvidersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSocialProviders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSocialProvidersRow{}
+	for rows.Next() {
+		var i ListSocialProvidersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProviderType,
+			&i.Name,
+			&i.Remark,
+			&i.Sort,
+			&i.Enabled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserIdentitiesByUser = `-- name: ListUserIdentitiesByUser :many
+SELECT i.id, i.provider_id, p.provider_type, p.name AS provider_name,
+  i.external_username, i.external_email, i.bound_at, i.last_login_at
+FROM sys_social_user i
+JOIN sys_social_provider p ON p.id = i.provider_id
+WHERE i.user_id = $1 AND p.deleted_at IS NULL
+ORDER BY i.id
+`
+
+type ListUserIdentitiesByUserRow struct {
+	ID               int64        `json:"id"`
+	ProviderID       uint64       `json:"provider_id"`
+	ProviderType     string       `json:"provider_type"`
+	ProviderName     string       `json:"provider_name"`
+	ExternalUsername string       `json:"external_username"`
+	ExternalEmail    string       `json:"external_email"`
+	BoundAt          time.Time    `json:"bound_at"`
+	LastLoginAt      sql.NullTime `json:"last_login_at"`
+}
+
+// ListUserIdentitiesByUser renders the personal center's "社交绑定" block.
+// The provider join supplies the display name/type; a soft-deleted provider
+// keeps its bindings unusable, so those rows are hidden rather than shown.
+func (q *Queries) ListUserIdentitiesByUser(ctx context.Context, userID uint64) ([]ListUserIdentitiesByUserRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUserIdentitiesByUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUserIdentitiesByUserRow{}
+	for rows.Next() {
+		var i ListUserIdentitiesByUserRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProviderID,
+			&i.ProviderType,
+			&i.ProviderName,
+			&i.ExternalUsername,
+			&i.ExternalEmail,
+			&i.BoundAt,
+			&i.LastLoginAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateUserIdentity = `-- name: UpdateUserIdentity :exec
-UPDATE sys_user_identity SET external_username = $1,
+UPDATE sys_social_user SET external_username = $1,
   external_email = $2, profile_json = $3, last_login_at = NOW()
 WHERE provider_id = $4 AND external_user_id = $5
 `
