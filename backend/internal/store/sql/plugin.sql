@@ -3117,3 +3117,50 @@ WHERE child.code = v.child_code
   AND child.type = 'button'
   AND child.deleted_at IS NULL
   AND child.parent_id IS DISTINCT FROM p.id
+
+-- name: SyncAuditCatalogDeletePluginRows
+DELETE FROM sys_audit_catalog WHERE owner_plugin <> ''
+
+-- name: SyncAuditCatalogUpsert
+INSERT INTO sys_audit_catalog (kind, code, label_zh, label_en, owner_plugin)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (kind, code) DO UPDATE
+SET label_zh = EXCLUDED.label_zh,
+    label_en = EXCLUDED.label_en,
+    owner_plugin = EXCLUDED.owner_plugin
+
+-- name: SyncTenantSettingsOwner
+SELECT COALESCE(NULLIF(owner_plugin, ''), '<core>') FROM sys_config WHERE config_key = $1
+
+-- name: SyncTenantSettingsUpsert
+INSERT INTO sys_config
+  (config_group, config_key, name, value_type, config_value, default_value,
+   remark, tenant_overridable, owner_plugin, plugin_meta, is_readonly)
+VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, $8, $9::jsonb, FALSE)
+ON CONFLICT (config_key) DO UPDATE SET
+  config_group = EXCLUDED.config_group,
+  name = EXCLUDED.name,
+  value_type = EXCLUDED.value_type,
+  default_value = EXCLUDED.default_value,
+  remark = EXCLUDED.remark,
+  tenant_overridable = TRUE,
+  owner_plugin = EXCLUDED.owner_plugin,
+  plugin_meta = EXCLUDED.plugin_meta
+
+-- name: SyncTenantSettingsDeleteOverrides
+DELETE FROM sys_tenant_config
+WHERE config_key IN (
+  SELECT config_key FROM sys_config
+  WHERE owner_plugin = $1 AND NOT (config_key = ANY($2::text[]))
+)
+
+-- name: SyncTenantSettingsDeleteStale
+DELETE FROM sys_config
+WHERE owner_plugin = $1 AND NOT (config_key = ANY($2::text[]))
+
+-- name: UninstallPluginDeleteTenantOverrides
+DELETE FROM sys_tenant_config
+WHERE config_key IN (SELECT config_key FROM sys_config WHERE owner_plugin = $1)
+
+-- name: UninstallPluginDeleteSysConfig
+DELETE FROM sys_config WHERE owner_plugin = $1

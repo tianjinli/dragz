@@ -15,39 +15,55 @@ import (
 
 // ConfigItem is one sys_config row. A secret value is masked before it leaves the repository.
 type ConfigItem struct {
-	ID                uint64    `json:"id"`
-	Group             string    `json:"group"`
-	Key               string    `json:"key"`
-	Name              string    `json:"name"`
-	ValueType         string    `json:"valueType"`
-	Value             string    `json:"value"`
-	DefaultValue      string    `json:"defaultValue"`
-	IsSecret          bool      `json:"isSecret"`
-	IsReadonly        bool      `json:"isReadonly"`
-	TenantOverridable bool      `json:"tenantOverridable"`
-	EffectMode        string    `json:"effectMode"`
-	Remark            string    `json:"remark"`
-	UpdatedAt         time.Time `json:"updatedAt"`
+	ID                uint64        `json:"id"`
+	Group             string        `json:"group"`
+	Key               string        `json:"key"`
+	Name              string        `json:"name"`
+	ValueType         string        `json:"valueType"`
+	Value             string        `json:"value"`
+	DefaultValue      string        `json:"defaultValue"`
+	IsSecret          bool          `json:"isSecret"`
+	IsReadonly        bool          `json:"isReadonly"`
+	TenantOverridable bool          `json:"tenantOverridable"`
+	EffectMode        string        `json:"effectMode"`
+	Remark            string        `json:"remark"`
+	OwnerPlugin       string        `json:"ownerPlugin"`
+	Required          bool          `json:"required"`
+	Min               *float64      `json:"min,omitempty"`
+	Max               *float64      `json:"max,omitempty"`
+	GroupLabel        string        `json:"groupLabel,omitempty"`
+	NameLabels        BilingualText `json:"-"`
+	RemarkLabels      BilingualText `json:"-"`
+	GroupLabels       BilingualText `json:"-"`
+	UpdatedAt         time.Time     `json:"updatedAt"`
 }
 
 // TenantConfigItem is one overridable sys_config row joined with the current
 // tenant's override. Secret values are masked before they leave the repository.
 type TenantConfigItem struct {
-	ID             uint64    `json:"id"`
-	Group          string    `json:"group"`
-	Key            string    `json:"key"`
-	Name           string    `json:"name"`
-	ValueType      string    `json:"valueType"`
-	PlatformValue  string    `json:"platformValue"`
-	DefaultValue   string    `json:"defaultValue"`
-	IsSecret       bool      `json:"isSecret"`
-	IsReadonly     bool      `json:"isReadonly"`
-	EffectMode     string    `json:"effectMode"`
-	Remark         string    `json:"remark"`
-	OverrideValue  string    `json:"overrideValue"`
-	Overridden     bool      `json:"overridden"`
-	EffectiveValue string    `json:"effectiveValue"`
-	UpdatedAt      time.Time `json:"updatedAt"`
+	ID             uint64        `json:"id"`
+	Group          string        `json:"group"`
+	Key            string        `json:"key"`
+	Name           string        `json:"name"`
+	ValueType      string        `json:"valueType"`
+	PlatformValue  string        `json:"platformValue"`
+	DefaultValue   string        `json:"defaultValue"`
+	IsSecret       bool          `json:"isSecret"`
+	IsReadonly     bool          `json:"isReadonly"`
+	EffectMode     string        `json:"effectMode"`
+	Remark         string        `json:"remark"`
+	OwnerPlugin    string        `json:"ownerPlugin"`
+	Required       bool          `json:"required"`
+	Min            *float64      `json:"min,omitempty"`
+	Max            *float64      `json:"max,omitempty"`
+	GroupLabel     string        `json:"groupLabel,omitempty"`
+	NameLabels     BilingualText `json:"-"`
+	RemarkLabels   BilingualText `json:"-"`
+	GroupLabels    BilingualText `json:"-"`
+	OverrideValue  string        `json:"overrideValue"`
+	Overridden     bool          `json:"overridden"`
+	EffectiveValue string        `json:"effectiveValue"`
+	UpdatedAt      time.Time     `json:"updatedAt"`
 }
 
 // AuthProvider is one sys_social_provider row. ClientSecret holds ciphertext at
@@ -207,12 +223,42 @@ type LoginSecuritySettings struct {
 	PasswordMinLength int
 }
 
-func mapConfigRow(id int64, group, key, name, valueType, value, defaultValue string, isSecret, isReadonly, tenantOverridable bool, effectMode, remark string, updatedAt time.Time) ConfigItem {
+// BilingualText carries a plugin-declared label in both source languages.
+// Core config labels remain i18n message IDs and leave these fields empty.
+type BilingualText struct {
+	ZH string `json:"zh"`
+	EN string `json:"en"`
+}
+
+// pluginSettingMeta is the declarative payload stored in sys_config.plugin_meta
+// for plugin-owned tenant settings.
+type pluginSettingMeta struct {
+	Required   bool          `json:"required"`
+	Min        *float64      `json:"min,omitempty"`
+	Max        *float64      `json:"max,omitempty"`
+	GroupLabel BilingualText `json:"groupLabel,omitempty"`
+	Name       BilingualText `json:"name,omitempty"`
+	Remark     BilingualText `json:"remark,omitempty"`
+}
+
+func parsePluginSettingMeta(raw json.RawMessage) pluginSettingMeta {
+	var meta pluginSettingMeta
+	if len(raw) == 0 || json.Unmarshal(raw, &meta) != nil {
+		return meta
+	}
+	return meta
+}
+
+func mapConfigRow(id int64, group, key, name, valueType, value, defaultValue string, isSecret, isReadonly, tenantOverridable bool, effectMode, remark, ownerPlugin string, pluginMeta json.RawMessage, updatedAt time.Time) ConfigItem {
+	meta := parsePluginSettingMeta(pluginMeta)
 	return ConfigItem{
 		ID: uint64(id), Group: group, Key: key, Name: name, ValueType: valueType,
 		Value: value, DefaultValue: defaultValue, IsSecret: isSecret,
 		IsReadonly: isReadonly, TenantOverridable: tenantOverridable,
-		EffectMode: effectMode, Remark: remark, UpdatedAt: updatedAt,
+		EffectMode: effectMode, Remark: remark, OwnerPlugin: ownerPlugin,
+		Required: meta.Required, Min: meta.Min, Max: meta.Max,
+		NameLabels: meta.Name, RemarkLabels: meta.Remark, GroupLabels: meta.GroupLabel,
+		UpdatedAt: updatedAt,
 	}
 }
 
@@ -305,7 +351,7 @@ func (r *AuthRepository) ListConfigs(ctx context.Context, group string) ([]Confi
 			return nil, err
 		}
 		for _, row := range rows {
-			item := mapConfigRow(row.ID, row.ConfigGroup, row.ConfigKey, row.Name, row.ValueType, row.ConfigValue, row.DefaultValue, row.IsSecret, row.IsReadonly, row.TenantOverridable, row.EffectMode, row.Remark, row.UpdatedAt)
+			item := mapConfigRow(row.ID, row.ConfigGroup, row.ConfigKey, row.Name, row.ValueType, row.ConfigValue, row.DefaultValue, row.IsSecret, row.IsReadonly, row.TenantOverridable, row.EffectMode, row.Remark, row.OwnerPlugin, row.PluginMeta, row.UpdatedAt)
 			items = append(items, item)
 		}
 	} else {
@@ -314,7 +360,7 @@ func (r *AuthRepository) ListConfigs(ctx context.Context, group string) ([]Confi
 			return nil, err
 		}
 		for _, row := range rows {
-			item := mapConfigRow(row.ID, row.ConfigGroup, row.ConfigKey, row.Name, row.ValueType, row.ConfigValue, row.DefaultValue, row.IsSecret, row.IsReadonly, row.TenantOverridable, row.EffectMode, row.Remark, row.UpdatedAt)
+			item := mapConfigRow(row.ID, row.ConfigGroup, row.ConfigKey, row.Name, row.ValueType, row.ConfigValue, row.DefaultValue, row.IsSecret, row.IsReadonly, row.TenantOverridable, row.EffectMode, row.Remark, row.OwnerPlugin, row.PluginMeta, row.UpdatedAt)
 			items = append(items, item)
 		}
 	}
@@ -330,7 +376,7 @@ func (r *AuthRepository) ConfigMetadata(ctx context.Context, key string) (Config
 	if err != nil {
 		return ConfigItem{}, err
 	}
-	return mapConfigRow(row.ID, row.ConfigGroup, row.ConfigKey, row.Name, row.ValueType, row.ConfigValue, row.DefaultValue, row.IsSecret, row.IsReadonly, row.TenantOverridable, row.EffectMode, row.Remark, row.UpdatedAt), nil
+	return mapConfigRow(row.ID, row.ConfigGroup, row.ConfigKey, row.Name, row.ValueType, row.ConfigValue, row.DefaultValue, row.IsSecret, row.IsReadonly, row.TenantOverridable, row.EffectMode, row.Remark, row.OwnerPlugin, row.PluginMeta, row.UpdatedAt), nil
 }
 
 // UpdateConfig writes a platform value and records the before/after pair in the config log in one transaction. Secret values are masked in the log.
@@ -356,7 +402,7 @@ func (r *AuthRepository) UpdateConfig(ctx context.Context, key, value string, op
 	if err != nil {
 		return err
 	}
-	before := mapConfigRow(beforeRow.ID, beforeRow.ConfigGroup, beforeRow.ConfigKey, beforeRow.Name, beforeRow.ValueType, beforeRow.ConfigValue, beforeRow.DefaultValue, beforeRow.IsSecret, beforeRow.IsReadonly, beforeRow.TenantOverridable, beforeRow.EffectMode, beforeRow.Remark, beforeRow.UpdatedAt)
+	before := mapConfigRow(beforeRow.ID, beforeRow.ConfigGroup, beforeRow.ConfigKey, beforeRow.Name, beforeRow.ValueType, beforeRow.ConfigValue, beforeRow.DefaultValue, beforeRow.IsSecret, beforeRow.IsReadonly, beforeRow.TenantOverridable, beforeRow.EffectMode, beforeRow.Remark, beforeRow.OwnerPlugin, beforeRow.PluginMeta, beforeRow.UpdatedAt)
 	if before.IsReadonly {
 		return ErrReadonly
 	}
@@ -428,7 +474,7 @@ func (r *AuthRepository) ListEffectiveConfigs(ctx context.Context) ([]ConfigItem
 	}
 	items := make([]ConfigItem, 0, len(rows))
 	for _, row := range rows {
-		item := mapConfigRow(row.ID, row.ConfigGroup, row.ConfigKey, row.Name, row.ValueType, row.ConfigValue, row.DefaultValue, row.IsSecret, row.IsReadonly, row.TenantOverridable, row.EffectMode, row.Remark, row.UpdatedAt)
+		item := mapConfigRow(row.ID, row.ConfigGroup, row.ConfigKey, row.Name, row.ValueType, row.ConfigValue, row.DefaultValue, row.IsSecret, row.IsReadonly, row.TenantOverridable, row.EffectMode, row.Remark, row.OwnerPlugin, row.PluginMeta, row.UpdatedAt)
 		if item.IsSecret && item.Value != "" {
 			item.Value = "********"
 		}
@@ -447,11 +493,15 @@ func (r *AuthRepository) ListTenantOverrides(ctx context.Context) ([]TenantConfi
 	}
 	items := make([]TenantConfigItem, 0, len(rows))
 	for _, row := range rows {
+		meta := parsePluginSettingMeta(row.PluginMeta)
 		item := TenantConfigItem{
 			ID: uint64(row.ID), Group: row.ConfigGroup, Key: row.ConfigKey, Name: row.Name,
 			ValueType: row.ValueType, PlatformValue: row.PlatformValue, DefaultValue: row.DefaultValue,
 			IsSecret: row.IsSecret, IsReadonly: row.IsReadonly, EffectMode: row.EffectMode,
-			Remark: row.Remark, OverrideValue: row.OverrideValue.String, Overridden: row.Overridden,
+			Remark: row.Remark, OwnerPlugin: row.OwnerPlugin,
+			Required: meta.Required, Min: meta.Min, Max: meta.Max,
+			NameLabels: meta.Name, RemarkLabels: meta.Remark, GroupLabels: meta.GroupLabel,
+			OverrideValue: row.OverrideValue.String, Overridden: row.Overridden,
 			EffectiveValue: row.EffectiveValue, UpdatedAt: row.UpdatedAt,
 		}
 		if item.IsSecret {

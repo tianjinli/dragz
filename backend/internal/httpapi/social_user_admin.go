@@ -40,7 +40,7 @@ func unbindUserSocialBindingHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		input.TenantID, _ = ctxkey.TenantIDFrom(r.Context())
 		recordSocialBindLog(ctx, r, input)
-		annotateAudit(r, "unbind", "auth_provider", strconv.FormatUint(bindingID, 10))
+		annotateAudit(r, "unbind_oauth", "auth_provider", strconv.FormatUint(bindingID, 10))
 		ok(w, r, map[string]bool{"success": true})
 	}
 }

@@ -289,8 +289,9 @@ type operationLabelLoader interface {
 //   - ModuleLabel / ActionLabel from the auditlog built-in catalogue, which are
 //     the primary list labels.
 //
-// Historical rows are normalized at read time (coarse module, create_or_execute)
-// without rewriting the audit table. Unknown codes render as the raw code.
+// The SQL query resolves historical coarse modules and create_or_execute with
+// the same rules as auditlog.NormalizeStored, so the displayed labels and the
+// module/action filters always agree. Unknown codes render as the raw code.
 func localizeOperationLogRows(r *http.Request, loader operationLabelLoader, items []store.OperationLog) []store.OperationLog {
 	if len(items) == 0 {
 		return items
@@ -308,20 +309,11 @@ func localizeOperationLogRows(r *http.Request, loader operationLabelLoader, item
 	}
 
 	lang := pkgi18n.Lang(r)
-	type normalizedCode struct{ module, action string }
-	codes := make([]normalizedCode, len(items))
-	for i := range items {
-		module, action := auditlog.NormalizeStored(items[i].Module, items[i].Action, items[i].Permission)
-		codes[i] = normalizedCode{string(module), string(action)}
-	}
-
 	for i := range items {
 		code := strings.TrimSpace(items[i].Permission)
 		items[i].OperationContent = sourceByCode[code]
-
-		module, action := codes[i].module, codes[i].action
-		items[i].ModuleLabel = auditlog.ModuleLabel(module, lang)
-		items[i].ActionLabel = auditlog.ActionLabel(action, lang)
+		items[i].ModuleLabel = auditlog.ModuleLabel(items[i].Module, lang)
+		items[i].ActionLabel = auditlog.ActionLabel(items[i].Action, lang)
 	}
 	return items
 }
@@ -443,17 +435,19 @@ func listOperationLogsHandler(ctx *app.Context) http.HandlerFunc {
 			}
 		}
 		items, total, err := ctx.Auth.ListOperationLogs(r.Context(), store.OperationLogFilter{
-			Keyword:     query.Get("keyword"),
-			Module:      query.Get("module"),
-			Action:      query.Get("action"),
-			Username:    query.Get("username"),
-			IP:          query.Get("ip"),
-			Success:     success,
-			Permissions: permissions,
-			CreatedFrom: createdFrom,
-			CreatedTo:   createdTo,
-			Page:        page,
-			PageSize:    pageSize,
+			Keyword:      query.Get("keyword"),
+			Module:       query.Get("module"),
+			Action:       query.Get("action"),
+			Username:     query.Get("username"),
+			IP:           query.Get("ip"),
+			Success:      success,
+			Permissions:  permissions,
+			ValidModules: auditlog.ModuleCodes(),
+			ValidActions: auditlog.ActionCodes(),
+			CreatedFrom:  createdFrom,
+			CreatedTo:    createdTo,
+			Page:         page,
+			PageSize:     pageSize,
 		})
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.oper_log_list_failed")

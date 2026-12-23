@@ -165,7 +165,7 @@ var registry = []Definition{
 	codeTemplate(
 		CodeEmailChange,
 		"邮箱验证码", "Email Verification Code",
-		"【{{site_name}}】邮箱验证 {{code}}，{{expire_minutes}} 分钟内有效。若非本人操作，请忽略本条短信。",
+		"【{{site_name}}】邮箱验证码 {{code}}，{{expire_minutes}} 分钟内有效。若非本人操作，请忽略本条短信。",
 		"[{{site_name}}] Email verification code {{code}}, valid for {{expire_minutes}} minutes. If you did not request it, ignore this message.",
 	),
 	codeTemplate(

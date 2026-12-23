@@ -197,8 +197,8 @@ func (r *AuthRepository) Dashboard(ctx context.Context, userID uint64, tenantID 
 	summary := DashboardSummary{
 		Users: row.Users, EnabledUsers: row.EnabledUsers, OnlineSessions: row.OnlineSessions,
 		Departments: row.Departments, Roles: row.Roles, Files: row.Files,
-		StorageBytes: int64(row.StorageBytes), UnreadNotices: row.UnreadNotices,
-		UnreadNotifications: row.UnreadNotifications, UnreadMessages: row.UnreadNotices + row.UnreadNotifications,
+		StorageBytes: int64(row.StorageBytes), UnreadNotices: int64(row.UnreadNotices),
+		UnreadNotifications: int64(row.UnreadNotifications), UnreadMessages: int64(row.UnreadNotices + row.UnreadNotifications),
 		TodayLogins: row.TodayLogins, TodayFailures: row.TodayFailures,
 	}
 	// The workbench card is "member total" and links to the member list, so it

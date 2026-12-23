@@ -50,9 +50,8 @@ func TestAuditRouteRecordsPasswordActionAnnotation(t *testing.T) {
 	})
 	rec := httptest.NewRecorder()
 	handler(rec, req)
-	// AUDIT-500R-001: the insert is deferred to Context.Close so it lands
-	// after the tenant hook records the transaction verdict.
-	ctx.Close()
+	// AUDIT-500R-001: handler-level defer lands the insert as soon as the
+	// request unwinds, without waiting for process shutdown.
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())

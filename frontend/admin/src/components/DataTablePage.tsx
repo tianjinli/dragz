@@ -286,7 +286,7 @@ export function DataTablePage({
           aria-label={filter.label}
           key={`${filter.key}-${searchFilterEpoch}`}
           options={filter.options}
-          placeholder={allFieldPlaceholder(filter.label)}
+          placeholder={filter.placeholder || allFieldPlaceholder(filter.label)}
           style={{ width: filter.width || 160 }}
           value={searchFilterValues[filter.key] as
             | string

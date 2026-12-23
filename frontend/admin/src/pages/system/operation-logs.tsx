@@ -213,17 +213,14 @@ function OperationLogDetailDrawer({
 
 export function OperationLogPage() {
   const { t } = useTranslation();
-  const [options, setOptions] = useState<{
-    modules: OperationLogOption[];
-    actions: OperationLogOption[];
-  }>({ modules: [], actions: [] });
+  const [modules, setModules] = useState<OperationLogOption[]>([]);
   const [detail, setDetail] = useState<ResourceRecord | null>(null);
 
   useEffect(() => {
     let alive = true;
     listOperationLogOptionsApi()
       .then((result) => {
-        if (alive) setOptions(result);
+        if (alive) setModules(result.modules);
       })
       .catch(() => {
         // The filter dropdowns degrade to empty; the list still loads.
@@ -242,7 +239,6 @@ export function OperationLogPage() {
         username: String(filters.username ?? ""),
         ip: String(filters.ip ?? ""),
         module: String(filters.module ?? ""),
-        action: String(filters.action ?? ""),
         success:
           typeof filters.success === "boolean" ? filters.success : undefined,
         createdFrom: String(filters.createdFrom ?? ""),
@@ -261,22 +257,13 @@ export function OperationLogPage() {
           {
             key: "module",
             label: t("system.security.module"),
+            placeholder: t("system.security.allModules"),
             type: "select",
-            options: options.modules.map((option) => ({
+            options: modules.map((option) => ({
               label: option.label,
               value: option.value,
             })),
             width: 160,
-          },
-          {
-            key: "action",
-            label: t("system.security.operationAction"),
-            type: "select",
-            options: options.actions.map((option) => ({
-              label: option.label,
-              value: option.value,
-            })),
-            width: 140,
           },
           {
             key: "username",

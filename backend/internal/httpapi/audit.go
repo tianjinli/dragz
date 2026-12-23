@@ -61,6 +61,11 @@ func auditRoute(ctx *app.Context, route plugin.Route, next http.HandlerFunc) htt
 		permission := auditPermissionSource(route)
 		module := auditlog.ModuleFromRoute(permission, route.AuditModule, route.Path)
 		action := auditlog.ActionFromRoute(permission, route.AuditAction, route.Method)
+		if !auditlog.ValidModule(string(module)) || !auditlog.ValidAction(string(action)) {
+			logUnclassifiedAudit(route.Path, route.Method, permission, string(module), string(action), "route")
+			next(w, r)
+			return
+		}
 		targetType := auditTargetType(route.Path)
 		input := &store.OperationLogInput{
 			UserID: userID, Username: username, Module: string(module), Action: string(action),
@@ -73,16 +78,25 @@ func auditRoute(ctx *app.Context, route plugin.Route, next http.HandlerFunc) htt
 		// the annotated request, then the middleware writes this same input.
 		request := auditlog.WithInput(r, input)
 		recorder := &auditResponseWriter{ResponseWriter: w}
-		// AUDIT-500R-001: the row is written through ctx.Defer, after the
-		// tenant hook has committed or rolled back the business transaction —
+		// AUDIT-500R-001: write the row when this request's handler chain has
+		// unwound (not at process shutdown via ctx.Defer), after the tenant
+		// hook has committed or rolled back the business transaction —
 		// otherwise a commit-stage failure would leave an audit row claiming
-		// success for work that never landed. Defer also covers panic unwinds
-		// (appContext.Close is deferred in main), which previously lost the
-		// row entirely.
+		// success for work that never landed. A Go defer also covers panic
+		// unwinds, which previously lost the row entirely.
 		outcome := ctxkey.TxOutcomeFrom(request.Context())
-		ctx.Defer(func() {
+		write := func() {
 			auditWrite(ctx, request, input, recorder, startedAt, outcome)
-		})
+		}
+		if finalizer := ctxkey.AuditFinalizerFrom(request.Context()); finalizer != nil {
+			// The tenant hook owns the transaction: let it run the write once
+			// the commit/rollback verdict is known.
+			finalizer.Set(write)
+		} else {
+			// No tenant hook (standalone middleware in tests): write as the
+			// handler chain unwinds instead of waiting for process shutdown.
+			defer write()
+		}
 		next(recorder, request)
 	}
 }
@@ -92,6 +106,13 @@ func auditRoute(ctx *app.Context, route plugin.Route, next http.HandlerFunc) htt
 // transaction; a rollback under a 2xx/4xx response is recorded as the
 // anomaly it is instead of a phantom success.
 func auditWrite(ctx *app.Context, r *http.Request, input *store.OperationLogInput, recorder *auditResponseWriter, startedAt time.Time, outcome *ctxkey.TxVerdict) {
+	// Handlers may refine the action via annotateAudit/annotateAuditChange.
+	// Re-check the final codes so an out-of-catalogue annotation cannot land
+	// as an unclassifiable row either.
+	if !auditlog.ValidModule(input.Module) || !auditlog.ValidAction(input.Action) {
+		logUnclassifiedAudit(input.Path, input.Method, input.Permission, input.Module, input.Action, "annotation")
+		return
+	}
 	status := recorder.status
 	if status == 0 {
 		// No response was written (panic unwind): the business transaction
@@ -119,6 +140,21 @@ func auditWrite(ctx *app.Context, r *http.Request, input *store.OperationLogInpu
 			logx.Field("error", err.Error()),
 		)
 	}
+}
+
+// logUnclassifiedAudit reports a mutating request whose module/action code is
+// not in the auditlog catalogue. Such rows are skipped instead of being stored
+// under a bogus generic module; kernel.Build validates declared routes at
+// startup, so this is the last line of defense for dynamic annotations.
+func logUnclassifiedAudit(path, method, permission, module, action, stage string) {
+	logx.Errorw("skip unclassified operation log",
+		logx.Field("stage", stage),
+		logx.Field("method", method),
+		logx.Field("path", path),
+		logx.Field("permission", permission),
+		logx.Field("module", module),
+		logx.Field("action", action),
+	)
 }
 
 // sanitizeRequestID keeps a client-supplied X-Request-ID inside the

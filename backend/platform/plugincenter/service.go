@@ -20,6 +20,7 @@ import (
 
 	"github.com/zeromicro/go-zero/core/logx"
 
+	"dragz-admin/backend/internal/auditlog"
 	"dragz-admin/backend/internal/kernel"
 	"dragz-admin/backend/internal/menuperm"
 	"dragz-admin/backend/internal/pkg/ctxkey"
@@ -120,6 +121,29 @@ func New(repo store.PluginStore, metas []plugin.Meta, sources []plugin.Migration
 		}
 	}
 
+	// Validate declarative audit contributions here as well as in kernel.Build:
+	// a malformed code or a label collision must fail startup, not the first
+	// INSERT into sys_operation_log.
+	contribs := make(map[string]auditlog.Contribution)
+	for _, meta := range service.metas {
+		c := auditlog.Contribution{}
+		for _, e := range meta.AuditModules {
+			c.Modules = append(c.Modules, auditlog.Entry{Code: e.Code, ZH: e.ZH, EN: e.EN})
+		}
+		for _, e := range meta.AuditActions {
+			c.Actions = append(c.Actions, auditlog.Entry{Code: e.Code, ZH: e.ZH, EN: e.EN})
+		}
+		if len(c.Modules) > 0 || len(c.Actions) > 0 {
+			contribs[meta.ID] = c
+		}
+	}
+	if _, err := auditlog.BuildCatalog(contribs); err != nil {
+		return nil, fmt.Errorf("plugincenter: %w", err)
+	}
+	if err := validateTenantSettings(service.metas); err != nil {
+		return nil, fmt.Errorf("plugincenter: %w", err)
+	}
+
 	for _, source := range sources {
 		if _, ok := service.byID[source.PluginID]; !ok {
 			return nil, fmt.Errorf("plugincenter: migrations declared for unknown plugin %q", source.PluginID)
@@ -184,7 +208,15 @@ func (s *Service) RunStartup(ctx context.Context) error {
 	if err := s.repo.SyncCatalog(ctx, s.catalogEntries()); err != nil {
 		return err
 	}
+	if err := s.repo.SyncAuditCatalog(ctx, s.auditCatalogEntries()); err != nil {
+		return err
+	}
 	if err := s.reload(ctx); err != nil {
+		return err
+	}
+	// Only enabled plugins contribute tenant settings on boot, so an
+	// uninstalled plugin stays clean until it is enabled again.
+	if err := s.repo.SyncTenantSettings(ctx, s.tenantSettingPlugins(""), s.tenantSettingEntries("")); err != nil {
 		return err
 	}
 
@@ -474,6 +506,9 @@ func (s *Service) Enable(ctx context.Context, pluginID string) error {
 	}}); err != nil {
 		return err
 	}
+	if err := s.repo.SyncTenantSettings(ctx, s.tenantSettingPlugins(pluginID), s.tenantSettingEntries(pluginID)); err != nil {
+		return err
+	}
 
 	updated, err := s.repo.SetPluginEnabled(ctx, pluginID, true)
 	if err != nil {
@@ -749,6 +784,51 @@ func (s *Service) catalogEntries() []store.PluginCatalogEntry {
 			Description: meta.Description,
 			Builtin:     meta.Builtin,
 		})
+	}
+	return entries
+}
+
+// auditCatalogEntries projects the core + compiled plugin audit catalogue into
+// the rows sys_audit_catalog needs for its CHECK functions. Plugin codes carry
+// their owning plugin id; core codes carry an empty owner.
+func (s *Service) auditCatalogEntries() []store.AuditCatalogEntry {
+	owner := make(map[string]string)
+	declared := make([]store.AuditCatalogEntry, 0)
+	for _, meta := range s.metas {
+		for _, e := range meta.AuditModules {
+			owner["module:"+e.Code] = meta.ID
+			declared = append(declared, store.AuditCatalogEntry{
+				Kind: "module", Code: e.Code, LabelZH: e.ZH, LabelEN: e.EN, OwnerPlugin: meta.ID,
+			})
+		}
+		for _, e := range meta.AuditActions {
+			owner["action:"+e.Code] = meta.ID
+			declared = append(declared, store.AuditCatalogEntry{
+				Kind: "action", Code: e.Code, LabelZH: e.ZH, LabelEN: e.EN, OwnerPlugin: meta.ID,
+			})
+		}
+	}
+
+	seen := make(map[string]bool, len(declared))
+	entries := make([]store.AuditCatalogEntry, 0, len(declared)+64)
+	for _, e := range auditlog.Modules() {
+		key := "module:" + e.Code
+		seen[key] = true
+		entries = append(entries, store.AuditCatalogEntry{
+			Kind: "module", Code: e.Code, LabelZH: e.ZH, LabelEN: e.EN, OwnerPlugin: owner[key],
+		})
+	}
+	for _, e := range auditlog.Actions() {
+		key := "action:" + e.Code
+		seen[key] = true
+		entries = append(entries, store.AuditCatalogEntry{
+			Kind: "action", Code: e.Code, LabelZH: e.ZH, LabelEN: e.EN, OwnerPlugin: owner[key],
+		})
+	}
+	for _, e := range declared {
+		if !seen[e.Kind+":"+e.Code] {
+			entries = append(entries, e)
+		}
 	}
 	return entries
 }

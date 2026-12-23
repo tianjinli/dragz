@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"dragz-admin/backend/internal/pkg/ctxkey"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestListPlanVersionsMapsSnapshots(t *testing.T) {
@@ -122,31 +125,55 @@ func TestListPlanVersionsMissingPlan(t *testing.T) {
 //
 // Skipped unless DRAGZ_VERIFY_DSN points at a disposable database. Each
 // repository call opens its own platform transaction, so the probe shape lives
-// in session TEMP tables rather than a rolled-back transaction: they shadow a
-// migrated schema when one is present, work against an empty database, and
-// vanish when the pool's single connection closes.
+// in a dedicated schema selected by search_path on every connection: unlike
+// session TEMP tables, it stays visible even when the pool or a connection
+// multiplexer hands different transactions to different backend sessions, and
+// it is dropped on cleanup. Roles without CREATE on the database fall back to
+// TEMP tables pinned to a single connection.
 func TestPlanVersionsRecordCatalogChanges(t *testing.T) {
 	dsn := os.Getenv("DRAGZ_VERIFY_DSN")
 	if dsn == "" {
 		t.Skip("DRAGZ_VERIFY_DSN not set; skipping the plan version test")
 	}
 
-	db, err := OpenPostgres(dsn)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	schema := fmt.Sprintf("plan_version_probe_%d", time.Now().UnixNano())
+	bootstrap, err := OpenPostgres(dsn)
+	if err != nil {
+		t.Fatalf("open bootstrap: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = bootstrap.ExecContext(context.Background(), `DROP SCHEMA IF EXISTS `+schema+` CASCADE`)
+		_ = bootstrap.Close()
+	})
+
+	createTable := "CREATE TABLE "
+	targetDSN := dsn
+	if _, err := bootstrap.ExecContext(ctx, `CREATE SCHEMA `+schema); err == nil {
+		targetDSN = dsnWithSearchPath(t, dsn, schema)
+	} else {
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+			t.Fatalf("create probe schema: %v", err)
+		}
+		createTable = "CREATE TEMP TABLE "
+	}
+
+	db, err := OpenPostgres(targetDSN)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
+	if createTable == "CREATE TEMP TABLE " {
+		// TEMP tables are per session; pin the pool to one connection.
+		db.SetMaxOpenConns(1)
+		db.SetMaxIdleConns(1)
+		db.SetConnMaxLifetime(0)
+	}
 
-	// TEMP tables are per session; pin the pool to one connection so every
-	// platform transaction lands on the session that created them.
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-	db.SetConnMaxLifetime(0)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-
-	preparePlanVersionProbe(t, ctx, db)
+	preparePlanVersionProbe(t, ctx, db, createTable)
 	repo := NewTenantRepository(db)
 
 	var (
@@ -343,15 +370,29 @@ func TestListPlanVersionsBackfillsLegacyPlan(t *testing.T) {
 	}
 }
 
+// dsnWithSearchPath pins every connection opened from dsn to the probe schema,
+// preserving any libpq options already present in the DSN.
+func dsnWithSearchPath(t *testing.T, dsn, schema string) string {
+	t.Helper()
+	option := "-csearch_path=" + schema
+	if u, err := url.Parse(dsn); err == nil && u.Scheme != "" {
+		q := u.Query()
+		q.Set("options", strings.TrimSpace(q.Get("options")+" "+option))
+		u.RawQuery = q.Encode()
+		return u.String()
+	}
+	return strings.TrimSpace(dsn) + " options='" + option + "'"
+}
+
 // preparePlanVersionProbe builds the minimal catalogue the plan version flow
 // reads (plan, entitlements, menu binding, versions, and the tenant tables the
 // propagation step touches), and seeds one dashboard menu and one operator.
-// The tables are TEMP on purpose: pg_temp resolves ahead of public, so the test
-// needs no migrated schema and leaves no rows behind.
-func preparePlanVersionProbe(t *testing.T, ctx context.Context, db *DB) {
+// The tables live in the test's dedicated schema (or in pg_temp when the role
+// cannot create schemas), so no migrated public schema is required.
+func preparePlanVersionProbe(t *testing.T, ctx context.Context, db *DB, createTable string) {
 	t.Helper()
 	for _, statement := range []string{
-		`CREATE TEMP TABLE sys_menu (
+		createTable + `sys_menu (
 		   id BIGSERIAL PRIMARY KEY,
 		   parent_id BIGINT NOT NULL DEFAULT 0,
 		   type VARCHAR(16) NOT NULL,
@@ -361,16 +402,16 @@ func preparePlanVersionProbe(t *testing.T, ctx context.Context, db *DB) {
 		   enabled BOOLEAN NOT NULL DEFAULT TRUE,
 		   deleted_at TIMESTAMPTZ NULL
 		 )`,
-		`CREATE TEMP TABLE sys_plugin (
+		createTable + `sys_plugin (
 		   plugin_id VARCHAR(16) PRIMARY KEY,
 		   enabled BOOLEAN NOT NULL DEFAULT TRUE
 		 )`,
-		`CREATE TEMP TABLE sys_user (
+		createTable + `sys_user (
 		   id BIGSERIAL PRIMARY KEY,
 		   username VARCHAR(64) NOT NULL,
 		   nickname VARCHAR(128) NOT NULL DEFAULT ''
 		 )`,
-		`CREATE TEMP TABLE sys_plan (
+		createTable + `sys_plan (
 		   id BIGSERIAL PRIMARY KEY,
 		   code VARCHAR(64) NOT NULL,
 		   name VARCHAR(128) NOT NULL,
@@ -384,7 +425,7 @@ func preparePlanVersionProbe(t *testing.T, ctx context.Context, db *DB) {
 		   updated_by BIGINT NOT NULL DEFAULT 0,
 		   UNIQUE (code)
 		 )`,
-		`CREATE TEMP TABLE sys_plan_version (
+		createTable + `sys_plan_version (
 		   id BIGSERIAL PRIMARY KEY,
 		   plan_id BIGINT NOT NULL,
 		   version INT NOT NULL,
@@ -393,7 +434,7 @@ func preparePlanVersionProbe(t *testing.T, ctx context.Context, db *DB) {
 		   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 		   UNIQUE (plan_id, version)
 		 )`,
-		`CREATE TEMP TABLE sys_plan_entitlement (
+		createTable + `sys_plan_entitlement (
 		   id BIGSERIAL PRIMARY KEY,
 		   plan_id BIGINT NOT NULL,
 		   entitlement_key VARCHAR(128) NOT NULL,
@@ -404,20 +445,20 @@ func preparePlanVersionProbe(t *testing.T, ctx context.Context, db *DB) {
 		   updated_by BIGINT NOT NULL DEFAULT 0,
 		   UNIQUE (plan_id, entitlement_key)
 		 )`,
-		`CREATE TEMP TABLE sys_plan_menu (
+		createTable + `sys_plan_menu (
 		   plan_id BIGINT NOT NULL,
 		   menu_id BIGINT NOT NULL,
 		   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 		   created_by BIGINT NOT NULL DEFAULT 0,
 		   PRIMARY KEY (plan_id, menu_id)
 		 )`,
-		`CREATE TEMP TABLE sys_tenant_subscription (
+		createTable + `sys_tenant_subscription (
 		   id BIGSERIAL PRIMARY KEY,
 		   tenant_id BIGINT NOT NULL,
 		   plan_id BIGINT NOT NULL,
 		   status VARCHAR(32) NOT NULL DEFAULT 'active'
 		 )`,
-		`CREATE TEMP TABLE sys_tenant_quota (
+		createTable + `sys_tenant_quota (
 		   tenant_id BIGINT NOT NULL,
 		   quota_key VARCHAR(128) NOT NULL,
 		   limit_value BIGINT NOT NULL,
@@ -426,13 +467,13 @@ func preparePlanVersionProbe(t *testing.T, ctx context.Context, db *DB) {
 		   updated_by BIGINT NOT NULL DEFAULT 0,
 		   PRIMARY KEY (tenant_id, quota_key)
 		 )`,
-		`CREATE TEMP TABLE sys_role (
+		createTable + `sys_role (
 		   id BIGSERIAL PRIMARY KEY,
 		   tenant_id BIGINT NOT NULL,
 		   code VARCHAR(64) NOT NULL,
 		   deleted_at TIMESTAMPTZ NULL
 		 )`,
-		`CREATE TEMP TABLE sys_role_menu (
+		createTable + `sys_role_menu (
 		   tenant_id BIGINT NOT NULL DEFAULT 0,
 		   role_id BIGINT NOT NULL,
 		   menu_id BIGINT NOT NULL,

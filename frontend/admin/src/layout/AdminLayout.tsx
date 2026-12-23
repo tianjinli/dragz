@@ -32,6 +32,7 @@ import { getCopyrightInfo, useSystemConfigStore } from '@/stores/system-config';
 import { syncTabsPersistence, useTabsStore } from '@/stores/tabs';
 import type { ApiEnvelope, MenuRoute } from '@/types';
 import { answerTokenRequests, isFreshAccessToken, subscribeAuthMessages } from '@/utils/auth-sync';
+import { syncPluginAccess } from '@/utils/plugin-sync';
 import { confirmLogout } from '@/utils/confirm-logout';
 import { CachedViews } from './CachedViews';
 import { HeaderWidgets, shouldShowPreferencesFloat } from './HeaderWidgets';
@@ -471,6 +472,26 @@ export function AdminLayout() {
 
   useEffect(() => () => stopPluginSession(), []);
 
+  useEffect(() => {
+    // A different administrator or replica can toggle a plugin without going
+    // through this tab's BroadcastChannel. Poll the lightweight plugin list
+    // (and reconcile on focus / tab visibility) so the shell converges even
+    // when the plugin route that disappeared was never called here.
+    if (!accessToken) return;
+    const reconcile = () => {
+      if (document.visibilityState !== 'visible') return;
+      void syncPluginAccess();
+    };
+    const timer = window.setInterval(reconcile, 6_000);
+    window.addEventListener('focus', reconcile);
+    document.addEventListener('visibilitychange', reconcile);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', reconcile);
+      document.removeEventListener('visibilitychange', reconcile);
+    };
+  }, [accessToken]);
+
   const startSiderResize = (event: ReactMouseEvent) => {
     event.preventDefault();
     const startX = event.clientX;
@@ -654,6 +675,12 @@ export function AdminLayout() {
         // Never adopt a stale token: a tab that has been idle past the 15-minute
         // access lifetime can still broadcast the expired token it holds.
         useAccessStore.getState().adoptAccessToken(message.token);
+        return;
+      }
+      if (message.type === 'access-changed' && useAccessStore.getState().accessToken) {
+        // Another tab toggled a plugin or refreshed its menus/codes; reload the
+        // access bundle so this tab hides the same UI contributions.
+        void useAuthStore.getState().loadAccess().catch(() => undefined);
         return;
       }
       if (message.type === 'logout' && useAccessStore.getState().accessToken) {

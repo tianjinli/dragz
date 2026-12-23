@@ -48,6 +48,10 @@ const (
 	// around the handler, so inside the handler the mutation is still invisible
 	// to a reader on another connection.
 	AfterCommit
+	// AuditFinalizer holds the *AuditFinalizer the tenant hook runs once the
+	// request transaction reaches a verdict, so audit rows observe the real
+	// commit/rollback outcome (AUDIT-500R-001).
+	AuditFinalizerKey
 )
 
 // AfterCommitHooks collects work that may only run after the request
@@ -90,6 +94,50 @@ func (h *AfterCommitHooks) Run() {
 // optimistic status code.
 type TxVerdict struct {
 	Committed bool
+}
+
+// AuditFinalizer carries the deferred audit write from the audit middleware
+// out to the tenant hook, which owns the transaction and knows when it has
+// committed or rolled back. Run executes the registered write at most once.
+type AuditFinalizer struct {
+	mu   sync.Mutex
+	fn   func()
+	done bool
+}
+
+func (f *AuditFinalizer) Set(fn func()) {
+	if f == nil || fn == nil {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fn = fn
+}
+
+func (f *AuditFinalizer) Run() {
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	fn := f.fn
+	f.fn = nil
+	f.done = true
+	f.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
+}
+
+func WithAuditFinalizer(ctx context.Context, f *AuditFinalizer) context.Context {
+	return context.WithValue(ctx, AuditFinalizerKey, f)
+}
+
+func AuditFinalizerFrom(ctx context.Context) *AuditFinalizer {
+	if ctx == nil {
+		return nil
+	}
+	f, _ := ctx.Value(AuditFinalizerKey).(*AuditFinalizer)
+	return f
 }
 
 // WithUserID stores the authenticated user id. The middleware chain sets it

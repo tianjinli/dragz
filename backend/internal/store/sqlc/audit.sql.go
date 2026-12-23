@@ -134,14 +134,40 @@ func (q *Queries) CountOnlineUsersFiltered(ctx context.Context, arg CountOnlineU
 }
 
 const countOperationLogsFiltered = `-- name: CountOperationLogsFiltered :one
-SELECT COUNT(*) FROM sys_operation_log
+WITH normalized AS (
+  SELECT
+    username, path, target_name, request_id, success, ip, permission, created_at,
+    CASE
+      WHEN replace(lower(btrim(module)), '-', '_') = ANY($10::text[])
+        THEN replace(lower(btrim(module)), '-', '_')
+      WHEN split_part(btrim(permission), ':', 1) <> ''
+       AND split_part(btrim(permission), ':', 2) <> ''
+       AND replace(lower(split_part(btrim(permission), ':', 1) || '.' || split_part(btrim(permission), ':', 2)), '-', '_') = ANY($10::text[])
+        THEN replace(lower(split_part(btrim(permission), ':', 1) || '.' || split_part(btrim(permission), ':', 2)), '-', '_')
+      WHEN position(':' in btrim(permission)) = 0 AND btrim(permission) <> ''
+       AND replace(lower(btrim(permission)), '-', '_') = ANY($10::text[])
+        THEN replace(lower(btrim(permission)), '-', '_')
+      ELSE replace(lower(btrim(module)), '-', '_')
+    END::text AS resolved_module,
+    CASE
+      WHEN replace(lower(btrim(action)), '-', '_') IN ('unbind', 'social_unbind') THEN 'unbind_oauth'
+      WHEN replace(lower(btrim(action)), '-', '_') = ANY($11::text[])
+        THEN replace(lower(btrim(action)), '-', '_')
+      WHEN replace(lower(reverse(split_part(reverse(btrim(permission)), ':', 1))), '-', '_') = ANY($11::text[])
+        THEN replace(lower(reverse(split_part(reverse(btrim(permission)), ':', 1))), '-', '_')
+      WHEN replace(lower(btrim(action)), '-', '_') IN ('', 'create_or_execute') THEN 'execute'
+      ELSE replace(lower(btrim(action)), '-', '_')
+    END::text AS resolved_action
+  FROM sys_operation_log
+)
+SELECT COUNT(*) FROM normalized
 WHERE ($1::text IS NULL OR (
     username LIKE $1
     OR path LIKE $1
     OR target_name LIKE $1
     OR request_id LIKE $1))
-  AND ($2::text IS NULL OR module = $2)
-  AND ($3::text IS NULL OR action = $3)
+  AND ($2::text IS NULL OR resolved_module = $2)
+  AND ($3::text IS NULL OR resolved_action = $3)
   AND ($4::boolean IS NULL OR success = $4)
   AND ($5::text IS NULL OR username LIKE $5)
   AND ($6::text IS NULL OR ip LIKE $6)
@@ -160,8 +186,14 @@ type CountOperationLogsFilteredParams struct {
 	Permissions     []string       `json:"permissions"`
 	CreatedFrom     sql.NullTime   `json:"created_from"`
 	CreatedTo       sql.NullTime   `json:"created_to"`
+	ValidModules    []string       `json:"valid_modules"`
+	ValidActions    []string       `json:"valid_actions"`
 }
 
+// resolved_module / resolved_action mirror auditlog.ResolveStored so that
+// module/action filters and the displayed labels agree on historical rows.
+// valid_modules / valid_actions come from auditlog.ModuleCodes() and
+// auditlog.ActionCodes() to avoid a drifting duplicate of the catalogues.
 func (q *Queries) CountOperationLogsFiltered(ctx context.Context, arg CountOperationLogsFilteredParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countOperationLogsFiltered,
 		arg.KeywordPattern,
@@ -173,6 +205,8 @@ func (q *Queries) CountOperationLogsFiltered(ctx context.Context, arg CountOpera
 		pq.Array(arg.Permissions),
 		arg.CreatedFrom,
 		arg.CreatedTo,
+		pq.Array(arg.ValidModules),
+		pq.Array(arg.ValidActions),
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -227,10 +261,8 @@ SELECT
   (SELECT COUNT(*) FROM sys_role WHERE deleted_at IS NULL) AS roles,
   (SELECT COUNT(*) FROM sys_file WHERE deleted_at IS NULL AND status = 'ready') AS files,
   (SELECT COALESCE(SUM(size), 0)::bigint FROM sys_file WHERE deleted_at IS NULL AND status = 'ready') AS storage_bytes,
-  (SELECT COUNT(*) FROM sys_notice n WHERE n.deleted_at IS NULL AND n.status = 'published'
-    AND (n.publish_at IS NULL OR n.publish_at <= NOW())
-    AND NOT EXISTS (SELECT 1 FROM sys_notice_read nr WHERE nr.notice_id = n.id AND nr.user_id = $2)) AS unread_notices,
-  (SELECT COUNT(*) FROM sys_notification nt WHERE nt.user_id = $2 AND nt.read_at IS NULL) AS unread_notifications,
+  public.dragz_count_unread_notices($2::bigint) AS unread_notices,
+  public.dragz_count_unread_notifications($2::bigint) AS unread_notifications,
   (SELECT COUNT(*) FROM sys_login_log WHERE success = TRUE AND created_at >= CURRENT_DATE) AS today_logins,
   (SELECT COUNT(*) FROM sys_login_log WHERE success = FALSE AND created_at >= CURRENT_DATE) AS today_failures
 `
@@ -248,8 +280,8 @@ type GetDashboardSummaryRow struct {
 	Roles               int64  `json:"roles"`
 	Files               int64  `json:"files"`
 	StorageBytes        uint64 `json:"storage_bytes"`
-	UnreadNotices       int64  `json:"unread_notices"`
-	UnreadNotifications int64  `json:"unread_notifications"`
+	UnreadNotices       uint64 `json:"unread_notices"`
+	UnreadNotifications uint64 `json:"unread_notifications"`
 	TodayLogins         int64  `json:"today_logins"`
 	TodayFailures       int64  `json:"today_failures"`
 }
@@ -653,20 +685,48 @@ func (q *Queries) ListOnlineUsersFiltered(ctx context.Context, arg ListOnlineUse
 }
 
 const listOperationLogsFiltered = `-- name: ListOperationLogsFiltered :many
-SELECT id, user_id, username, module, action, permission,
+WITH normalized AS (
+  SELECT
+    id, user_id, username, permission, method, path, target_type, target_id,
+    target_name, request_id, ip, user_agent, success, status_code, duration_ms,
+    before_json, after_json, error_code, error_message, created_at,
+    CASE
+      WHEN replace(lower(btrim(module)), '-', '_') = ANY($12::text[])
+        THEN replace(lower(btrim(module)), '-', '_')
+      WHEN split_part(btrim(permission), ':', 1) <> ''
+       AND split_part(btrim(permission), ':', 2) <> ''
+       AND replace(lower(split_part(btrim(permission), ':', 1) || '.' || split_part(btrim(permission), ':', 2)), '-', '_') = ANY($12::text[])
+        THEN replace(lower(split_part(btrim(permission), ':', 1) || '.' || split_part(btrim(permission), ':', 2)), '-', '_')
+      WHEN position(':' in btrim(permission)) = 0 AND btrim(permission) <> ''
+       AND replace(lower(btrim(permission)), '-', '_') = ANY($12::text[])
+        THEN replace(lower(btrim(permission)), '-', '_')
+      ELSE replace(lower(btrim(module)), '-', '_')
+    END::text AS resolved_module,
+    CASE
+      WHEN replace(lower(btrim(action)), '-', '_') IN ('unbind', 'social_unbind') THEN 'unbind_oauth'
+      WHEN replace(lower(btrim(action)), '-', '_') = ANY($13::text[])
+        THEN replace(lower(btrim(action)), '-', '_')
+      WHEN replace(lower(reverse(split_part(reverse(btrim(permission)), ':', 1))), '-', '_') = ANY($13::text[])
+        THEN replace(lower(reverse(split_part(reverse(btrim(permission)), ':', 1))), '-', '_')
+      WHEN replace(lower(btrim(action)), '-', '_') IN ('', 'create_or_execute') THEN 'execute'
+      ELSE replace(lower(btrim(action)), '-', '_')
+    END::text AS resolved_action
+  FROM sys_operation_log
+)
+SELECT id, user_id, username, resolved_module AS module, resolved_action AS action, permission,
   method, path, target_type, target_id, target_name, request_id, ip, user_agent,
   success, status_code, duration_ms,
   COALESCE(before_json, '{}'::jsonb) AS before_json,
   COALESCE(after_json, '{}'::jsonb) AS after_json,
   error_code, error_message, created_at
-FROM sys_operation_log
+FROM normalized
 WHERE ($3::text IS NULL OR (
     username LIKE $3
     OR path LIKE $3
     OR target_name LIKE $3
     OR request_id LIKE $3))
-  AND ($4::text IS NULL OR module = $4)
-  AND ($5::text IS NULL OR action = $5)
+  AND ($4::text IS NULL OR resolved_module = $4)
+  AND ($5::text IS NULL OR resolved_action = $5)
   AND ($6::boolean IS NULL OR success = $6)
   AND ($7::text IS NULL OR username LIKE $7)
   AND ($8::text IS NULL OR ip LIKE $8)
@@ -689,6 +749,8 @@ type ListOperationLogsFilteredParams struct {
 	Permissions     []string       `json:"permissions"`
 	CreatedFrom     sql.NullTime   `json:"created_from"`
 	CreatedTo       sql.NullTime   `json:"created_to"`
+	ValidModules    []string       `json:"valid_modules"`
+	ValidActions    []string       `json:"valid_actions"`
 }
 
 type ListOperationLogsFilteredRow struct {
@@ -729,6 +791,8 @@ func (q *Queries) ListOperationLogsFiltered(ctx context.Context, arg ListOperati
 		pq.Array(arg.Permissions),
 		arg.CreatedFrom,
 		arg.CreatedTo,
+		pq.Array(arg.ValidModules),
+		pq.Array(arg.ValidActions),
 	)
 	if err != nil {
 		return nil, err

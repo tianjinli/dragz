@@ -1,8 +1,11 @@
 # Single-package project. pnpm treats the presence of this file as a workspace
 # root and requires a non-empty `packages` field, so include the project itself.
-# pnpm 12 also reads overrides from here (the `pnpm` field in package.json is no
-# longer honoured). follow-redirects arrives through axios; 1.16.0/1.16.1 leak
-# credential headers across redirects, so pin the patched line.
+# pnpm 10+ reads overrides from here (the `pnpm` field in package.json is no
+# longer honoured by pnpm 12). package.json also declares the same override so
+# pnpm 9 and older — which ignore overrides in pnpm-workspace.yaml — do not fail
+# `pnpm install --frozen-lockfile` with ERR_PNPM_LOCKFILE_CONFIG_MISMATCH.
+# follow-redirects arrives through axios; 1.16.0/1.16.1 leak credential headers
+# across redirects, so pin the patched line.
 packages:
   - '.'
 overrides:

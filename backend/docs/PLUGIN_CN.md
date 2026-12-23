@@ -302,6 +302,57 @@ Menus: []plugin.Menu{
 
 **核心插件的权限码解析不到页面会让启动失败**（这是编程错误）；**普通插件的会跳过并打日志**，等它的菜单建出来，启用时再补。
 
+### 操作日志目录：在 `Meta` 里声明，不要改核心闭目录
+
+写路由默认会记操作日志，module / action 必须落在目录里（否则启动期 `kernel.Build` 直接失败，运行期也会跳过落库）。插件引入新业务模块或动作时，在 `Meta` 声明即可，无需改 `internal/auditlog` 或新增 CHECK 迁移：
+
+```go
+func (Plugin) Meta() plugin.Meta {
+    return plugin.Meta{
+        ID: "demo",
+        AuditModules: []plugin.AuditEntry{{Code: "demo.invoice", ZH: "发票管理", EN: "Invoices"}},
+        AuditActions: []plugin.AuditEntry{{Code: "reconcile", ZH: "对账", EN: "Reconcile"}},
+        ...
+    }
+}
+```
+
+- module 为小写点分 `domain.resource`；action 为小写下划线动词；中英文标签都要给。
+- 不能与核心目录或其他插件的 code 重复；启动同步会把目录写入 `sys_audit_catalog`，`sys_operation_log` 的 CHECK 函数按这张表校验。
+- 若路由的权限码已能推导成已声明的 module/action（如 `demo:invoice:reconcile`），无需再写 `AuditModule` / `AuditAction`；否则在 `Route` 上显式指定。
+
+### 租户设置：在 `Meta` 里声明，不要改前端硬编码
+
+租户设置页的分组与校验规则同样由插件声明，无需改 `tenant-config.tsx` 或新增配置迁移：
+
+```go
+func (Plugin) Meta() plugin.Meta {
+    return plugin.Meta{
+        ID: "demo",
+        TenantSettings: []plugin.TenantSetting{{
+            Key:          "demo.maxInvoices", // 必须以 "<pluginID>." 开头
+            Group:        "demo",             // 页内分组码；留空则用插件 ID
+            GroupZH:      "演示插件",
+            GroupEN:      "Demo",
+            NameZH:       "发票上限",
+            NameEN:       "Invoice limit",
+            RemarkZH:     "每月上限",
+            RemarkEN:     "Monthly limit",
+            ValueType:    "number",           // string | number | boolean | json
+            DefaultValue: "10",
+            Required:     true,
+            Min:          float64Ptr(1),
+            Max:          float64Ptr(60),
+        }},
+        ...
+    }
+}
+```
+
+- 声明在启动（仅已启用插件）与启用时同步进 `sys_config`，`owner_plugin` 记录归属，`plugin_meta` 保存中英文标签及必填/数值上下限；前端按 `ownerPlugin` 动态追加分组，核心分组与字段顺序不变。
+- `Min`/`Max` 仅用于 `number`，后端校验与前端输入限制使用同一份声明；已有核心 key 可由对应插件“认领”（如 `notice.revokeWindowMinutes`），平台默认值与各租户覆盖原样保留。
+- 停用插件时设置项从列表隐藏且拒绝写入，覆盖值保留；卸载时连同 `sys_config` 与 `sys_tenant_config` 覆盖一起删除。平台配置管理页不允许改插件声明的默认值（重启同步会覆盖）。
+
 ## 7. 启用与停用
 
 | 动作 | 发生什么 |

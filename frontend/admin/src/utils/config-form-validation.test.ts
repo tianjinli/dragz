@@ -38,4 +38,25 @@ describe('config-form-validation', () => {
       }),
     ).toBe('邀请成员链接有效期不能小于 1');
   });
+
+  it('uses declarative required flag and bounds for plugin settings', () => {
+    expect(
+      isConfigFieldRequired('demo.maxInvoices', {
+        noRequiredKeys: new Set(['demo.maxInvoices']),
+        valueType: 'number',
+        required: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      validateConfigFieldValue('demo.maxInvoices', '99', {
+        label: '发票上限',
+        valueType: 'number',
+        isSecret: false,
+        required: true,
+        bounds: { min: 1, max: 60 },
+        t,
+      }),
+    ).toBe('发票上限不能大于 60');
+  });
 });

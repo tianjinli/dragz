@@ -141,6 +141,14 @@ export interface TenantConfigRecord {
   overrideValue: string;
   overridden: boolean;
   effectiveValue: string;
+  /** '' for core keys; plugin.Meta().ID for declarative plugin settings. */
+  ownerPlugin: string;
+  /** Declarative rules from plugin_meta (empty for core keys). */
+  required: boolean;
+  min?: number | null;
+  max?: number | null;
+  /** Localized section label for plugin-owned groups. */
+  groupLabel?: string;
   updatedAt: string;
 }
 export const listTenantConfigsApi = () =>

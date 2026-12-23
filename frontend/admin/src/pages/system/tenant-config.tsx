@@ -133,12 +133,17 @@ function TenantConfigField({
   const inputId = `tenant-config-${key}`;
   const unit = CONFIG_UNITS[key];
   const configExtraKey = CONFIG_FIELD_EXTRAS[key];
-  const fieldExtra = configExtraKey ? t(configExtraKey) : undefined;
+  const fieldExtra = configExtraKey ? t(configExtraKey) : row.remark || undefined;
   const controlStatus = error ? ("error" as const) : undefined;
+  const required = isConfigFieldRequired(key, {
+    noRequiredKeys: CONFIG_NO_REQUIRED_KEYS,
+    valueType: row.valueType,
+    required: row.ownerPlugin ? row.required : undefined,
+  });
 
   let control: ReactNode;
   if (row.valueType === "number") {
-    const bounds = configNumberBounds(key);
+    const bounds = configNumberBounds(key, row);
     control = (
       <InputNumber
         aria-label={label}
@@ -220,7 +225,7 @@ function TenantConfigField({
     <div className="config-form-field">
       <div className="config-form-label-wrap">
         <label className="config-form-label" htmlFor={inputId}>
-          {!CONFIG_NO_REQUIRED_KEYS.has(key) ? (
+          {required ? (
             <span aria-hidden className="config-form-required">
               *
             </span>
@@ -283,10 +288,24 @@ export function TenantConfigPage() {
     () =>
       items.filter((row) => {
         if (!showIcpFields && CHINESE_ONLY_CONFIG_KEYS.has(row.key)) return false;
-        return (TENANT_CONFIG_GROUPS as readonly string[]).includes(configGroupOf(row));
+        return (TENANT_CONFIG_GROUPS as readonly string[]).includes(configGroupOf(row)) ||
+          Boolean(row.ownerPlugin);
       }),
     [items, showIcpFields],
   );
+
+  // Core sections keep their fixed order; plugin-contributed sections follow,
+  // sorted by group code so newly enabled plugins never shift core fields.
+  const groups = useMemo(() => {
+    const dynamic = [...new Set(visibleItems.map(configGroupOf))].filter(
+      (group) => !(TENANT_CONFIG_GROUPS as readonly string[]).includes(group),
+    );
+    dynamic.sort((left, right) => left.localeCompare(right));
+    return [...TENANT_CONFIG_GROUPS, ...dynamic];
+  }, [visibleItems]);
+
+  const groupLabel = (group: string, rows: TenantConfigRecord[]) =>
+    rows.find((row) => row.groupLabel)?.groupLabel || t(GROUP_LABELS[group] ?? group);
 
   const dirtyKeys = visibleItems
     .map((row) => row.key)
@@ -307,12 +326,14 @@ export function TenantConfigPage() {
       const required = isConfigFieldRequired(row.key, {
         noRequiredKeys: CONFIG_NO_REQUIRED_KEYS,
         valueType: row.valueType,
+        required: row.ownerPlugin ? row.required : undefined,
       });
       const message = validateConfigFieldValue(row.key, values[row.key] ?? "", {
         label: row.name || row.key,
         valueType: row.valueType,
         isSecret: row.isSecret,
         required,
+        bounds: row.ownerPlugin ? configNumberBounds(row.key, row) : undefined,
         t,
       });
       if (message) next[row.key] = message;
@@ -361,7 +382,7 @@ export function TenantConfigPage() {
           }}
         >
           <div className="config-form-body">
-            {TENANT_CONFIG_GROUPS.map((group) => {
+            {groups.map((group) => {
               const rows = sortConfigRows(
                 visibleItems.filter((item) => configGroupOf(item) === group),
               );
@@ -369,7 +390,7 @@ export function TenantConfigPage() {
               return (
                 <section className="config-form-section" id={`tenant-config-group-${group}`} key={group}>
                   <h3 className="config-form-section-title">
-                    {t(GROUP_LABELS[group] ?? group)}
+                    {groupLabel(group, rows)}
                   </h3>
                   <div className="config-form-grid">
                     {rows.map((row) => (

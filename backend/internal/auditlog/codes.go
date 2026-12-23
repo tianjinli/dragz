@@ -25,7 +25,6 @@ type Entry struct {
 // Module codes. Keep them lowercase and dot-separated; never store menu ids or
 // tenant ids here.
 const (
-	ModuleSystem         Module = "system"
 	ModuleAuthSession    Module = "auth.session"
 	ModuleAuthProfile    Module = "auth.profile"
 	ModuleAuthPassword   Module = "auth.password"
@@ -47,6 +46,7 @@ const (
 	ModulePlugin         Module = "system.plugin"
 	ModuleTenantConfig   Module = "system.tenantconfig"
 	ModuleMailTemplate   Module = "system.mail_template"
+	ModuleSMSTemplate    Module = "system.sms_template"
 	ModulePlatformTenant Module = "platform.tenant"
 	ModulePlatformPlan   Module = "platform.plan"
 )
@@ -54,35 +54,36 @@ const (
 // Action codes. One canonical verb per concept: create (not add/insert),
 // delete (not remove), update (not edit).
 const (
-	ActionCreate         Action = "create"
-	ActionUpdate         Action = "update"
-	ActionDelete         Action = "delete"
-	ActionBatchDelete    Action = "batch_delete"
-	ActionBatchUpdate    Action = "batch_update"
-	ActionPublish        Action = "publish"
-	ActionRevoke         Action = "revoke"
-	ActionGrant          Action = "grant"
-	ActionInvite         Action = "invite"
-	ActionUpload         Action = "upload"
-	ActionImport         Action = "import"
-	ActionExport         Action = "export"
-	ActionLogin          Action = "login"
-	ActionLogout         Action = "logout"
-	ActionRefresh        Action = "refresh"
-	ActionReset          Action = "reset"
-	ActionResetPassword  Action = "reset_password"
-	ActionChangePassword Action = "change_password"
-	ActionChangeEmail    Action = "change_email"
-	ActionChangeMobile   Action = "change_mobile"
-	ActionChangeContact  Action = "change_contact"
-	ActionForceLogout    Action = "force_logout"
-	ActionImpersonate    Action = "impersonate"
-	ActionSwitchTenant   Action = "switch_tenant"
-	ActionExecute        Action = "execute"
+	ActionCreate              Action = "create"
+	ActionUpdate              Action = "update"
+	ActionDelete              Action = "delete"
+	ActionBatchDelete         Action = "batch_delete"
+	ActionBatchUpdate         Action = "batch_update"
+	ActionPublish             Action = "publish"
+	ActionRevoke              Action = "revoke"
+	ActionGrant               Action = "grant"
+	ActionInvite              Action = "invite"
+	ActionUpload              Action = "upload"
+	ActionImport              Action = "import"
+	ActionExport              Action = "export"
+	ActionLogin               Action = "login"
+	ActionLogout              Action = "logout"
+	ActionRefresh             Action = "refresh"
+	ActionReset               Action = "reset"
+	ActionResetPassword       Action = "reset_password"
+	ActionChangePassword      Action = "change_password"
+	ActionChangeEmail         Action = "change_email"
+	ActionChangeMobile        Action = "change_mobile"
+	ActionChangeContact       Action = "change_contact"
+	ActionForceLogout         Action = "force_logout"
+	ActionImpersonate         Action = "impersonate"
+	ActionRevokeImpersonation Action = "revoke_impersonation"
+	ActionUnbindOAuth         Action = "unbind_oauth"
+	ActionSwitchTenant        Action = "switch_tenant"
+	ActionExecute             Action = "execute"
 )
 
 var moduleCatalog = []Entry{
-	{string(ModuleSystem), "系统", "System"},
 	{string(ModuleAuthSession), "登录会话", "Authentication"},
 	{string(ModuleAuthProfile), "个人资料", "Profile"},
 	{string(ModuleAuthPassword), "登录密码", "Password"},
@@ -104,27 +105,28 @@ var moduleCatalog = []Entry{
 	{string(ModulePlugin), "插件管理", "Plugins"},
 	{string(ModuleTenantConfig), "租户设置", "Tenant Settings"},
 	{string(ModuleMailTemplate), "邮件模板", "Mail Templates"},
+	{string(ModuleSMSTemplate), "短信模板", "SMS Templates"},
 	{string(ModulePlatformTenant), "租户管理", "Tenants"},
 	{string(ModulePlatformPlan), "套餐管理", "Plans"},
 }
 
 var actionCatalog = []Entry{
-	{string(ActionCreate), "新增", "Create"},
-	{string(ActionUpdate), "修改", "Update"},
-	{string(ActionDelete), "删除", "Delete"},
+	{string(ActionCreate), "新增记录", "Create Record"},
+	{string(ActionUpdate), "修改记录", "Update Record"},
+	{string(ActionDelete), "删除记录", "Delete Record"},
 	{string(ActionBatchDelete), "批量删除", "Bulk Delete"},
 	{string(ActionBatchUpdate), "批量修改", "Bulk Update"},
-	{string(ActionPublish), "发布", "Publish"},
-	{string(ActionRevoke), "撤回", "Revoke"},
-	{string(ActionGrant), "授权", "Grant"},
-	{string(ActionInvite), "邀请", "Invite"},
-	{string(ActionUpload), "上传", "Upload"},
-	{string(ActionImport), "导入", "Import"},
-	{string(ActionExport), "导出", "Export"},
-	{string(ActionLogin), "登录", "Sign In"},
-	{string(ActionLogout), "登出", "Sign Out"},
+	{string(ActionPublish), "发布公告", "Publish Notice"},
+	{string(ActionRevoke), "撤回公告", "Revoke Notice"},
+	{string(ActionGrant), "授予权限", "Grant Permission"},
+	{string(ActionInvite), "邀请成员", "Invite Member"},
+	{string(ActionUpload), "上传文件", "Upload File"},
+	{string(ActionImport), "导入数据", "Import Data"},
+	{string(ActionExport), "导出数据", "Export Data"},
+	{string(ActionLogin), "账号登录", "Account Sign In"},
+	{string(ActionLogout), "退出登录", "Sign Out"},
 	{string(ActionRefresh), "刷新令牌", "Refresh Token"},
-	{string(ActionReset), "恢复默认", "Reset"},
+	{string(ActionReset), "恢复默认", "Restore Defaults"},
 	{string(ActionResetPassword), "重置密码", "Reset Password"},
 	{string(ActionChangePassword), "修改密码", "Change Password"},
 	{string(ActionChangeEmail), "修改邮箱", "Change Email"},
@@ -132,16 +134,11 @@ var actionCatalog = []Entry{
 	{string(ActionChangeContact), "修改联系方式", "Change Contact Info"},
 	{string(ActionForceLogout), "强制下线", "Force Sign Out"},
 	{string(ActionImpersonate), "模拟登录", "Impersonate"},
+	{string(ActionRevokeImpersonation), "撤销模拟登录", "Revoke Impersonation"},
+	{string(ActionUnbindOAuth), "解绑社交账号", "Unbind Social Account"},
 	{string(ActionSwitchTenant), "切换租户", "Switch Tenant"},
-	{string(ActionExecute), "执行", "Execute"},
+	{string(ActionExecute), "执行请求", "Execute Request"},
 }
-
-var (
-	moduleZH = indexLabels(moduleCatalog, func(e Entry) string { return e.ZH })
-	moduleEN = indexLabels(moduleCatalog, func(e Entry) string { return e.EN })
-	actionZH = indexLabels(actionCatalog, func(e Entry) string { return e.ZH })
-	actionEN = indexLabels(actionCatalog, func(e Entry) string { return e.EN })
-)
 
 func indexLabels(entries []Entry, pick func(Entry) string) map[string]string {
 	index := make(map[string]string, len(entries))
@@ -151,52 +148,36 @@ func indexLabels(entries []Entry, pick func(Entry) string) map[string]string {
 	return index
 }
 
-// Modules returns a copy of the module catalogue for seeding/UI filters.
-func Modules() []Entry { return append([]Entry(nil), moduleCatalog...) }
+// Modules returns a copy of the active module catalogue (core + plugin
+// contributions) for seeding/UI filters.
+func Modules() []Entry { return Default().Modules() }
 
-// Actions returns a copy of the action catalogue for seeding/UI filters.
-func Actions() []Entry { return append([]Entry(nil), actionCatalog...) }
+// ModuleCodes returns the active catalogue module codes. It is passed to SQL
+// so the displayed module and the module filter share the Go catalogue as one
+// source of truth.
+func ModuleCodes() []string { return Default().ModuleCodes() }
 
-// ModuleLabel returns the built-in label for a module code, falling back to the
+// Actions returns a copy of the active action catalogue (core + plugin
+// contributions) for seeding/UI filters.
+func Actions() []Entry { return Default().Actions() }
+
+// ActionCodes returns the active catalogue action codes; the operation-log
+// query passes them to SQL so filter normalization and NormalizeStored share
+// one source of truth.
+func ActionCodes() []string { return Default().ActionCodes() }
+
+// ModuleLabel returns the active label for a module code, falling back to the
 // code itself so an unknown value is still readable.
-func ModuleLabel(module, lang string) string {
-	if lang == "zh" {
-		if label, ok := moduleZH[module]; ok {
-			return label
-		}
-		return module
-	}
-	if label, ok := moduleEN[module]; ok {
-		return label
-	}
-	return module
-}
+func ModuleLabel(module, lang string) string { return Default().ModuleLabel(module, lang) }
 
-// ActionLabel returns the built-in label for an action code.
-func ActionLabel(action, lang string) string {
-	if lang == "zh" {
-		if label, ok := actionZH[action]; ok {
-			return label
-		}
-		return action
-	}
-	if label, ok := actionEN[action]; ok {
-		return label
-	}
-	return action
-}
+// ActionLabel returns the active label for an action code.
+func ActionLabel(action, lang string) string { return Default().ActionLabel(action, lang) }
 
-// ValidModule reports whether a code belongs to the closed module catalogue.
-func ValidModule(module string) bool {
-	_, ok := moduleZH[module]
-	return ok
-}
+// ValidModule reports whether a code belongs to the active module catalogue.
+func ValidModule(module string) bool { return Default().ValidModule(module) }
 
-// ValidAction reports whether a code belongs to the closed action catalogue.
-func ValidAction(action string) bool {
-	_, ok := actionZH[action]
-	return ok
-}
+// ValidAction reports whether a code belongs to the active action catalogue.
+func ValidAction(action string) bool { return Default().ValidAction(action) }
 
 // ModuleFromPermission derives the business resource from a permission code:
 // the first two colon-separated segments, e.g. system:user:create -> system.user.
@@ -212,7 +193,9 @@ func ModuleFromPermission(permission string) Module {
 }
 
 // ModuleFromRoute applies the documented precedence: explicit route field,
-// then the permission code, then a coarse path fallback.
+// then the permission code, then path-based hints for login-only routes.
+// It returns "" when no business resource can be determined; callers must
+// reject or skip unclassified rows instead of inventing a generic module.
 func ModuleFromRoute(permission, explicit, path string) Module {
 	if code := strings.TrimSpace(explicit); code != "" {
 		return Module(strings.ToLower(code))
@@ -223,12 +206,10 @@ func ModuleFromRoute(permission, explicit, path string) Module {
 	switch {
 	case strings.Contains(path, "/api/auth/"):
 		return ModuleAuthSession
-	case strings.Contains(path, "/api/platform/"):
-		return Module("platform")
 	case strings.Contains(path, "/api/tenant/"):
 		return ModuleMember
 	default:
-		return ModuleSystem
+		return ""
 	}
 }
 
@@ -286,21 +267,32 @@ func ActionFromRoute(permission, explicit, method string) Action {
 	return ActionFromMethod(method)
 }
 
+// actionAliases maps retired action codes from older releases onto their
+// canonical catalogue verb. Keep queries/audit.sql in sync.
+var actionAliases = map[string]Action{
+	"unbind":        ActionUnbindOAuth,
+	"social_unbind": ActionUnbindOAuth,
+}
+
 // NormalizeStored turns a historical row into readable codes at read time
 // without rewriting the audit table. Legacy coarse modules are re-derived from
-// the recorded permission; create_or_execute is replaced by its concrete verb.
+// the recorded permission; retired action codes and create_or_execute are
+// replaced by their canonical verb. Rows without an attributable module keep
+// their stored value instead of being silently relabelled as a generic module.
+// queries/audit.sql implements the same rules in SQL for the operation-log
+// list and its filters.
 func NormalizeStored(module, action, permission string) (Module, Action) {
 	current := Module(strings.TrimSpace(module))
-	if isLegacyModule(module) {
+	if isLegacyModule(string(current)) {
 		if derived := ModuleFromPermission(permission); derived != "" {
 			current = derived
 		}
 	}
-	if current == "" {
-		current = ModuleSystem
-	}
 
 	verb := Action(normalizeCode(action))
+	if canonical, ok := actionAliases[string(verb)]; ok {
+		verb = canonical
+	}
 	if verb == "" || !ValidAction(string(verb)) {
 		if derived := ActionFromPermission(permission); derived != "" {
 			verb = derived
@@ -309,6 +301,27 @@ func NormalizeStored(module, action, permission string) (Module, Action) {
 		}
 	}
 	return current, verb
+}
+
+// ResolveStored resolves a historical row into codes that belong to the closed
+// catalogue. ok is false when the module or the action cannot be mapped into
+// the catalogue; a backfill must leave such a row untouched and report it for
+// manual classification rather than inventing a generic code.
+func ResolveStored(module, action, permission string) (Module, Action, bool) {
+	resolvedModule, resolvedAction := NormalizeStored(module, action, permission)
+	normalizedModule := Module(normalizeCode(string(resolvedModule)))
+	if !ValidModule(string(normalizedModule)) {
+		// Historical modules outside the catalogue include path segments
+		// ("members", "tenants", "notices") and verbs ("switch-tenant").
+		// Re-derive from the recorded permission before giving up.
+		if derived := ModuleFromPermission(permission); derived != "" {
+			normalizedModule = Module(normalizeCode(string(derived)))
+		}
+	}
+	if !ValidModule(string(normalizedModule)) || !ValidAction(string(resolvedAction)) {
+		return resolvedModule, resolvedAction, false
+	}
+	return normalizedModule, resolvedAction, true
 }
 
 // legacyModules are the coarse URL-derived values written before the code

@@ -287,4 +287,45 @@ describe('TenantConfigPage', () => {
     expect(screen.queryByLabelText('ICP Website Link')).not.toBeInTheDocument();
     await i18n.changeLanguage('zh-CN');
   });
+
+  it('renders plugin-contributed tenant settings and validates declarative bounds', async () => {
+    apiMocks.listTenantConfigsApi.mockResolvedValue([
+      record({ id: 1 }),
+      record({
+        id: 9,
+        group: 'demo',
+        key: 'demo.maxInvoices',
+        name: '发票上限',
+        valueType: 'number',
+        platformValue: '10',
+        defaultValue: '10',
+        effectiveValue: '10',
+        ownerPlugin: 'demo',
+        required: true,
+        min: 1,
+        max: 60,
+        groupLabel: '演示插件',
+        remark: '每月上限',
+      }),
+    ]);
+    render(<TenantConfigPage />);
+
+    const field = await screen.findByLabelText('发票上限');
+    expect(field.closest('.config-form-field')?.querySelector('.config-form-label')).toHaveTextContent(
+      '*发票上限',
+    );
+    expect(field.closest('.config-form-field')?.querySelector('.config-form-extra')).toHaveTextContent(
+      '每月上限',
+    );
+    expect(screen.getByText('演示插件')).toBeInTheDocument();
+
+    expect(field).toHaveAttribute('aria-valuemin', '1');
+    expect(field).toHaveAttribute('aria-valuemax', '60');
+
+    fireEvent.change(field, { target: { value: '25' } });
+    fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
+    await waitFor(() =>
+      expect(apiMocks.updateTenantConfigApi).toHaveBeenCalledWith('demo.maxInvoices', '25'),
+    );
+  });
 });

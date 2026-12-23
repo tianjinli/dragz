@@ -39,6 +39,9 @@ func TestConfigValueErrorKey(t *testing.T) {
 	number := store.ConfigItem{ValueType: "number"}
 	str := store.ConfigItem{ValueType: "string"}
 	boolean := store.ConfigItem{ValueType: "boolean"}
+	min, max := 1.0, 60.0
+	pluginNumber := store.ConfigItem{ValueType: "number", Required: true, Min: &min, Max: &max, OwnerPlugin: "demo"}
+	pluginString := store.ConfigItem{ValueType: "string", Required: true, OwnerPlugin: "demo"}
 	tests := []struct {
 		name     string
 		metadata store.ConfigItem
@@ -58,6 +61,11 @@ func TestConfigValueErrorKey(t *testing.T) {
 		{name: "captcha type out of range", metadata: number, key: "security.captcha.type", value: "4", want: "errors.captcha_type_invalid"},
 		{name: "invite ttl high", metadata: number, key: "security.inviteTtlHours", value: "721", want: "errors.validation"},
 		{name: "invite ttl ok", metadata: number, key: "security.inviteTtlHours", value: "72", want: ""},
+		{name: "plugin required number empty", metadata: pluginNumber, key: "demo.maxInvoices", value: "", want: "errors.validation"},
+		{name: "plugin number below min", metadata: pluginNumber, key: "demo.maxInvoices", value: "0", want: "errors.validation"},
+		{name: "plugin number above max", metadata: pluginNumber, key: "demo.maxInvoices", value: "61", want: "errors.validation"},
+		{name: "plugin number ok", metadata: pluginNumber, key: "demo.maxInvoices", value: "30", want: ""},
+		{name: "plugin required string empty", metadata: pluginString, key: "demo.label", value: " ", want: "errors.validation"},
 	}
 
 	for _, test := range tests {
@@ -87,5 +95,18 @@ func TestStorageBytesToLimitMb(t *testing.T) {
 				t.Fatalf("storageBytesToLimitMb(%d) = %d, want %d", test.bytes, got, test.want)
 			}
 		})
+	}
+}
+
+func TestPickBilingual(t *testing.T) {
+	label := store.BilingualText{ZH: "公告设置", EN: "Notices"}
+	if got := pickBilingual(label, "zh"); got != "公告设置" {
+		t.Fatalf("zh = %q", got)
+	}
+	if got := pickBilingual(label, "en"); got != "Notices" {
+		t.Fatalf("en = %q", got)
+	}
+	if got := pickBilingual(store.BilingualText{ZH: "公告设置"}, "en"); got != "公告设置" {
+		t.Fatalf("en fallback = %q", got)
 	}
 }

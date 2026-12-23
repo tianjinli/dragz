@@ -35,8 +35,19 @@ type RetriableConfig = InternalAxiosRequestConfig & {
 let isRefreshing = false;
 let refreshTokenQueue: Array<(token: string | null) => void> = [];
 let loginExpiredDispatched = false;
+let notFoundHandler: ((url?: string) => void) | null = null;
 const recentErrorKeys = new Map<string, number>();
 const pendingGetRequests = new Map<string, Promise<unknown>>();
+
+/**
+ * A 404 on a plugin-owned route means the server stopped serving that plugin
+ * while this tab still thinks it is enabled. The plugin-sync layer registers a
+ * throttled handler here to reconcile enablement without creating a dependency
+ * cycle between the HTTP client and the stores.
+ */
+export function registerNotFoundHandler(handler: (url?: string) => void) {
+  notFoundHandler = handler;
+}
 
 function isSuccess(code: number) {
   return code === 0;
@@ -198,6 +209,10 @@ requestClient.interceptors.response.use(
 
       original.headers.Authorization = `Bearer ${token}`;
       return requestClient.request(original);
+    }
+
+    if (status === 404 && original?.url && !isPublicAuthEndpoint(original.url)) {
+      notFoundHandler?.(original.url);
     }
 
     const text = error.response?.data?.message || error.message || i18n.t('requestFailed');

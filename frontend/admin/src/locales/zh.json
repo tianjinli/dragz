@@ -769,6 +769,7 @@
       "result": "结果",
       "operationLog": "操作日志",
       "module": "所属模块",
+      "allModules": "全部模块",
       "operationAction": "操作类型",
       "operationDetail": "操作详情",
       "permissionCode": "权限码",

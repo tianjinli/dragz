@@ -34,6 +34,10 @@ type fakeRepo struct {
 	// uninstallCalls and droppedTables record the last Uninstall request.
 	uninstallCalls int
 	droppedTables  []string
+	// syncedAuditCatalog records the last startup sync of sys_audit_catalog.
+	syncedAuditCatalog []store.AuditCatalogEntry
+	// syncedTenantSettings records every sys_config sync batch.
+	syncedTenantSettings [][]store.TenantSettingEntry
 }
 
 func newFakeRepo() *fakeRepo {
@@ -63,6 +67,16 @@ func (f *fakeRepo) SyncPluginMenus(_ context.Context, pluginIDs []string, nodes 
 
 func (f *fakeRepo) Bootstrap(context.Context) error { return nil }
 func (f *fakeRepo) Seed(context.Context) error      { return nil }
+
+func (f *fakeRepo) SyncAuditCatalog(_ context.Context, entries []store.AuditCatalogEntry) error {
+	f.syncedAuditCatalog = append([]store.AuditCatalogEntry(nil), entries...)
+	return nil
+}
+
+func (f *fakeRepo) SyncTenantSettings(_ context.Context, _ []string, entries []store.TenantSettingEntry) error {
+	f.syncedTenantSettings = append(f.syncedTenantSettings, append([]store.TenantSettingEntry(nil), entries...))
+	return nil
+}
 
 func (f *fakeRepo) SyncCatalog(_ context.Context, entries []store.PluginCatalogEntry) error {
 	for _, entry := range entries {
@@ -746,5 +760,33 @@ func TestNewRejectsMenuCycle(t *testing.T) {
 	}, nil, nil)
 	if err == nil {
 		t.Fatal("New: want a menu-cycle error")
+	}
+}
+
+func TestRunStartupSyncsDeclaredAuditCatalog(t *testing.T) {
+	repo := newFakeRepo()
+	service, err := New(repo, []plugin.Meta{
+		{ID: "system", Name: "系统管理", Version: "1.0.0", Builtin: true},
+		{
+			ID: "demo", Name: "示例插件", Version: "0.1.0",
+			AuditModules: []plugin.AuditEntry{{Code: "demo.invoice", ZH: "发票管理", EN: "Invoices"}},
+			AuditActions: []plugin.AuditEntry{{Code: "reconcile", ZH: "对账", EN: "Reconcile"}},
+		},
+	}, nil, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if err := service.RunStartup(context.Background()); err != nil {
+		t.Fatalf("RunStartup: %v", err)
+	}
+	found := map[string]string{}
+	for _, e := range repo.syncedAuditCatalog {
+		found[e.Kind+":"+e.Code] = e.OwnerPlugin
+	}
+	if found["module:demo.invoice"] != "demo" || found["action:reconcile"] != "demo" {
+		t.Fatalf("plugin audit contributions not synced: %v", found)
+	}
+	if found["module:system.user"] != "" || found["action:create"] != "" {
+		t.Fatalf("core audit contributions must have an empty owner: %v", found)
 	}
 }

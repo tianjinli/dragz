@@ -15,6 +15,7 @@ import (
 	"dragz-admin/backend/internal/app"
 	"dragz-admin/backend/internal/pkg/ctxkey"
 	apierrors "dragz-admin/backend/internal/pkg/errors"
+	pkgi18n "dragz-admin/backend/internal/pkg/i18n"
 	"dragz-admin/backend/internal/store"
 	"dragz-admin/backend/internal/validation"
 )
@@ -98,6 +99,47 @@ func decryptForEdit(ctx *app.Context, value string) string {
 	return ""
 }
 
+// pickBilingual selects a plugin-declared label in the reader's language,
+// falling back to the source language when a translation is empty.
+func pickBilingual(text store.BilingualText, lang string) string {
+	if lang == "en" && text.EN != "" {
+		return text.EN
+	}
+	if text.ZH != "" {
+		return text.ZH
+	}
+	return text.EN
+}
+
+func localizeConfigItems(r *http.Request, items []store.ConfigItem) any {
+	lang := pkgi18n.Lang(r)
+	for i := range items {
+		if text := pickBilingual(items[i].NameLabels, lang); text != "" {
+			items[i].Name = text
+		}
+		if text := pickBilingual(items[i].RemarkLabels, lang); text != "" {
+			items[i].Remark = text
+		}
+		items[i].GroupLabel = pickBilingual(items[i].GroupLabels, lang)
+	}
+	// Preset configs store label/remark as i18n message IDs.
+	return localizeList(r, items, "name", "remark", "groupLabel")
+}
+
+func localizeTenantConfigItems(r *http.Request, items []store.TenantConfigItem) any {
+	lang := pkgi18n.Lang(r)
+	for i := range items {
+		if text := pickBilingual(items[i].NameLabels, lang); text != "" {
+			items[i].Name = text
+		}
+		if text := pickBilingual(items[i].RemarkLabels, lang); text != "" {
+			items[i].Remark = text
+		}
+		items[i].GroupLabel = pickBilingual(items[i].GroupLabels, lang)
+	}
+	return localizeList(r, items, "name", "remark", "groupLabel")
+}
+
 func listConfigsHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		items, err := ctx.Auth.ListConfigs(r.Context(), r.URL.Query().Get("group"))
@@ -110,8 +152,7 @@ func listConfigsHandler(ctx *app.Context) http.HandlerFunc {
 				items[i].Value = decryptForEdit(ctx, items[i].Value)
 			}
 		}
-		// Preset configs store label/remark as i18n message IDs.
-		ok(w, r, localizeList(r, items, "name", "remark"))
+		ok(w, r, localizeConfigItems(r, items))
 	}
 }
 
@@ -125,7 +166,7 @@ func listPublicConfigsHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.config_list_failed")
 			return
 		}
-		ok(w, r, localizeList(r, items, "name", "remark"))
+		ok(w, r, localizeConfigItems(r, items))
 	}
 }
 
@@ -205,6 +246,12 @@ func updateConfigHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.config_read_failed")
 			return
 		}
+		// Plugin-owned defaults belong to the plugin's Meta declaration;
+		// sync re-applies them on startup, so editing here would be lost.
+		if metadata.OwnerPlugin != "" {
+			fail(w, r, http.StatusNotFound, 40401, "errors.config_not_found")
+			return
+		}
 		if errKey := configValueErrorKey(metadata, key, req.Value); errKey != "" {
 			fail(w, r, http.StatusBadRequest, 40001, errKey)
 			return
@@ -238,8 +285,21 @@ func updateConfigHandler(ctx *app.Context) http.HandlerFunc {
 // metadata and the per-key bounds. "" means the value is acceptable. Shared by
 // the platform update route and the tenant override routes.
 func configValueErrorKey(metadata store.ConfigItem, key, value string) string {
+	// Declarative plugin bounds/requiredness live in sys_config.plugin_meta.
+	if metadata.Required && strings.TrimSpace(value) == "" {
+		return "errors.validation"
+	}
 	if !validateConfigValue(metadata.ValueType, value) {
 		return "errors.config_type_mismatch"
+	}
+	if metadata.ValueType == "number" && (metadata.Min != nil || metadata.Max != nil) {
+		number, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+		if err != nil {
+			return "errors.config_type_mismatch"
+		}
+		if (metadata.Min != nil && number < *metadata.Min) || (metadata.Max != nil && number > *metadata.Max) {
+			return "errors.validation"
+		}
 	}
 	if key == "security.password.minLength" {
 		length, err := strconv.Atoi(strings.TrimSpace(value))
@@ -282,7 +342,7 @@ func listTenantConfigsHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.config_list_failed")
 			return
 		}
-		ok(w, r, localizeList(r, items, "name", "remark"))
+		ok(w, r, localizeTenantConfigItems(r, items))
 	}
 }
 

@@ -1,3 +1,7 @@
+-- name: RunHandlerNoticePublishAllowed
+SELECT COALESCE((SELECT enabled FROM sys_plugin WHERE plugin_id = $1), FALSE)
+       AND to_regclass('public.sys_notice') IS NOT NULL
+
 -- name: RunHandlerUpdateSysNotice
 UPDATE sys_notice
       SET status = 'published', published_by = created_by,

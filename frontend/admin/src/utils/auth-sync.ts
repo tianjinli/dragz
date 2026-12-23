@@ -19,6 +19,8 @@ import { storageKey } from '@/stores/storage';
 export type AuthSyncMessage =
   | { type: 'token'; token: string }
   | { type: 'logout' }
+  /** Menus / permission codes / plugin enablement changed on the server. */
+  | { type: 'access-changed' }
   | { type: 'token-request'; id: string }
   | { type: 'token-reply'; id: string; token: string | null };
 

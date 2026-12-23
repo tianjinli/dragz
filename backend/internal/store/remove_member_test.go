@@ -48,11 +48,9 @@ func TestRemoveMemberCleansGrantsAndRevokesTenantSessions(t *testing.T) {
 	mock.ExpectExec(`UPDATE sys_tenant_invite`).
 		WithArgs(tenantID, userID, uint64(0)).
 		WillReturnResult(sqlmock.NewResult(0, 0))
-	for _, table := range []string{"sys_notification", "sys_notice_read"} {
-		mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM `+table+` WHERE tenant_id = $1 AND user_id = $2`)).
-			WithArgs(tenantID, userID).
-			WillReturnResult(sqlmock.NewResult(0, 0))
-	}
+	mock.ExpectExec(regexp.QuoteMeta(`SELECT public.dragz_delete_tenant_inbox($1, $2)`)).
+		WithArgs(tenantID, userID).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`UPDATE sys_refresh_token`).
 		WithArgs(userID, tenantID, "member removed").
 		WillReturnResult(sqlmock.NewResult(0, 1))

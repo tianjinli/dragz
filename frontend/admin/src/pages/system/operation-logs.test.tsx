@@ -76,7 +76,7 @@ vi.mock('@/components/DataTablePage', () => ({
     }>;
     columns?: Array<{ title?: string }>;
     extra?: ReactNode;
-    searchFilters?: Array<{ key: string; label: string; type?: string }>;
+    searchFilters?: Array<{ key: string; label: string; type?: string; placeholder?: string }>;
     hideKeyword?: boolean;
   }) => {
     void loadData({ keyword: '', page: 1, pageSize: 20, filters: {} });
@@ -90,7 +90,7 @@ vi.mock('@/components/DataTablePage', () => ({
         <h1>{title}</h1>
         {hideKeyword ? <span>hide-keyword</span> : null}
         {searchFilters.map((filter) => (
-          <span key={filter.key}>
+          <span key={filter.key} data-placeholder={filter.placeholder}>
             filter-{filter.key}
             {filter.type ? `-${filter.type}` : ''}
           </span>
@@ -198,7 +198,7 @@ describe('OperationLogPage', () => {
   it('shows the localized module/action/ip/location/duration/result columns', async () => {
     apiMocks.listOperationLogOptionsApi.mockResolvedValue({
       modules: [{ value: 'system.user', label: '用户管理' }],
-      actions: [{ value: 'create', label: '新增' }],
+      actions: [{ value: 'create', label: '新增记录' }],
     });
     apiMocks.listOperationLogsApi.mockResolvedValue({ items: [], total: 0 });
 
@@ -223,8 +223,8 @@ describe('OperationLogPage', () => {
         expect(titles).toContain(title);
       }
       expect(titles).not.toContain('操作对象');
-      expect(screen.getByText('filter-module-select')).toBeTruthy();
-      expect(screen.getByText('filter-action-select')).toBeTruthy();
+      expect(screen.getByText('filter-module-select').getAttribute('data-placeholder')).toBe('全部模块');
+      expect(screen.queryByText('filter-action-select')).toBeNull();
       expect(screen.getByText('filter-ip')).toBeTruthy();
       expect(screen.getByText('filter-success-select')).toBeTruthy();
     });
@@ -237,7 +237,7 @@ describe('OperationLogPage', () => {
       username: 'alice',
       createdAt: '2026-03-06T01:00:00Z',
       moduleLabel: '用户管理',
-      actionLabel: '修改',
+      actionLabel: '修改记录',
       operationContent: '编辑用户',
       permission: 'system:user:update',
       path: '/api/system/users/7',
@@ -267,7 +267,7 @@ describe('OperationLogPage', () => {
       expect(screen.queryByText('编辑用户')).toBeNull();
       expect(screen.queryByText('操作对象')).toBeNull();
       expect(screen.getByText('用户管理')).toBeTruthy();
-      expect(screen.getByText('修改')).toBeTruthy();
+      expect(screen.getByText('修改记录')).toBeTruthy();
       expect(screen.getByText('变更后')).toBeTruthy();
       expect(screen.queryByText('变更前')).toBeNull();
       expect(screen.getByText('10.0.0.8')).toBeTruthy();

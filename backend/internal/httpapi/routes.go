@@ -67,7 +67,7 @@ func Routes() []plugin.Route {
 		{Method: http.MethodDelete, Path: "/api/system/users/:id", Platform: true, Permission: "system:user:delete", Handler: deleteUserHandler},
 		{Method: http.MethodPost, Path: "/api/system/users/:id/reset-password", Platform: true, Permission: "system:user:reset-password", Handler: resetUserPasswordHandler},
 		{Method: http.MethodPost, Path: "/api/system/users/:id/logout", Platform: true, Permission: "system:user:force-logout", Handler: forceLogoutUserHandler},
-		{Method: http.MethodDelete, Path: "/api/system/users/:id/social-bindings/:bindingId", Platform: true, Permission: "system:user:social-unbind", MenuName: "解绑社交账号", Handler: unbindUserSocialBindingHandler},
+		{Method: http.MethodDelete, Path: "/api/system/users/:id/social-bindings/:bindingId", Platform: true, Permission: "system:user:social-unbind", MenuName: "解绑社交账号", AuditAction: "unbind_oauth", Handler: unbindUserSocialBindingHandler},
 
 		// ---- departments ----
 		{Method: http.MethodGet, Path: "/api/system/departments", Permission: "system:department:query", Handler: listDepartmentsHandler},
@@ -290,7 +290,7 @@ func Routes() []plugin.Route {
 		{Method: http.MethodPut, Path: "/api/system/mail-templates/:code/content", Platform: true, Permission: "system:mail-template:update", MenuCode: "system_config_mail_template", MenuName: "修改邮件模板", AuditModule: "system.mail_template", AuditAction: "update", Handler: saveMailTemplateContentHandler},
 		{Method: http.MethodPut, Path: "/api/system/mail-templates/:code/enabled", Platform: true, Permission: "system:mail-template:status", MenuCode: "system_config_mail_template", AuditModule: "system.mail_template", AuditAction: "update", Handler: setMailTemplateEnabledHandler},
 		{Method: http.MethodPost, Path: "/api/system/mail-templates/:code/reset", Platform: true, Permission: "system:mail-template:reset", MenuCode: "system_config_mail_template", AuditModule: "system.mail_template", AuditAction: "reset", Handler: resetMailTemplateHandler},
-		{Method: http.MethodPost, Path: "/api/system/mail-templates/:code/preview", Platform: true, Permission: "system:mail-template:preview", MenuCode: "system_config_mail_template", Handler: previewMailTemplateHandler},
+		{Method: http.MethodPost, Path: "/api/system/mail-templates/:code/preview", Platform: true, Permission: "system:mail-template:preview", MenuCode: "system_config_mail_template", AuditModule: "system.mail_template", AuditAction: "execute", Handler: previewMailTemplateHandler},
 		{Method: http.MethodPost, Path: "/api/system/mail-templates/:code/test", Platform: true, Permission: "system:mail-template:test", RateLimit: 5, MenuCode: "system_config_mail_template", AuditModule: "system.mail_template", AuditAction: "execute", Handler: testMailTemplateHandler},
 		// Plan version history (audit snapshots). Appended at the end so
 		// routes.golden stays append-only; reuses platform:plan:query so no new
@@ -338,7 +338,7 @@ func Routes() []plugin.Route {
 		{Method: http.MethodPut, Path: "/api/system/sms-templates/:code/content", Platform: true, Permission: "system:sms-template:update", MenuCode: "system_config_sms_template", AuditModule: "system.sms_template", AuditAction: "update", Handler: saveSmsTemplateContentHandler},
 		{Method: http.MethodPut, Path: "/api/system/sms-templates/:code/enabled", Platform: true, Permission: "system:sms-template:status", MenuCode: "system_config_sms_template", AuditModule: "system.sms_template", AuditAction: "update", Handler: setSmsTemplateEnabledHandler},
 		{Method: http.MethodPost, Path: "/api/system/sms-templates/:code/reset", Platform: true, Permission: "system:sms-template:reset", MenuCode: "system_config_sms_template", AuditModule: "system.sms_template", AuditAction: "reset", Handler: resetSmsTemplateHandler},
-		{Method: http.MethodPost, Path: "/api/system/sms-templates/:code/preview", Platform: true, Permission: "system:sms-template:preview", MenuCode: "system_config_sms_template", Handler: previewSmsTemplateHandler},
+		{Method: http.MethodPost, Path: "/api/system/sms-templates/:code/preview", Platform: true, Permission: "system:sms-template:preview", MenuCode: "system_config_sms_template", AuditModule: "system.sms_template", AuditAction: "execute", Handler: previewSmsTemplateHandler},
 		{Method: http.MethodPost, Path: "/api/system/sms-templates/:code/test", Platform: true, Permission: "system:sms-template:test", RateLimit: 5, MenuCode: "system_config_sms_template", AuditModule: "system.sms_template", AuditAction: "execute", Handler: testSmsTemplateHandler},
 
 		// Login-only read of whether a usable default SMS gateway exists. The

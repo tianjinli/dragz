@@ -15,6 +15,7 @@ import {
   type PluginRecord,
 } from "@/api/system";
 import { useAuthStore } from "@/stores/auth";
+import { postAuthMessage } from "@/utils/auth-sync";
 
 /**
  * Plugin center — Available / Installed+Disabled / Installed+Enabled.
@@ -52,6 +53,9 @@ export function PluginPage() {
 
   const refreshAccess = () => {
     void useAuthStore.getState().loadAccess().catch(() => undefined);
+    // Other tabs of the same browser hold a cached menus/codes/plugin list;
+    // tell them to re-read their access bundle immediately.
+    postAuthMessage({ type: "access-changed" });
   };
 
   const applyToggle = async (row: PluginRecord, next: boolean) => {

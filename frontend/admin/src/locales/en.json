@@ -769,6 +769,7 @@
       "result": "Result",
       "operationLog": "Operation Logs",
       "module": "Module",
+      "allModules": "All Modules",
       "operationAction": "Action",
       "operationDetail": "Operation Details",
       "permissionCode": "Permission Code",

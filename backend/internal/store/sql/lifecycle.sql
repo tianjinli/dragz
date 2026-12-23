@@ -345,6 +345,9 @@ WHERE tenant_id = $1 AND status = 'pending'
   AND (invited_user_id = $2
        OR (email <> '' AND lower(email) = (SELECT lower(email) FROM sys_user WHERE id = $2)))
 
+-- name: removeMemberTxDeleteInbox
+SELECT public.dragz_delete_tenant_inbox($1, $2)
+
 -- name: revokeTenantSessionsUpdateSysRefreshToken
 UPDATE sys_refresh_token
 SET revoked_at = COALESCE(revoked_at, NOW()),
@@ -433,12 +436,6 @@ WHERE u.deleted_at IS NULL AND u.enabled = TRUE
 ORDER BY u.username
 LIMIT $3
 
--- name: NotifyInviteUserSelectSysNotification
-SELECT id FROM sys_notification
-WHERE user_id = $1 AND biz_type = 'tenant_invite' AND biz_id = $2
-LIMIT 1
-
--- name: NotifyInviteUserInsertSysNotification
-INSERT INTO sys_notification (tenant_id, user_id, channel, title, content, biz_type, biz_id)
-VALUES ($1, $2, 'invite', $3, $4, 'tenant_invite', $5)
+-- name: NotifyInviteUserGuard
+SELECT public.dragz_notify_invite_user($1, $2, $3, $4, $5)
 

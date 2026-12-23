@@ -36,10 +36,8 @@ SELECT
   (SELECT COUNT(*) FROM sys_role WHERE deleted_at IS NULL) AS roles,
   (SELECT COUNT(*) FROM sys_file WHERE deleted_at IS NULL AND status = 'ready') AS files,
   (SELECT COALESCE(SUM(size), 0)::bigint FROM sys_file WHERE deleted_at IS NULL AND status = 'ready') AS storage_bytes,
-  (SELECT COUNT(*) FROM sys_notice n WHERE n.deleted_at IS NULL AND n.status = 'published'
-    AND (n.publish_at IS NULL OR n.publish_at <= NOW())
-    AND NOT EXISTS (SELECT 1 FROM sys_notice_read nr WHERE nr.notice_id = n.id AND nr.user_id = sqlc.arg('user_id'))) AS unread_notices,
-  (SELECT COUNT(*) FROM sys_notification nt WHERE nt.user_id = sqlc.arg('user_id') AND nt.read_at IS NULL) AS unread_notifications,
+  public.dragz_count_unread_notices(sqlc.arg('user_id')::bigint) AS unread_notices,
+  public.dragz_count_unread_notifications(sqlc.arg('user_id')::bigint) AS unread_notifications,
   (SELECT COUNT(*) FROM sys_login_log WHERE success = TRUE AND created_at >= CURRENT_DATE) AS today_logins,
   (SELECT COUNT(*) FROM sys_login_log WHERE success = FALSE AND created_at >= CURRENT_DATE) AS today_failures;
 
@@ -216,15 +214,45 @@ WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
 ORDER BY l.created_at DESC, l.id DESC
 LIMIT $1 OFFSET $2;
 
+-- resolved_module / resolved_action mirror auditlog.ResolveStored so that
+-- module/action filters and the displayed labels agree on historical rows.
+-- valid_modules / valid_actions come from auditlog.ModuleCodes() and
+-- auditlog.ActionCodes() to avoid a drifting duplicate of the catalogues.
 -- name: CountOperationLogsFiltered :one
-SELECT COUNT(*) FROM sys_operation_log
+WITH normalized AS (
+  SELECT
+    username, path, target_name, request_id, success, ip, permission, created_at,
+    CASE
+      WHEN replace(lower(btrim(module)), '-', '_') = ANY(sqlc.arg('valid_modules')::text[])
+        THEN replace(lower(btrim(module)), '-', '_')
+      WHEN split_part(btrim(permission), ':', 1) <> ''
+       AND split_part(btrim(permission), ':', 2) <> ''
+       AND replace(lower(split_part(btrim(permission), ':', 1) || '.' || split_part(btrim(permission), ':', 2)), '-', '_') = ANY(sqlc.arg('valid_modules')::text[])
+        THEN replace(lower(split_part(btrim(permission), ':', 1) || '.' || split_part(btrim(permission), ':', 2)), '-', '_')
+      WHEN position(':' in btrim(permission)) = 0 AND btrim(permission) <> ''
+       AND replace(lower(btrim(permission)), '-', '_') = ANY(sqlc.arg('valid_modules')::text[])
+        THEN replace(lower(btrim(permission)), '-', '_')
+      ELSE replace(lower(btrim(module)), '-', '_')
+    END::text AS resolved_module,
+    CASE
+      WHEN replace(lower(btrim(action)), '-', '_') IN ('unbind', 'social_unbind') THEN 'unbind_oauth'
+      WHEN replace(lower(btrim(action)), '-', '_') = ANY(sqlc.arg('valid_actions')::text[])
+        THEN replace(lower(btrim(action)), '-', '_')
+      WHEN replace(lower(reverse(split_part(reverse(btrim(permission)), ':', 1))), '-', '_') = ANY(sqlc.arg('valid_actions')::text[])
+        THEN replace(lower(reverse(split_part(reverse(btrim(permission)), ':', 1))), '-', '_')
+      WHEN replace(lower(btrim(action)), '-', '_') IN ('', 'create_or_execute') THEN 'execute'
+      ELSE replace(lower(btrim(action)), '-', '_')
+    END::text AS resolved_action
+  FROM sys_operation_log
+)
+SELECT COUNT(*) FROM normalized
 WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
     username LIKE sqlc.narg('keyword_pattern')
     OR path LIKE sqlc.narg('keyword_pattern')
     OR target_name LIKE sqlc.narg('keyword_pattern')
     OR request_id LIKE sqlc.narg('keyword_pattern')))
-  AND (sqlc.narg('module')::text IS NULL OR module = sqlc.narg('module'))
-  AND (sqlc.narg('action')::text IS NULL OR action = sqlc.narg('action'))
+  AND (sqlc.narg('module')::text IS NULL OR resolved_module = sqlc.narg('module'))
+  AND (sqlc.narg('action')::text IS NULL OR resolved_action = sqlc.narg('action'))
   AND (sqlc.narg('success')::boolean IS NULL OR success = sqlc.narg('success'))
   AND (sqlc.narg('username_pattern')::text IS NULL OR username LIKE sqlc.narg('username_pattern'))
   AND (sqlc.narg('ip_pattern')::text IS NULL OR ip LIKE sqlc.narg('ip_pattern'))
@@ -233,20 +261,48 @@ WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
   AND (sqlc.narg('created_to')::timestamptz IS NULL OR created_at <= sqlc.narg('created_to'));
 
 -- name: ListOperationLogsFiltered :many
-SELECT id, user_id, username, module, action, permission,
+WITH normalized AS (
+  SELECT
+    id, user_id, username, permission, method, path, target_type, target_id,
+    target_name, request_id, ip, user_agent, success, status_code, duration_ms,
+    before_json, after_json, error_code, error_message, created_at,
+    CASE
+      WHEN replace(lower(btrim(module)), '-', '_') = ANY(sqlc.arg('valid_modules')::text[])
+        THEN replace(lower(btrim(module)), '-', '_')
+      WHEN split_part(btrim(permission), ':', 1) <> ''
+       AND split_part(btrim(permission), ':', 2) <> ''
+       AND replace(lower(split_part(btrim(permission), ':', 1) || '.' || split_part(btrim(permission), ':', 2)), '-', '_') = ANY(sqlc.arg('valid_modules')::text[])
+        THEN replace(lower(split_part(btrim(permission), ':', 1) || '.' || split_part(btrim(permission), ':', 2)), '-', '_')
+      WHEN position(':' in btrim(permission)) = 0 AND btrim(permission) <> ''
+       AND replace(lower(btrim(permission)), '-', '_') = ANY(sqlc.arg('valid_modules')::text[])
+        THEN replace(lower(btrim(permission)), '-', '_')
+      ELSE replace(lower(btrim(module)), '-', '_')
+    END::text AS resolved_module,
+    CASE
+      WHEN replace(lower(btrim(action)), '-', '_') IN ('unbind', 'social_unbind') THEN 'unbind_oauth'
+      WHEN replace(lower(btrim(action)), '-', '_') = ANY(sqlc.arg('valid_actions')::text[])
+        THEN replace(lower(btrim(action)), '-', '_')
+      WHEN replace(lower(reverse(split_part(reverse(btrim(permission)), ':', 1))), '-', '_') = ANY(sqlc.arg('valid_actions')::text[])
+        THEN replace(lower(reverse(split_part(reverse(btrim(permission)), ':', 1))), '-', '_')
+      WHEN replace(lower(btrim(action)), '-', '_') IN ('', 'create_or_execute') THEN 'execute'
+      ELSE replace(lower(btrim(action)), '-', '_')
+    END::text AS resolved_action
+  FROM sys_operation_log
+)
+SELECT id, user_id, username, resolved_module AS module, resolved_action AS action, permission,
   method, path, target_type, target_id, target_name, request_id, ip, user_agent,
   success, status_code, duration_ms,
   COALESCE(before_json, '{}'::jsonb) AS before_json,
   COALESCE(after_json, '{}'::jsonb) AS after_json,
   error_code, error_message, created_at
-FROM sys_operation_log
+FROM normalized
 WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
     username LIKE sqlc.narg('keyword_pattern')
     OR path LIKE sqlc.narg('keyword_pattern')
     OR target_name LIKE sqlc.narg('keyword_pattern')
     OR request_id LIKE sqlc.narg('keyword_pattern')))
-  AND (sqlc.narg('module')::text IS NULL OR module = sqlc.narg('module'))
-  AND (sqlc.narg('action')::text IS NULL OR action = sqlc.narg('action'))
+  AND (sqlc.narg('module')::text IS NULL OR resolved_module = sqlc.narg('module'))
+  AND (sqlc.narg('action')::text IS NULL OR resolved_action = sqlc.narg('action'))
   AND (sqlc.narg('success')::boolean IS NULL OR success = sqlc.narg('success'))
   AND (sqlc.narg('username_pattern')::text IS NULL OR username LIKE sqlc.narg('username_pattern'))
   AND (sqlc.narg('ip_pattern')::text IS NULL OR ip LIKE sqlc.narg('ip_pattern'))

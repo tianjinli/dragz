@@ -3,6 +3,7 @@ import { getAccessCodesApi, getEnabledPluginsApi, getMenusApi, getUserInfoApi, l
 import i18n from '@/i18n';
 import type { MenuRoute } from '@/types';
 import { acquireAccessToken, postAuthMessage } from '@/utils/auth-sync';
+import { registerPluginSync } from '@/utils/plugin-sync';
 import { menuLabel } from '@/utils/preset-labels';
 import { workspaceHomePath } from '@/utils/workspace';
 import { stopPluginSession } from '@/plugins/registry';
@@ -159,3 +160,5 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     }
   },
 }));
+
+registerPluginSync(() => useAuthStore.getState().loadAccess());

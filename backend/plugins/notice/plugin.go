@@ -6,10 +6,13 @@
 // disappear) or shipped as an independent package (pack-plugin / assemble-plugin).
 //
 // Persistence boundary: the tables (sys_notice, sys_notice_read, sys_notification)
-// and the store methods in internal/store stay in the core schema because the
-// dashboard, invitation flow and tenant purge still read/write them. The plugin
-// consumes them through app.Context.Auth; Meta.DropTables is therefore empty
-// (the tables are created by the core baseline migration, not by this plugin).
+// and the store methods in internal/store were seeded by the core baseline
+// migration and are consumed by this plugin through app.Context.Auth. Core paths
+// (dashboard, invitation flow, member removal, scheduled publish) now reach
+// them only through dragz_* guards from migrations/011_plugin_table_guards.sql,
+// so they degrade to no-ops if the tables are dropped. Meta.DropTables stays
+// empty deliberately: the plugin migrations do not recreate these tables, so
+// dropping them on uninstall would permanently destroy user inbox history.
 package notice
 
 import (
@@ -53,8 +56,26 @@ func (Plugin) Meta() plugin.Meta {
 			Icon:       "lucide:megaphone",
 			Sort:       25,
 		}},
+		// Adopt the legacy core config key instead of seeding a new one, so
+		// existing platform values and per-tenant overrides are preserved.
+		TenantSettings: []plugin.TenantSetting{{
+			Key:          "notice.revokeWindowMinutes",
+			Group:        "notice",
+			GroupZH:      "公告设置",
+			GroupEN:      "Notices",
+			NameZH:       "公告撤销时限",
+			NameEN:       "Notice revoke window",
+			RemarkZH:     "从发布时间起算；0 表示不限时",
+			RemarkEN:     "Counted from its publish time; 0 means no limit",
+			ValueType:    "number",
+			DefaultValue: "5",
+			Min:          float64Ptr(0),
+			Max:          float64Ptr(525600),
+		}},
 	}
 }
+
+func float64Ptr(v float64) *float64 { return &v }
 
 func (Plugin) Routes() []plugin.Route {
 	return []plugin.Route{

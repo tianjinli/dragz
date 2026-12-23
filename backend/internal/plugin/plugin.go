@@ -54,6 +54,41 @@ type Menu struct {
 	Sort int
 }
 
+// AuditEntry declares one operation-log module or action code contributed by
+// a plugin, with its zh/en display labels. Codes must be lowercase dotted
+// (module) or underscored (action), unique across the core and all plugins,
+// and cannot be redefined once stored in sys_operation_log.
+type AuditEntry struct {
+	Code string
+	ZH   string
+	EN   string
+}
+
+// TenantSetting declares one tenant-overridable setting contributed by a
+// plugin. The platform syncs it into sys_config as a plugin-owned row and
+// renders it as an extra section on 租户设置 while the plugin is enabled.
+//
+// Key must be prefixed with "<pluginID>." (for example "demo.maxInvoices"),
+// so plugins share one namespace with core keys without colliding. An existing
+// core key may be adopted by its owning plugin, which keeps every stored
+// tenant override intact. ValueType is one of string/number/boolean/json;
+// Min/Max are inclusive numeric bounds used by both API and form validation.
+type TenantSetting struct {
+	Key          string
+	Group        string // section code; empty defaults to the plugin ID
+	GroupZH      string // section label; empty falls back to Meta.Name
+	GroupEN      string
+	NameZH       string
+	NameEN       string
+	RemarkZH     string
+	RemarkEN     string
+	ValueType    string
+	DefaultValue string
+	Required     bool
+	Min          *float64
+	Max          *float64
+}
+
 // Meta describes a plugin. ID doubles as directory name, table prefix and
 // config namespace; it must match ^[a-z][a-z0-9]{2,15}$.
 type Meta struct {
@@ -78,6 +113,17 @@ type Meta struct {
 	// Names are plain identifiers (no schema, no quotes); anything else is
 	// rejected before any DDL runs.
 	DropTables []string
+	// AuditModules / AuditActions declare additional operation-log codes owned
+	// by this plugin. Declaring them here instead of editing the core catalogue
+	// lets an independently packaged plugin classify its own write routes; the
+	// kernel validates them at build time and syncs them to sys_audit_catalog
+	// on startup so the database CHECK accepts the plugin's audit rows.
+	AuditModules []AuditEntry
+	AuditActions []AuditEntry
+	// TenantSettings declares tenant-overridable settings shown on 租户设置.
+	// They are synced on startup/install/enable, hidden while the plugin is
+	// disabled, and removed on uninstall together with tenant overrides.
+	TenantSettings []TenantSetting
 	// Builtin plugins (system, plugincenter) cannot be disabled or uninstalled.
 	Builtin bool
 }

@@ -180,6 +180,9 @@ WHERE c.config_key = $1`, "security.login.maxAttempts", uint64(1)).Scan(&attempt
 	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.rls_bypass', 'off', true)`); err != nil {
 		t.Fatalf("bypass off 2: %v", err)
 	}
+	if _, err := tx.ExecContext(ctx, `SAVEPOINT before_bad_upsert`); err != nil {
+		t.Fatalf("savepoint: %v", err)
+	}
 	_, err = tx.ExecContext(ctx, `
 INSERT INTO sys_tenant_config (tenant_id, config_group, config_key, config_value)
 VALUES (0, 'notice', 'notice.revokeWindowMinutes', '15')
@@ -187,6 +190,10 @@ ON CONFLICT (tenant_id, config_key) DO UPDATE
 SET config_value = EXCLUDED.config_value`)
 	if err == nil {
 		t.Fatal("tenant 0 upsert must be refused by the fill trigger")
+	}
+	// The rejected INSERT aborts the transaction until its savepoint is rolled back.
+	if _, err := tx.ExecContext(ctx, `ROLLBACK TO SAVEPOINT before_bad_upsert`); err != nil {
+		t.Fatalf("rollback to savepoint: %v", err)
 	}
 
 	// Reset deletes exactly the tenant's row.

@@ -213,6 +213,11 @@ CREATE TABLE sys_config (
   -- TRUE lets tenant admins store an override in sys_tenant_config.
   tenant_overridable BOOLEAN NOT NULL DEFAULT FALSE,
 
+  -- '' for core config keys; plugin.Meta().ID for declarative plugin settings.
+  owner_plugin VARCHAR(32) NOT NULL DEFAULT '',
+  -- Declarative validation bounds and localized group label for plugin settings.
+  plugin_meta JSONB NOT NULL DEFAULT '{}'::jsonb,
+
   effect_mode VARCHAR(32) NOT NULL DEFAULT 'immediate',
   remark VARCHAR(500) NOT NULL DEFAULT '',
 
@@ -603,7 +608,18 @@ CREATE TABLE sys_operation_log (
   error_message VARCHAR(1000) NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_by BIGINT NOT NULL DEFAULT 0,
-  PRIMARY KEY (id)
+  PRIMARY KEY (id),
+  CONSTRAINT ck_sys_operation_log_module_catalog CHECK (dragz_audit_module_valid(module)),
+  CONSTRAINT ck_sys_operation_log_action_catalog CHECK (dragz_audit_action_valid(action))
+);
+
+CREATE TABLE sys_audit_catalog (
+  kind VARCHAR(8) NOT NULL CHECK (kind IN ('module', 'action')),
+  code VARCHAR(64) NOT NULL,
+  label_zh VARCHAR(128) NOT NULL DEFAULT '',
+  label_en VARCHAR(128) NOT NULL DEFAULT '',
+  owner_plugin VARCHAR(16) NOT NULL DEFAULT '',
+  PRIMARY KEY (kind, code)
 );
 
 CREATE TABLE sys_config_log (
@@ -1153,4 +1169,72 @@ ALTER TABLE sys_scheduled_job_log ADD CONSTRAINT fk_job_log_job
 -- 0/1 flag CHECK constraints (ck_<table>_<column>) are declared in
 -- migrations/022_schema_hardening.sql and store.bootstrapStatements. They are
 -- not repeated here: sqlc only needs tables, columns and keys.
+
+-- Plugin table guards (migrations/011_plugin_table_guards.sql) keep core paths
+-- working when a plugin drops its own inbox tables.
+CREATE OR REPLACE FUNCTION dragz_count_unread_notices(p_user_id BIGINT) RETURNS BIGINT
+LANGUAGE plpgsql STABLE AS $fn$
+DECLARE v_count BIGINT := 0;
+BEGIN
+  IF to_regclass('public.sys_notice') IS NULL OR to_regclass('public.sys_notice_read') IS NULL THEN
+    RETURN 0;
+  END IF;
+  EXECUTE $q$ SELECT COUNT(*) FROM sys_notice n
+    WHERE n.deleted_at IS NULL AND n.status = 'published'
+      AND (n.publish_at IS NULL OR n.publish_at <= NOW())
+      AND NOT EXISTS (SELECT 1 FROM sys_notice_read nr
+        WHERE nr.notice_id = n.id AND nr.user_id = $1) $q$ INTO v_count USING p_user_id;
+  RETURN v_count;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION dragz_count_unread_notifications(p_user_id BIGINT) RETURNS BIGINT
+LANGUAGE plpgsql STABLE AS $fn$
+DECLARE v_count BIGINT := 0;
+BEGIN
+  IF to_regclass('public.sys_notification') IS NULL THEN RETURN 0; END IF;
+  EXECUTE $q$ SELECT COUNT(*) FROM sys_notification nt
+    WHERE nt.user_id = $1 AND nt.read_at IS NULL $q$ INTO v_count USING p_user_id;
+  RETURN v_count;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION dragz_delete_tenant_inbox(p_tenant_id BIGINT, p_user_id BIGINT)
+RETURNS VOID LANGUAGE plpgsql AS $fn$
+BEGIN
+  IF to_regclass('public.sys_notification') IS NOT NULL THEN
+    EXECUTE $q$ DELETE FROM sys_notification WHERE tenant_id = $1 AND user_id = $2 $q$
+      USING p_tenant_id, p_user_id;
+  END IF;
+  IF to_regclass('public.sys_notice_read') IS NOT NULL THEN
+    EXECUTE $q$ DELETE FROM sys_notice_read WHERE tenant_id = $1 AND user_id = $2 $q$
+      USING p_tenant_id, p_user_id;
+  END IF;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION dragz_notify_invite_user(
+  p_tenant_id BIGINT, p_user_id BIGINT, p_title TEXT, p_content TEXT, p_biz_id TEXT)
+RETURNS VOID LANGUAGE plpgsql AS $fn$
+BEGIN
+  IF to_regclass('public.sys_notification') IS NULL THEN RETURN; END IF;
+  IF EXISTS (SELECT 1 FROM sys_notification
+    WHERE user_id = p_user_id AND biz_type = 'tenant_invite' AND biz_id = p_biz_id) THEN
+    RETURN;
+  END IF;
+  INSERT INTO sys_notification (tenant_id, user_id, channel, title, content, biz_type, biz_id)
+  VALUES (p_tenant_id, p_user_id, 'invite', p_title, p_content, 'tenant_invite', p_biz_id);
+END;
+$fn$;
+
+-- Dynamic audit catalogue CHECK functions (migrations/012_plugin_audit_catalog.sql).
+CREATE OR REPLACE FUNCTION dragz_audit_module_valid(p_module TEXT) RETURNS BOOLEAN
+LANGUAGE sql STABLE AS $fn$
+  SELECT EXISTS (SELECT 1 FROM sys_audit_catalog WHERE kind = 'module' AND code = p_module);
+$fn$;
+
+CREATE OR REPLACE FUNCTION dragz_audit_action_valid(p_action TEXT) RETURNS BOOLEAN
+LANGUAGE sql STABLE AS $fn$
+  SELECT EXISTS (SELECT 1 FROM sys_audit_catalog WHERE kind = 'action' AND code = p_action);
+$fn$;
 

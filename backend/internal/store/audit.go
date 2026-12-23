@@ -439,10 +439,14 @@ type OperationLogFilter struct {
 	// 操作内容 search text. nil = no filter; empty non-nil = nothing matched
 	// (forced zero rows via permission = ANY('{}')).
 	Permissions []string
-	CreatedFrom *time.Time
-	CreatedTo   *time.Time
-	Page        int
-	PageSize    int
+	// ValidModules / ValidActions are the auditlog catalogues, passed to SQL
+	// so its normalization cannot drift from the Go catalogue.
+	ValidModules []string
+	ValidActions []string
+	CreatedFrom  *time.Time
+	CreatedTo    *time.Time
+	Page         int
+	PageSize     int
 }
 
 // ListOperationLogs returns one page of audited requests plus the total count.
@@ -456,6 +460,8 @@ func (r *AuthRepository) ListOperationLogs(ctx context.Context, filter Operation
 		UsernamePattern: optionalPattern(filter.Username),
 		IpPattern:       optionalPattern(filter.IP),
 		Permissions:     filter.Permissions,
+		ValidModules:    filter.ValidModules,
+		ValidActions:    filter.ValidActions,
 		CreatedFrom:     nullTimeFromPtr(filter.CreatedFrom),
 		CreatedTo:       nullTimeFromPtr(filter.CreatedTo),
 	}
@@ -467,7 +473,9 @@ func (r *AuthRepository) ListOperationLogs(ctx context.Context, filter Operation
 		Limit: int32(pageSize), Offset: int32((page - 1) * pageSize),
 		KeywordPattern: params.KeywordPattern, Module: params.Module, Action: params.Action, Success: params.Success,
 		UsernamePattern: params.UsernamePattern, IpPattern: params.IpPattern,
-		Permissions: params.Permissions, CreatedFrom: params.CreatedFrom, CreatedTo: params.CreatedTo,
+		Permissions: params.Permissions, ValidModules: params.ValidModules,
+		ValidActions: params.ValidActions,
+		CreatedFrom:  params.CreatedFrom, CreatedTo: params.CreatedTo,
 	})
 	if err != nil {
 		return nil, 0, err

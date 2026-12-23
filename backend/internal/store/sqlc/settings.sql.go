@@ -8,6 +8,7 @@ package sqlcstore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 
 	"github.com/sqlc-dev/pqtype"
@@ -296,24 +297,30 @@ func (q *Queries) GetAuthProviderSecret(ctx context.Context, id int64) (string, 
 const getConfigByKey = `-- name: GetConfigByKey :one
 SELECT id, config_group, config_key, name, value_type,
   config_value, COALESCE(default_value, '') AS default_value, is_secret, is_readonly, tenant_overridable, effect_mode,
-  remark, updated_at
-FROM sys_config WHERE config_key = $1
+  remark, owner_plugin, plugin_meta, updated_at
+FROM sys_config
+WHERE config_key = $1
+  AND (owner_plugin = '' OR EXISTS (
+    SELECT 1 FROM sys_plugin p WHERE p.plugin_id = owner_plugin AND p.enabled
+  ))
 `
 
 type GetConfigByKeyRow struct {
-	ID                int64     `json:"id"`
-	ConfigGroup       string    `json:"config_group"`
-	ConfigKey         string    `json:"config_key"`
-	Name              string    `json:"name"`
-	ValueType         string    `json:"value_type"`
-	ConfigValue       string    `json:"config_value"`
-	DefaultValue      string    `json:"default_value"`
-	IsSecret          bool      `json:"is_secret"`
-	IsReadonly        bool      `json:"is_readonly"`
-	TenantOverridable bool      `json:"tenant_overridable"`
-	EffectMode        string    `json:"effect_mode"`
-	Remark            string    `json:"remark"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	ID                int64           `json:"id"`
+	ConfigGroup       string          `json:"config_group"`
+	ConfigKey         string          `json:"config_key"`
+	Name              string          `json:"name"`
+	ValueType         string          `json:"value_type"`
+	ConfigValue       string          `json:"config_value"`
+	DefaultValue      string          `json:"default_value"`
+	IsSecret          bool            `json:"is_secret"`
+	IsReadonly        bool            `json:"is_readonly"`
+	TenantOverridable bool            `json:"tenant_overridable"`
+	EffectMode        string          `json:"effect_mode"`
+	Remark            string          `json:"remark"`
+	OwnerPlugin       string          `json:"owner_plugin"`
+	PluginMeta        json.RawMessage `json:"plugin_meta"`
+	UpdatedAt         time.Time       `json:"updated_at"`
 }
 
 func (q *Queries) GetConfigByKey(ctx context.Context, configKey string) (GetConfigByKeyRow, error) {
@@ -332,6 +339,8 @@ func (q *Queries) GetConfigByKey(ctx context.Context, configKey string) (GetConf
 		&i.TenantOverridable,
 		&i.EffectMode,
 		&i.Remark,
+		&i.OwnerPlugin,
+		&i.PluginMeta,
 		&i.UpdatedAt,
 	)
 	return i, err
@@ -340,25 +349,31 @@ func (q *Queries) GetConfigByKey(ctx context.Context, configKey string) (GetConf
 const getConfigByKeyForUpdate = `-- name: GetConfigByKeyForUpdate :one
 SELECT id, config_group, config_key, name, value_type,
   config_value, COALESCE(default_value, '') AS default_value, is_secret, is_readonly, tenant_overridable, effect_mode,
-  remark, updated_at
-FROM sys_config WHERE config_key = $1
+  remark, owner_plugin, plugin_meta, updated_at
+FROM sys_config
+WHERE config_key = $1
+  AND (owner_plugin = '' OR EXISTS (
+    SELECT 1 FROM sys_plugin p WHERE p.plugin_id = owner_plugin AND p.enabled
+  ))
 FOR UPDATE
 `
 
 type GetConfigByKeyForUpdateRow struct {
-	ID                int64     `json:"id"`
-	ConfigGroup       string    `json:"config_group"`
-	ConfigKey         string    `json:"config_key"`
-	Name              string    `json:"name"`
-	ValueType         string    `json:"value_type"`
-	ConfigValue       string    `json:"config_value"`
-	DefaultValue      string    `json:"default_value"`
-	IsSecret          bool      `json:"is_secret"`
-	IsReadonly        bool      `json:"is_readonly"`
-	TenantOverridable bool      `json:"tenant_overridable"`
-	EffectMode        string    `json:"effect_mode"`
-	Remark            string    `json:"remark"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	ID                int64           `json:"id"`
+	ConfigGroup       string          `json:"config_group"`
+	ConfigKey         string          `json:"config_key"`
+	Name              string          `json:"name"`
+	ValueType         string          `json:"value_type"`
+	ConfigValue       string          `json:"config_value"`
+	DefaultValue      string          `json:"default_value"`
+	IsSecret          bool            `json:"is_secret"`
+	IsReadonly        bool            `json:"is_readonly"`
+	TenantOverridable bool            `json:"tenant_overridable"`
+	EffectMode        string          `json:"effect_mode"`
+	Remark            string          `json:"remark"`
+	OwnerPlugin       string          `json:"owner_plugin"`
+	PluginMeta        json.RawMessage `json:"plugin_meta"`
+	UpdatedAt         time.Time       `json:"updated_at"`
 }
 
 func (q *Queries) GetConfigByKeyForUpdate(ctx context.Context, configKey string) (GetConfigByKeyForUpdateRow, error) {
@@ -377,6 +392,8 @@ func (q *Queries) GetConfigByKeyForUpdate(ctx context.Context, configKey string)
 		&i.TenantOverridable,
 		&i.EffectMode,
 		&i.Remark,
+		&i.OwnerPlugin,
+		&i.PluginMeta,
 		&i.UpdatedAt,
 	)
 	return i, err
@@ -836,25 +853,28 @@ func (q *Queries) InsertConfigLog(ctx context.Context, arg InsertConfigLogParams
 
 const listAllConfigs = `-- name: ListAllConfigs :many
 SELECT id, config_group, config_key, name, value_type, config_value,
-  COALESCE(default_value, '') AS default_value, is_secret, is_readonly, tenant_overridable, effect_mode, remark, updated_at
+  COALESCE(default_value, '') AS default_value, is_secret, is_readonly, tenant_overridable, effect_mode, remark,
+  owner_plugin, plugin_meta, updated_at
 FROM sys_config
 ORDER BY config_group, id
 `
 
 type ListAllConfigsRow struct {
-	ID                int64     `json:"id"`
-	ConfigGroup       string    `json:"config_group"`
-	ConfigKey         string    `json:"config_key"`
-	Name              string    `json:"name"`
-	ValueType         string    `json:"value_type"`
-	ConfigValue       string    `json:"config_value"`
-	DefaultValue      string    `json:"default_value"`
-	IsSecret          bool      `json:"is_secret"`
-	IsReadonly        bool      `json:"is_readonly"`
-	TenantOverridable bool      `json:"tenant_overridable"`
-	EffectMode        string    `json:"effect_mode"`
-	Remark            string    `json:"remark"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	ID                int64           `json:"id"`
+	ConfigGroup       string          `json:"config_group"`
+	ConfigKey         string          `json:"config_key"`
+	Name              string          `json:"name"`
+	ValueType         string          `json:"value_type"`
+	ConfigValue       string          `json:"config_value"`
+	DefaultValue      string          `json:"default_value"`
+	IsSecret          bool            `json:"is_secret"`
+	IsReadonly        bool            `json:"is_readonly"`
+	TenantOverridable bool            `json:"tenant_overridable"`
+	EffectMode        string          `json:"effect_mode"`
+	Remark            string          `json:"remark"`
+	OwnerPlugin       string          `json:"owner_plugin"`
+	PluginMeta        json.RawMessage `json:"plugin_meta"`
+	UpdatedAt         time.Time       `json:"updated_at"`
 }
 
 func (q *Queries) ListAllConfigs(ctx context.Context) ([]ListAllConfigsRow, error) {
@@ -879,6 +899,8 @@ func (q *Queries) ListAllConfigs(ctx context.Context) ([]ListAllConfigsRow, erro
 			&i.TenantOverridable,
 			&i.EffectMode,
 			&i.Remark,
+			&i.OwnerPlugin,
+			&i.PluginMeta,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -962,26 +984,29 @@ func (q *Queries) ListAuthProviders(ctx context.Context) ([]ListAuthProvidersRow
 
 const listConfigsByGroup = `-- name: ListConfigsByGroup :many
 SELECT id, config_group, config_key, name, value_type, config_value,
-  COALESCE(default_value, '') AS default_value, is_secret, is_readonly, tenant_overridable, effect_mode, remark, updated_at
+  COALESCE(default_value, '') AS default_value, is_secret, is_readonly, tenant_overridable, effect_mode, remark,
+  owner_plugin, plugin_meta, updated_at
 FROM sys_config
 WHERE config_group = $1
 ORDER BY config_group, id
 `
 
 type ListConfigsByGroupRow struct {
-	ID                int64     `json:"id"`
-	ConfigGroup       string    `json:"config_group"`
-	ConfigKey         string    `json:"config_key"`
-	Name              string    `json:"name"`
-	ValueType         string    `json:"value_type"`
-	ConfigValue       string    `json:"config_value"`
-	DefaultValue      string    `json:"default_value"`
-	IsSecret          bool      `json:"is_secret"`
-	IsReadonly        bool      `json:"is_readonly"`
-	TenantOverridable bool      `json:"tenant_overridable"`
-	EffectMode        string    `json:"effect_mode"`
-	Remark            string    `json:"remark"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	ID                int64           `json:"id"`
+	ConfigGroup       string          `json:"config_group"`
+	ConfigKey         string          `json:"config_key"`
+	Name              string          `json:"name"`
+	ValueType         string          `json:"value_type"`
+	ConfigValue       string          `json:"config_value"`
+	DefaultValue      string          `json:"default_value"`
+	IsSecret          bool            `json:"is_secret"`
+	IsReadonly        bool            `json:"is_readonly"`
+	TenantOverridable bool            `json:"tenant_overridable"`
+	EffectMode        string          `json:"effect_mode"`
+	Remark            string          `json:"remark"`
+	OwnerPlugin       string          `json:"owner_plugin"`
+	PluginMeta        json.RawMessage `json:"plugin_meta"`
+	UpdatedAt         time.Time       `json:"updated_at"`
 }
 
 func (q *Queries) ListConfigsByGroup(ctx context.Context, configGroup string) ([]ListConfigsByGroupRow, error) {
@@ -1006,6 +1031,8 @@ func (q *Queries) ListConfigsByGroup(ctx context.Context, configGroup string) ([
 			&i.TenantOverridable,
 			&i.EffectMode,
 			&i.Remark,
+			&i.OwnerPlugin,
+			&i.PluginMeta,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -1026,27 +1053,33 @@ SELECT c.id, c.config_group, c.config_key, c.name, c.value_type,
   COALESCE(tc.config_value, c.config_value) AS config_value,
   COALESCE(c.default_value, '') AS default_value,
   c.is_secret, c.is_readonly, c.tenant_overridable, c.effect_mode, c.remark,
+  c.owner_plugin, c.plugin_meta,
   COALESCE(tc.updated_at, c.updated_at) AS updated_at
 FROM sys_config c
 LEFT JOIN sys_tenant_config tc
   ON tc.config_key = c.config_key AND tc.tenant_id = $1 AND c.tenant_overridable
+WHERE c.owner_plugin = '' OR EXISTS (
+  SELECT 1 FROM sys_plugin p WHERE p.plugin_id = c.owner_plugin AND p.enabled
+)
 ORDER BY c.config_group, c.id
 `
 
 type ListEffectiveConfigsRow struct {
-	ID                int64     `json:"id"`
-	ConfigGroup       string    `json:"config_group"`
-	ConfigKey         string    `json:"config_key"`
-	Name              string    `json:"name"`
-	ValueType         string    `json:"value_type"`
-	ConfigValue       string    `json:"config_value"`
-	DefaultValue      string    `json:"default_value"`
-	IsSecret          bool      `json:"is_secret"`
-	IsReadonly        bool      `json:"is_readonly"`
-	TenantOverridable bool      `json:"tenant_overridable"`
-	EffectMode        string    `json:"effect_mode"`
-	Remark            string    `json:"remark"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	ID                int64           `json:"id"`
+	ConfigGroup       string          `json:"config_group"`
+	ConfigKey         string          `json:"config_key"`
+	Name              string          `json:"name"`
+	ValueType         string          `json:"value_type"`
+	ConfigValue       string          `json:"config_value"`
+	DefaultValue      string          `json:"default_value"`
+	IsSecret          bool            `json:"is_secret"`
+	IsReadonly        bool            `json:"is_readonly"`
+	TenantOverridable bool            `json:"tenant_overridable"`
+	EffectMode        string          `json:"effect_mode"`
+	Remark            string          `json:"remark"`
+	OwnerPlugin       string          `json:"owner_plugin"`
+	PluginMeta        json.RawMessage `json:"plugin_meta"`
+	UpdatedAt         time.Time       `json:"updated_at"`
 }
 
 // Public view for one tenant: every config with the gated tenant override
@@ -1073,6 +1106,8 @@ func (q *Queries) ListEffectiveConfigs(ctx context.Context, tenantID uint64) ([]
 			&i.TenantOverridable,
 			&i.EffectMode,
 			&i.Remark,
+			&i.OwnerPlugin,
+			&i.PluginMeta,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -1291,6 +1326,7 @@ SELECT c.id, c.config_group, c.config_key, c.name, c.value_type,
   c.config_value AS platform_value,
   COALESCE(c.default_value, '') AS default_value,
   c.is_secret, c.is_readonly, c.effect_mode, c.remark,
+  c.owner_plugin, c.plugin_meta,
   tc.config_value AS override_value,
   (tc.config_value IS NOT NULL)::BOOL AS overridden,
   COALESCE(tc.config_value, c.config_value) AS effective_value,
@@ -1299,25 +1335,30 @@ FROM sys_config c
 LEFT JOIN sys_tenant_config tc
   ON tc.config_key = c.config_key AND tc.tenant_id = $1
 WHERE c.tenant_overridable = TRUE
+  AND (c.owner_plugin = '' OR EXISTS (
+    SELECT 1 FROM sys_plugin p WHERE p.plugin_id = c.owner_plugin AND p.enabled
+  ))
 ORDER BY c.config_group, c.id
 `
 
 type ListTenantOverridableConfigsRow struct {
-	ID             int64          `json:"id"`
-	ConfigGroup    string         `json:"config_group"`
-	ConfigKey      string         `json:"config_key"`
-	Name           string         `json:"name"`
-	ValueType      string         `json:"value_type"`
-	PlatformValue  string         `json:"platform_value"`
-	DefaultValue   string         `json:"default_value"`
-	IsSecret       bool           `json:"is_secret"`
-	IsReadonly     bool           `json:"is_readonly"`
-	EffectMode     string         `json:"effect_mode"`
-	Remark         string         `json:"remark"`
-	OverrideValue  sql.NullString `json:"override_value"`
-	Overridden     bool           `json:"overridden"`
-	EffectiveValue string         `json:"effective_value"`
-	UpdatedAt      time.Time      `json:"updated_at"`
+	ID             int64           `json:"id"`
+	ConfigGroup    string          `json:"config_group"`
+	ConfigKey      string          `json:"config_key"`
+	Name           string          `json:"name"`
+	ValueType      string          `json:"value_type"`
+	PlatformValue  string          `json:"platform_value"`
+	DefaultValue   string          `json:"default_value"`
+	IsSecret       bool            `json:"is_secret"`
+	IsReadonly     bool            `json:"is_readonly"`
+	EffectMode     string          `json:"effect_mode"`
+	Remark         string          `json:"remark"`
+	OwnerPlugin    string          `json:"owner_plugin"`
+	PluginMeta     json.RawMessage `json:"plugin_meta"`
+	OverrideValue  sql.NullString  `json:"override_value"`
+	Overridden     bool            `json:"overridden"`
+	EffectiveValue string          `json:"effective_value"`
+	UpdatedAt      time.Time       `json:"updated_at"`
 }
 
 func (q *Queries) ListTenantOverridableConfigs(ctx context.Context, tenantID uint64) ([]ListTenantOverridableConfigsRow, error) {
@@ -1341,6 +1382,8 @@ func (q *Queries) ListTenantOverridableConfigs(ctx context.Context, tenantID uin
 			&i.IsReadonly,
 			&i.EffectMode,
 			&i.Remark,
+			&i.OwnerPlugin,
+			&i.PluginMeta,
 			&i.OverrideValue,
 			&i.Overridden,
 			&i.EffectiveValue,

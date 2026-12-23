@@ -1265,15 +1265,11 @@ func removeMemberTx(ctx context.Context, tx *Tx, tenantID, userID uint64) error 
 	}
 	// Tenant inbox data belongs to the membership, not the global account. Drop
 	// it so a later re-invite starts clean instead of resurrecting old unread
-	// items, read receipts and channel preferences.
-	// sys_user_notify_pref was retired with the external notification channel
-	// plugin (migrations/033) and must not be listed here: the DELETE would
-	// fail on "relation does not exist" and roll back every unbind.
-	for _, table := range []string{"sys_notification", "sys_notice_read"} {
-		if _, err := tx.ExecContext(ctx, `
-DELETE FROM `+table+` WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID); err != nil {
-			return err
-		}
+	// items and read receipts. The guard function skips each table when a
+	// plugin has dropped it, so core membership removal never depends on the
+	// notice plugin's schema (see migrations/011_plugin_table_guards.sql).
+	if _, err := tx.ExecContext(ctx, sqlQuery("removeMemberTxDeleteInbox"), tenantID, userID); err != nil {
+		return err
 	}
 	return revokeTenantSessions(ctx, tx, tenantID, userID, "member removed")
 }
@@ -1708,16 +1704,11 @@ func (r *TenantRepository) NotifyInviteUser(ctx context.Context, inviteTenantID,
 		return nil
 	}
 	bizID := strconv.FormatUint(inviteID, 10)
+	// The invite must succeed even when the notice plugin is uninstalled and
+	// its inbox table is gone; the guard makes the write a no-op in that case
+	// and still deduplicates by (user_id, biz_type, biz_id).
 	return r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		var existingID int64
-		err := tx.QueryRowContext(ctx, sqlQuery("NotifyInviteUserSelectSysNotification"), userID, bizID).Scan(&existingID)
-		if err == nil {
-			return nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, sqlQuery("NotifyInviteUserInsertSysNotification"),
+		_, err := tx.ExecContext(ctx, sqlQuery("NotifyInviteUserGuard"),
 			inviteTenantID, userID, title, content, bizID)
 		return err
 	})

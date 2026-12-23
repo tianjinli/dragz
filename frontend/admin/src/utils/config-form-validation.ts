@@ -5,13 +5,22 @@ export function isConfigFieldRequired(
   options: {
     noRequiredKeys: ReadonlySet<string>;
     valueType: string;
+    /** Declarative required flag from a plugin's Meta declaration. */
+    required?: boolean;
   },
 ): boolean {
   if (options.valueType === "boolean") return false;
+  if (options.required != null) return options.required;
   return !options.noRequiredKeys.has(key);
 }
 
-export function configNumberBounds(key: string): { min?: number; max?: number } {
+export function configNumberBounds(
+  key: string,
+  declared?: { min?: number | null; max?: number | null },
+): { min?: number; max?: number } {
+  if (declared?.min != null || declared?.max != null) {
+    return { min: declared.min ?? undefined, max: declared.max ?? undefined };
+  }
   if (key === "mail.smtp.port") return { min: 1, max: 65535 };
   if (key === "security.inviteTtlHours") return { min: 1, max: 720 };
   if (key === "notice.revokeWindowMinutes") return { min: 0, max: 525600 };
@@ -26,6 +35,8 @@ export function validateConfigFieldValue(
     valueType: string;
     isSecret: boolean;
     required: boolean;
+    /** Declarative bounds override the core key hard-coding. */
+    bounds?: { min?: number; max?: number };
     t: TFunction;
   },
 ): string | undefined {
@@ -41,7 +52,7 @@ export function validateConfigFieldValue(
     if (value.trim() === "") return t("crud.requiredField", { label });
     const num = Number(value);
     if (!Number.isFinite(num)) return t("crud.requiredField", { label });
-    const bounds = configNumberBounds(key);
+    const bounds = options.bounds ?? configNumberBounds(key);
     if (bounds.min != null && num < bounds.min) {
       return t("validation.configNumberMin", { label, min: bounds.min });
     }

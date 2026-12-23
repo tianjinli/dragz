@@ -6,9 +6,11 @@ package kernel
 
 import (
 	"fmt"
+	"net/http"
 	"sort"
 	"strings"
 
+	"dragz-admin/backend/internal/auditlog"
 	"dragz-admin/backend/internal/plugin"
 )
 
@@ -141,7 +143,72 @@ func Build(plugins []plugin.Plugin) (*Registry, error) {
 	if err := validatePermissionOwnership(registry.bounds); err != nil {
 		return nil, err
 	}
+	// Plugins may contribute their own audit modules/actions via Meta; the
+	// merged catalogue is validated once here and installed process-wide only
+	// after every route passes the contract check.
+	contribs := make(map[string]auditlog.Contribution)
+	for _, p := range ordered {
+		meta := p.Meta()
+		if len(meta.AuditModules) == 0 && len(meta.AuditActions) == 0 {
+			continue
+		}
+		c := auditlog.Contribution{
+			Modules: make([]auditlog.Entry, 0, len(meta.AuditModules)),
+			Actions: make([]auditlog.Entry, 0, len(meta.AuditActions)),
+		}
+		for _, e := range meta.AuditModules {
+			c.Modules = append(c.Modules, auditlog.Entry{Code: e.Code, ZH: e.ZH, EN: e.EN})
+		}
+		for _, e := range meta.AuditActions {
+			c.Actions = append(c.Actions, auditlog.Entry{Code: e.Code, ZH: e.ZH, EN: e.EN})
+		}
+		contribs[meta.ID] = c
+	}
+	catalog, err := auditlog.BuildCatalog(contribs)
+	if err != nil {
+		return nil, err
+	}
+	// Every audited mutation must resolve to a catalogue module and action.
+	// Rejecting at build time keeps unclassified rows out of sys_operation_log
+	// and surfaces missing declarations in tests/CI instead of production.
+	if err := validateAuditContract(registry.bounds, catalog); err != nil {
+		return nil, err
+	}
+	if err := auditlog.SetContributions(contribs); err != nil {
+		return nil, err
+	}
 	return registry, nil
+}
+
+// validateAuditContract mirrors the routes auditRoute actually wraps:
+// non-GET/HEAD/OPTIONS, non-public, and Audit != false. Module/action
+// derivation must stay in sync with httpapi.auditRoute.
+func validateAuditContract(bounds []Bound, catalog *auditlog.Catalog) error {
+	for _, bound := range bounds {
+		r := bound.Route
+		if r.Public || (r.Audit != nil && !*r.Audit) {
+			continue
+		}
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			continue
+		}
+		permission := r.Permission
+		if permission == "" && len(r.AnyOf) > 0 {
+			permission = r.AnyOf[0]
+		}
+		module := auditlog.ModuleFromRoute(permission, r.AuditModule, r.Path)
+		if !catalog.ValidModule(string(module)) {
+			return fmt.Errorf("plugin %q: audited route %s %s has no valid operation-log module (got %q)",
+				bound.PluginID, r.Method, r.Path, module)
+		}
+		action := auditlog.ActionFromRoute(permission, r.AuditAction, r.Method)
+		if !catalog.ValidAction(string(action)) {
+			return fmt.Errorf("plugin %q: audited route %s %s has no valid operation-log action (got %q)",
+				bound.PluginID, r.Method, r.Path, action)
+		}
+	}
+	return nil
 }
 
 // validatePermissionOwnership rejects a permission code declared by more than

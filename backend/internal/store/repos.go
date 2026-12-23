@@ -101,6 +101,12 @@ type PluginStore interface {
 	Bootstrap(ctx context.Context) error
 	Seed(ctx context.Context) error
 	SyncCatalog(ctx context.Context, entries []PluginCatalogEntry) error
+	// SyncAuditCatalog aligns sys_audit_catalog with the core + compiled plugin
+	// operation-log contributions so the database CHECK matches Go validation.
+	SyncAuditCatalog(ctx context.Context, entries []AuditCatalogEntry) error
+	// SyncTenantSettings aligns plugin-owned sys_config rows with the active
+	// plugin declarations and removes stale keys/overrides for those plugins.
+	SyncTenantSettings(ctx context.Context, plugins []string, entries []TenantSettingEntry) error
 	ListPlugins(ctx context.Context) ([]PluginRecord, error)
 	SetPluginEnabled(ctx context.Context, pluginID string, enabled bool) (bool, error)
 	// MarkPluginInstalled records that Install finished without enabling.

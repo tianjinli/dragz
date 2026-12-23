@@ -3,9 +3,12 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"time"
+
+	"github.com/lib/pq"
 
 	"dragz-admin/backend/internal/pkg/ctxkey"
 	sqlcstore "dragz-admin/backend/internal/store/sqlc"
@@ -40,6 +43,34 @@ type PluginCatalogEntry struct {
 	Version     string
 	Description string
 	Builtin     bool
+}
+
+// AuditCatalogEntry is one row of sys_audit_catalog, the DB-side counterpart
+// of auditlog.Entry. OwnerPlugin is empty for core codes and the declaring
+// plugin ID for plugin-contributed codes.
+type AuditCatalogEntry struct {
+	Kind        string // "module" or "action"
+	Code        string
+	LabelZH     string
+	LabelEN     string
+	OwnerPlugin string
+}
+
+// TenantSettingEntry is one declarative sys_config row owned by a plugin.
+// Bilingual labels travel in plugin_meta; Name/Remark/Group columns keep the
+// source-language text for core compatibility.
+type TenantSettingEntry struct {
+	OwnerPlugin  string
+	Key          string
+	Group        string
+	Name         BilingualText
+	Remark       BilingualText
+	ValueType    string
+	DefaultValue string
+	Required     bool
+	Min          *float64
+	Max          *float64
+	GroupLabel   BilingualText
 }
 
 // PluginRecord is the persisted state of one plugin.
@@ -1127,6 +1158,98 @@ func (r *PluginRepository) SyncCatalog(ctx context.Context, entries []PluginCata
 	return nil
 }
 
+// SyncAuditCatalog replaces plugin-owned catalogue rows and upserts the core
+// rows in one transaction, so the database CHECK accepts exactly the codes the
+// running binary validates. Called during startup after core migrations.
+func (r *PluginRepository) SyncAuditCatalog(ctx context.Context, entries []AuditCatalogEntry) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, sqlQuery("SyncAuditCatalogDeletePluginRows")); err != nil {
+		return fmt.Errorf("clear plugin audit catalog: %w", err)
+	}
+	for _, e := range entries {
+		if _, err := tx.ExecContext(ctx, sqlQuery("SyncAuditCatalogUpsert"),
+			e.Kind, e.Code, e.LabelZH, e.LabelEN, e.OwnerPlugin); err != nil {
+			return fmt.Errorf("sync audit catalog %s %q: %w", e.Kind, e.Code, err)
+		}
+	}
+	return tx.Commit()
+}
+
+// SyncTenantSettings aligns sys_config with the compiled plugins' declarative
+// tenant settings. The batch may cover all plugins (startup) or one plugin
+// (install/enable); stale keys and their tenant overrides are removed only for
+// the plugin IDs present in the batch, so other plugins are never touched.
+//
+// Existing values are preserved on upsert: a plugin declaring a legacy core
+// key adopts its metadata without wiping its platform value or any tenant
+// override. Owner conflicts fail loudly rather than hijacking another plugin's
+// or the core's key.
+func (r *PluginRepository) SyncTenantSettings(ctx context.Context, plugins []string, entries []TenantSettingEntry) error {
+	ctx = pluginMigrationCtx(ctx)
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	owners := make(map[string]map[string]bool, len(plugins))
+	for _, pluginID := range plugins {
+		if !pluginIDPattern.MatchString(pluginID) {
+			return fmt.Errorf("sync tenant settings: invalid plugin id %q", pluginID)
+		}
+		owners[pluginID] = make(map[string]bool)
+	}
+	for _, e := range entries {
+		if !pluginIDPattern.MatchString(e.OwnerPlugin) {
+			return fmt.Errorf("sync tenant settings: invalid plugin id %q", e.OwnerPlugin)
+		}
+		var currentOwner string
+		err := tx.QueryRowContext(ctx, sqlQuery("SyncTenantSettingsOwner"), e.Key).Scan(&currentOwner)
+		if err != nil && err != sql.ErrNoRows {
+			return err
+		}
+		// A core key may be adopted by its owning plugin (like notice taking
+		// over notice.revokeWindowMinutes); another plugin's key is off-limits.
+		if err == nil && currentOwner != "<core>" && currentOwner != e.OwnerPlugin {
+			return fmt.Errorf("sync tenant settings: key %q owned by %q, cannot be declared by %q",
+				e.Key, currentOwner, e.OwnerPlugin)
+		}
+		meta, err := json.Marshal(pluginSettingMeta{
+			Required: e.Required, Min: e.Min, Max: e.Max,
+			GroupLabel: e.GroupLabel, Name: e.Name, Remark: e.Remark,
+		})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, sqlQuery("SyncTenantSettingsUpsert"),
+			e.Group, e.Key, e.Name.ZH, e.ValueType, e.DefaultValue, e.DefaultValue,
+			e.Remark.ZH, e.OwnerPlugin, string(meta)); err != nil {
+			return fmt.Errorf("sync tenant setting %q: %w", e.Key, err)
+		}
+		if owners[e.OwnerPlugin] == nil {
+			owners[e.OwnerPlugin] = make(map[string]bool)
+		}
+		owners[e.OwnerPlugin][e.Key] = true
+	}
+	for owner, keep := range owners {
+		keys := make([]string, 0, len(keep))
+		for key := range keep {
+			keys = append(keys, key)
+		}
+		if _, err := tx.ExecContext(ctx, sqlQuery("SyncTenantSettingsDeleteOverrides"), owner, pq.Array(keys)); err != nil {
+			return fmt.Errorf("prune tenant overrides for %q: %w", owner, err)
+		}
+		if _, err := tx.ExecContext(ctx, sqlQuery("SyncTenantSettingsDeleteStale"), owner, pq.Array(keys)); err != nil {
+			return fmt.Errorf("prune tenant settings for %q: %w", owner, err)
+		}
+	}
+	return tx.Commit()
+}
+
 // ListPlugins returns every persisted plugin row ordered by ID.
 func (r *PluginRepository) ListPlugins(ctx context.Context) ([]PluginRecord, error) {
 	rows, err := r.queries.ListPlugins(ctx)
@@ -1224,6 +1347,8 @@ func (r *PluginRepository) UninstallPlugin(ctx context.Context, pluginID string,
 		sql  string
 		args []any
 	}{
+		{sqlQuery("UninstallPluginDeleteTenantOverrides"), []any{pluginID}},
+		{sqlQuery("UninstallPluginDeleteSysConfig"), []any{pluginID}},
 		{sqlQuery("UninstallPluginDeleteSysPluginMigration"), []any{pluginID}},
 		{sqlQuery("UninstallPluginDeleteSysRoleMenu"), []any{pluginID}},
 		{sqlQuery("UninstallPluginDeleteSysMenu"), []any{pluginID}},
