@@ -69,7 +69,7 @@ function draftFromContent(content: SmsTemplateContent): ContentDraft {
 }
 
 /**
- * 系统管理 → 短信模板. Like the mail catalogue, the scene list is code-defined
+ * 租户中心 → 配置管理 → 短信模板. Like the mail catalogue, the scene list is code-defined
  * (codes, categories, variables, default text) and the operator-editable state
  * lives in the database: per-scene provider template id, per-language content
  * overrides and the enabled flag. The provider template id belongs here — to

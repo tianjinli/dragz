@@ -146,3 +146,16 @@ system:notice:publish|发布公告|system_notice|POST|/api/system/notices/:id/pu
 system:notice:revoke|撤回公告|system_notice|POST|/api/system/notices/:id/revoke
 system:notice:delete|删除公告|system_notice|DELETE|/api/system/notices/:id
 system:notification:test|发送测试通知|system_notice|POST|/api/system/notifications/test
+member:user:query|查询会员|member_list|GET|/api/member/members
+member:user:detail|查看会员详情|member_list|GET|/api/member/members/:id
+member:user:create|新增会员|member_list|POST|/api/member/members
+member:user:update|修改会员|member_list|PUT|/api/member/members/:id
+member:user:status|修改会员状态|member_list|PUT|/api/member/members/:id/enabled
+member:user:delete|移出会员|member_list|DELETE|/api/member/members/:id
+member:user:adjust|调整会员积分|member_list|POST|/api/member/members/:id/adjust
+member:level:query|查询会员等级|member_level|GET|/api/member/levels
+member:level:create|新增会员等级|member_level|POST|/api/member/levels
+member:level:update|修改会员等级|member_level|PUT|/api/member/levels/:id
+member:level:status|修改会员等级状态|member_level|PUT|/api/member/levels/:id/enabled
+member:level:default|设置默认会员等级|member_level|PUT|/api/member/levels/:id/default
+member:level:delete|删除会员等级|member_level|DELETE|/api/member/levels/:id

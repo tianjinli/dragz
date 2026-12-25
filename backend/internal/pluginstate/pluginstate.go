@@ -24,7 +24,9 @@ type Info struct {
 	DependsOn   []string `json:"dependsOn"`
 	// Builtin plugins cannot be disabled; their switch is read-only.
 	Builtin bool `json:"builtin"`
-	Enabled bool `json:"enabled"`
+	// NoUninstall plugins can be disabled but not uninstalled.
+	NoUninstall bool `json:"noUninstall"`
+	Enabled     bool `json:"enabled"`
 	// Installed means Install (or Enable) has left a trace that Uninstall would
 	// remove: installed_at, applied migrations, or a prior enable for
 	// migration-less plugins. A compiled-in plugin that was never installed —
@@ -68,6 +70,8 @@ var (
 	ErrNotFound = errors.New("plugin not found")
 	// ErrBuiltin means the plugin is compiled in as a builtin and its switch is read-only.
 	ErrBuiltin = errors.New("builtin plugin cannot be toggled")
+	// ErrUnremovable means the plugin declares NoUninstall and must not be uninstalled.
+	ErrUnremovable = errors.New("plugin is protected from uninstall")
 	// ErrDependencyDisabled means the plugin cannot be enabled because something it depends on is off.
 	ErrDependencyDisabled = errors.New("plugin dependency is disabled")
 	// ErrDependencyInUse means the plugin cannot be disabled because an enabled plugin depends on it.

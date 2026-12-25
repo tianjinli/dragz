@@ -194,6 +194,8 @@ export interface PluginRecord {
   description: string;
   dependsOn: string[];
   builtin: boolean;
+  /** True when the plugin can be disabled but never uninstalled. */
+  noUninstall: boolean;
   enabled: boolean;
   /** False when the plugin was never installed or was fully uninstalled. */
   installed: boolean;
@@ -391,6 +393,7 @@ export const listLoginLogsApi = (
   params?: ListQuery & {
     username?: string;
     ip?: string;
+    loginMethod?: string;
     loginFrom?: string;
     loginTo?: string;
     success?: boolean;

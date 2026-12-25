@@ -584,6 +584,18 @@ interface Props {
   ) => Promise<Record<string, unknown>> | Record<string, unknown>;
   defaultValues?: Record<string, unknown>;
   deleteCode: string;
+  /** Override the built-in delete action label (e.g. "移除" for tenant membership). */
+  deleteLabel?: string;
+  /** Override the built-in delete action icon. */
+  deleteIcon?: ReactNode;
+  /** Override the destructive confirmation copy for the built-in delete action. */
+  deleteConfirmation?: {
+    title: (name: string) => string;
+    description?: string;
+    okText?: string;
+  };
+  /** Override the toast shown after a successful built-in delete. */
+  deleteSuccessMessage?: string;
   /** One-line explanation under the page heading (page scope, not a field hint). */
   description?: ReactNode;
   endpoint: string;
@@ -967,8 +979,12 @@ export function ResourceCrudPage({
   createDefaultsFromFilters,
   defaultValues = { sort: 0, enabled: true },
   deleteCode,
+  deleteConfirmation,
   deleteDisabled,
   deleteDisabledReason,
+  deleteIcon,
+  deleteLabel,
+  deleteSuccessMessage,
   description,
   endpoint,
   extraSearchFilters = EMPTY_SEARCH_FILTERS,
@@ -1589,11 +1605,11 @@ export function ResourceCrudPage({
         // The request layer already reported the failure; keep the row.
         return;
       }
-      void message.success(t("common.deleteSuccess"));
+      void message.success(deleteSuccessMessage ?? t("common.deleteSuccess"));
       await load();
       onChanged?.();
     },
-    [endpoint, identityOf, load, onDelete, onChanged, t],
+    [deleteSuccessMessage, endpoint, identityOf, load, onDelete, onChanged, t],
   );
   const listOperableSwitchFields = useMemo(
     () => fields.filter(isListOperableSwitchField),
@@ -1849,8 +1865,11 @@ export function ResourceCrudPage({
                     {
                       danger: true,
                       confirmName: labelOf(record),
-                      icon: <Trash2 size={16} />,
-                      label: t("common.delete"),
+                      confirmTitle: deleteConfirmation?.title(labelOf(record)),
+                      confirmDescription: deleteConfirmation?.description,
+                      confirmOkText: deleteConfirmation?.okText,
+                      icon: deleteIcon ?? <Trash2 size={16} />,
+                      label: deleteLabel ?? t("common.delete"),
                       disabled: !!record[protectedField] || deleteGuard,
                       disabledReason: deleteGuard
                         ? deleteDisabledReason?.(record)

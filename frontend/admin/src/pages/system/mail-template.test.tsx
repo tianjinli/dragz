@@ -126,7 +126,7 @@ const templates: MailTemplate[] = [
   },
   {
     code: 'tenant_member_invite',
-    name: '租户成员邀请',
+    name: '租户用户邀请',
     category: 'member',
     disableLocked: false,
     enabled: true,
@@ -214,7 +214,7 @@ describe('MailTemplatePage', () => {
     expect(within(emailRow).getByRole('switch')).toHaveTextContent('启用');
 
     const inviteRow = screen.getByTestId('row-tenant_member_invite');
-    expect(inviteRow).toHaveTextContent('成员管理');
+    expect(inviteRow).toHaveTextContent('租户用户');
     expect(inviteRow).toHaveTextContent('默认');
     expect(within(inviteRow).getByRole('switch')).toBeEnabled();
     expect(within(inviteRow).getByRole('switch')).toHaveTextContent('启用');

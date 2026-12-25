@@ -5,6 +5,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import {
@@ -54,6 +55,14 @@ export interface RowAction {
   ) => void | Promise<void>;
 }
 
+export interface DataTableSelectOption {
+  label: string;
+  value: string | number | boolean;
+  /** Applied to the dropdown option row (e.g. highlight background). */
+  className?: string;
+  style?: CSSProperties;
+}
+
 /** Search controls for DataTablePage (mirrors ResourceCrudPage filter shapes). */
 export interface DataTableSearchFilter {
   key: string;
@@ -63,7 +72,9 @@ export interface DataTableSearchFilter {
   type?: "text" | "dateRange" | "select";
   /** Query-param keys written for the lower / upper bounds of a date range. */
   rangeKeys?: [string, string];
-  options?: Array<{ label: string; value: string | number | boolean }>;
+  options?: DataTableSelectOption[];
+  /** Custom dropdown option content; selected value still displays `label`. */
+  optionRender?: (option: DataTableSelectOption) => ReactNode;
 }
 
 export type DataTableQuery = {
@@ -96,6 +107,7 @@ export function DataTablePage({
   selectionActions,
   initialFilterValues = EMPTY_FILTER_VALUES,
   keywordPlaceholder,
+  rowKey = "id",
 }: {
   actions?: RowAction[];
   columns: TableColumnsType<ResourceRecord>;
@@ -125,6 +137,8 @@ export function DataTablePage({
   initialFilterValues?: Record<string, unknown>;
   /** Placeholder for the keyword box; defaults to the generic 「关键词」. */
   keywordPlaceholder?: string;
+  /** Unique row key field; defaults to "id". Unified trails may use a composite key. */
+  rowKey?: string;
 }) {
   const { t } = useTranslation();
   const staged = searchFilters.length > 0;
@@ -286,6 +300,12 @@ export function DataTablePage({
           aria-label={filter.label}
           key={`${filter.key}-${searchFilterEpoch}`}
           options={filter.options}
+          optionRender={
+            filter.optionRender
+              ? (item) =>
+                  filter.optionRender!(item.data as DataTableSelectOption)
+              : undefined
+          }
           placeholder={filter.placeholder || allFieldPlaceholder(filter.label)}
           style={{ width: filter.width || 160 }}
           value={searchFilterValues[filter.key] as
@@ -386,7 +406,7 @@ export function DataTablePage({
             columns={allColumns}
             dataSource={items}
             loading={loading}
-            rowKey="id"
+            rowKey={rowKey}
             // A disabled row is de-emphasised, never hidden — the list is where
             // a historical row is inspected and re-enabled.
             rowClassName={(record) => listRowClassName(record) ?? ""}

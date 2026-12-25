@@ -244,6 +244,20 @@ export function PluginPage() {
                       </Tooltip>
                     );
                   }
+                  if (row.noUninstall) {
+                    return (
+                      <Tooltip title={t("system.plugins.uninstallProtected")}>
+                        <Button
+                          aria-label={t("system.plugins.uninstall")}
+                          danger
+                          type="link"
+                          size="small"
+                          icon={<PackageMinus size={16} />}
+                          disabled
+                        />
+                      </Tooltip>
+                    );
+                  }
                   const blocked = row.enabled
                     ? t("system.plugins.disableFirst")
                     : undefined;

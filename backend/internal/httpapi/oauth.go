@@ -185,7 +185,7 @@ func oauthCallbackHandler(ctx *app.Context) http.HandlerFunc {
 						}
 						pid, ptype, pname := socialBindLogProvider(provider)
 						recordSocialBindLog(ctx, r, store.SocialBindLogInput{
-							ProviderID: pid, ProviderType: ptype, ProviderName: pname,
+							Event: store.SocialBindLogBind, ProviderID: pid, ProviderType: ptype, ProviderName: pname,
 							UserID: bindTarget.ID, Username: bindTarget.Username,
 							ExternalUserID: profile.ExternalUserID, Success: false, FailureReason: reason,
 						})
@@ -206,13 +206,9 @@ func oauthCallbackHandler(ctx *app.Context) http.HandlerFunc {
 						ProviderID: providerID, Profile: profile, ReturnPath: state.ReturnPath,
 					})
 					if storeErr := ctx.Cache.SetexCtx(r.Context(), oauthBindKey(bindToken), string(payload), oauthBindTTL); storeErr == nil {
-						pid, ptype, pname := socialBindLogProvider(provider)
-						recordSocialBindLog(ctx, r, store.SocialBindLogInput{
-							Event: store.SocialBindLogLogin, ProviderID: pid, ProviderType: ptype,
-							ProviderName: pname, ExternalUserID: profile.ExternalUserID,
-							Username: profile.Username, Success: false,
-							FailureReason: "oauth_audit.reason.binding_required",
-						})
+						_ = ctx.Auth.RecordOAuthLoginFailure(r.Context(), 0, profile.Username,
+							"oauth:"+provider.ProviderType, "oauth_audit.reason.binding_required",
+							clientIP(r), r.UserAgent())
 						http.Redirect(w, r, addQueryValue(state.ReturnPath, "bindToken", bindToken), http.StatusFound)
 						return
 					}
@@ -228,12 +224,8 @@ func oauthCallbackHandler(ctx *app.Context) http.HandlerFunc {
 				case err != nil && !errors.Is(err, store.ErrOAuthBindingRequired):
 					reason = "oauth_audit.reason.resolve_failed"
 				}
-				pid, ptype, pname := socialBindLogProvider(provider)
-				recordSocialBindLog(ctx, r, store.SocialBindLogInput{
-					Event: store.SocialBindLogLogin, ProviderID: pid, ProviderType: ptype,
-					ProviderName: pname, ExternalUserID: profile.ExternalUserID,
-					Username: profile.Username, Success: false, FailureReason: reason,
-				})
+				_ = ctx.Auth.RecordOAuthLoginFailure(r.Context(), 0, profile.Username,
+					"oauth:"+provider.ProviderType, reason, clientIP(r), r.UserAgent())
 				fail(w, r, http.StatusForbidden, 40310, "errors.oauth_not_bound")
 				return
 			}
@@ -259,12 +251,6 @@ func oauthCallbackHandler(ctx *app.Context) http.HandlerFunc {
 			return
 		}
 		_ = ctx.Auth.RecordOAuthLogin(r.Context(), user.ID, tenantID, user.Username, loginMethod, clientIP(r), r.UserAgent())
-		pid, ptype, pname := socialBindLogProvider(provider)
-		recordSocialBindLog(ctx, r, store.SocialBindLogInput{
-			TenantID: tenantID, Event: store.SocialBindLogLogin, ProviderID: pid,
-			ProviderType: ptype, ProviderName: pname, UserID: user.ID,
-			Username: user.Username, ExternalUserID: profile.ExternalUserID, Success: true,
-		})
 		touchTenantLastUsed(ctx, r.Context(), user.ID, tenantID)
 		exchangeCode := uuid.NewString()
 		payload, _ := json.Marshal(pairResponse(ctx, pair))

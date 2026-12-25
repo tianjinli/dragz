@@ -56,7 +56,7 @@ func run(id, name string, withFrontend, withMigration bool) error {
 		return err
 	}
 
-	table := "sys_" + id + "_item"
+	table := id + "_item"
 	pageCode := id + "_page"
 	component := "/" + id + "/index"
 	exportName := exportNameFromID(id)

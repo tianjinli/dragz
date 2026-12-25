@@ -36,3 +36,20 @@ sql:
             go_type:
               import: "database/sql"
               type: "NullTime"
+          # Member points / growth are signed BIGINT balances and deltas; the
+          # global int8 -> uint64 override above would turn negative ledger
+          # deltas unsigned, so these columns map to int64 explicitly.
+          - column: "member_level.min_growth"
+            go_type: "int64"
+          - column: "member_tenant_member.points"
+            go_type: "int64"
+          - column: "member_tenant_member.growth"
+            go_type: "int64"
+          - column: "member_ledger.points_delta"
+            go_type: "int64"
+          - column: "member_ledger.growth_delta"
+            go_type: "int64"
+          - column: "member_ledger.points_after"
+            go_type: "int64"
+          - column: "member_ledger.growth_after"
+            go_type: "int64"

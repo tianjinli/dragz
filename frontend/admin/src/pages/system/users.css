@@ -7,10 +7,9 @@
 }
 
 .social-binding-section-head {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 10px;
 }
 
 .social-binding-section-title {

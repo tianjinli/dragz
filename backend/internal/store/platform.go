@@ -607,7 +607,13 @@ func (r *TenantRepository) CreatePlatformPlan(ctx context.Context, in PlanWrite)
 // UpdatePlatformPlan rewrites the plan fields that were provided.
 // A missing plan is ErrNotFound. A code collision is ErrDuplicateEntry.
 // Entitlements are replaced only when ReplaceEntitlements is set.
-func (r *TenantRepository) UpdatePlatformPlan(ctx context.Context, planID uint64, in PlanWrite) (PlatformPlan, error) {
+//
+// The console submits every field on save, so the version is only bumped when
+// the catalogue actually changes (code, name, entitlements or menu binding).
+// A no-op edit leaves the version history and tenant propagation untouched.
+// The returned bool reports whether any field changed, so callers can tell a
+// no-op save from a real update.
+func (r *TenantRepository) UpdatePlatformPlan(ctx context.Context, planID uint64, in PlanWrite) (PlatformPlan, bool, error) {
 	var remark sql.NullString
 	if in.Remark != nil {
 		remark = sql.NullString{String: *in.Remark, Valid: true}
@@ -620,16 +626,42 @@ func (r *TenantRepository) UpdatePlatformPlan(ctx context.Context, planID uint64
 	if in.Sort != nil {
 		sort = sql.NullInt32{Int32: int32(*in.Sort), Valid: true}
 	}
-	var item PlatformPlan
+	var (
+		item    PlatformPlan
+		changed bool
+	)
 	err := r.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
-		var curCode, curName string
-		if err := tx.QueryRowContext(ctx, sqlQuery("UpdatePlatformPlanSelectSysPlanIdentity"), planID).Scan(&curCode, &curName); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return ErrNotFound
-			}
+		cur, err := loadPlatformPlan(ctx, tx, planID)
+		if err != nil {
 			return err
 		}
-		identityChanged := in.Code != curCode || in.Name != curName
+		// Validate before comparing: validatePlanMenus drops retired ids from
+		// the submitted set, so only its result is the effective binding.
+		var nextMenus []uint64
+		menusChanged := false
+		if in.Menus != nil {
+			preserved, err := listPlanMenuIDs(ctx, tx, planID)
+			if err != nil {
+				return err
+			}
+			nextMenus, err = validatePlanMenus(ctx, tx, *in.Menus, preserved)
+			if err != nil {
+				return err
+			}
+			menusChanged = !sameUint64Set(cur.Menus, nextMenus)
+		}
+		entitlementsChanged := in.ReplaceEntitlements &&
+			!samePlanEntitlements(cur.Entitlements, in.Entitlements)
+		identityChanged := in.Code != cur.Code || in.Name != cur.Name
+		catalogChanged := identityChanged || entitlementsChanged || menusChanged
+		changed = catalogChanged ||
+			(in.Remark != nil && *in.Remark != cur.Remark) ||
+			(in.Enabled != nil && *in.Enabled != cur.Enabled) ||
+			(in.Sort != nil && *in.Sort != cur.Sort)
+		if !changed {
+			item = cur
+			return nil
+		}
 		result, err := tx.ExecContext(ctx, sqlQuery("UpdatePlatformPlanUpdateSysPlan"), planID, in.Code, in.Name, remark, enabled, sort, actorID(ctx))
 		if err != nil {
 			return wrapDuplicate(err)
@@ -641,25 +673,17 @@ func (r *TenantRepository) UpdatePlatformPlan(ctx context.Context, planID uint64
 		if affected != 1 {
 			return ErrNotFound
 		}
-		if in.ReplaceEntitlements {
+		if entitlementsChanged {
 			if err := replacePlanEntitlements(ctx, tx, planID, in.Entitlements); err != nil {
 				return err
 			}
 		}
-		if in.Menus != nil {
-			preserved, err := listPlanMenuIDs(ctx, tx, planID)
-			if err != nil {
-				return err
-			}
-			menus, err := validatePlanMenus(ctx, tx, *in.Menus, preserved)
-			if err != nil {
-				return err
-			}
-			if err := replacePlanMenus(ctx, tx, planID, menus); err != nil {
+		if menusChanged {
+			if err := replacePlanMenus(ctx, tx, planID, nextMenus); err != nil {
 				return err
 			}
 		}
-		if identityChanged || in.ReplaceEntitlements || in.Menus != nil {
+		if catalogChanged {
 			// The version row is an audit trail: a plan edit is meant to reach
 			// every tenant already on the plan, so nothing is pinned to the old
 			// snapshot. A rename is part of the catalogue too — without this
@@ -668,16 +692,57 @@ func (r *TenantRepository) UpdatePlatformPlan(ctx context.Context, planID uint64
 			if err := bumpPlanVersion(ctx, tx, planID); err != nil {
 				return err
 			}
-		}
-		if in.ReplaceEntitlements || in.Menus != nil {
-			if err := propagatePlan(ctx, tx, planID); err != nil {
-				return err
+			if entitlementsChanged || menusChanged {
+				if err := propagatePlan(ctx, tx, planID); err != nil {
+					return err
+				}
 			}
 		}
 		item, err = loadPlatformPlan(ctx, tx, planID)
 		return err
 	})
-	return item, err
+	return item, changed, err
+}
+
+// samePlanEntitlements reports whether replacing the quota.* rows with items
+// leaves the entitlement set unchanged. Duplicate keys in items keep the last
+// value, matching replacePlanEntitlements' upsert.
+func samePlanEntitlements(current, items []PlanEntitlement) bool {
+	effective := make(map[string]string, len(current)+len(items))
+	for _, item := range current {
+		if !strings.HasPrefix(item.Key, "quota.") {
+			effective[item.Key] = item.Value
+		}
+	}
+	for _, item := range items {
+		if item.Key != "" {
+			effective[item.Key] = item.Value
+		}
+	}
+	if len(effective) != len(current) {
+		return false
+	}
+	for _, item := range current {
+		if value, ok := effective[item.Key]; !ok || value != item.Value {
+			return false
+		}
+	}
+	return true
+}
+
+func sameUint64Set(current, next []uint64) bool {
+	present := make(map[uint64]struct{}, len(current))
+	for _, id := range current {
+		present[id] = struct{}{}
+	}
+	seen := make(map[uint64]struct{}, len(next))
+	for _, id := range next {
+		if _, ok := present[id]; !ok {
+			return false
+		}
+		seen[id] = struct{}{}
+	}
+	return len(seen) == len(present)
 }
 
 // propagatePlan applies a saved plan to every tenant currently on it.

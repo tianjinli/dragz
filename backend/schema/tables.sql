@@ -267,6 +267,7 @@ CREATE TABLE sys_social_provider (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_by BIGINT NOT NULL DEFAULT 0,
   deleted_at TIMESTAMPTZ NULL,
+  user_type VARCHAR(16) NOT NULL DEFAULT 'admin' CHECK (user_type IN ('admin', 'member')),
   PRIMARY KEY (id)
 );
 
@@ -280,10 +281,16 @@ CREATE TABLE sys_social_user (
   profile_json JSONB NULL,
   bound_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   last_login_at TIMESTAMPTZ NULL,
+  user_type VARCHAR(16) NOT NULL DEFAULT 'admin' CHECK (user_type IN ('admin', 'member')),
+  union_id VARCHAR(128) NOT NULL DEFAULT '',
+  avatar_url VARCHAR(500) NOT NULL DEFAULT '',
   PRIMARY KEY (id),
   CONSTRAINT uk_social_user_external UNIQUE (provider_id, external_user_id),
-  CONSTRAINT uk_social_user_user UNIQUE (user_id, provider_id)
+  CONSTRAINT uk_social_user_user UNIQUE (user_type, user_id, provider_id)
 );
+
+CREATE INDEX idx_social_provider_user_type ON sys_social_provider (user_type, sort, id) WHERE deleted_at IS NULL;
+CREATE INDEX idx_social_user_union ON sys_social_user (union_id) WHERE union_id <> '';
 
 CREATE TABLE sys_storage_config (
   id BIGSERIAL,
@@ -572,6 +579,7 @@ CREATE TABLE sys_social_bind_log (
   user_agent VARCHAR(1000) NOT NULL DEFAULT '',
   device_name VARCHAR(128) NOT NULL DEFAULT '',
   location VARCHAR(255) NOT NULL DEFAULT '',
+  user_type VARCHAR(16) NOT NULL DEFAULT 'admin' CHECK (user_type IN ('admin', 'member')),
 
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_by BIGINT NOT NULL DEFAULT 0,
@@ -579,6 +587,7 @@ CREATE TABLE sys_social_bind_log (
 );
 
 CREATE INDEX idx_social_bind_log_tenant_created ON sys_social_bind_log (tenant_id, created_at DESC, id DESC);
+CREATE INDEX idx_social_bind_log_admin_created ON sys_social_bind_log (created_at DESC, id DESC) WHERE user_type = 'admin';
 CREATE INDEX idx_social_bind_log_event ON sys_social_bind_log (event, created_at DESC);
 CREATE INDEX idx_social_bind_log_provider ON sys_social_bind_log (provider_id, created_at DESC);
 CREATE INDEX idx_social_bind_log_user ON sys_social_bind_log (user_id, created_at DESC);
@@ -833,6 +842,7 @@ CREATE INDEX idx_login_log_success ON sys_login_log (success, created_at);
 -- R2-PERF-001: the login log page reads newest-first inside the tenant session,
 -- so the RLS predicate needs tenant_id leading the index.
 CREATE INDEX idx_login_log_tenant_created ON sys_login_log (tenant_id, created_at DESC, id DESC);
+CREATE INDEX idx_login_log_tenant_method_created ON sys_login_log (tenant_id, login_method, created_at DESC, id DESC);
 
 CREATE INDEX idx_operation_log_user ON sys_operation_log (user_id, created_at);
 
@@ -1238,3 +1248,103 @@ LANGUAGE sql STABLE AS $fn$
   SELECT EXISTS (SELECT 1 FROM sys_audit_catalog WHERE kind = 'action' AND code = p_action);
 $fn$;
 
+
+-- plugin: member (mirrors plugins/member/migrations/001)
+
+CREATE TABLE member_user (
+  id BIGSERIAL,
+  nickname VARCHAR(64) NOT NULL DEFAULT '',
+  avatar_file_id BIGINT NULL,
+  mobile VARCHAR(32) NOT NULL DEFAULT '',
+  email VARCHAR(255) NOT NULL DEFAULT '',
+  gender SMALLINT NOT NULL DEFAULT 0,
+  birthday DATE NULL,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  registered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_login_at TIMESTAMPTZ NULL,
+  remark VARCHAR(500) NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_by BIGINT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_by BIGINT NOT NULL DEFAULT 0,
+  deleted_at TIMESTAMPTZ NULL,
+  PRIMARY KEY (id)
+);
+
+CREATE UNIQUE INDEX uk_member_user_mobile ON member_user (mobile) WHERE mobile <> '' AND deleted_at IS NULL;
+CREATE UNIQUE INDEX uk_member_user_email ON member_user (lower(email)) WHERE email <> '' AND deleted_at IS NULL;
+CREATE INDEX idx_member_user_registered ON member_user (registered_at) WHERE deleted_at IS NULL;
+
+CREATE TABLE member_level (
+  id BIGSERIAL,
+  tenant_id BIGINT NOT NULL,
+  code VARCHAR(32) NOT NULL,
+  name VARCHAR(64) NOT NULL,
+  min_growth BIGINT NOT NULL DEFAULT 0 CHECK (min_growth >= 0),
+  discount_rate NUMERIC(5,2) NOT NULL DEFAULT 100.00 CHECK (discount_rate > 0 AND discount_rate <= 100),
+  points_rate NUMERIC(5,2) NOT NULL DEFAULT 1.00 CHECK (points_rate >= 0),
+  benefits JSONB NOT NULL DEFAULT '[]'::jsonb,
+  is_default BOOLEAN NOT NULL DEFAULT FALSE,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  remark VARCHAR(500) NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_by BIGINT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_by BIGINT NOT NULL DEFAULT 0,
+  deleted_at TIMESTAMPTZ NULL,
+  PRIMARY KEY (id),
+  UNIQUE (tenant_id, id)
+);
+
+CREATE UNIQUE INDEX uk_member_level_code ON member_level (tenant_id, code) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX uk_member_level_growth ON member_level (tenant_id, min_growth) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX uk_member_level_default ON member_level (tenant_id) WHERE is_default AND deleted_at IS NULL;
+
+CREATE TABLE member_tenant_member (
+  tenant_id BIGINT NOT NULL,
+  member_user_id BIGINT NOT NULL,
+  level_id BIGINT NOT NULL,
+  growth BIGINT NOT NULL DEFAULT 0 CHECK (growth >= 0),
+  points BIGINT NOT NULL DEFAULT 0 CHECK (points >= 0),
+  source VARCHAR(16) NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'import', 'register', 'order')),
+  source_channel VARCHAR(32) NOT NULL DEFAULT '',
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_active_at TIMESTAMPTZ NULL,
+  remark VARCHAR(500) NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_by BIGINT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_by BIGINT NOT NULL DEFAULT 0,
+  deleted_at TIMESTAMPTZ NULL,
+  PRIMARY KEY (tenant_id, member_user_id),
+  FOREIGN KEY (member_user_id) REFERENCES member_user (id),
+  FOREIGN KEY (tenant_id, level_id) REFERENCES member_level (tenant_id, id)
+);
+
+CREATE INDEX idx_member_tenant_level ON member_tenant_member (tenant_id, level_id) WHERE deleted_at IS NULL;
+-- member_user_id stays unpartial: it also backs the member_user FK check.
+CREATE INDEX idx_member_tenant_user ON member_tenant_member (member_user_id);
+CREATE INDEX idx_member_tenant_joined ON member_tenant_member (tenant_id, joined_at DESC, member_user_id DESC) WHERE deleted_at IS NULL;
+CREATE INDEX idx_member_tenant_channel ON member_tenant_member (tenant_id, source_channel, joined_at DESC, member_user_id DESC) WHERE deleted_at IS NULL;
+
+CREATE TABLE member_ledger (
+  id BIGSERIAL,
+  tenant_id BIGINT NOT NULL,
+  member_user_id BIGINT NOT NULL,
+  biz_type VARCHAR(24) NOT NULL CHECK (biz_type IN ('register_gift', 'order_earn', 'order_redeem', 'order_refund', 'admin_adjust', 'expire')),
+  biz_no VARCHAR(64) NOT NULL DEFAULT '',
+  points_delta BIGINT NOT NULL DEFAULT 0,
+  growth_delta BIGINT NOT NULL DEFAULT 0,
+  points_after BIGINT NOT NULL,
+  growth_after BIGINT NOT NULL,
+  level_id_after BIGINT NULL,
+  remark VARCHAR(255) NOT NULL DEFAULT '',
+  operator_id BIGINT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (id),
+  FOREIGN KEY (tenant_id, member_user_id) REFERENCES member_tenant_member (tenant_id, member_user_id)
+);
+
+CREATE UNIQUE INDEX uk_member_ledger_biz ON member_ledger (tenant_id, biz_type, biz_no) WHERE biz_no <> '';
+CREATE INDEX idx_member_ledger_member ON member_ledger (tenant_id, member_user_id, id DESC);

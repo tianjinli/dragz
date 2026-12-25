@@ -25,6 +25,7 @@ type updateConfigRequest struct {
 }
 
 type saveAuthProviderRequest struct {
+	UserType         string `json:"userType"`
 	ProviderType     string `json:"providerType"`
 	Name             string `json:"name"`
 	Remark           string `json:"remark"`
@@ -466,7 +467,7 @@ func createAuthProviderHandler(ctx *app.Context) http.HandlerFunc {
 		// insert. When the operator left it empty, derive it from the request
 		// origin now and store it so the admin page can show it for copying.
 		if input.CallbackURL == "" {
-			derived := derivedCallbackURL(r, id)
+			derived := derivedCallbackURL(r, id, input.UserType)
 			if derived == "" {
 				fail(w, r, http.StatusBadRequest, 40001, "errors.oauth_callback_url_required")
 				return
@@ -498,10 +499,25 @@ func updateAuthProviderHandler(ctx *app.Context) http.HandlerFunc {
 		}
 		secret := encrypted
 		operatorID, _ := currentUserID(r.Context())
+		// user_type defines which subject a provider serves; changing it in
+		// place would silently re-target existing bindings.
+		storedUserType, err := ctx.Auth.AuthProviderUserType(r.Context(), id)
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, r, http.StatusNotFound, 40401, "errors.oauth_provider_unavailable")
+			return
+		}
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, 50000, "errors.oauth_provider_list_failed")
+			return
+		}
+		if inputUserType(req.UserType) != storedUserType {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.oauth_provider_user_type_immutable")
+			return
+		}
 		input := authProviderInput(req, secret)
 		applyProviderDefaults(&input)
 		if input.CallbackURL == "" {
-			derived := derivedCallbackURL(r, id)
+			derived := derivedCallbackURL(r, id, input.UserType)
 			if derived == "" {
 				fail(w, r, http.StatusBadRequest, 40001, "errors.oauth_callback_url_required")
 				return
@@ -992,17 +1008,36 @@ func validateConfigValue(valueType, value string) bool {
 	}
 }
 
-// authProviderTypes is the closed set of provider types the adapters know how
-// to drive. Anything else would silently fall through to the generic OAuth2
+// authProviderTypes is the closed set of provider types the core adapters know
+// how to drive. Anything else would silently fall through to the generic OAuth2
 // branch, so unknown values are rejected instead of guessed.
 var authProviderTypes = map[string]bool{
 	"github": true, "google": true, "gitlab": true,
 	"wechat": true, "dingtalk": true, "feishu": true, "wecom": true, "apple": true,
 }
 
+// memberProviderTypes are configured centrally for the member plugin. Core only
+// validates the whitelist and stores the encrypted secret; the adapters and
+// login endpoints live in plugins/member (P2).
+var memberProviderTypes = map[string]bool{
+	"wechat_mini": true, "wechat_mp": true, "douyin": true,
+}
+
+func inputUserType(raw string) string {
+	if v := strings.TrimSpace(raw); v == "member" {
+		return "member"
+	}
+	return "admin"
+}
+
 func validateAuthProvider(w http.ResponseWriter, r *http.Request, ctx *app.Context, req saveAuthProviderRequest) bool {
+	userType := inputUserType(req.UserType)
 	providerType := strings.TrimSpace(req.ProviderType)
-	if !authProviderTypes[providerType] || strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.ClientID) == "" {
+	allowed := authProviderTypes
+	if userType == "member" {
+		allowed = memberProviderTypes
+	}
+	if !allowed[providerType] || strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.ClientID) == "" {
 		fail(w, r, http.StatusBadRequest, 40001, "errors.oauth_provider_fields_invalid")
 		return false
 	}
@@ -1106,17 +1141,22 @@ func applyProviderDefaults(input *store.SaveAuthProviderInput) {
 }
 
 // derivedCallbackURL builds the callback URL from the browser-facing origin
-// and the provider id, mirroring the route the backend serves.
-func derivedCallbackURL(r *http.Request, providerID uint64) string {
+// and the provider id, mirroring the route the backend serves. Member providers
+// belong to the member portal, not the admin login flow.
+func derivedCallbackURL(r *http.Request, providerID uint64, userType string) string {
 	origin := requestOrigin(r)
 	if origin == "" {
 		return ""
+	}
+	if userType == "member" {
+		return fmt.Sprintf("%s/api/member-portal/oauth/%d/callback", origin, providerID)
 	}
 	return fmt.Sprintf("%s/api/auth/oauth/%d/callback", origin, providerID)
 }
 
 func authProviderInput(req saveAuthProviderRequest, encryptedSecret string) store.SaveAuthProviderInput {
 	return store.SaveAuthProviderInput{
+		UserType:     inputUserType(req.UserType),
 		ProviderType: strings.TrimSpace(req.ProviderType), Name: strings.TrimSpace(req.Name),
 		Remark:                strings.TrimSpace(req.Remark),
 		ClientID:              strings.TrimSpace(req.ClientID),

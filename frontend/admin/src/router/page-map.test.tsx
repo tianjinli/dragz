@@ -27,6 +27,9 @@ const backendComponents = [
   '/system/plugin/index',
   '/platform/tenants/index',
   '/platform/plans/index',
+  '/member/list',
+  '/member/level',
+  '/member/accounts',
 ];
 
 describe('backend component map', () => {

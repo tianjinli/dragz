@@ -345,6 +345,7 @@ func (s *Service) List(ctx context.Context) ([]pluginstate.Info, error) {
 			Description: meta.Description,
 			DependsOn:   dependsOn,
 			Builtin:     meta.Builtin,
+			NoUninstall: meta.NoUninstall,
 			Enabled:     s.Enabled(meta.ID),
 			LastError:   record.LastError,
 		}
@@ -574,6 +575,9 @@ func (s *Service) Uninstall(ctx context.Context, pluginID string) error {
 	}
 	if meta.Builtin {
 		return pluginstate.ErrBuiltin
+	}
+	if meta.NoUninstall {
+		return pluginstate.ErrUnremovable
 	}
 
 	release, err := s.repo.AcquireMigrationLock(ctx, toggleLockTimeout)

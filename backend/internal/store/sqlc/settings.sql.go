@@ -81,14 +81,15 @@ func (q *Queries) CountUserIdentitiesByProvider(ctx context.Context, providerID 
 
 const createAuthProvider = `-- name: CreateAuthProvider :one
 INSERT INTO sys_social_provider
-  (provider_type, name, remark, client_id, client_secret_encrypted, authorization_url,
+  (user_type, provider_type, name, remark, client_id, client_secret_encrypted, authorization_url,
    token_url, user_info_url, agent_id, callback_url, scopes,
    enabled, sort, created_by, updated_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15)
 RETURNING id
 `
 
 type CreateAuthProviderParams struct {
+	UserType              string `json:"user_type"`
 	ProviderType          string `json:"provider_type"`
 	Name                  string `json:"name"`
 	Remark                string `json:"remark"`
@@ -107,6 +108,7 @@ type CreateAuthProviderParams struct {
 
 func (q *Queries) CreateAuthProvider(ctx context.Context, arg CreateAuthProviderParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, createAuthProvider,
+		arg.UserType,
 		arg.ProviderType,
 		arg.Name,
 		arg.Remark,
@@ -292,6 +294,18 @@ func (q *Queries) GetAuthProviderSecret(ctx context.Context, id int64) (string, 
 	var client_secret_encrypted string
 	err := row.Scan(&client_secret_encrypted)
 	return client_secret_encrypted, err
+}
+
+const getAuthProviderUserType = `-- name: GetAuthProviderUserType :one
+SELECT user_type FROM sys_social_provider
+WHERE id = $1 AND deleted_at IS NULL
+`
+
+func (q *Queries) GetAuthProviderUserType(ctx context.Context, id int64) (string, error) {
+	row := q.db.QueryRowContext(ctx, getAuthProviderUserType, id)
+	var user_type string
+	err := row.Scan(&user_type)
+	return user_type, err
 }
 
 const getConfigByKey = `-- name: GetConfigByKey :one
@@ -917,7 +931,7 @@ func (q *Queries) ListAllConfigs(ctx context.Context) ([]ListAllConfigsRow, erro
 }
 
 const listAuthProviders = `-- name: ListAuthProviders :many
-SELECT id, provider_type, name, remark, client_id,
+SELECT id, user_type, provider_type, name, remark, client_id,
   client_secret_encrypted, authorization_url, token_url, user_info_url, agent_id,
   callback_url, scopes, enabled, sort, updated_at
 FROM sys_social_provider
@@ -927,6 +941,7 @@ ORDER BY sort, id
 
 type ListAuthProvidersRow struct {
 	ID                    int64     `json:"id"`
+	UserType              string    `json:"user_type"`
 	ProviderType          string    `json:"provider_type"`
 	Name                  string    `json:"name"`
 	Remark                string    `json:"remark"`
@@ -954,6 +969,7 @@ func (q *Queries) ListAuthProviders(ctx context.Context) ([]ListAuthProvidersRow
 		var i ListAuthProvidersRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.UserType,
 			&i.ProviderType,
 			&i.Name,
 			&i.Remark,

@@ -192,7 +192,7 @@ func (f *fakeRepo) UninstallPlugin(_ context.Context, pluginID string, dropTable
 
 func metas() []plugin.Meta {
 	return []plugin.Meta{
-		{ID: "system", Name: "系统管理", Version: "1.0.0", Builtin: true},
+		{ID: "system", Name: "系统核心", Version: "1.0.0", Builtin: true},
 		{ID: "demo", Name: "示例插件", Version: "0.1.0", DependsOn: []string{"system"},
 			DropTables: []string{"demo"}},
 		{ID: "extra", Name: "依赖 demo 的插件", Version: "0.1.0", DependsOn: []string{"demo"}},
@@ -403,6 +403,41 @@ func TestUninstallGuards(t *testing.T) {
 	}
 	if repo.uninstallCalls != 0 {
 		t.Fatalf("UninstallPlugin called %d times, want 0 while a guard rejects", repo.uninstallCalls)
+	}
+}
+
+func TestUninstallRejectsNoUninstallPlugin(t *testing.T) {
+	repo := newFakeRepo()
+	service, err := New(repo, []plugin.Meta{
+		{ID: "system", Name: "系统核心", Version: "1.0.0", Builtin: true},
+		{ID: "vault", Name: "受保护插件", Version: "0.1.0", NoUninstall: true},
+	}, nil, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if err := service.RunStartup(context.Background()); err != nil {
+		t.Fatalf("RunStartup: %v", err)
+	}
+	if err := service.Enable(context.Background(), "vault"); err != nil {
+		t.Fatalf("Enable vault: %v", err)
+	}
+	if err := service.Disable(context.Background(), "vault"); err != nil {
+		t.Fatalf("Disable vault: %v", err)
+	}
+	if err := service.Uninstall(context.Background(), "vault"); !errors.Is(err, pluginstate.ErrUnremovable) {
+		t.Fatalf("Uninstall(vault) = %v, want ErrUnremovable", err)
+	}
+	if repo.uninstallCalls != 0 {
+		t.Fatalf("UninstallPlugin called %d times, want 0", repo.uninstallCalls)
+	}
+	items, err := service.List(context.Background())
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	for _, item := range items {
+		if item.ID == "vault" && !item.NoUninstall {
+			t.Fatal("List: vault NoUninstall = false, want true")
+		}
 	}
 }
 
@@ -669,7 +704,7 @@ func TestRunStartupSkipsPluginPermissionWithoutMenu(t *testing.T) {
 func TestRunStartupSkipsMenusOfDisabledPlugins(t *testing.T) {
 	repo := newFakeRepo()
 	service, err := New(repo, []plugin.Meta{
-		{ID: "system", Name: "系统管理", Version: "1.0.0", Builtin: true},
+		{ID: "system", Name: "系统核心", Version: "1.0.0", Builtin: true},
 		{ID: "demo", Name: "示例插件", Version: "0.1.0", DependsOn: []string{"system"},
 			Menus: []plugin.Menu{{Code: "demo_page", Name: "示例"}}},
 	}, nil, nil)
@@ -694,7 +729,7 @@ func TestRunStartupSkipsMenusOfDisabledPlugins(t *testing.T) {
 func TestEnableSyncsDeclaredMenus(t *testing.T) {
 	repo := newFakeRepo()
 	service, err := New(repo, []plugin.Meta{
-		{ID: "system", Name: "系统管理", Version: "1.0.0", Builtin: true},
+		{ID: "system", Name: "系统核心", Version: "1.0.0", Builtin: true},
 		{ID: "demo", Name: "示例插件", Version: "0.1.0", DependsOn: []string{"system"},
 			Menus: []plugin.Menu{{
 				Code:       "demo_page",
@@ -741,7 +776,7 @@ func TestEnableSyncsDeclaredMenus(t *testing.T) {
 func TestNewRejectsMenuCodeDeclaredTwice(t *testing.T) {
 	repo := newFakeRepo()
 	_, err := New(repo, []plugin.Meta{
-		{ID: "system", Name: "系统管理", Version: "1.0.0", Builtin: true},
+		{ID: "system", Name: "系统核心", Version: "1.0.0", Builtin: true},
 		{ID: "demo", Name: "示例插件", Version: "0.1.0", Menus: []plugin.Menu{{Code: "shared_page"}}},
 		{ID: "extra", Name: "另一个插件", Version: "0.1.0", Menus: []plugin.Menu{{Code: "shared_page"}}},
 	}, nil, nil)
@@ -754,7 +789,7 @@ func TestNewRejectsMenuCodeDeclaredTwice(t *testing.T) {
 func TestNewRejectsMenuCycle(t *testing.T) {
 	repo := newFakeRepo()
 	_, err := New(repo, []plugin.Meta{
-		{ID: "system", Name: "系统管理", Version: "1.0.0", Builtin: true},
+		{ID: "system", Name: "系统核心", Version: "1.0.0", Builtin: true},
 		{ID: "demo", Name: "示例插件", Version: "0.1.0",
 			Menus: []plugin.Menu{{Code: "a", ParentCode: "b"}, {Code: "b", ParentCode: "a"}}},
 	}, nil, nil)
@@ -766,7 +801,7 @@ func TestNewRejectsMenuCycle(t *testing.T) {
 func TestRunStartupSyncsDeclaredAuditCatalog(t *testing.T) {
 	repo := newFakeRepo()
 	service, err := New(repo, []plugin.Meta{
-		{ID: "system", Name: "系统管理", Version: "1.0.0", Builtin: true},
+		{ID: "system", Name: "系统核心", Version: "1.0.0", Builtin: true},
 		{
 			ID: "demo", Name: "示例插件", Version: "0.1.0",
 			AuditModules: []plugin.AuditEntry{{Code: "demo.invoice", ZH: "发票管理", EN: "Invoices"}},

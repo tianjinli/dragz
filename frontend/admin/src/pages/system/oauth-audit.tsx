@@ -1,11 +1,13 @@
-import { useCallback } from "react";
-import { Space, Tag, Tooltip } from "antd";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Space, Tag, Tooltip, theme } from "antd";
 import { CircleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { listSocialProvidersApi } from "@/api/auth";
 import { listOAuthAuditsApi } from "@/api/system";
 import {
   DataTablePage,
   type DataTableQuery,
+  type DataTableSelectOption,
 } from "@/components/DataTablePage";
 import {
   PROVIDER_TYPES,
@@ -13,19 +15,17 @@ import {
 } from "@/utils/provider-label";
 import { sessionDevice } from "./online-users";
 
-// Binding events written by the backend (store.SocialBindLogLogin/Bind/Unbind)
-// to sys_social_bind_log. Provider config changes live in the operation log,
-// not on this page.
+// Binding events written by the backend (store.SocialBindLogBind/Unbind) to
+// sys_social_bind_log. Sign-in events live in sys_login_log; provider config
+// changes live in the operation log, not on this page.
 const EVENT_KEYS: Record<string, string> = {
-  login: "eventLogin",
   bind: "eventBind",
   unbind: "eventUnbind",
 };
 
-// Each event gets its own tag color so login / bind / unbind rows are
-// distinguishable at a glance.
+// Each event gets its own tag color so bind / unbind rows are distinguishable
+// at a glance.
 const EVENT_COLORS: Record<string, string> = {
-  login: "blue",
   bind: "green",
   unbind: "orange",
 };
@@ -45,6 +45,43 @@ const REASON_KEYS: Record<string, string> = {
 export function OAuthAuditPage() {
   const { t } = useTranslation();
   const tr = (suffix: string) => t(`system.security.oauthAudit.${suffix}`);
+  const { token } = theme.useToken();
+
+  // Rows name the vendor (GitHub / 企业微信 …); the admin-chosen custom name
+  // only appears in the hover tip.
+  const providerTypeLabel = useCallback(
+    (type: string) => {
+      const key = PROVIDER_TYPE_LABEL_KEYS[type];
+      return key ? t(key) : type;
+    },
+    [t],
+  );
+
+  // Provider types with at least one enabled social config (admin or member).
+  // The config table is tiny and needs no permission, so this highlight adds
+  // no cost to a 10^9-row log table. Disabled types stay selectable for audit.
+  const [enabledProviders, setEnabledProviders] = useState<Set<string>>(
+    () => new Set(),
+  );
+  useEffect(() => {
+    let active = true;
+    listSocialProvidersApi()
+      .then((providers) => {
+        if (active) {
+          setEnabledProviders(
+            new Set(
+              providers.filter((p) => p.enabled).map((p) => p.providerType),
+            ),
+          );
+        }
+      })
+      .catch(() => {
+        // Highlight is decorative; keep the static list usable on failure.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const load = useCallback((q: DataTableQuery) => {
     const f = q.filters ?? {};
@@ -58,21 +95,61 @@ export function OAuthAuditPage() {
     });
   }, []);
 
-  // Rows and the filter name the vendor (GitHub / 企业微信 …); the admin-chosen
-  // custom name only appears in the hover tip.
-  const providerTypeLabel = (type: string) => {
-    const key = PROVIDER_TYPE_LABEL_KEYS[type];
-    return key ? t(key) : type;
-  };
-
   const eventOptions = Object.keys(EVENT_KEYS).map((value) => ({
     label: tr(EVENT_KEYS[value]),
     value,
   }));
-  const providerOptions = PROVIDER_TYPES.map((value) => ({
-    label: providerTypeLabel(value),
-    value,
-  }));
+  // Static provider catalogue: no distinct query over the log table, so a
+  // 10^9-row log has no extra read cost. Enabled providers float to the top
+  // (keeping PROVIDER_TYPES order within each group); disabled ones stay
+  // selectable so historical bind/unbind rows remain filterable.
+  const providerOptions = useMemo(() => {
+    const enabled = PROVIDER_TYPES.filter((value) =>
+      enabledProviders.has(value),
+    );
+    const disabled = PROVIDER_TYPES.filter(
+      (value) => !enabledProviders.has(value),
+    );
+    return [...enabled, ...disabled].map((value, index) => {
+      const isEnabled = enabledProviders.has(value);
+      const isFirstDisabled = !isEnabled && index === enabled.length;
+      return {
+        label: providerTypeLabel(value),
+        value,
+        style: isEnabled
+          ? { background: token.colorSuccessBg }
+          : isFirstDisabled
+            ? { borderTop: `1px solid ${token.colorBorderSecondary}` }
+            : undefined,
+      };
+    });
+  }, [enabledProviders, providerTypeLabel, token.colorSuccessBg, token.colorBorderSecondary]);
+
+  const providerOptionRender = (option: DataTableSelectOption) => {
+    const isEnabled = enabledProviders.has(String(option.value));
+    return (
+      <span style={{ alignItems: "center", display: "inline-flex", gap: 8 }}>
+        <span
+          style={{
+            width: 6,
+            height: 6,
+            borderRadius: "50%",
+            background: isEnabled ? token.colorSuccess : token.colorBorder,
+            flex: "0 0 auto",
+          }}
+        />
+        <span
+          style={
+            isEnabled
+              ? { fontWeight: 500 }
+              : { color: token.colorTextTertiary }
+          }
+        >
+          {option.label}
+        </span>
+      </span>
+    );
+  };
 
   return (
     <DataTablePage
@@ -98,6 +175,7 @@ export function OAuthAuditPage() {
           label: tr("providerType"),
           type: "select",
           options: providerOptions,
+          optionRender: providerOptionRender,
           width: 150,
         },
         {
@@ -142,6 +220,23 @@ export function OAuthAuditPage() {
           dataIndex: "externalUserId",
           render: (v) => String(v || "—"),
         },
+        { title: tr("ipAddress"), dataIndex: "ip", render: (v) => String(v || "—") },
+        { title: tr("ipLocation"), dataIndex: "location", render: (v) => String(v || "—") },
+        {
+          title: tr("device"),
+          key: "device",
+          // Same UA parsing as 登录日志: device_name is usually empty, the
+          // human-readable model (Pixel 10 / iPhone / PC …) comes from userAgent.
+          render: (_, row) => sessionDevice(row),
+        },
+        {
+          title: tr("time"),
+          dataIndex: "createdAt",
+          // The timestamp must stay fully readable by default instead of
+          // being clipped by the table's default column width.
+          width: 180,
+          ellipsis: false,
+        },
         {
           title: tr("result"),
           key: "result",
@@ -170,23 +265,6 @@ export function OAuthAuditPage() {
               </Space>
             );
           },
-        },
-        { title: tr("ipAddress"), dataIndex: "ip", render: (v) => String(v || "—") },
-        { title: tr("ipLocation"), dataIndex: "location", render: (v) => String(v || "—") },
-        {
-          title: tr("device"),
-          key: "device",
-          // Same UA parsing as 登录日志: device_name is usually empty, the
-          // human-readable model (Pixel 10 / iPhone / PC …) comes from userAgent.
-          render: (_, row) => sessionDevice(row),
-        },
-        {
-          title: tr("time"),
-          dataIndex: "createdAt",
-          // The timestamp must stay fully readable by default instead of
-          // being clipped by the table's default column width.
-          width: 180,
-          ellipsis: false,
         },
       ]}
     />

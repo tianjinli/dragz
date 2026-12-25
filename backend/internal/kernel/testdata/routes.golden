@@ -1,4 +1,5 @@
-# routes.golden - P0 路由基线（202 条 = 21 公开 + 181 受保护）
+# routes.golden - P0 路由基线（225 条 = 21 公开 + 204 受保护）
+# 2026-12-25: 绑定日志与登录日志职责收敛——登录日志只记登录（含 OAuth 成功/失败），绑定日志只记 bind/unbind；保留独立 GET /api/system/logs/oauth（system:oauth-audit:query）。
 # 2026-12-23: 通知公告模块剥离为 plugins/notice 插件——15 条 notices/notice-targets/my-notices/my-notifications/notifications-test 路由从 system 插件移入 notice 插件（顺序后移，总数不变）。
 # 2026-12-23: 社交用户并入用户管理——删除 GET /api/system/social-users 与 DELETE /api/system/social-users/:id；新增 DELETE /api/system/users/:id/social-bindings/:bindingId（platform，权限 system:user:social-unbind，继承旧 system:social-user:unbind 授权，净 -1 受保护）。
 # 2026-12-21: 新增 POST /api/auth/oauth/:id/callback（Apple form_post 回调，+1 公开）与 POST /api/system/auth-providers/:id/test（第三方登录配置连通性测试，复用 system:config:auth-provider:update，+1 受保护）。
@@ -276,3 +277,25 @@ GET|/api/system/my-notifications|-|-|protected
 POST|/api/system/my-notifications/read-all|-|-|protected
 POST|/api/system/my-notifications/:id/read|-|-|protected
 POST|/api/system/notifications/test|system:notification:test|system:notification:test|protected
+GET|/api/member/members|member:user:query|-|protected
+GET|/api/member/members/:id|member:user:detail|-|protected
+POST|/api/member/members|member:user:create|member:user:create|protected
+PUT|/api/member/members/:id|member:user:update|member:user:update|protected
+PUT|/api/member/members/:id/enabled|member:user:status|member:user:status|protected
+DELETE|/api/member/members/:id|member:user:delete|member:user:delete|protected
+POST|/api/member/members/:id/adjust|member:user:adjust|member:user:adjust|protected
+GET|/api/member/members/:id/ledger|member:user:detail|-|protected
+GET|/api/member/levels|member:level:query|-|protected
+POST|/api/member/levels|member:level:create|member:level:create|protected
+PUT|/api/member/levels/:id|member:level:update|member:level:update|protected
+PUT|/api/member/levels/:id/enabled|member:level:status|member:level:status|protected
+PUT|/api/member/levels/:id/default|member:level:default|member:level:default|protected
+DELETE|/api/member/levels/:id|member:level:delete|member:level:delete|protected
+GET|/api/member/accounts|platform|-|protected
+POST|/api/member/accounts|platform|-|protected
+GET|/api/member/accounts/:id|platform|-|protected
+PUT|/api/member/accounts/:id|platform|-|protected
+PUT|/api/member/accounts/:id/mobile|platform|-|protected
+PUT|/api/member/accounts/:id/enabled|platform|-|protected
+DELETE|/api/member/accounts/:id|platform|-|protected
+DELETE|/api/member/accounts/:id/social-bindings/:bindingId|platform|-|protected

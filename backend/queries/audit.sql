@@ -192,6 +192,7 @@ WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
   AND (sqlc.narg('success')::boolean IS NULL OR l.success = sqlc.narg('success'))
   AND (sqlc.narg('username_pattern')::text IS NULL OR l.username LIKE sqlc.narg('username_pattern'))
   AND (sqlc.narg('ip_pattern')::text IS NULL OR l.ip LIKE sqlc.narg('ip_pattern'))
+  AND (sqlc.narg('login_method')::text IS NULL OR l.login_method = sqlc.narg('login_method'))
   AND (sqlc.narg('created_from')::timestamptz IS NULL OR l.created_at >= sqlc.narg('created_from'))
   AND (sqlc.narg('created_to')::timestamptz IS NULL OR l.created_at <= sqlc.narg('created_to'));
 
@@ -209,6 +210,7 @@ WHERE (sqlc.narg('keyword_pattern')::text IS NULL OR (
   AND (sqlc.narg('success')::boolean IS NULL OR l.success = sqlc.narg('success'))
   AND (sqlc.narg('username_pattern')::text IS NULL OR l.username LIKE sqlc.narg('username_pattern'))
   AND (sqlc.narg('ip_pattern')::text IS NULL OR l.ip LIKE sqlc.narg('ip_pattern'))
+  AND (sqlc.narg('login_method')::text IS NULL OR l.login_method = sqlc.narg('login_method'))
   AND (sqlc.narg('created_from')::timestamptz IS NULL OR l.created_at >= sqlc.narg('created_from'))
   AND (sqlc.narg('created_to')::timestamptz IS NULL OR l.created_at <= sqlc.narg('created_to'))
 ORDER BY l.created_at DESC, l.id DESC

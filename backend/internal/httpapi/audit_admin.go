@@ -255,6 +255,7 @@ func listLoginLogsHandler(ctx *app.Context) http.HandlerFunc {
 			Keyword:     query.Get("keyword"),
 			Username:    query.Get("username"),
 			IP:          query.Get("ip"),
+			LoginMethod: strings.TrimSpace(query.Get("loginMethod")),
 			Success:     success,
 			CreatedFrom: loginFrom,
 			CreatedTo:   loginTo,

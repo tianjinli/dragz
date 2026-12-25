@@ -70,6 +70,7 @@ type TenantConfigItem struct {
 // the repository boundary; the HTTP list handler decrypts it for the edit form.
 type AuthProvider struct {
 	ID               uint64    `json:"id"`
+	UserType         string    `json:"userType"`
 	ProviderType     string    `json:"providerType"`
 	Name             string    `json:"name"`
 	Remark           string    `json:"remark"`
@@ -88,6 +89,7 @@ type AuthProvider struct {
 
 // SaveAuthProviderInput is the payload shared by create and update. The secret arrives already encrypted.
 type SaveAuthProviderInput struct {
+	UserType              string
 	ProviderType          string
 	Name                  string
 	Remark                string
@@ -612,9 +614,9 @@ func (r *AuthRepository) ResetTenantOverride(ctx context.Context, key string, op
 	return tx.Commit()
 }
 
-func mapAuthProviderRow(id int64, providerType, name, remark, clientID, secret, authURL, tokenURL, userInfoURL, agentID, callbackURL, scopes string, enabled bool, sort int32, updatedAt time.Time) AuthProvider {
+func mapAuthProviderRow(id int64, userType, providerType, name, remark, clientID, secret, authURL, tokenURL, userInfoURL, agentID, callbackURL, scopes string, enabled bool, sort int32, updatedAt time.Time) AuthProvider {
 	item := AuthProvider{
-		ID: uint64(id), ProviderType: providerType, Name: name, Remark: remark, ClientID: clientID,
+		ID: uint64(id), UserType: userType, ProviderType: providerType, Name: name, Remark: remark, ClientID: clientID,
 		ClientSecret: secret, AuthorizationURL: authURL, TokenURL: tokenURL, UserInfoURL: userInfoURL,
 		AgentID: agentID, CallbackURL: callbackURL, Scopes: scopes,
 		Enabled: enabled, Sort: int(sort), UpdatedAt: updatedAt,
@@ -632,7 +634,7 @@ func (r *AuthRepository) ListAuthProviders(ctx context.Context) ([]AuthProvider,
 	}
 	items := make([]AuthProvider, 0, len(rows))
 	for _, row := range rows {
-		item := mapAuthProviderRow(row.ID, row.ProviderType, row.Name, row.Remark, row.ClientID, row.ClientSecretEncrypted,
+		item := mapAuthProviderRow(row.ID, row.UserType, row.ProviderType, row.Name, row.Remark, row.ClientID, row.ClientSecretEncrypted,
 			row.AuthorizationUrl, row.TokenUrl, row.UserInfoUrl, row.AgentID, row.CallbackUrl, row.Scopes,
 			row.Enabled, row.Sort, row.UpdatedAt)
 		items = append(items, item)
@@ -645,10 +647,15 @@ func (r *AuthRepository) AuthProviderSecret(ctx context.Context, providerID uint
 	return r.queries.GetAuthProviderSecret(ctx, int64(providerID))
 }
 
+// AuthProviderUserType returns the subject a provider serves ('admin'/'member').
+func (r *AuthRepository) AuthProviderUserType(ctx context.Context, providerID uint64) (string, error) {
+	return r.queries.GetAuthProviderUserType(ctx, int64(providerID))
+}
+
 // CreateAuthProvider inserts a third-party login provider.
 func (r *AuthRepository) CreateAuthProvider(ctx context.Context, input SaveAuthProviderInput, operatorID uint64) (uint64, error) {
 	id, err := r.queries.CreateAuthProvider(ctx, sqlcstore.CreateAuthProviderParams{
-		ProviderType: input.ProviderType, Name: input.Name, Remark: input.Remark, ClientID: input.ClientID,
+		UserType: input.UserType, ProviderType: input.ProviderType, Name: input.Name, Remark: input.Remark, ClientID: input.ClientID,
 		ClientSecretEncrypted: input.ClientSecretEncrypted, AuthorizationUrl: input.AuthorizationURL,
 		TokenUrl: input.TokenURL, UserInfoUrl: input.UserInfoURL, AgentID: input.AgentID,
 		CallbackUrl: input.CallbackURL, Scopes: input.Scopes,

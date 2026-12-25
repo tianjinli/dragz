@@ -1,6 +1,6 @@
 /**
  * Social provider types in alphabetical order, with the i18n key of their
- * display label (shared by 社交配置 and the 用户管理 social bindings section).
+ * display label (shared by 社交配置 and the 平台用户 social bindings section).
  */
 export const PROVIDER_TYPES = [
   "apple",

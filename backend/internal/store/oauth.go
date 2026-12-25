@@ -84,7 +84,7 @@ func (r *AuthRepository) ActiveAuthProvider(ctx context.Context, providerID uint
 	if err != nil {
 		return AuthProvider{}, err
 	}
-	return mapAuthProviderRow(row.ID, row.ProviderType, row.Name, "", row.ClientID, row.ClientSecretEncrypted,
+	return mapAuthProviderRow(row.ID, "admin", row.ProviderType, row.Name, "", row.ClientID, row.ClientSecretEncrypted,
 		row.AuthorizationUrl, row.TokenUrl, row.UserInfoUrl, row.AgentID, row.CallbackUrl, row.Scopes,
 		row.Enabled, row.Sort, row.UpdatedAt), nil
 }
@@ -226,6 +226,20 @@ func (r *AuthRepository) BindExternalIdentity(ctx context.Context, provider Auth
 		return err
 	}
 	return nil
+}
+
+// RecordOAuthLoginFailure appends a failed external login attempt to
+// sys_login_log. Unresolved OAuth sign-ins have no tenant yet, so tenantID 0
+// keeps the row in the anonymous bucket of the shared login log; callers treat
+// the result as best-effort so auditing never breaks the auth flow.
+func (r *AuthRepository) RecordOAuthLoginFailure(ctx context.Context, tenantID uint64, username, method, reason, ip, userAgent string) error {
+	if tenantID != 0 {
+		ctx = ctxkey.WithTenantID(ctx, tenantID)
+	}
+	return r.queries.InsertLoginLogOAuthFailure(ctx, sqlcstore.InsertLoginLogOAuthFailureParams{
+		TenantID: tenantID, Username: username, LoginMethod: method,
+		FailureReason: reason, Ip: ip, UserAgent: userAgent,
+	})
 }
 
 // RecordOAuthLogin clears the failure counter and appends the login log entry for an external login.

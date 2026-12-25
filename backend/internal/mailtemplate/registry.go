@@ -222,7 +222,7 @@ var registry = []Definition{
 	{
 		Code:          CodeTenantInvite,
 		Category:      CategoryMember,
-		Names:         map[string]string{"zh": "租户成员邀请", "en": "Tenant Member Invitation"},
+		Names:         map[string]string{"zh": "租户用户邀请", "en": "Tenant User Invitation"},
 		DisableLocked: false,
 		Variables:     []Variable{siteNameVariable(), inviterVariable(), tenantNameVariable(), inviteURLVariable(), expiresAtVariable()},
 		MockVars: map[string]map[string]string{

@@ -68,11 +68,12 @@ import { PluginPage } from './plugins';
 
 const systemRow = {
   id: 'system',
-  name: '系统管理',
+  name: '系统核心',
   version: '1.0.0',
   description: '平台基础能力',
   dependsOn: [],
   builtin: true,
+  noUninstall: false,
   enabled: true,
   installed: true,
   lastError: '',
@@ -86,6 +87,7 @@ const demoRow = {
   description: '演示用',
   dependsOn: ['system'],
   builtin: false,
+  noUninstall: false,
   enabled: false,
   installed: true,
   lastError: '',
@@ -203,12 +205,33 @@ describe('PluginPage', () => {
     apiMocks.listPluginsApi.mockResolvedValue([systemRow]);
 
     render(<PluginPage />);
-    await screen.findByText('系统管理');
+    await screen.findByText('系统核心');
 
     const uninstallButton = screen.getByRole('button', { name: '卸载' }) as HTMLButtonElement;
     expect(uninstallButton.disabled).toBe(true);
     fireEvent.click(uninstallButton);
     expect(apiMocks.uninstallPluginApi).not.toHaveBeenCalled();
+  });
+
+  it('disables uninstall for a NoUninstall plugin but keeps its switch usable', async () => {
+    const protectedRow = {
+      ...demoRow,
+      id: 'member',
+      name: '会员中心',
+      noUninstall: true,
+      enabled: true,
+    };
+    apiMocks.listPluginsApi.mockResolvedValue([systemRow, protectedRow]);
+
+    render(<PluginPage />);
+    await screen.findByText('会员中心');
+
+    for (const button of screen.getAllByRole('button', { name: '卸载' })) {
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+    }
+    const switches = screen.getAllByRole('switch');
+    expect((switches[1] as HTMLButtonElement).disabled).toBe(false);
+    expect(switches[1].getAttribute('aria-checked')).toBe('true');
   });
 
   it('uninstalls after confirmation and refreshes the sidebar', async () => {

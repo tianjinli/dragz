@@ -18,7 +18,7 @@ type Plugin struct{}
 func (Plugin) Meta() plugin.Meta {
 	return plugin.Meta{
 		ID:          "system",
-		Name:        "系统管理",
+		Name:        "系统核心",
 		Version:     "1.0.0",
 		Description: "平台核心基座：统一承载身份、权限、资源与治理能力",
 		Builtin:     true,

@@ -204,8 +204,11 @@ func TestAppleClientSecret(t *testing.T) {
 func TestDerivedCallbackURL(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "https://admin.example.com/api/system/auth-providers", nil)
 	request.Host = "admin.example.com"
-	if got := derivedCallbackURL(request, 7); got != "https://admin.example.com/api/auth/oauth/7/callback" {
-		t.Fatalf("derivedCallbackURL = %q", got)
+	if got := derivedCallbackURL(request, 7, "admin"); got != "https://admin.example.com/api/auth/oauth/7/callback" {
+		t.Fatalf("derivedCallbackURL admin = %q", got)
+	}
+	if got := derivedCallbackURL(request, 7, "member"); got != "https://admin.example.com/api/member-portal/oauth/7/callback" {
+		t.Fatalf("derivedCallbackURL member = %q", got)
 	}
 }
 

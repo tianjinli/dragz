@@ -916,14 +916,13 @@ var seedStatements = []string{
 	sqlQuery("NewPluginRepositoryInsertSysMenuConfigTabs"),
 	sqlQuery("NewPluginRepositoryUpdateSysMenuConfigTabButtons"),
 
-	// 绑定日志 page under 运维审计 (operations), with its query button. The
-	// standalone 社交用户 page was retired: bindings live in 用户管理 now.
 	sqlQuery("UpdateSysConfigOAuthMenuName"),
 	sqlQuery("UpdateSysConfigOAuthButtonNames"),
-	sqlQuery("InsertSocialBindLogMenu"),
-	sqlQuery("InsertSocialBindLogMenuButton"),
-	sqlQuery("UpdateSocialBindLogMenuNames"),
-	sqlQuery("UpdateSocialBindLogButtonNames"),
+
+	// Unified account naming + 会员中心 nested under 租户中心 (2026-12-25).
+	// Ran last among the menu statements so the final display names win.
+	sqlQuery("UpdateAccountNamingMenus"),
+	sqlQuery("ReparentMemberDirectory"),
 
 	// migrations/001_system_init.sql seeds rows with EXPLICIT ids, which leaves
 	// the owning sequence at its initial value. The first row created through

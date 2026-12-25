@@ -623,7 +623,7 @@ export function MemberPage() {
                 width: 220,
                 render: (_: unknown, row: Member) => {
                   const names = row.roleNames?.length ? row.roleNames : row.roleCodes;
-                  return <EntityTags items={names.map((name) => ({ name }))} />;
+                  return <EntityTags align="center" items={names.map((name) => ({ name }))} />;
                 },
               },
               {
@@ -637,7 +637,7 @@ export function MemberPage() {
                 key: 'post',
                 width: 180,
                 render: (_: unknown, row: Member) => (
-                  <PositionTags items={memberPositions(row)} />
+                  <PositionTags align="center" items={memberPositions(row)} />
                 ),
               },
               {
@@ -675,7 +675,7 @@ export function MemberPage() {
                       },
                       {
                         icon: <Unlink size={16} />,
-                        label: t('system.members.removeMember'),
+                        label: t('common.remove'),
                         danger: true,
                         disabled: row.userId === currentUserId,
                         confirmTitle: t('system.members.removeConfirmTitle', {

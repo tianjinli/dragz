@@ -80,6 +80,10 @@ VALUES ($1, $2, $3, 'password', TRUE, $4, $5, $2);
 INSERT INTO sys_login_log (tenant_id, user_id, username, login_method, success, ip, user_agent, created_by)
 VALUES ($1, $2, $3, $4, TRUE, $5, $6, $2);
 
+-- name: InsertLoginLogOAuthFailure :exec
+INSERT INTO sys_login_log (tenant_id, username, login_method, success, failure_reason, ip, user_agent)
+VALUES ($1, $2, $3, FALSE, $4, $5, $6);
+
 -- name: GetUserDetail :one
 -- sys_user is global, so the tenant boundary is membership. A non-null
 -- tenant_id limits the row to an active member of that tenant; a NULL
@@ -108,7 +112,7 @@ SELECT i.id, COALESCE(p.provider_type, '') AS provider_type, COALESCE(p.name, ''
        i.external_user_id, i.external_username, i.external_email, i.bound_at, i.last_login_at
 FROM sys_social_user i
 LEFT JOIN sys_social_provider p ON p.id = i.provider_id
-WHERE i.user_id = $1
+WHERE i.user_id = $1 AND i.user_type = 'admin'
 ORDER BY i.bound_at DESC, i.id DESC;
 
 -- name: ListActiveAdminTenants :many
@@ -249,12 +253,12 @@ WHERE u.deleted_at IS NULL
   AND (sqlc.narg('created_from')::timestamptz IS NULL OR u.created_at >= sqlc.narg('created_from'))
   AND (sqlc.narg('created_to')::timestamptz IS NULL OR u.created_at <= sqlc.narg('created_to'))
   AND (sqlc.narg('social_bound')::boolean IS NULL
-       OR EXISTS (SELECT 1 FROM sys_social_user sb WHERE sb.user_id = u.id) = sqlc.narg('social_bound')::boolean)
+       OR EXISTS (SELECT 1 FROM sys_social_user sb WHERE sb.user_id = u.id AND sb.user_type = 'admin') = sqlc.narg('social_bound')::boolean)
   AND (sqlc.narg('social_provider')::text IS NULL
        OR EXISTS (
          SELECT 1 FROM sys_social_user sp
          INNER JOIN sys_social_provider pr ON pr.id = sp.provider_id
-         WHERE sp.user_id = u.id AND pr.provider_type = sqlc.narg('social_provider')::text
+         WHERE sp.user_id = u.id AND sp.user_type = 'admin' AND pr.provider_type = sqlc.narg('social_provider')::text
        ))
   AND (
     sqlc.arg('scope_all')::boolean
@@ -305,7 +309,7 @@ SELECT u.id, m.department_id, COALESCE(d.name, '') AS department_name,
     ) ORDER BY i.bound_at DESC, i.id DESC)::text
     FROM sys_social_user i
     LEFT JOIN sys_social_provider p ON p.id = i.provider_id
-    WHERE i.user_id = u.id), '[]')::text AS social_bindings
+    WHERE i.user_id = u.id AND i.user_type = 'admin'), '[]')::text AS social_bindings
 FROM sys_user u
 LEFT JOIN sys_tenant_member m
   ON m.user_id = u.id AND m.tenant_id = sqlc.narg('tenant_id')::bigint AND m.enabled = TRUE
@@ -320,12 +324,12 @@ WHERE u.deleted_at IS NULL
   AND (sqlc.narg('created_from')::timestamptz IS NULL OR u.created_at >= sqlc.narg('created_from'))
   AND (sqlc.narg('created_to')::timestamptz IS NULL OR u.created_at <= sqlc.narg('created_to'))
   AND (sqlc.narg('social_bound')::boolean IS NULL
-       OR EXISTS (SELECT 1 FROM sys_social_user sb WHERE sb.user_id = u.id) = sqlc.narg('social_bound')::boolean)
+       OR EXISTS (SELECT 1 FROM sys_social_user sb WHERE sb.user_id = u.id AND sb.user_type = 'admin') = sqlc.narg('social_bound')::boolean)
   AND (sqlc.narg('social_provider')::text IS NULL
        OR EXISTS (
          SELECT 1 FROM sys_social_user sp
          INNER JOIN sys_social_provider pr ON pr.id = sp.provider_id
-         WHERE sp.user_id = u.id AND pr.provider_type = sqlc.narg('social_provider')::text
+         WHERE sp.user_id = u.id AND sp.user_type = 'admin' AND pr.provider_type = sqlc.narg('social_provider')::text
        ))
   AND (
     sqlc.arg('scope_all')::boolean

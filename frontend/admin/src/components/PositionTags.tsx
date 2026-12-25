@@ -11,6 +11,12 @@ import { EntityTags } from "./EntityTags";
  * `EntityTags` one, so a position looks the same here, in the invite list and in
  * the profile.
  */
-export function PositionTags({ items }: { items?: PositionRef[] }) {
-  return <EntityTags items={items} />;
+export function PositionTags({
+  align,
+  items,
+}: {
+  align?: "start" | "center" | "end";
+  items?: PositionRef[];
+}) {
+  return <EntityTags align={align} items={items} />;
 }

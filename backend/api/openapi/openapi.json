@@ -547,6 +547,386 @@
         ]
       }
     },
+    "/api/member/accounts": {
+      "get": {
+        "operationId": "get_api_member_accounts",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      },
+      "post": {
+        "operationId": "post_api_member_accounts",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      }
+    },
+    "/api/member/accounts/:id": {
+      "delete": {
+        "operationId": "delete_api_member_accounts__id",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      },
+      "get": {
+        "operationId": "get_api_member_accounts__id",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      },
+      "put": {
+        "operationId": "put_api_member_accounts__id",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      }
+    },
+    "/api/member/accounts/:id/enabled": {
+      "put": {
+        "operationId": "put_api_member_accounts__id_enabled",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      }
+    },
+    "/api/member/accounts/:id/mobile": {
+      "put": {
+        "operationId": "put_api_member_accounts__id_mobile",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      }
+    },
+    "/api/member/accounts/:id/social-bindings/:bindingId": {
+      "delete": {
+        "operationId": "delete_api_member_accounts__id_social-bindings__bindingId",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      }
+    },
+    "/api/member/levels": {
+      "get": {
+        "operationId": "get_api_member_levels",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      },
+      "post": {
+        "operationId": "post_api_member_levels",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      }
+    },
+    "/api/member/levels/:id": {
+      "delete": {
+        "operationId": "delete_api_member_levels__id",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      },
+      "put": {
+        "operationId": "put_api_member_levels__id",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      }
+    },
+    "/api/member/levels/:id/default": {
+      "put": {
+        "operationId": "put_api_member_levels__id_default",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      }
+    },
+    "/api/member/levels/:id/enabled": {
+      "put": {
+        "operationId": "put_api_member_levels__id_enabled",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      }
+    },
+    "/api/member/members": {
+      "get": {
+        "operationId": "get_api_member_members",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      },
+      "post": {
+        "operationId": "post_api_member_members",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      }
+    },
+    "/api/member/members/:id": {
+      "delete": {
+        "operationId": "delete_api_member_members__id",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      },
+      "get": {
+        "operationId": "get_api_member_members__id",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      },
+      "put": {
+        "operationId": "put_api_member_members__id",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      }
+    },
+    "/api/member/members/:id/adjust": {
+      "post": {
+        "operationId": "post_api_member_members__id_adjust",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      }
+    },
+    "/api/member/members/:id/enabled": {
+      "put": {
+        "operationId": "put_api_member_members__id_enabled",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      }
+    },
+    "/api/member/members/:id/ledger": {
+      "get": {
+        "operationId": "get_api_member_members__id_ledger",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "member"
+        ]
+      }
+    },
     "/api/metrics": {
       "get": {
         "operationId": "get_api_metrics",

@@ -209,12 +209,21 @@ export const AuthProviderPage = ({ headerTabs }: { headerTabs?: ReactNode } = {}
       endpoint="/system/auth-providers"
       headerTabs={headerTabs}
       searchMode="none"
-      defaultValues={{ sort: 0, enabled: true }}
+      defaultValues={{ sort: 0, enabled: true, userType: "admin" }}
       createCode="system:config:auth-provider:create"
       updateCode="system:config:auth-provider:update"
       deleteCode="system:config:auth-provider:delete"
       columns={[
         { title: t("common.name"), dataIndex: "name", width: 160 },
+        {
+          title: t("system.settings.authProvider.userType"),
+          dataIndex: "userType",
+          width: 110,
+          render: (value) =>
+            value === "member"
+              ? t("system.settings.authProvider.userTypeMember")
+              : t("system.settings.authProvider.userTypeAdmin"),
+        },
         {
           title: t("system.settings.authProvider.typeLabel"),
           dataIndex: "providerType",
@@ -284,6 +293,24 @@ export const AuthProviderPage = ({ headerTabs }: { headerTabs?: ReactNode } = {}
       fields={[
         { key: "name", label: t("common.name"), required: true },
         {
+          key: "userType",
+          label: t("system.settings.authProvider.userType"),
+          type: "select",
+          required: true,
+          options: [
+            { label: t("system.settings.authProvider.userTypeAdmin"), value: "admin" },
+            { label: t("system.settings.authProvider.userTypeMember"), value: "member" },
+          ],
+          onChange: (value, helpers: FieldChangeHelpers) => {
+            helpers.setFieldValue("providerType", undefined);
+            helpers.setFieldValue("authorizationUrl", "");
+            helpers.setFieldValue("tokenUrl", "");
+            helpers.setFieldValue("userInfoUrl", "");
+            helpers.setFieldValue("scopes", "");
+            helpers.setFieldValue("agentId", "");
+          },
+        },
+        {
           key: "providerType",
           label: t("system.settings.authProvider.typeLabel"),
           required: true,
@@ -298,6 +325,9 @@ export const AuthProviderPage = ({ headerTabs }: { headerTabs?: ReactNode } = {}
             { label: t("system.settings.authProvider.typeGoogle"), value: "google" },
             { label: t("system.settings.authProvider.typeWechat"), value: "wechat" },
             { label: t("system.settings.authProvider.typeWecom"), value: "wecom" },
+            { label: t("system.settings.authProvider.typeWechatMini"), value: "wechat_mini" },
+            { label: t("system.settings.authProvider.typeWechatMp"), value: "wechat_mp" },
+            { label: t("system.settings.authProvider.typeDouyin"), value: "douyin" },
           ],
           onChange: (value, helpers: FieldChangeHelpers) => {
             const defaults = typeof value === "string" ? VENDOR_DEFAULTS[value] : undefined;

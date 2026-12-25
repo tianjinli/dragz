@@ -59,8 +59,8 @@ export function EntityTags({
   expand = false,
   items,
 }: {
-  /** `start` for table cells, `end` for the right-aligned profile facts. */
-  align?: "start" | "end";
+  /** `start` for table cells, `center` for centred tag columns, `end` for the right-aligned profile facts. */
+  align?: "start" | "center" | "end";
   /** Show all tags on wrapped lines instead of collapsing into `+N`. */
   expand?: boolean;
   items?: EntityTagRef[];

@@ -126,6 +126,9 @@ type Meta struct {
 	TenantSettings []TenantSetting
 	// Builtin plugins (system, plugincenter) cannot be disabled or uninstalled.
 	Builtin bool
+	// NoUninstall plugins can be disabled (keeping their data) but never
+	// uninstalled, so their tables are never dropped.
+	NoUninstall bool
 }
 
 // Route is a declarative route contribution. Method/Path/Handler map 1:1 to

@@ -144,6 +144,7 @@
     "cancel": "取消",
     "save": "保存",
     "delete": "删除",
+    "remove": "移除",
     "edit": "编辑",
     "add": "新增",
     "search": "搜索",
@@ -329,6 +330,69 @@
     "removeImage": "移除图片"
   },
   "pages": {
+    "member_list": {
+      "title": "租户会员",
+      "listTitle": "租户会员",
+      "searchPlaceholder": "会员编号 / 手机号",
+      "id": "会员编号",
+      "nickname": "昵称",
+      "mobile": "手机号",
+      "level": "会员等级",
+      "points": "积分",
+      "growth": "成长值",
+      "source": "来源",
+      "sourceManual": "手工建档",
+      "sourceImport": "导入",
+      "sourceRegister": "会员登录",
+      "sourceOrder": "下单",
+      "channelWechat": "微信",
+      "channelAlipay": "支付宝",
+      "channelDouyin": "抖音",
+      "channelMobile": "手机号",
+      "channelEmail": "邮箱",
+      "removeConfirmTitle": "移除会员「{{name}}」",
+      "removeConfirmDesc": "仅解除该会员与本租户的关系，会员账号及积分/成长值记录仍保留，重新加入后可恢复。",
+      "removed": "会员已移除",
+      "joinedAt": "加入时间",
+      "adjust": "调整积分",
+      "adjustTitle": "调整积分 / 成长值",
+      "adjustHint": "会员编号 {{id}}",
+      "pointsDelta": "积分变动",
+      "growthDelta": "成长值变动",
+      "adjustDeltaRequired": "积分变动与成长值变动至少填写一项且不为 0",
+      "pointsAfter": "变动后积分",
+      "growthAfter": "变动后成长值",
+      "ledger": "流水",
+      "ledgerTitle": "积分 / 成长值流水（会员 {{id}}）",
+      "ledgerTime": "时间",
+      "ledgerType": "类型",
+      "ledgerNo": "业务编号"
+    },
+    "member_level": {
+      "title": "会员等级",
+      "name": "等级名称",
+      "code": "等级编码",
+      "minGrowth": "最低成长值",
+      "discountRate": "折扣率",
+      "pointsRate": "积分倍率",
+      "isDefault": "默认等级",
+      "setDefault": "设为默认"
+    },
+    "member_account": {
+      "title": "平台会员",
+      "searchPlaceholder": "昵称、手机号或邮箱",
+      "membershipCount": "租户数",
+      "registeredAt": "注册时间",
+      "membershipsEmpty": "该会员尚未加入任何租户",
+      "levelName": "会员等级",
+      "deleteBlockedMemberships": "该会员仍关联租户，请先在租户会员中移出后再删除",
+      "disableConfirm": "停用后该会员将无法登录任何租户，确认停用「{{name}}」吗？",
+      "nicknameTooLong": "昵称不能超过 64 个字符",
+      "mobileRequired": "请输入手机号",
+      "mobileEditHint": "编辑时留空表示不修改手机号",
+      "mobileTooLong": "手机号不能超过 32 个字符",
+      "remarkTooLong": "备注不能超过 500 个字符"
+    },
     "notice": {
       "noticeTitle": "通知公告",
       "notificationCenter": "通知公告",
@@ -766,6 +830,8 @@
       "path": "路径",
       "statusCode": "状态码",
       "loginLog": "登录日志",
+      "loginSource": "登录来源",
+      "loginMethodPassword": "账号密码",
       "result": "结果",
       "operationLog": "操作日志",
       "module": "所属模块",
@@ -791,7 +857,6 @@
         "ipLocation": "IP 归属地",
         "device": "设备",
         "time": "时间",
-        "eventLogin": "登录",
         "eventBind": "绑定",
         "eventUnbind": "解绑",
         "reasonBindingRequired": "未匹配到账号，需手动绑定",
@@ -897,6 +962,9 @@
         "userInfoUrl": "用户信息地址",
         "callbackUrl": "回调地址",
         "typeLabel": "类型",
+        "userType": "适用账号",
+        "userTypeAdmin": "平台用户",
+        "userTypeMember": "平台会员",
         "typeGithub": "GitHub",
         "typeGoogle": "Google",
         "typeWechat": "微信扫码",
@@ -906,6 +974,9 @@
         "typeGitlab": "GitLab",
         "typeWecom": "企业微信",
         "typeApple": "Apple",
+        "typeWechatMini": "微信小程序",
+        "typeWechatMp": "微信公众号",
+        "typeDouyin": "抖音",
         "agentId": "Agent ID",
         "agentIdHint": "企业微信自建应用的 Agent ID（拼在授权链接的 agentid 参数里）。",
         "agentIdRequired": "企业微信必须填写 Agent ID",
@@ -1218,6 +1289,7 @@
       "uninstalled": "插件已卸载",
       "builtinCannotDisable": "内置插件不可停用",
       "builtinCannotUninstall": "内置插件不可卸载",
+      "uninstallProtected": "该插件不可卸载",
       "installFirst": "请先安装插件",
       "disableFirst": "请先停用插件",
       "uninstallTitle": "卸载插件「{{name}}」",
@@ -1227,7 +1299,7 @@
       "uninstall": "卸载"
     },
     "users": {
-      "title": "用户",
+      "title": "平台用户",
       "searchPlaceholder": "账号或手机号",
       "resizeDepartmentTree": "拖动调整部门树宽度",
       "collapseDepartmentTree": "收起部门树",
@@ -1239,10 +1311,11 @@
       "tenantName": "租户名称",
       "tenantCode": "租户标识",
       "tenantStatus": "租户状态",
+      "tenantLive": "正常",
+      "tenantUnavailable": "不可用",
       "memberStatus": "成员状态",
       "tenantAdmin": "租户管理员",
       "joinedAt": "加入时间",
-      "tenantDeleted": "已删除",
       "tenantAdminYes": "是",
       "tenantAdminNo": "否",
       "userTenantsEmpty": "该用户暂未归属任何租户",
@@ -1308,7 +1381,7 @@
       "socialUnbound": "已解绑"
     },
     "members": {
-      "membersTitle": "成员列表",
+      "membersTitle": "租户用户列表",
       "optionPermissionDenied": "缺少以下数据的查询权限，相关选择器不可用：{{sources}}",
       "optionSource": {
         "role": "角色",
@@ -1332,7 +1405,6 @@
       "joinedAt": "加入时间",
       "updated": "成员信息已更新",
       "removed": "成员已移除",
-      "removeMember": "移除成员",
       "removeConfirmTitle": "移除成员「{{name}}」",
       "removeConfirmDesc": "仅解除该账号与本租户的绑定，账号本身仍然存在，席位随之释放。",
       "removeConfirmOk": "移除",
@@ -1404,7 +1476,7 @@
       "overriddenTag": "已修改",
       "categories": {
         "security": "账号安全",
-        "member": "成员管理"
+        "member": "租户用户"
       },
       "langs": {
         "zh": "简体中文",
@@ -1466,7 +1538,7 @@
       "overriddenTag": "已修改",
       "categories": {
         "security": "账号安全",
-        "member": "成员管理"
+        "member": "租户用户"
       },
       "langs": {
         "zh": "简体中文",
@@ -1582,6 +1654,7 @@
     "editPlan": "编辑套餐",
     "planCreated": "套餐已创建",
     "planUpdated": "套餐已更新",
+    "planUnchanged": "套餐未更新",
     "planCodeRequired": "请输入套餐编码",
     "remarkTooLong": "备注不能超过 500 个字符",
     "sortRequired": "请输入 -1000000 到 1000000 之间的排序"

@@ -454,7 +454,7 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
   background: transparent;
 }
 /* TablePanel 列表与表头使用直角：覆盖 antd 表格默认圆角（含 sticky holder）。
-   `.token-list-table` / `.version-list-table` cover drawers without a Card wrapper. */
+   `.token-list-table` / `.version-list-table` / `.member-ledger-table` cover drawers without a Card wrapper. */
 .table-card .list-page-table.ant-table-wrapper .ant-table,
 .table-card .list-page-table.ant-table-wrapper .ant-table-title,
 .table-card .list-page-table.ant-table-wrapper .ant-table-header,
@@ -468,19 +468,19 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
 .table-card .list-page-table.ant-table-wrapper .ant-table-container table > thead > tr:first-child > *:last-child,
 .table-card .list-page-table.ant-table-wrapper .ant-table-header table > thead > tr:first-child > th:first-child,
 .table-card .list-page-table.ant-table-wrapper .ant-table-header table > thead > tr:first-child > th:last-child,
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table,
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table-title,
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table-header,
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table-header.ant-table-sticky-holder,
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table-container,
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table-container::before,
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table-container::after,
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table-container > .ant-table-content,
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table table,
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table-container table > thead > tr:first-child > *:first-child,
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table-container table > thead > tr:first-child > *:last-child,
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table-header table > thead > tr:first-child > th:first-child,
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table-header table > thead > tr:first-child > th:last-child {
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table,
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table-title,
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table-header,
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table-header.ant-table-sticky-holder,
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table-container,
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table-container::before,
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table-container::after,
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table-container > .ant-table-content,
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table table,
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table-container table > thead > tr:first-child > *:first-child,
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table-container table > thead > tr:first-child > *:last-child,
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table-header table > thead > tr:first-child > th:first-child,
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table-header table > thead > tr:first-child > th:last-child {
   border-radius: 0 !important;
   border-start-start-radius: 0 !important;
   border-start-end-radius: 0 !important;
@@ -499,38 +499,38 @@ html.invert-mode.grayscale-mode { filter: invert(1) grayscale(1); }
   border-inline-start: 1px solid var(--border);
 }
 
-/* Token / version drawer: fit-list already paints border-inline on header/body/content.
+/* Token / version / member ledger drawer: fit-list already paints border-inline on header/body/content.
    Drop Ant's duplicate start edge so the left side is a single 1px line. */
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table-bordered > .ant-table-container,
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table-bordered > .ant-table-container::before,
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table-bordered > .ant-table-container > .ant-table-content > table,
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table-bordered > .ant-table-container > .ant-table-header > table,
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table-bordered > .ant-table-container > .ant-table-body > table {
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table-bordered > .ant-table-container,
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table-bordered > .ant-table-container::before,
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table-bordered > .ant-table-container > .ant-table-content > table,
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table-bordered > .ant-table-container > .ant-table-header > table,
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table-bordered > .ant-table-container > .ant-table-body > table {
   border-inline-start: 0 !important;
 }
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table-thead > tr > th:first-child,
-:is(.token-list-table, .version-list-table).ant-table-wrapper .ant-table-tbody > tr > td:first-child {
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table-thead > tr > th:first-child,
+:is(.token-list-table, .version-list-table, .member-ledger-table).ant-table-wrapper .ant-table-tbody > tr > td:first-child {
   border-inline-start: 0 !important;
 }
 
-/* Online-users token drawer: fill the panel and scroll inside the table body
-   (under a fixed header), never on the drawer body — otherwise rows paint
-   through the sticky thead while the outer scrollbar moves.
-   Ant puts Drawer className on .ant-drawer-content itself. */
-.token-list-drawer.ant-drawer-content,
-.token-list-drawer .ant-drawer-content {
+/* Online-users token drawer (and the member points/growth ledger drawer): fill
+   the panel and scroll inside the table body (under a fixed header), never on
+   the drawer body — otherwise rows paint through the sticky thead while the
+   outer scrollbar moves. Ant puts Drawer className on .ant-drawer-content. */
+:is(.token-list-drawer, .member-ledger-drawer).ant-drawer-content,
+:is(.token-list-drawer, .member-ledger-drawer) .ant-drawer-content {
   display: flex;
   flex-direction: column;
   height: 100%;
 }
-.token-list-drawer .ant-drawer-body {
+:is(.token-list-drawer, .member-ledger-drawer) .ant-drawer-body {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
 }
-.token-list-drawer .list-table-main-wrapper {
+:is(.token-list-drawer, .member-ledger-drawer) .list-table-main-wrapper {
   flex: 1 1 auto;
   height: 100%;
   min-height: 0;

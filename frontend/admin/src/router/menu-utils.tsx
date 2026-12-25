@@ -71,7 +71,7 @@ const rootIconByPath: Record<string, string> = {
   '/organization': 'shield-check',
   '/settings': 'settings',
   '/operations': 'shield',
-  '/platform': 'layers',
+  '/platform': 'building-2',
 };
 
 /* i18n-exempt-start: these needles match backend menu titles (data, not UI copy) */
@@ -82,14 +82,15 @@ const rootIconHints: Array<[string, string]> = [
   ['组织', 'shield-check'],
   ['权限', 'shield-check'],
   ['organization', 'shield-check'],
+  ['租户中心', 'settings'],
   ['系统管理', 'settings'],
   ['设置', 'settings'],
   ['settings', 'settings'],
   ['运维', 'shield'],
   ['审计', 'shield'],
   ['operations', 'shield'],
-  ['平台', 'layers'],
-  ['platform', 'layers'],
+  ['平台', 'building-2'],
+  ['platform', 'building-2'],
 ];
 /* i18n-exempt-end */
 
@@ -99,7 +100,13 @@ function iconKey(name?: string) {
 
 function mappedIcon(name?: string) {
   const key = iconKey(name);
-  return key && iconMap[key] ? key : undefined;
+  if (!key) return undefined;
+  // The curated iconMap covers the common built-ins, while lucideIcons is the
+  // full catalogue the icon picker offers. Both must count as a resolved icon;
+  // otherwise a root menu with a valid but non-curated icon (e.g. 平台管理's
+  // lucide:building-2) falls back to a different icon than 菜单管理 renders.
+  if (iconMap[key] || lucideIcons[kebabToPascal(key)]) return key;
+  return undefined;
 }
 
 function pascalToKebab(name: string) {
@@ -138,7 +145,7 @@ export function iconNode(name?: string) {
 
 export function menuIcon(menu: MenuRoute, root = false) {
   const mapped = mappedIcon(menu.meta?.icon);
-  if (mapped) return iconNode(mapped);
+  if (mapped) return iconNode(menu.meta?.icon);
   if (root) return iconNode(fallbackRootIcon(menu));
   return iconNode(menu.meta?.icon);
 }

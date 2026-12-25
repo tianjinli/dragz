@@ -104,7 +104,7 @@ func decodeEnvelope(t *testing.T, rec *httptest.ResponseRecorder) envelope {
 func TestListPluginsHandlerReturnsItems(t *testing.T) {
 	runtime := newRuntime()
 	runtime.infos = []pluginstate.Info{
-		{ID: "system", Name: "系统管理", Builtin: true, Enabled: true, DependsOn: []string{}},
+		{ID: "system", Name: "系统核心", Builtin: true, Enabled: true, DependsOn: []string{}},
 		{ID: "demo", Name: "示例插件", Enabled: false, DependsOn: []string{"system"}, PendingMigrations: 1},
 	}
 	ctx := newTestContext(t, runtime)

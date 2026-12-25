@@ -90,6 +90,7 @@ describe('LoginLogPage', () => {
           id: 11,
           username: 'admin',
           nickname: '管理员',
+          loginMethod: 'password',
           ip: '10.0.0.8',
           location: '内网',
           userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 10 Build/AP3A) Chrome/157.0.0.0 Mobile Safari/537.36',
@@ -101,6 +102,7 @@ describe('LoginLogPage', () => {
           id: 12,
           username: 'editor',
           nickname: '编辑',
+          loginMethod: 'oauth:wechat',
           ip: '8.8.8.8',
           location: '美国',
           userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Version/18.0 Mobile/15E148 Safari/604.1',
@@ -120,7 +122,9 @@ describe('LoginLogPage', () => {
     expect(screen.getByText('Chrome 157')).toBeInTheDocument();
     expect(screen.getByText('iPhone')).toBeInTheDocument();
     expect(screen.getByText('管理员')).toBeInTheDocument();
-    for (const title of ['账号', '昵称', 'IP 地址', 'IP 归属地', '设备', '浏览器', '登录时间', '结果']) {
+    expect(screen.getByText('账号密码')).toBeInTheDocument();
+    expect(screen.getByText('微信扫码')).toBeInTheDocument();
+    for (const title of ['账号', '昵称', '登录来源', 'IP 地址', 'IP 归属地', '设备', '浏览器', '登录时间', '结果']) {
       expect(screen.getByRole('columnheader', { name: title })).toBeInTheDocument();
     }
     expect(screen.getByText('失败')).toBeInTheDocument();
@@ -181,5 +185,31 @@ describe('LoginLogPage', () => {
       expect(lastParams.success).toBeUndefined();
       expect(lastParams.username).toBe('');
     });
+  });
+
+  it('filters by login source using password and oauth provider options', async () => {
+    render(<LoginLogPage />);
+    await waitFor(() => expect(apiMocks.listLoginLogsApi).toHaveBeenCalled());
+
+    const sourceCombobox = screen.getByRole('combobox', { name: '登录来源' });
+    fireEvent.mouseDown(sourceCombobox);
+    const optionTexts = Array.from(
+      document.querySelectorAll('.ant-select-item-option-content'),
+    ).map((node) => node.textContent);
+    expect(optionTexts[0]).toBe('账号密码');
+    expect(optionTexts).toContain('微信扫码');
+    expect(optionTexts).toContain('GitHub');
+
+    const wechatOption = await screen.findByText('微信扫码', {
+      selector: '.ant-select-item-option-content',
+    });
+    fireEvent.click(wechatOption);
+    fireEvent.click(screen.getByRole('button', { name: '搜索' }));
+
+    await waitFor(() =>
+      expect(apiMocks.listLoginLogsApi).toHaveBeenLastCalledWith(
+        expect.objectContaining({ loginMethod: 'oauth:wechat' }),
+      ),
+    );
   });
 });

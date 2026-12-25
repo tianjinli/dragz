@@ -23,8 +23,9 @@ WHERE ($1::text IS NULL OR (
   AND ($2::boolean IS NULL OR l.success = $2)
   AND ($3::text IS NULL OR l.username LIKE $3)
   AND ($4::text IS NULL OR l.ip LIKE $4)
-  AND ($5::timestamptz IS NULL OR l.created_at >= $5)
-  AND ($6::timestamptz IS NULL OR l.created_at <= $6)
+  AND ($5::text IS NULL OR l.login_method = $5)
+  AND ($6::timestamptz IS NULL OR l.created_at >= $6)
+  AND ($7::timestamptz IS NULL OR l.created_at <= $7)
 `
 
 type CountLoginLogsFilteredParams struct {
@@ -32,6 +33,7 @@ type CountLoginLogsFilteredParams struct {
 	Success         sql.NullBool   `json:"success"`
 	UsernamePattern sql.NullString `json:"username_pattern"`
 	IpPattern       sql.NullString `json:"ip_pattern"`
+	LoginMethod     sql.NullString `json:"login_method"`
 	CreatedFrom     sql.NullTime   `json:"created_from"`
 	CreatedTo       sql.NullTime   `json:"created_to"`
 }
@@ -42,6 +44,7 @@ func (q *Queries) CountLoginLogsFiltered(ctx context.Context, arg CountLoginLogs
 		arg.Success,
 		arg.UsernamePattern,
 		arg.IpPattern,
+		arg.LoginMethod,
 		arg.CreatedFrom,
 		arg.CreatedTo,
 	)
@@ -431,8 +434,9 @@ WHERE ($3::text IS NULL OR (
   AND ($4::boolean IS NULL OR l.success = $4)
   AND ($5::text IS NULL OR l.username LIKE $5)
   AND ($6::text IS NULL OR l.ip LIKE $6)
-  AND ($7::timestamptz IS NULL OR l.created_at >= $7)
-  AND ($8::timestamptz IS NULL OR l.created_at <= $8)
+  AND ($7::text IS NULL OR l.login_method = $7)
+  AND ($8::timestamptz IS NULL OR l.created_at >= $8)
+  AND ($9::timestamptz IS NULL OR l.created_at <= $9)
 ORDER BY l.created_at DESC, l.id DESC
 LIMIT $1 OFFSET $2
 `
@@ -444,6 +448,7 @@ type ListLoginLogsFilteredParams struct {
 	Success         sql.NullBool   `json:"success"`
 	UsernamePattern sql.NullString `json:"username_pattern"`
 	IpPattern       sql.NullString `json:"ip_pattern"`
+	LoginMethod     sql.NullString `json:"login_method"`
 	CreatedFrom     sql.NullTime   `json:"created_from"`
 	CreatedTo       sql.NullTime   `json:"created_to"`
 }
@@ -471,6 +476,7 @@ func (q *Queries) ListLoginLogsFiltered(ctx context.Context, arg ListLoginLogsFi
 		arg.Success,
 		arg.UsernamePattern,
 		arg.IpPattern,
+		arg.LoginMethod,
 		arg.CreatedFrom,
 		arg.CreatedTo,
 	)

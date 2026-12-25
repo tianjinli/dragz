@@ -140,7 +140,7 @@ function sameDraft(left: TemplateDraft, right: TemplateDraft) {
 }
 
 /**
- * 系统管理 → 邮件模板. The template catalogue is code-defined (codes,
+ * 租户中心 → 配置管理 → 邮件模板. The template catalogue is code-defined (codes,
  * categories, variables, HTML shell) and only the operator-editable fields live
  * in the database: per-language subject/body/text overrides. That is why this
  * page uses the custom list layout instead of ResourceCrudPage — rows can be

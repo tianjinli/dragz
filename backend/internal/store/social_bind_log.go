@@ -9,10 +9,9 @@ import (
 	"dragz-admin/backend/internal/pkg/ipgeo"
 )
 
-// Social binding events written to sys_social_bind_log. Kept in sync with the
-// event column, the handler call sites and the frontend event filter.
+// Social binding events written to sys_social_bind_log. Sign-in events live in
+// sys_login_log; kept in sync with the event column and the handler call sites.
 const (
-	SocialBindLogLogin  = "login"
 	SocialBindLogBind   = "bind"
 	SocialBindLogUnbind = "unbind"
 )
@@ -39,9 +38,8 @@ type SocialBindLog struct {
 }
 
 // SocialBindLogInput is written after every meaningful binding event. TenantID
-// 0 means a platform-level event (or a sign-in that could not be tied to a
-// tenant yet). Snapshot fields are normalized here so callers do not need to
-// know the column widths.
+// 0 means a platform-level event. Snapshot fields are normalized here so
+// callers do not need to know the column widths.
 type SocialBindLogInput struct {
 	TenantID       uint64
 	Event          string
@@ -73,14 +71,17 @@ type SocialBindLogFilter struct {
 	AllTenants bool
 }
 
-// LogSocialBindLog appends one event row. It always uses the platform identity:
-// OAuth sign-in runs on public routes with no tenant RLS session, and the
-// explicit tenant_id on the row records the owner. Log writes must never fail
-// the primary flow, so callers ignore the returned error.
+// LogSocialBindLog appends one bind/unbind event row. It always uses the
+// platform identity: OAuth sign-in runs on public routes with no tenant RLS
+// session, and the explicit tenant_id on the row records the owner. Log writes
+// must never fail the primary flow, so callers ignore the returned error.
 func (r *TenantRepository) LogSocialBindLog(ctx context.Context, in SocialBindLogInput) error {
 	event := truncate(strings.TrimSpace(in.Event), 32)
 	if event == "" {
 		return fmt.Errorf("social bind log requires an explicit event")
+	}
+	if event != SocialBindLogBind && event != SocialBindLogUnbind {
+		return fmt.Errorf("unsupported social bind log event %q", event)
 	}
 	ip := truncate(strings.TrimSpace(in.IP), 64)
 	// Same coarse label sys_login_log stores; the HTTP list localizes it.

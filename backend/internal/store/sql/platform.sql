@@ -68,9 +68,6 @@ INSERT INTO sys_plan (code, name, remark, enabled, sort, created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5, $6, $6)
 RETURNING id
 
--- name: UpdatePlatformPlanSelectSysPlanIdentity
-SELECT code, name FROM sys_plan WHERE id = $1
-
 -- name: UpdatePlatformPlanUpdateSysPlan
 UPDATE sys_plan
 SET code = $2,

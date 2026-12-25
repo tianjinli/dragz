@@ -106,6 +106,7 @@
   `var bootstrapStatements = []string{ sqlQuery(...) … }`）；往清单里加语句时同步加
   `-- name:` 块。
 - `schema/tables.sql` 是 `migrations/` 跑完之后的 sqlc 快照。改列的迁移要在同一次改动里更新这个文件。
+- 表命名：`sys_*` 是核心基线拥有；编译期插件自有表用 `<插件id>_*`（如 `member_user`、`member_level`），不带 `sys_`；历史外置的 `sys_notice*` 是过渡期例外。`cmd/new-plugin` 生成的占位表也遵循 `<id>_item`。
 - 自由文本的「备注」列一律叫 **`remark`**，不叫 `description`（`sys_position`、`sys_department`、`sys_config`、`sys_plan`）。API/JSON 字段跟列名走。旧库由 `migrations/026_rename_description_to_remark.sql` 改名，同一条语句也放在 `bootstrapStatements` 开头，升级时不必手工 `psql`。
 - 名叫 `is_*` 的标志是 **BOOLEAN**（`DEFAULT FALSE`），不是 SMALLINT 0/1。SQL 谓词用 `TRUE`/`FALSE`。启停列（用户、角色、租户、任务等上的 `enabled`）以及其它非 `is_` 布尔（`managed`、`success`、`must_change_password` 等）也是 **BOOLEAN**；`migrations/027_is_columns_to_boolean.sql` 及后续迁移负责转换存量库。
 - `tenant_id BIGINT NOT NULL` 不设列默认值。`app_fill_tenant_id` 触发器只补 NULL/0，所以 `DEFAULT 1` 会把别的租户的写入静默送进租户 1。种子数据写明租户；`migrations/029_drop_tenant_id_default.sql`（以及插件迁移 `004`）去掉旧默认值。
@@ -217,8 +218,25 @@
 - 存储配置：默认后端不能停用，停用的后端也不能被设为默认；切换默认与启停是独立接口。
 - 租户：`enabled = FALSE` 后成员无法进入。
   订阅进入 `cancelled` 会挂起租户；回到 `active`/`trial` 会恢复 `enabled = TRUE`。
-- 用户管理 vs 成员管理：租户视图的用户列表只列“活跃成员”（`sys_tenant_member.enabled = TRUE`），
-  禁用成员请在成员管理里查看和恢复；账号级的 `sys_user.enabled` 是全局状态，不能用来代替成员启停。
+- 平台用户 vs 租户用户：租户视图的用户列表只列“活跃成员”（`sys_tenant_member.enabled = TRUE`），
+  禁用成员请在租户用户里查看和恢复；账号级的 `sys_user.enabled` 是全局状态，不能用来代替成员启停。
+- 账号命名（界面层，2026-12-25 统一）：按「范围（平台 / 租户）+ 身份（用户 / 会员）」四个概念，
+  `sys_menu.name` / 界面文案与底层术语的对应关系如下。底层表名、权限码、路由与错误 key 保持稳定：
+
+  | 界面名 | 中文默认 / 英文 key | 实体 / 表 | 归属目录 |
+  |---|---|---|---|
+  | 平台用户 | `用户管理`→`平台用户` / `menu.system_user` | `sys_user` | 平台管理 |
+  | 租户用户 | `租户成员`→`租户用户` / `menu.system_member` | `sys_tenant_member` | 租户中心 |
+  | 平台会员 | `会员账号`→`平台会员` / `menu.member_account` | `member_user` | 平台管理 |
+  | 租户会员 | `会员管理`→`租户会员` / `menu.member_list` | `member_tenant_member` | 租户中心 → 会员中心 |
+  | 租户中心 | `系统管理`→`租户中心` / `menu.settings` | `sys_menu (code=settings)` | 顶级目录 |
+
+  会员中心（`member` 目录）并入租户中心下成为二级目录；`platform_tenants`（「租户管理」页面）仍指
+  平台超管管理各个租户，故顶级目录改称「租户中心」以免重名。存量库的改名与归属由
+  `bootstrapStatements` 的 `UpdateAccountNamingMenus` / `ReparentMemberDirectory` 幂等完成，
+  新库由插件 `Menus` 声明 + 种子语句直接落地；`001_system_init.sql` 已盖章，不修改。
+  社交配置（系统设置 → 社交配置）的「适用账号」同口径：`user_type='admin'` 显示为「平台用户」
+  （对应 `sys_user`），`user_type='member'` 显示为「平台会员」（对应 `member_user`）；存值不变。
 
 菜单 `enabled` 不是安全边界。需要真正阻断接口访问时，删除角色授权或删除用户/成员，而不是只关菜单。
 

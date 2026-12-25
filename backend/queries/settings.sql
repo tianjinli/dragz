@@ -109,12 +109,16 @@ INSERT INTO sys_config_log (tenant_id, config_type, config_key, operator_id, bef
 VALUES ($1, $2, $3, $4, $5, $6, $4);
 
 -- name: ListAuthProviders :many
-SELECT id, provider_type, name, remark, client_id,
+SELECT id, user_type, provider_type, name, remark, client_id,
   client_secret_encrypted, authorization_url, token_url, user_info_url, agent_id,
   callback_url, scopes, enabled, sort, updated_at
 FROM sys_social_provider
 WHERE deleted_at IS NULL
 ORDER BY sort, id;
+
+-- name: GetAuthProviderUserType :one
+SELECT user_type FROM sys_social_provider
+WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: GetAuthProviderSecret :one
 SELECT client_secret_encrypted FROM sys_social_provider
@@ -122,10 +126,10 @@ WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: CreateAuthProvider :one
 INSERT INTO sys_social_provider
-  (provider_type, name, remark, client_id, client_secret_encrypted, authorization_url,
+  (user_type, provider_type, name, remark, client_id, client_secret_encrypted, authorization_url,
    token_url, user_info_url, agent_id, callback_url, scopes,
    enabled, sort, created_by, updated_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15)
 RETURNING id;
 
 -- name: UpdateAuthProviderStatus :execrows

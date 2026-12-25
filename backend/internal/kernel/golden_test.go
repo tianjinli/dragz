@@ -1,6 +1,7 @@
 package kernel_test
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"strings"
@@ -9,6 +10,8 @@ import (
 	"dragz-admin/backend/internal/kernel"
 	"dragz-admin/backend/plugins/all"
 )
+
+var update = flag.Bool("update", false, "rewrite testdata/routes.golden")
 
 // TestRoutesGolden locks the route table to the P0 baseline. Any change to
 // METHOD, PATH, auth requirement or audit attribution must be reflected in
@@ -49,6 +52,13 @@ func TestRoutesGolden(t *testing.T) {
 	}
 
 	want := readGolden(t, "testdata/routes.golden")
+	if *update {
+		content := strings.Join(got, "\n") + "\n"
+		if err := os.WriteFile("testdata/routes.golden", []byte(content), 0o644); err != nil {
+			t.Fatalf("write golden: %v", err)
+		}
+		return
+	}
 	if len(got) != len(want) {
 		t.Fatalf("route count changed: got %d, golden %d", len(got), len(want))
 	}

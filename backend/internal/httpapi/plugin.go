@@ -169,6 +169,8 @@ func uninstallPluginHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.plugin.not_found")
 		case errors.Is(err, pluginstate.ErrBuiltin):
 			fail(w, r, http.StatusConflict, apierrors.CodeConflict, "errors.plugin.builtin_protected")
+		case errors.Is(err, pluginstate.ErrUnremovable):
+			fail(w, r, http.StatusConflict, apierrors.CodeConflict, "errors.plugin.uninstall_protected")
 		case errors.Is(err, pluginstate.ErrPluginEnabled):
 			fail(w, r, http.StatusConflict, apierrors.CodeConflict, "errors.plugin.enabled_cannot_uninstall")
 		case errors.Is(err, pluginstate.ErrDependencyInUse):

@@ -757,6 +757,9 @@
 .list-tag-cell-start {
   justify-content: flex-start;
 }
+.list-tag-cell-center {
+  justify-content: center;
+}
 .list-tag-cell-end {
   justify-content: flex-end;
 }

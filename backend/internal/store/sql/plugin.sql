@@ -1696,7 +1696,7 @@ WHERE p.code = 'platform' AND p.deleted_at IS NULL
 -- name: NewPluginRepositoryInsertSysMenu5
 INSERT INTO sys_menu
   (parent_id, type, name, code, route_path, component, redirect, icon, sort, enabled, plugin_id)
-SELECT p.id, 'page', '成员管理', 'system_member', '/settings/members', '/system/member/index', '', 'lucide:users-round', 21, TRUE, ''
+SELECT p.id, 'page', '租户用户', 'system_member', '/settings/members', '/system/member/index', '', 'lucide:users-round', 21, TRUE, ''
 FROM sys_menu p
 WHERE p.code = 'settings' AND p.deleted_at IS NULL
   AND NOT EXISTS (
@@ -2315,8 +2315,8 @@ WITH RECURSIVE personal AS (
 
 -- name: NewPluginRepositoryUpdateSysMenu7
 UPDATE sys_menu
-SET name = '系统管理', updated_at = NOW()
-WHERE code = 'settings' AND deleted_at IS NULL AND name <> '系统管理'
+SET name = '租户中心', updated_at = NOW()
+WHERE code = 'settings' AND deleted_at IS NULL AND name <> '租户中心'
 
 -- name: NewPluginRepositoryUpdateSysMenu8
 UPDATE sys_menu
@@ -3061,41 +3061,6 @@ FROM (VALUES
 ) AS v(code, name)
 WHERE m.code = v.code AND m.deleted_at IS NULL AND m.name <> v.name
 
--- name: InsertSocialBindLogMenu
--- 绑定日志 as a visible page under 运维审计 (operations), plus its
--- query button. Idempotent: skipped when the page code already exists.
-INSERT INTO sys_menu
-  (parent_id, type, name, code, route_path, component, redirect, icon, sort, enabled, visible, plugin_id)
-SELECT p.id, 'page', '绑定日志', 'system_oauth_audit', '/operations/oauth-audit',
-       '/system/log/oauth', '', 'lucide:key-round', 55, TRUE, TRUE, ''
-FROM sys_menu p
-WHERE p.code = 'operations' AND p.deleted_at IS NULL
-  AND NOT EXISTS (
-    SELECT 1 FROM sys_menu m WHERE m.code = 'system_oauth_audit' AND m.deleted_at IS NULL
-  )
-
--- name: InsertSocialBindLogMenuButton
--- The page's query permission button, parented to the page above.
-INSERT INTO sys_menu
-  (parent_id, type, name, code, route_path, component, redirect, icon, sort, enabled, visible, plugin_id)
-SELECT p.id, 'button', '查询绑定日志', 'system:oauth-audit:query', '', '', '', '', 10, TRUE, TRUE, ''
-FROM sys_menu p
-WHERE p.code = 'system_oauth_audit' AND p.deleted_at IS NULL
-  AND NOT EXISTS (
-    SELECT 1 FROM sys_menu m WHERE m.code = 'system:oauth-audit:query' AND m.deleted_at IS NULL
-  )
-
--- name: UpdateSocialBindLogMenuNames
--- 种子是 insert-if-missing,改种子名不会触及已存在的行;此处幂等修正老库上的页面名与按钮名。
-UPDATE sys_menu
-SET name = '绑定日志', updated_at = NOW()
-WHERE code = 'system_oauth_audit' AND deleted_at IS NULL AND name <> '绑定日志'
-
--- name: UpdateSocialBindLogButtonNames
-UPDATE sys_menu
-SET name = '查询绑定日志', updated_at = NOW()
-WHERE code = 'system:oauth-audit:query' AND deleted_at IS NULL AND name <> '查询绑定日志'
-
 -- name: NewPluginRepositoryUpdateSysMenuConfigTabButtons
 UPDATE sys_menu child
 SET parent_id = p.id,
@@ -3164,3 +3129,31 @@ WHERE config_key IN (SELECT config_key FROM sys_config WHERE owner_plugin = $1)
 
 -- name: UninstallPluginDeleteSysConfig
 DELETE FROM sys_config WHERE owner_plugin = $1
+
+-- name: UpdateAccountNamingMenus
+-- Unified account naming: 平台用户 / 租户用户 / 平台会员 / 租户会员, and the
+-- settings directory renamed 租户中心 (avoids clashing with 平台管理 → 租户管理
+-- and the existing 租户设置 page). Runs on every boot; idempotent on name.
+UPDATE sys_menu m
+SET name = v.name, updated_at = NOW()
+FROM (VALUES
+  ('settings', '租户中心'),
+  ('system_user', '平台用户'),
+  ('system_member', '租户用户'),
+  ('member_list', '租户会员'),
+  ('member_account', '平台会员')
+) AS v(code, name)
+WHERE m.code = v.code AND m.deleted_at IS NULL AND m.name <> v.name
+
+-- name: ReparentMemberDirectory
+-- Nest the 会员中心 directory under 租户中心 (settings). SyncPluginMenus also
+-- re-applies ParentCode on boot; this keeps upgraded databases aligned even
+-- before the plugin sync runs.
+UPDATE sys_menu m
+SET parent_id = p.id, route_path = '/settings/member', sort = 30, updated_at = NOW()
+FROM sys_menu p
+WHERE m.code = 'member' AND m.deleted_at IS NULL
+  AND p.code = 'settings' AND p.deleted_at IS NULL
+  AND (m.parent_id IS DISTINCT FROM p.id
+       OR m.route_path IS DISTINCT FROM '/settings/member'
+       OR m.sort <> 30)

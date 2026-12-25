@@ -6,10 +6,15 @@ import i18n from '@/i18n';
 
 const apiMocks = vi.hoisted(() => ({
   listOAuthAuditsApi: vi.fn(),
+  listSocialProvidersApi: vi.fn(),
 }));
 
 vi.mock('@/api/system', () => ({
   listOAuthAuditsApi: apiMocks.listOAuthAuditsApi,
+}));
+
+vi.mock('@/api/auth', () => ({
+  listSocialProvidersApi: apiMocks.listSocialProvidersApi,
 }));
 
 vi.mock('@/components/Page', () => ({
@@ -87,11 +92,17 @@ describe('OAuthAuditPage', () => {
   beforeEach(() => {
     void i18n.changeLanguage('zh-CN');
     tableMocks.columns = [];
+    apiMocks.listSocialProvidersApi.mockResolvedValue([
+      { id: 1, providerType: 'github', name: 'GitHub', enabled: true, sort: 0, remark: '' },
+      { id: 2, providerType: 'wechat', name: '微信扫码', enabled: true, sort: 1, remark: '' },
+      { id: 3, providerType: 'wecom', name: '企业微信', enabled: true, sort: 2, remark: '' },
+      { id: 4, providerType: 'google', name: 'Google', enabled: false, sort: 3, remark: '' },
+    ]);
     apiMocks.listOAuthAuditsApi.mockResolvedValue({
       items: [
         {
           id: 1,
-          event: 'login',
+          event: 'bind',
           providerType: 'github',
           username: 'admin',
           externalUserId: 'gh-1',
@@ -153,15 +164,15 @@ describe('OAuthAuditPage', () => {
     );
   });
 
-  it('renders each event with its own tag color', async () => {
+  it('renders bind/unbind tags only, with their own tag colors', async () => {
     render(<OAuthAuditPage />);
-    expect(await screen.findByText('登录')).toBeInTheDocument();
+    const bindTags = await screen.findAllByText('绑定');
 
-    const loginTag = screen.getByText('登录');
-    const bindTag = screen.getByText('绑定');
+    expect(screen.queryByText('登录')).not.toBeInTheDocument();
+    for (const bindTag of bindTags) {
+      expect(bindTag.className).toContain('ant-tag-green');
+    }
     const unbindTag = screen.getByText('解绑');
-    expect(loginTag.className).toContain('ant-tag-blue');
-    expect(bindTag.className).toContain('ant-tag-green');
     expect(unbindTag.className).toContain('ant-tag-orange');
   });
 
@@ -180,5 +191,52 @@ describe('OAuthAuditPage', () => {
     expect(timeColumn).toBeDefined();
     expect(timeColumn?.width).toBe(180);
     expect(timeColumn?.ellipsis).toBe(false);
+  });
+
+  it('places the result column right after the time column', async () => {
+    render(<OAuthAuditPage />);
+    await waitFor(() => expect(tableMocks.columns.length).toBeGreaterThan(0));
+    expect(tableMocks.columns.map((column) => column.key ?? column.dataIndex)).toEqual([
+      'event', 'providerType', 'username', 'externalUserId',
+      'ip', 'location', 'device', 'createdAt', 'result',
+    ]);
+  });
+
+  it('puts enabled providers first with a dot, keeps disabled ones selectable, after the event filter', async () => {
+    render(<OAuthAuditPage />);
+    const eventCombobox = await screen.findByRole('combobox', { name: '事件' });
+    const providerCombobox = screen.getByRole('combobox', { name: '供应商' });
+
+    // Provider follows the "全部事件" select in the toolbar.
+    expect(
+      eventCombobox.compareDocumentPosition(providerCombobox) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    fireEvent.mouseDown(providerCombobox);
+    // antd v6 renders visible options under .ant-select-item-option-content
+    // (the hidden role="option" a11y list is virtualised to a few rows).
+    await waitFor(() =>
+      expect(
+        Array.from(document.querySelectorAll('.ant-select-item-option-content')).map(
+          (node) => node.textContent?.trim(),
+        ),
+      ).toEqual([
+        'GitHub', '微信扫码', '企业微信',
+        'Apple', '钉钉', '飞书', 'GitLab', 'Google',
+      ]),
+    );
+    // Each option carries one empty status dot (no text badge).
+    expect(
+      document.querySelectorAll('.ant-select-item-option-content > span > span:empty'),
+    ).toHaveLength(8);
+
+    // A disabled provider is still selectable for auditing historical rows.
+    fireEvent.click(screen.getByText('Google'));
+    fireEvent.click(screen.getByRole('button', { name: '搜索' }));
+    await waitFor(() =>
+      expect(apiMocks.listOAuthAuditsApi).toHaveBeenLastCalledWith(
+        expect.objectContaining({ providerType: 'google' }),
+      ),
+    );
   });
 });

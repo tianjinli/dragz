@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { message } from "antd";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
 import { useAccessStore } from "@/stores/access";
@@ -25,6 +26,14 @@ vi.mock("@/api/system", () => ({
   listMenusApi: apiMocks.listMenusApi,
   listAssignableMenusApi: apiMocks.listMenusApi,
 }));
+
+vi.mock("antd", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("antd")>();
+  return {
+    ...actual,
+    message: { ...actual.message, success: vi.fn(), info: vi.fn() },
+  };
+});
 
 import { PlatformPlansPage } from "./plans";
 
@@ -102,7 +111,7 @@ describe("platform plans page", () => {
     apiMocks.listMenusApi.mockResolvedValue(menus);
     apiMocks.listPlanVersions.mockResolvedValue([]);
     apiMocks.createPlan.mockResolvedValue(plan);
-    apiMocks.updatePlan.mockResolvedValue(plan);
+    apiMocks.updatePlan.mockResolvedValue({ ...plan, changed: true });
     apiMocks.updatePlanEnabled.mockResolvedValue({ success: true });
   });
 
@@ -110,6 +119,33 @@ describe("platform plans page", () => {
     cleanup();
     await i18n.changeLanguage("zh-CN");
     vi.clearAllMocks();
+  });
+
+  it("shows an unchanged notice when saving without any edits", async () => {
+    apiMocks.updatePlan.mockResolvedValue({ ...plan, changed: false });
+    render(<PlatformPlansPage />);
+    await screen.findByText("Free");
+    fireEvent.click(screen.getByRole("button", { name: /编辑|Edit/i }));
+    await waitFor(() => expect(document.querySelector(".ant-tree")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: /保存|Save/i }));
+
+    await waitFor(() => expect(apiMocks.updatePlan).toHaveBeenCalledTimes(1));
+    expect(message.info).toHaveBeenCalledWith("套餐未更新");
+    expect(message.success).not.toHaveBeenCalled();
+  });
+
+  it("shows an updated notice when the save actually changes the plan", async () => {
+    render(<PlatformPlansPage />);
+    await screen.findByText("Free");
+    fireEvent.click(screen.getByRole("button", { name: /编辑|Edit/i }));
+    await waitFor(() => expect(document.querySelector(".ant-tree")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: /保存|Save/i }));
+
+    await waitFor(() => expect(apiMocks.updatePlan).toHaveBeenCalledTimes(1));
+    expect(message.success).toHaveBeenCalledWith("套餐已更新");
+    expect(message.info).not.toHaveBeenCalled();
   });
 
   it("renders the plan version column", async () => {

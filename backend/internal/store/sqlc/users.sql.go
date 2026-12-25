@@ -97,12 +97,12 @@ WHERE u.deleted_at IS NULL
   AND ($5::timestamptz IS NULL OR u.created_at >= $5)
   AND ($6::timestamptz IS NULL OR u.created_at <= $6)
   AND ($7::boolean IS NULL
-       OR EXISTS (SELECT 1 FROM sys_social_user sb WHERE sb.user_id = u.id) = $7::boolean)
+       OR EXISTS (SELECT 1 FROM sys_social_user sb WHERE sb.user_id = u.id AND sb.user_type = 'admin') = $7::boolean)
   AND ($8::text IS NULL
        OR EXISTS (
          SELECT 1 FROM sys_social_user sp
          INNER JOIN sys_social_provider pr ON pr.id = sp.provider_id
-         WHERE sp.user_id = u.id AND pr.provider_type = $8::text
+         WHERE sp.user_id = u.id AND sp.user_type = 'admin' AND pr.provider_type = $8::text
        ))
   AND (
     $9::boolean
@@ -554,6 +554,32 @@ func (q *Queries) InsertLoginLogOAuth(ctx context.Context, arg InsertLoginLogOAu
 	return err
 }
 
+const insertLoginLogOAuthFailure = `-- name: InsertLoginLogOAuthFailure :exec
+INSERT INTO sys_login_log (tenant_id, username, login_method, success, failure_reason, ip, user_agent)
+VALUES ($1, $2, $3, FALSE, $4, $5, $6)
+`
+
+type InsertLoginLogOAuthFailureParams struct {
+	TenantID      uint64 `json:"tenant_id"`
+	Username      string `json:"username"`
+	LoginMethod   string `json:"login_method"`
+	FailureReason string `json:"failure_reason"`
+	Ip            string `json:"ip"`
+	UserAgent     string `json:"user_agent"`
+}
+
+func (q *Queries) InsertLoginLogOAuthFailure(ctx context.Context, arg InsertLoginLogOAuthFailureParams) error {
+	_, err := q.db.ExecContext(ctx, insertLoginLogOAuthFailure,
+		arg.TenantID,
+		arg.Username,
+		arg.LoginMethod,
+		arg.FailureReason,
+		arg.Ip,
+		arg.UserAgent,
+	)
+	return err
+}
+
 const insertLoginLogSuccess = `-- name: InsertLoginLogSuccess :exec
 INSERT INTO sys_login_log (tenant_id, user_id, username, login_method, success, ip, user_agent, created_by)
 VALUES ($1, $2, $3, 'password', TRUE, $4, $5, $2)
@@ -762,7 +788,7 @@ SELECT i.id, COALESCE(p.provider_type, '') AS provider_type, COALESCE(p.name, ''
        i.external_user_id, i.external_username, i.external_email, i.bound_at, i.last_login_at
 FROM sys_social_user i
 LEFT JOIN sys_social_provider p ON p.id = i.provider_id
-WHERE i.user_id = $1
+WHERE i.user_id = $1 AND i.user_type = 'admin'
 ORDER BY i.bound_at DESC, i.id DESC
 `
 
@@ -908,7 +934,7 @@ SELECT u.id, m.department_id, COALESCE(d.name, '') AS department_name,
     ) ORDER BY i.bound_at DESC, i.id DESC)::text
     FROM sys_social_user i
     LEFT JOIN sys_social_provider p ON p.id = i.provider_id
-    WHERE i.user_id = u.id), '[]')::text AS social_bindings
+    WHERE i.user_id = u.id AND i.user_type = 'admin'), '[]')::text AS social_bindings
 FROM sys_user u
 LEFT JOIN sys_tenant_member m
   ON m.user_id = u.id AND m.tenant_id = $4::bigint AND m.enabled = TRUE
@@ -923,12 +949,12 @@ WHERE u.deleted_at IS NULL
   AND ($8::timestamptz IS NULL OR u.created_at >= $8)
   AND ($9::timestamptz IS NULL OR u.created_at <= $9)
   AND ($10::boolean IS NULL
-       OR EXISTS (SELECT 1 FROM sys_social_user sb WHERE sb.user_id = u.id) = $10::boolean)
+       OR EXISTS (SELECT 1 FROM sys_social_user sb WHERE sb.user_id = u.id AND sb.user_type = 'admin') = $10::boolean)
   AND ($11::text IS NULL
        OR EXISTS (
          SELECT 1 FROM sys_social_user sp
          INNER JOIN sys_social_provider pr ON pr.id = sp.provider_id
-         WHERE sp.user_id = u.id AND pr.provider_type = $11::text
+         WHERE sp.user_id = u.id AND sp.user_type = 'admin' AND pr.provider_type = $11::text
        ))
   AND (
     $12::boolean

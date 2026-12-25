@@ -1,19 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Button,
-  Descriptions,
-  Drawer,
-  Form,
-  Input,
-  Modal,
-  Space,
-  Spin,
-  Table,
-  Tag,
-  Tooltip,
-  message,
-} from "antd";
+import { Button, Form, Input, Modal, Table, Tag, message } from "antd";
 import { Eye, KeyRound } from "lucide-react";
 import {
   getUserApi,
@@ -48,185 +35,15 @@ import {
   passwordError,
   usernameError,
 } from "@/utils/user-validation";
-import { PROVIDER_TYPES, PROVIDER_TYPE_LABEL_KEYS } from "@/utils/provider-label";
-import { useTagOverflow } from "@/hooks/useTagOverflow";
-import { EMPTY_CELL } from "@/utils/display";
 import { createdAtColumn, enabledField } from "./resource-page";
 import { formatDateTime } from "@/utils/format-time";
+import { useDetailRecord } from "@/hooks/useDetailRecord";
+import { accountSearchFilters } from "./account-filters";
 import {
-  SocialBindingCards,
-  socialProviderLabel,
-  socialAccountHandle,
+  SocialBindingsCell,
+  SocialBindingsSection,
 } from "./SocialBindingCards";
-
-// SocialBindingsCell shows a user's bindings in one fixed-height list cell:
-// as many provider tags as fit, then a `+N` tag (the same single-line pattern
-// as NameTags / EntityTags). Hovering a tag shows only the `@username`
-// handle; clicking it opens the whole user detail drawer.
-function SocialBindingsCell({
-  bindings,
-  onShowDetail,
-}: {
-  bindings: UserSocialBinding[];
-  onShowDetail: () => void;
-}) {
-  const { visibleCount, containerRef, measureRef } = useTagOverflow(
-    bindings.length,
-  );
-  if (bindings.length === 0) return <>{EMPTY_CELL}</>;
-  const labelOf = (binding: UserSocialBinding) =>
-    socialProviderLabel(binding.providerType, binding.providerName);
-  const shownCount = Math.min(visibleCount, bindings.length);
-  const hidden = bindings.slice(shownCount);
-  return (
-    <span className="list-tag-cell" ref={containerRef}>
-      <span aria-hidden className="list-tag-measure" ref={measureRef}>
-        {bindings.map((binding) => (
-          <Tag key={binding.id}>{labelOf(binding)}</Tag>
-        ))}
-        {bindings.slice(0, -1).map((_, index) => (
-          <Tag key={`overflow-${index}`}>+{bindings.length - index - 1}</Tag>
-        ))}
-      </span>
-      {bindings.slice(0, shownCount).map((binding) => (
-        <Tooltip key={binding.id} title={socialAccountHandle(binding)}>
-          <Tag style={{ cursor: "pointer" }} onClick={onShowDetail}>
-            {labelOf(binding)}
-          </Tag>
-        </Tooltip>
-      ))}
-      {hidden.length > 0 && (
-        <Tooltip
-          placement="top"
-          title={
-            <span className="list-tag-tooltip">
-              {bindings.map((binding) => (
-                <Tag key={binding.id}>{socialAccountHandle(binding)}</Tag>
-              ))}
-            </span>
-          }
-        >
-          <Tag className="list-tag-overflow">+{hidden.length}</Tag>
-        </Tooltip>
-      )}
-    </span>
-  );
-}
-
-// UserDetailDrawer shows the whole account read-only, using the same Drawer +
-// bordered Descriptions layout as the operation-log detail drawer: the
-// account profile first, then its social bindings as a titled block.
-function UserDetailDrawer({
-  detail,
-  genderNumberLabelMap,
-  loading,
-  open,
-  onClose,
-}: {
-  detail: ResourceRecord | null;
-  genderNumberLabelMap: Record<number, string>;
-  loading: boolean;
-  open: boolean;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const bindings = Array.isArray(detail?.socialBindings)
-    ? (detail?.socialBindings as UserSocialBinding[])
-    : [];
-  const gender = Number(detail?.gender ?? 0);
-  const genderLabel =
-    genderNumberLabelMap[gender] ??
-    (gender === 1
-      ? t("system.users.genderMale")
-      : gender === 2
-        ? t("system.users.genderFemale")
-        : t("system.users.genderSecret"));
-  const avatarFileId = Number(detail?.avatarFileId) || 0;
-  const text = (value: unknown) => String(value ?? "").trim() || "—";
-  return (
-    <Drawer
-      destroyOnHidden
-      open={open}
-      size={720}
-      title={t("system.users.userDetail")}
-      onClose={onClose}
-    >
-      {detail ? (
-        <Spin spinning={loading}>
-          <Space orientation="vertical" size={16} style={{ width: "100%" }}>
-            <Descriptions column={1} bordered size="small">
-              <Descriptions.Item label={t("system.users.avatar")}>
-                <UserAvatarCell
-                  name={String(detail.nickname || detail.username || "")}
-                  src={
-                    avatarFileId
-                      ? storageFileContentUrl(avatarFileId)
-                      : undefined
-                  }
-                />
-              </Descriptions.Item>
-              <Descriptions.Item label={t("system.security.account")}>
-                {text(detail.username)}
-              </Descriptions.Item>
-              <Descriptions.Item label={t("system.security.nickname")}>
-                {text(detail.nickname)}
-              </Descriptions.Item>
-              <Descriptions.Item label={t("system.users.gender")}>
-                {genderLabel}
-              </Descriptions.Item>
-              <Descriptions.Item label={t("pages.profile.mobile")}>
-                {text(detail.mobile)}
-              </Descriptions.Item>
-              <Descriptions.Item label={t("pages.profile.email")}>
-                {text(detail.email)}
-              </Descriptions.Item>
-              <Descriptions.Item label={t("common.status")}>
-                {typeof detail.enabled === "boolean" ? (
-                  detail.enabled ? (
-                    <Tag color="success">{t("common.enabled")}</Tag>
-                  ) : (
-                    <Tag color="error">{t("common.disabled")}</Tag>
-                  )
-                ) : (
-                  "—"
-                )}
-              </Descriptions.Item>
-              <Descriptions.Item label={t("system.org.department")}>
-                {text(detail.departmentName)}
-              </Descriptions.Item>
-              <Descriptions.Item label={t("pages.profile.role")}>
-                {text(detail.roleNames)}
-              </Descriptions.Item>
-              <Descriptions.Item label={t("system.org.position")}>
-                {text(detail.positionNames)}
-              </Descriptions.Item>
-              <Descriptions.Item label={t("system.users.membershipCount")}>
-                {Number(detail.membershipCount) || 0}
-              </Descriptions.Item>
-              <Descriptions.Item label={t("system.security.lastLoginAt")}>
-                {detail.lastLoginAt
-                  ? formatDateTime(String(detail.lastLoginAt))
-                  : "—"}
-              </Descriptions.Item>
-              <Descriptions.Item label={t("system.users.lastLoginIp")}>
-                {text(detail.lastLoginIp)}
-              </Descriptions.Item>
-              <Descriptions.Item label={t("common.createdAt")}>
-                {detail.createdAt
-                  ? formatDateTime(String(detail.createdAt))
-                  : "—"}
-              </Descriptions.Item>
-              <Descriptions.Item label={t("common.remark")}>
-                {text(detail.remark)}
-              </Descriptions.Item>
-            </Descriptions>
-            <SocialBindingCards bindings={bindings} handleStyle="@" />
-          </Space>
-        </Spin>
-      ) : null}
-    </Drawer>
-  );
-}
+import { UserDetailDrawer } from "./UserDetailDrawer";
 
 function userColumns(
   onPreviewAvatar: (file: ResourceRecord) => void,
@@ -311,32 +128,6 @@ function userColumns(
     },
     createdAtColumn(),
   ];
-}
-
-// UserSocialBindingsSection lists one account's social bindings inside the
-// edit drawer. Bindings are read-only here apart from unbinding: binding
-// happens from the account's own 个人中心 / social sign-in flow.
-function UserSocialBindingsSection({
-  user,
-  bindings,
-  canUnbind,
-  onUnbound,
-}: {
-  user: ResourceRecord;
-  bindings: UserSocialBinding[];
-  canUnbind: boolean;
-  onUnbound: () => Promise<void>;
-}) {
-  return (
-    <div style={{ marginTop: 16 }}>
-      <SocialBindingCards
-        bindings={bindings}
-        canUnbind={canUnbind}
-        onUnbound={onUnbound}
-        user={user}
-      />
-    </div>
-  );
 }
 
 function userFields(
@@ -449,9 +240,12 @@ export function UserPage() {
   const currentUserId = useAccessStore((state) => state.userInfo?.userId);
   const [resetTarget, setResetTarget] = useState<ResourceRecord | null>(null);
   const [previewFile, setPreviewFile] = useState<ResourceRecord | null>(null);
-  const [userDetail, setUserDetail] = useState<ResourceRecord | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const detailRequestRef = useRef(0);
+  const {
+    detail: userDetail,
+    loading: detailLoading,
+    open: openUserDetail,
+    close: closeUserDetail,
+  } = useDetailRecord(getUserApi);
   const [resetSaving, setResetSaving] = useState(false);
   const [resetForm] = Form.useForm();
   const [tenantsTarget, setTenantsTarget] = useState<ResourceRecord | null>(null);
@@ -505,28 +299,6 @@ export function UserPage() {
     setUserTenants([]);
     setTenantsLoading(false);
   };
-  // Open the read-only detail drawer from the row snapshot first, then swap in
-  // the full record (remark and fresh bindings) when the detail request lands.
-  const openUserDetail = useCallback(async (record: ResourceRecord) => {
-    const requestId = ++detailRequestRef.current;
-    setUserDetail(record);
-    setDetailLoading(true);
-    try {
-      const full = await getUserApi(Number(record.id));
-      if (requestId === detailRequestRef.current) {
-        setUserDetail(full ?? record);
-      }
-    } catch {
-      if (requestId === detailRequestRef.current) setUserDetail(record);
-    } finally {
-      if (requestId === detailRequestRef.current) setDetailLoading(false);
-    }
-  }, []);
-  const closeUserDetail = () => {
-    detailRequestRef.current += 1;
-    setUserDetail(null);
-    setDetailLoading(false);
-  };
   const columns = useMemo(
     () =>
       userColumns(
@@ -558,14 +330,12 @@ export function UserPage() {
         dataIndex: "tenantEnabled",
         width: 110,
         align: "center" as const,
-        render: (value: boolean, row: UserTenant) => {
-          if (row.tenantDeleted) return <Tag>{t("system.users.tenantDeleted")}</Tag>;
-          return value ? (
-            <Tag color="success">{t("common.enabled")}</Tag>
+        render: (value: boolean, row: UserTenant) =>
+          !row.tenantDeleted && value ? (
+            <Tag color="success">{t("system.users.tenantLive")}</Tag>
           ) : (
-            <Tag color="error">{t("common.disabled")}</Tag>
-          );
-        },
+            <Tag>{t("system.users.tenantUnavailable")}</Tag>
+          ),
       },
       {
         title: t("system.users.memberStatus"),
@@ -606,39 +376,12 @@ export function UserPage() {
   const extraQuery = useMemo(() => ({ allTenants: true }), []);
   const canUnbindSocial = hasAccessByCodes(["system:user:social-unbind"]);
   const extraSearchFilters = useMemo(
-    () => [
-      {
-        key: "socialBound",
-        label: t("system.users.socialBindingStatus"),
-        options: [
-          { label: t("system.users.socialBoundYes"), value: "true" },
-          { label: t("system.users.socialBoundNo"), value: "false" },
-        ],
-        width: 140,
-      },
-      {
-        key: "socialProvider",
-        label: t("system.users.socialProvider"),
-        options: PROVIDER_TYPES.map((value) => ({
-          label: PROVIDER_TYPE_LABEL_KEYS[value]
-            ? t(PROVIDER_TYPE_LABEL_KEYS[value])
-            : value,
-          value,
-        })),
-        width: 150,
-      },
-      {
-        key: "createdAt",
+    () =>
+      accountSearchFilters(t, {
         label: t("common.createdAt"),
-        options: [],
-        type: "dateRange" as const,
-        rangeKeys: ["createdFrom", "createdTo"] as [string, string],
-        inputReadOnly: true,
-        // Fits `YYYY-MM-DD 至 YYYY-MM-DD` without ellipsis; keep compact.
-        width: 244,
-      },
-    ],
-    [i18n.language],
+        rangeKeys: ["createdFrom", "createdTo"],
+      }),
+    [t],
   );
 
   const openReset = (row: ResourceRecord) => {
@@ -739,7 +482,7 @@ export function UserPage() {
             ? (editing.socialBindings as UserSocialBinding[])
             : [];
           return (
-            <UserSocialBindingsSection
+            <SocialBindingsSection
               bindings={bindings}
               canUnbind={canUnbindSocial}
               user={editing}

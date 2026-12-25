@@ -389,7 +389,7 @@ describe('UserPage query form', () => {
     expect(visibleTags).toEqual(['GitHub', '微信扫码']);
   });
 
-  it('shows only the @username handle when hovering a social binding tag', async () => {
+  it('shows the provider label without a username tooltip on a social binding tag', async () => {
     mockUsersList({
       items: [
         {
@@ -420,9 +420,10 @@ describe('UserPage query form', () => {
     const row = screen.getByText('Alice').closest('div[data-testid="user-table"] > div')!;
     const tag = row.querySelector('.list-tag-cell > .ant-tag') as HTMLElement;
     expect(tag.textContent).toBe('GitHub');
+    expect(screen.queryByText('GitHub 生产')).toBeNull();
     fireEvent.mouseEnter(tag);
 
-    expect(await screen.findByText('@alice-gh')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('@alice-gh')).toBeNull());
     expect(screen.queryByText('GitHub · alice-gh')).toBeNull();
   });
 
@@ -480,6 +481,16 @@ describe('UserPage query form', () => {
     expect(within(drawer).getByText('@alice-gh')).toBeInTheDocument();
     expect(within(drawer).getByText('alice-social@example.com')).toBeInTheDocument();
     expect(within(drawer).getByText('1001')).toBeInTheDocument();
+
+    const firstDescRow = drawer.querySelector(
+      '.ant-descriptions-row',
+    ) as HTMLElement;
+    expect(firstDescRow.children).toHaveLength(4);
+
+    const collapse = drawer.querySelector('.ant-collapse') as HTMLElement;
+    expect(collapse).toBeInTheDocument();
+    expect(collapse.querySelector('.ant-collapse-item-active')).toBeInTheDocument();
+    expect(within(collapse).getByText('社交绑定')).toBeInTheDocument();
 
     const card = drawer.querySelector('.social-binding-card') as HTMLElement;
     expect(card).toBeInTheDocument();
@@ -883,6 +894,8 @@ describe('UserPage query form', () => {
     expect(screen.getByText('测试租户')).toBeInTheDocument();
     expect(screen.getByText('「alice」归属租户')).toBeInTheDocument();
     expect(screen.getByText('租户管理员')).toBeInTheDocument();
+    expect(screen.getByText('正常')).toBeInTheDocument();
+    expect(screen.getByText('不可用')).toBeInTheDocument();
   });
 
   it('disables deleting a user that still belongs to a tenant', async () => {

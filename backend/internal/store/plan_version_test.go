@@ -177,14 +177,19 @@ func TestPlanVersionsRecordCatalogChanges(t *testing.T) {
 	repo := NewTenantRepository(db)
 
 	var (
-		menuID   uint64
-		userID   uint64
-		operator string
+		menuID      uint64
+		extraMenuID uint64
+		userID      uint64
+		operator    string
 	)
 	if err := repo.platformTx(ctx, func(ctx context.Context, tx *Tx) error {
 		if err := tx.QueryRowContext(ctx,
 			`SELECT id FROM sys_menu WHERE code = 'dashboard' ORDER BY id LIMIT 1`).Scan(&menuID); err != nil {
 			return fmt.Errorf("dashboard menu: %w", err)
+		}
+		if err := tx.QueryRowContext(ctx,
+			`SELECT id FROM sys_menu WHERE code = 'probe_page' ORDER BY id LIMIT 1`).Scan(&extraMenuID); err != nil {
+			return fmt.Errorf("extra menu: %w", err)
 		}
 		if err := tx.QueryRowContext(ctx,
 			`SELECT id, COALESCE(NULLIF(nickname, ''), username, '') FROM sys_user ORDER BY id LIMIT 1`).
@@ -226,7 +231,7 @@ func TestPlanVersionsRecordCatalogChanges(t *testing.T) {
 		t.Fatalf("v1 operator = %q, want %q", v1.Operator, operator)
 	}
 
-	updated, err := repo.UpdatePlatformPlan(ctxkey.WithUserID(ctx, userID), plan.ID, PlanWrite{
+	updated, changed, err := repo.UpdatePlatformPlan(ctxkey.WithUserID(ctx, userID), plan.ID, PlanWrite{
 		Code:                code,
 		Name:                "Version Probe",
 		ReplaceEntitlements: true,
@@ -234,6 +239,9 @@ func TestPlanVersionsRecordCatalogChanges(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("UpdatePlatformPlan: %v", err)
+	}
+	if !changed {
+		t.Fatal("entitlement edit reported no change")
 	}
 	if updated.Version != 2 {
 		t.Fatalf("updated version = %d, want 2", updated.Version)
@@ -256,12 +264,15 @@ func TestPlanVersionsRecordCatalogChanges(t *testing.T) {
 
 	// A rename is part of the catalogue: it must bump the version and freeze
 	// the new name without touching the menu binding.
-	renamed, err := repo.UpdatePlatformPlan(ctxkey.WithUserID(ctx, userID), plan.ID, PlanWrite{
+	renamed, changed, err := repo.UpdatePlatformPlan(ctxkey.WithUserID(ctx, userID), plan.ID, PlanWrite{
 		Code: code,
 		Name: "Version Probe Renamed",
 	})
 	if err != nil {
 		t.Fatalf("rename update: %v", err)
+	}
+	if !changed {
+		t.Fatal("rename reported no change")
 	}
 	if renamed.Version != 3 {
 		t.Fatalf("renamed version = %d, want 3", renamed.Version)
@@ -278,19 +289,170 @@ func TestPlanVersionsRecordCatalogChanges(t *testing.T) {
 	}
 
 	// A no-op edit (same code and name, nothing else) must not burn a version.
-	untouched, err := repo.UpdatePlatformPlan(ctxkey.WithUserID(ctx, userID), plan.ID, PlanWrite{
+	untouched, changed, err := repo.UpdatePlatformPlan(ctxkey.WithUserID(ctx, userID), plan.ID, PlanWrite{
 		Code: code,
 		Name: "Version Probe Renamed",
 	})
 	if err != nil {
 		t.Fatalf("no-op update: %v", err)
 	}
+	if changed {
+		t.Fatal("no-op edit reported a change")
+	}
 	if untouched.Version != 3 {
 		t.Fatalf("no-op version = %d, want 3", untouched.Version)
 	}
 
+	// The console submits every field on save: re-sending identical
+	// entitlements and menus must not create a snapshot. A remark-only change
+	// is stored without bumping the catalogue version either.
+	remark := "Probe remark"
+	fullSave, changed, err := repo.UpdatePlatformPlan(ctxkey.WithUserID(ctx, userID), plan.ID, PlanWrite{
+		Code:                code,
+		Name:                "Version Probe Renamed",
+		Remark:              &remark,
+		ReplaceEntitlements: true,
+		Entitlements:        []PlanEntitlement{{Key: "quota.seats", Value: "50"}},
+		Menus:               &menus,
+	})
+	if err != nil {
+		t.Fatalf("remark-only full save: %v", err)
+	}
+	if !changed {
+		t.Fatal("remark-only full save reported no change")
+	}
+	if fullSave.Version != 3 || fullSave.Remark != remark || fullSave.Seats != 50 {
+		t.Fatalf("remark-only full save = %+v, want version 3 with new remark", fullSave)
+	}
+	untouchedFull, changed, err := repo.UpdatePlatformPlan(ctxkey.WithUserID(ctx, userID), plan.ID, PlanWrite{
+		Code:                code,
+		Name:                "Version Probe Renamed",
+		Remark:              &remark,
+		ReplaceEntitlements: true,
+		Entitlements:        []PlanEntitlement{{Key: "quota.seats", Value: "50"}},
+		Menus:               &menus,
+	})
+	if err != nil {
+		t.Fatalf("full no-op save: %v", err)
+	}
+	if changed {
+		t.Fatal("full no-op save reported a change")
+	}
+	if untouchedFull.Version != 3 {
+		t.Fatalf("full no-op version = %d, want 3", untouchedFull.Version)
+	}
+	versions, err = repo.ListPlanVersions(ctx, plan.ID)
+	if err != nil {
+		t.Fatalf("ListPlanVersions after no-op saves: %v", err)
+	}
+	if len(versions) != 3 || versions[0].Version != 3 {
+		t.Fatalf("history after no-op saves = %+v, want 3 versions", versions)
+	}
+
+	// A real menu binding change must still advance the version and freeze the
+	// new binding in its snapshot.
+	moreMenus := []uint64{menuID, extraMenuID}
+	bound, changed, err := repo.UpdatePlatformPlan(ctxkey.WithUserID(ctx, userID), plan.ID, PlanWrite{
+		Code:                code,
+		Name:                "Version Probe Renamed",
+		Remark:              &remark,
+		ReplaceEntitlements: true,
+		Entitlements:        []PlanEntitlement{{Key: "quota.seats", Value: "50"}},
+		Menus:               &moreMenus,
+	})
+	if err != nil {
+		t.Fatalf("menu binding update: %v", err)
+	}
+	if !changed {
+		t.Fatal("menu binding change reported no change")
+	}
+	if bound.Version != 4 {
+		t.Fatalf("menu binding version = %d, want 4", bound.Version)
+	}
+	versions, err = repo.ListPlanVersions(ctx, plan.ID)
+	if err != nil {
+		t.Fatalf("ListPlanVersions after menu change: %v", err)
+	}
+	if len(versions) != 4 || len(versions[0].Menus) != 2 || versions[0].Menus[1] != extraMenuID {
+		t.Fatalf("history after menu change = %+v", versions)
+	}
+
 	if _, err := repo.ListPlanVersions(ctx, plan.ID+1_000_000); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing plan err = %v, want ErrNotFound", err)
+	}
+}
+
+// TestUpdatePlatformPlanNoOpDoesNotBumpVersion covers the console's full-form
+// save: when the submitted catalogue matches the stored one, no sys_plan
+// update, version bump or propagation query is issued.
+func TestUpdatePlatformPlanNoOpDoesNotBumpVersion(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	mock.ExpectClose()
+	mock.MatchExpectationsInOrder(false)
+
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT set_config\('app\.tenant_id'`).
+		WithArgs("0").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`SELECT set_config\('app\.rls_bypass'`).
+		WithArgs("true").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	createdAt := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	menuRows := func() *sqlmock.Rows {
+		return sqlmock.NewRows([]string{"menu_id"}).AddRow(uint64(12))
+	}
+	// loadPlatformPlan reads the plan row plus its menu binding.
+	mock.ExpectQuery(`FROM sys_plan p`).
+		WithArgs(uint64(7)).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "code", "name", "remark", "enabled", "sort", "version", "created_at",
+			"entitlement_key", "entitlement_value",
+		}).AddRow(uint64(7), "pro", "Pro", "", true, 0, 3, createdAt, "quota.seats", "50"))
+	mock.ExpectQuery(`SELECT menu_id FROM sys_plan_menu WHERE plan_id = \$1`).
+		WithArgs(uint64(7)).WillReturnRows(menuRows())
+	// listPlanMenuIDs + validatePlanMenus (no new ids, so no assignability query).
+	mock.ExpectQuery(`SELECT menu_id FROM sys_plan_menu WHERE plan_id = \$1`).
+		WithArgs(uint64(7)).WillReturnRows(menuRows())
+	mock.ExpectQuery(`SELECT id FROM sys_menu`).
+		WithArgs(sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uint64(12)))
+	mock.ExpectQuery(`WITH RECURSIVE platform_tree`).
+		WithArgs(sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectCommit()
+
+	repo := NewTenantRepository(&DB{DB: db})
+	remark := ""
+	enabled := true
+	sort := 0
+	menus := []uint64{12}
+	item, changed, err := repo.UpdatePlatformPlan(context.Background(), 7, PlanWrite{
+		Code:                "pro",
+		Name:                "Pro",
+		Remark:              &remark,
+		Enabled:             &enabled,
+		Sort:                &sort,
+		ReplaceEntitlements: true,
+		Entitlements:        []PlanEntitlement{{Key: "quota.seats", Value: "50"}},
+		Menus:               &menus,
+	})
+	if err != nil {
+		t.Fatalf("UpdatePlatformPlan: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("sql expectations: %v", err)
+	}
+	if changed {
+		t.Fatal("no-op save reported a change")
+	}
+	if item.Version != 3 || item.Seats != 50 || len(item.Menus) != 1 || item.Menus[0] != 12 {
+		t.Fatalf("no-op result = %+v", item)
 	}
 }
 
@@ -480,6 +642,7 @@ func preparePlanVersionProbe(t *testing.T, ctx context.Context, db *DB, createTa
 		   PRIMARY KEY (role_id, menu_id)
 		 )`,
 		`INSERT INTO sys_menu (parent_id, type, name, code) VALUES (0, 'page', 'Dashboard', 'dashboard')`,
+		`INSERT INTO sys_menu (parent_id, type, name, code) VALUES (0, 'page', 'Probe Page', 'probe_page')`,
 		`INSERT INTO sys_user (username, nickname) VALUES ('probe', '')`,
 	} {
 		if _, err := db.ExecContext(ctx, statement); err != nil {

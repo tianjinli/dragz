@@ -267,6 +267,18 @@ $$;
 
 -- Name: menu_parent_is_descendant(bigint, bigint); Type: FUNCTION; Schema: public; Owner: -
 
+CREATE FUNCTION public.sys_social_user_check_provider_type() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.sys_social_provider p
+                 WHERE p.id = NEW.provider_id AND p.user_type = NEW.user_type) THEN
+    RAISE EXCEPTION 'social_user user_type % does not match provider %', NEW.user_type, NEW.provider_id;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
 CREATE FUNCTION public.menu_parent_is_descendant(p_menu_id bigint, p_parent_id bigint) RETURNS boolean
     LANGUAGE sql STABLE
     AS $$
@@ -1280,7 +1292,9 @@ CREATE TABLE public.sys_social_bind_log (
     device_name character varying(128) DEFAULT ''::character varying NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by bigint DEFAULT 0 NOT NULL,
-    location character varying(255) DEFAULT ''::character varying NOT NULL
+    location character varying(255) DEFAULT ''::character varying NOT NULL,
+    user_type character varying(16) DEFAULT 'admin'::character varying NOT NULL,
+    CONSTRAINT sys_social_bind_log_user_type_check CHECK (((user_type)::text = ANY ((ARRAY['admin'::character varying, 'member'::character varying])::text[])))
 );
 
 ALTER TABLE ONLY public.sys_social_bind_log FORCE ROW LEVEL SECURITY;
@@ -1319,7 +1333,9 @@ CREATE TABLE public.sys_social_provider (
     created_by bigint DEFAULT 0 NOT NULL,
     updated_by bigint DEFAULT 0 NOT NULL,
     agent_id character varying(64) DEFAULT ''::character varying NOT NULL,
-    remark character varying(500) DEFAULT ''::character varying NOT NULL
+    remark character varying(500) DEFAULT ''::character varying NOT NULL,
+    user_type character varying(16) DEFAULT 'admin'::character varying NOT NULL,
+    CONSTRAINT sys_social_provider_user_type_check CHECK (((user_type)::text = ANY ((ARRAY['admin'::character varying, 'member'::character varying])::text[])))
 );
 
 -- Name: COLUMN sys_social_provider.enabled; Type: COMMENT; Schema: public; Owner: -
@@ -1350,7 +1366,11 @@ CREATE TABLE public.sys_social_user (
     external_email character varying(255) DEFAULT ''::character varying NOT NULL,
     profile_json jsonb,
     bound_at timestamp with time zone DEFAULT now() NOT NULL,
-    last_login_at timestamp with time zone
+    last_login_at timestamp with time zone,
+    user_type character varying(16) DEFAULT 'admin'::character varying NOT NULL,
+    union_id character varying(128) DEFAULT ''::character varying NOT NULL,
+    avatar_url character varying(500) DEFAULT ''::character varying NOT NULL,
+    CONSTRAINT sys_social_user_user_type_check CHECK (((user_type)::text = ANY ((ARRAY['admin'::character varying, 'member'::character varying])::text[])))
 );
 
 -- Name: sys_social_user_id_seq; Type: SEQUENCE; Schema: public; Owner: -
@@ -2718,7 +2738,7 @@ ALTER TABLE ONLY public.sys_social_user
 -- Name: sys_social_user uk_social_user_user; Type: CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY public.sys_social_user
-    ADD CONSTRAINT uk_social_user_user UNIQUE (user_id, provider_id);
+    ADD CONSTRAINT uk_social_user_user UNIQUE (user_type, user_id, provider_id);
 
 -- Name: sys_config uk_sys_config_key; Type: CONSTRAINT; Schema: public; Owner: -
 
@@ -2777,6 +2797,10 @@ CREATE INDEX idx_login_log_success ON public.sys_login_log USING btree (success,
 -- Name: idx_login_log_tenant_created; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX idx_login_log_tenant_created ON public.sys_login_log USING btree (tenant_id, created_at DESC, id DESC);
+
+-- Name: idx_login_log_tenant_method_created; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX idx_login_log_tenant_method_created ON public.sys_login_log USING btree (tenant_id, login_method, created_at DESC, id DESC);
 
 -- Name: idx_login_log_user; Type: INDEX; Schema: public; Owner: -
 
@@ -2882,6 +2906,10 @@ CREATE INDEX idx_role_menu_menu ON public.sys_role_menu USING btree (menu_id);
 
 CREATE INDEX idx_sms_config_deleted ON public.sys_sms_config USING btree (deleted_at);
 
+-- Name: idx_social_bind_log_admin_created; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX idx_social_bind_log_admin_created ON public.sys_social_bind_log USING btree (created_at DESC, id DESC) WHERE ((user_type)::text = 'admin'::text);
+
 -- Name: idx_social_bind_log_event; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX idx_social_bind_log_event ON public.sys_social_bind_log USING btree (event, created_at DESC);
@@ -2901,6 +2929,14 @@ CREATE INDEX idx_social_bind_log_user ON public.sys_social_bind_log USING btree 
 -- Name: idx_social_provider_type; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX idx_social_provider_type ON public.sys_social_provider USING btree (provider_type);
+
+-- Name: idx_social_provider_user_type; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX idx_social_provider_user_type ON public.sys_social_provider USING btree (user_type, sort, id) WHERE (deleted_at IS NULL);
+
+-- Name: idx_social_user_union; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX idx_social_user_union ON public.sys_social_user USING btree (union_id) WHERE ((union_id)::text <> ''::text);
 
 -- Name: idx_storage_default; Type: INDEX; Schema: public; Owner: -
 
@@ -3147,6 +3183,10 @@ CREATE TRIGGER trg_fill_tenant_id BEFORE INSERT ON public.sys_user_role FOR EACH
 -- Name: sys_tenant_member trg_guard_deleted_user_membership; Type: TRIGGER; Schema: public; Owner: -
 
 CREATE TRIGGER trg_guard_deleted_user_membership BEFORE INSERT OR UPDATE ON public.sys_tenant_member FOR EACH ROW EXECUTE FUNCTION public.app_guard_deleted_user_membership();
+
+-- Name: sys_social_user trg_social_user_provider_type; Type: TRIGGER; Schema: public; Owner: -
+
+CREATE TRIGGER trg_social_user_provider_type BEFORE INSERT OR UPDATE OF provider_id, user_type ON public.sys_social_user FOR EACH ROW EXECUTE FUNCTION public.sys_social_user_check_provider_type();
 
 -- Name: sys_config trg_touch_updated_at; Type: TRIGGER; Schema: public; Owner: -
 

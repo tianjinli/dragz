@@ -49,6 +49,10 @@ func testAuthProviderHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusNotFound, 40401, "errors.oauth_provider_unavailable")
 			return
 		}
+		if provider.UserType == "member" {
+			fail(w, r, http.StatusBadRequest, 40001, "errors.oauth_provider_member_test")
+			return
+		}
 		// A step query (or JSON body) runs exactly one probe so the caller can
 		// paint a check or a cross as soon as that probe finishes.
 		var requested struct {

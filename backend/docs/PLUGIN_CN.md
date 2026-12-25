@@ -29,6 +29,8 @@ plugins/<id>/
 
 `<id>` 必须匹配 `^[a-z][a-z0-9]{2,15}$`（`plugin.ValidID`）。它同时是目录名、表名前缀、配置命名空间和 `sys_menu.plugin_id` 的值。
 
+**表前缀约定**：`sys_*` 只给核心基线表；插件自有表用 `<id>_*`（不带 `sys_`），例如 `demo` 插件的 `demo_item`、`member` 插件的 `member_user` / `member_level`。历史遗留的 `sys_notice*` 等插件外置表是例外，不再作为新插件的命名范本。
+
 ## 3. 契约
 
 宿主引擎版本与允许依赖写在 `pluginapi`（当前 `EngineVersion = 1.0.0`）。组装进主仓后，插件 Go 代码应只依赖：
@@ -71,7 +73,7 @@ func (Plugin) Meta() plugin.Meta {
         ID: "demo", Name: "演示插件", Version: "0.1.0",
         DependsOn: []string{"system"},   // 依赖的插件必须先初始化
         Order:     10,                   // 同层排序的 tiebreaker，无语义
-        DropTables: []string{"sys_demo_item"}, // 卸载时 DROP 的表
+        DropTables: []string{"demo_item"}, // 卸载时 DROP 的表
         Menus:     []plugin.Menu{{Code: "demo_page", Name: "演示插件", /* 见第 6 节 */}},
         Builtin:   false,                // true = 不可停用
     }

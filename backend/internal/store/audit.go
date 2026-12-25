@@ -57,9 +57,12 @@ type LoginLog struct {
 }
 
 type LoginLogFilter struct {
-	Keyword     string
-	Username    string
-	IP          string
+	Keyword  string
+	Username string
+	IP       string
+	// LoginMethod matches sys_login_log.login_method exactly: "password" for
+	// password sign-in, "oauth:<provider_type>" for social sign-in.
+	LoginMethod string
 	Success     *bool
 	CreatedFrom *time.Time
 	CreatedTo   *time.Time
@@ -368,6 +371,7 @@ func (r *AuthRepository) ListLoginLogs(ctx context.Context, filter LoginLogFilte
 		KeywordPattern:  optionalPattern(filter.Keyword),
 		UsernamePattern: optionalPattern(filter.Username),
 		IpPattern:       optionalPattern(filter.IP),
+		LoginMethod:     optionalString(filter.LoginMethod),
 		Success:         optionalBoolFilter(filter.Success),
 		CreatedFrom:     nullTimeFromPtr(filter.CreatedFrom),
 		CreatedTo:       nullTimeFromPtr(filter.CreatedTo),
@@ -379,7 +383,7 @@ func (r *AuthRepository) ListLoginLogs(ctx context.Context, filter LoginLogFilte
 	rows, err := r.queries.ListLoginLogsFiltered(ctx, sqlcstore.ListLoginLogsFilteredParams{
 		Limit: int32(pageSize), Offset: int32((page - 1) * pageSize),
 		KeywordPattern: params.KeywordPattern, UsernamePattern: params.UsernamePattern,
-		IpPattern: params.IpPattern, Success: params.Success,
+		IpPattern: params.IpPattern, LoginMethod: params.LoginMethod, Success: params.Success,
 		CreatedFrom: params.CreatedFrom, CreatedTo: params.CreatedTo,
 	})
 	if err != nil {

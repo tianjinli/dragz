@@ -29,7 +29,7 @@ func settingFixture() plugin.TenantSetting {
 
 func TestValidateTenantSettings(t *testing.T) {
 	if err := validateTenantSettings([]plugin.Meta{
-		{ID: "system", Name: "系统管理", Builtin: true},
+		{ID: "system", Name: "系统核心", Builtin: true},
 		{ID: "demo", Name: "示例插件", TenantSettings: []plugin.TenantSetting{settingFixture()}},
 	}); err != nil {
 		t.Fatalf("valid declaration: %v", err)
@@ -53,7 +53,7 @@ func TestValidateTenantSettings(t *testing.T) {
 	for _, tc := range bad {
 		t.Run(tc.name, func(t *testing.T) {
 			metas := []plugin.Meta{
-				{ID: "system", Name: "系统管理", Builtin: true},
+				{ID: "system", Name: "系统核心", Builtin: true},
 				{ID: "demo", Name: "示例插件"},
 			}
 			setting := settingFixture()
@@ -77,7 +77,7 @@ func TestValidateTenantSettings(t *testing.T) {
 func TestTenantSettingsSyncFollowsEnabledState(t *testing.T) {
 	repo := newFakeRepo()
 	service, err := New(repo, []plugin.Meta{
-		{ID: "system", Name: "系统管理", Builtin: true},
+		{ID: "system", Name: "系统核心", Builtin: true},
 		{ID: "demo", Name: "示例插件", TenantSettings: []plugin.TenantSetting{settingFixture()}},
 	}, nil, nil)
 	if err != nil {

@@ -62,8 +62,19 @@ func TestGoldenButtons(t *testing.T) {
 	}
 
 	builtin := make(map[string]bool)
+	menuIDs := make(map[string]uint64, len(seedMenuIDs)+32)
+	for code, id := range seedMenuIDs {
+		menuIDs[code] = id
+	}
+	// Plugin menus are declared by Meta.Menus and synced into sys_menu at
+	// startup before permission buttons are built, so include them here.
+	nextID := uint64(200)
 	for _, meta := range registry.Metas() {
 		builtin[meta.ID] = true
+		for _, menu := range meta.Menus {
+			menuIDs[menu.Code] = nextID
+			nextID++
+		}
 	}
 
 	routes := make([]menuperm.Route, 0, len(registry.Routes()))
@@ -84,7 +95,7 @@ func TestGoldenButtons(t *testing.T) {
 		})
 	}
 
-	buttons, unresolved := menuperm.Build(routes, seedMenuIDs)
+	buttons, unresolved := menuperm.Build(routes, menuIDs)
 	for _, item := range unresolved {
 		if item.Builtin {
 			t.Errorf("core permission %q (plugin %q) resolves to no menu page", item.Code, item.PluginID)

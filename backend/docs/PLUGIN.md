@@ -71,7 +71,7 @@ func (Plugin) Meta() plugin.Meta {
         ID: "demo", Name: "Demo Plugin", Version: "0.1.0",
         DependsOn: []string{"system"},   // dependent plugins must be initialized first
         Order:     10,                   // tiebreaker for ordering within the same layer, no semantics
-        DropTables: []string{"sys_demo_item"}, // tables to DROP on uninstall
+        DropTables: []string{"demo_item"}, // tables to DROP on uninstall
         Menus:     []plugin.Menu{{Code: "demo_page", Name: "Demo Plugin", /* see section 6 */}},
         Builtin:   false,                // true = cannot be disabled
     }

@@ -499,6 +499,13 @@ func createPlatformPlanHandler(ctx *app.Context) http.HandlerFunc {
 	}
 }
 
+// planUpdateResult keeps the flat platform plan response and adds whether the
+// save actually changed anything, so the console can distinguish a no-op save.
+type planUpdateResult struct {
+	store.PlatformPlan
+	Changed bool `json:"changed"`
+}
+
 func updatePlatformPlanHandler(ctx *app.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, validID := pathID(r)
@@ -519,7 +526,7 @@ func updatePlatformPlanHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
-		item, err := ctx.Tenants.UpdatePlatformPlan(r.Context(), id, write)
+		item, changed, err := ctx.Tenants.UpdatePlatformPlan(r.Context(), id, write)
 		if errors.Is(err, store.ErrNotFound) {
 			fail(w, r, http.StatusNotFound, apierrors.CodeNotFound, "errors.plan_not_found")
 			return
@@ -548,7 +555,7 @@ func updatePlatformPlanHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusInternalServerError, apierrors.CodeInternal, "errors.internal")
 			return
 		}
-		ok(w, r, item)
+		ok(w, r, planUpdateResult{PlatformPlan: item, Changed: changed})
 	}
 }
 

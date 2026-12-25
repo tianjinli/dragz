@@ -395,7 +395,7 @@ function PlanCatalog() {
     }
     setSaving(true);
     try {
-      await updatePlan(
+      const result = await updatePlan(
         editing.id,
         toPlanWrite(
           { ...planFormValues(editing), ...values, menus: nextMenus },
@@ -403,7 +403,11 @@ function PlanCatalog() {
           advancedQuotas(editing.entitlements),
         ),
       );
-      void message.success(t("platform.planUpdated"));
+      if (result.changed) {
+        void message.success(t("platform.planUpdated"));
+      } else {
+        void message.info(t("platform.planUnchanged"));
+      }
       setEditing(undefined);
       await load();
     } catch {

@@ -256,9 +256,17 @@ func TestSoftDeleteUniqueIndexesHaveBootstrapDDL(t *testing.T) {
 		t.Fatalf("read schema: %v", err)
 	}
 	var partial []string
+	pluginSection := false
 	for _, line := range strings.Split(string(raw), "\n") {
 		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "CREATE UNIQUE INDEX ") {
+		// Tables after a "-- plugin: <id>" marker are created by that plugin's
+		// own migration (which includes its partial unique indexes), not by
+		// core bootstrapStatements on existing databases.
+		if strings.HasPrefix(trimmed, "-- plugin: ") {
+			pluginSection = true
+			continue
+		}
+		if pluginSection || !strings.HasPrefix(trimmed, "CREATE UNIQUE INDEX ") {
 			continue
 		}
 		if !strings.Contains(trimmed, "WHERE deleted_at IS NULL") {

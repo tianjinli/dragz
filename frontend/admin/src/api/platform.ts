@@ -138,10 +138,15 @@ export interface PlanWrite {
   quotas?: PlanEntitlement[];
 }
 
+export interface PlanUpdateResult extends PlatformPlan {
+  /** False when the submitted form matched the stored plan; no write happened. */
+  changed: boolean;
+}
+
 export const createPlan = (data: PlanWrite) => apiPost<PlatformPlan>("/platform/plans", data);
 
 export const updatePlan = (id: number, data: PlanWrite) =>
-  apiPut<PlatformPlan>(`/platform/plans/${id}`, data);
+  apiPut<PlanUpdateResult>(`/platform/plans/${id}`, data);
 
 export const updatePlanEnabled = (id: number, enabled: boolean) =>
   apiPut<{ success: boolean }>(`/platform/plans/${id}/enabled`, { enabled });
