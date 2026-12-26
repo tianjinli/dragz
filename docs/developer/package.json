@@ -1,0 +1,29 @@
+{
+  "name": "dragz-docs",
+  "private": true,
+  "version": "3.0.0",
+  "description": "dragz 官方开发手册与使用文档（Docusaurus）",
+  "scripts": {
+    "dev": "docusaurus start --port 5178",
+    "start": "docusaurus start --port 5178",
+    "build": "docusaurus build",
+    "preview": "docusaurus serve --port 4178",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@docusaurus/core": "3.10.2",
+    "@docusaurus/preset-classic": "3.10.2",
+    "@easyops-cn/docusaurus-search-local": "0.55.3",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@docusaurus/module-type-aliases": "3.10.2",
+    "@docusaurus/types": "3.10.2",
+    "prism-react-renderer": "^2.4.1",
+    "typescript": "~5.8.0"
+  },
+  "engines": {
+    "node": ">=18.0"
+  }
+}

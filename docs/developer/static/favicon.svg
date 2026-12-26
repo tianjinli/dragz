@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <mask id="cut-star" maskUnits="userSpaceOnUse">
+      <rect width="1024" height="1024" fill="white"/>
+      <path fill="black" transform="translate(507 512) scale(0.78) translate(-528 -552)" d="M528 386C549 470 581 506 667 552C581 598 549 634 528 718C507 634 475 598 389 552C475 506 507 470 528 386Z"/>
+    </mask>
+  </defs>
+  <path fill="#1A6CF7" fill-rule="evenodd" mask="url(#cut-star)" d="
+    M190 80
+    H684
+    A260 260 0 0 1 944 340
+    V684
+    A260 260 0 0 1 684 944
+    H190
+    A110 110 0 0 1 80 834
+    V190
+    A110 110 0 0 1 190 80
+    Z
+    M378 340
+    H636
+    A48 48 0 0 1 684 388
+    V636
+    A48 48 0 0 1 636 684
+    H378
+    A48 48 0 0 1 330 636
+    V388
+    A48 48 0 0 1 378 340
+    Z"/>
+  <path fill="#4F5EEA" transform="translate(507 512) scale(0.78) translate(-528 -552)" d="M528 386C549 470 581 506 667 552C581 598 549 634 528 718C507 634 475 598 389 552C475 506 507 470 528 386Z"/>
+</svg>

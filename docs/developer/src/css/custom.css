@@ -1,0 +1,136 @@
+:root {
+  --ifm-color-primary: #2563eb;
+  --ifm-color-primary-dark: #1d4ed8;
+  --ifm-color-primary-darker: #1e40af;
+  --ifm-color-primary-darkest: #1e3a8a;
+  --ifm-color-primary-light: #3b82f6;
+  --ifm-color-primary-lighter: #60a5fa;
+  --ifm-color-primary-lightest: #93c5fd;
+  --ifm-code-font-size: 90%;
+  --ifm-font-family-base: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  --ifm-font-family-monospace: "JetBrains Mono", "Fira Code", Consolas, "Courier New", monospace;
+  --ifm-navbar-height: 60px;
+  --ifm-sidebar-width: 290px;
+}
+
+html[data-theme='dark'] {
+  --ifm-color-primary: #60a5fa;
+  --ifm-color-primary-dark: #3b82f6;
+  --ifm-color-primary-darker: #2563eb;
+  --ifm-color-primary-darkest: #1d4ed8;
+  --ifm-color-primary-light: #93c5fd;
+  --ifm-color-primary-lighter: #bfdbfe;
+  --ifm-color-primary-lightest: #dbeafe;
+  --ifm-background-color: #0f172a;
+  --ifm-background-surface-color: #1e293b;
+}
+
+/* Yudao-like crisp navbar */
+.navbar {
+  border-bottom: 1px solid var(--ifm-color-emphasis-200);
+  box-shadow: 0 1px 6px rgba(15, 23, 42, 0.04);
+  padding-left: 0.75rem;
+  padding-right: 1rem;
+}
+
+.navbar__brand {
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.navbar__item {
+  font-weight: 500;
+}
+
+.navbar__link--active,
+.navbar__link:hover {
+  color: var(--ifm-color-primary);
+}
+
+/* Sidebar */
+.menu__link {
+  font-size: 13.5px;
+  line-height: 1.45;
+  padding: 0.38rem 0.7rem;
+  border-radius: 6px;
+}
+
+.menu__link--active:not(.menu__link--sublist) {
+  font-weight: 600;
+  background: color-mix(in srgb, var(--ifm-color-primary) 11%, transparent);
+  color: var(--ifm-color-primary);
+}
+
+.theme-doc-sidebar-menu > .menu__list-item > .menu__list-item {
+  font-weight: 700;
+}
+
+/* Doc typography */
+.markdown h1 {
+  font-size: 1.95rem;
+  font-weight: 800;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--ifm-color-emphasis-200);
+}
+
+.markdown h2 {
+  margin-top: 2rem;
+  padding-top: 0.4rem;
+  font-size: 1.45rem;
+  font-weight: 700;
+}
+
+.markdown h3 {
+  font-size: 1.18rem;
+  font-weight: 700;
+}
+
+.markdown table {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  font-size: 13.5px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.markdown table th {
+  background: var(--ifm-color-emphasis-100);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+html[data-theme='dark'] .markdown table th {
+  background: #1e293b;
+}
+
+/* Diagram SVGs are drawn on a white canvas: give them a clean white card in dark mode too */
+.markdown img[src^='/diagrams/'],
+.markdown img[src*='/diagrams/'] {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 12px;
+  max-width: 100%;
+}
+
+/* Screenshot polish */
+.markdown img[src^='/screenshots/'],
+.markdown img[src*='/screenshots/'] {
+  border: 1px solid var(--ifm-color-emphasis-200);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+}
+
+/* Inline code not too loud */
+:not(pre) > code {
+  padding: 0.15rem 0.38rem;
+  border-radius: 4px;
+  font-size: 0.86em;
+}
+
+/* Search input styling */
+.navbar__search-input,
+.DocSearch-Button {
+  border-radius: 8px !important;
+}

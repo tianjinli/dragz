@@ -156,6 +156,7 @@ git config core.hooksPath .githooks
 
 | 文档 | 内容 |
 |------|------|
+| [docs/developer/README_CN.md](docs/developer/README_CN.md) | **官方文档站**（Docusaurus，65 篇手册 + 首页）：新手入门、功能手册、架构设计、后端/前端手册、插件开发、数据库、接口文档、部署运维与 FAQ；`cd docs/developer && pnpm install && pnpm dev` 本地预览 |
 | [backend/docs/CONVENTIONS_CN.md](backend/docs/CONVENTIONS_CN.md) | 分层、错误与 i18n、sqlc、授权、权限按钮、插件、启动 DDL 与迁移 |
 | [backend/docs/PLUGIN_CN.md](backend/docs/PLUGIN_CN.md) | 插件开发指南：目录、契约、迁移、菜单、权限、生成器、eventbus、自检清单 |
 | [backend/docs/SYSTEM_MIGRATION_CN.md](backend/docs/SYSTEM_MIGRATION_CN.md) | system / httpapi 迁移边界与停用闸门口径 |

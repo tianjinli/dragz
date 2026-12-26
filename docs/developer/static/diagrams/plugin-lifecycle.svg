@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 460" width="1080" height="460" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <defs>
+    <marker id="arrowhead" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+      <polygon points="0 0, 9 3.5, 0 7" fill="#64748b"/>
+    </marker>
+  </defs>
+  <rect width="1080" height="460" fill="#ffffff" rx="12"/>
+  <text x="30" y="32" font-size="12" font-weight="600" fill="#64748b" letter-spacing="1">插件生命周期（运行时开关只改数据库与快照；新增/删除插件代码必须重新编译）</text>
+<rect x="30" y="80" width="175" height="92" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="117.5" y="104" text-anchor="middle" font-size="14" font-weight="600" fill="#334155">从未安装</text>
+<text x="117.5" y="125" text-anchor="middle" font-size="12" fill="#475569">源码编译进二进制</text>
+<text x="117.5" y="144" text-anchor="middle" font-size="12" fill="#475569">sys_plugin 尚无记录</text>
+<rect x="280" y="80" width="185" height="92" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.2"/>
+<text x="372.5" y="104" text-anchor="middle" font-size="14" font-weight="600" fill="#92400e">已安装 · 未启用</text>
+<text x="372.5" y="125" text-anchor="middle" font-size="12" fill="#475569">迁移已执行</text>
+<text x="372.5" y="144" text-anchor="middle" font-size="12" fill="#475569">installed_at 已盖章</text>
+<text x="372.5" y="163" text-anchor="middle" font-size="12" fill="#475569">路由与菜单仍隐藏</text>
+<rect x="560" y="80" width="195" height="92" rx="10" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.2"/>
+<text x="657.5" y="104" text-anchor="middle" font-size="14" font-weight="600" fill="#047857">已启用（运行中）</text>
+<text x="657.5" y="125" text-anchor="middle" font-size="12" fill="#475569">迁移同步 + 菜单按钮同步</text>
+<text x="657.5" y="144" text-anchor="middle" font-size="12" fill="#475569">API 可访问 / 菜单可见</text>
+<text x="657.5" y="163" text-anchor="middle" font-size="12" fill="#475569">Runner 后台任务运行</text>
+<rect x="855" y="80" width="195" height="92" rx="10" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.2"/>
+<text x="952.5" y="104" text-anchor="middle" font-size="14" font-weight="600" fill="#b91c1c">已停用（数据保留）</text>
+<text x="952.5" y="125" text-anchor="middle" font-size="12" fill="#475569">Gate 拦截返回 404</text>
+<text x="952.5" y="144" text-anchor="middle" font-size="12" fill="#475569">菜单 SQL 层裁剪</text>
+<text x="952.5" y="163" text-anchor="middle" font-size="12" fill="#475569">不 DROP 任何业务表</text>
+<line x1="205" y1="126" x2="280" y2="126" stroke="#64748b" stroke-width="1.5"  marker-end="url(#arrowhead)"/>
+<rect x="174.5" y="104" width="136" height="20" rx="4" fill="#ffffff" opacity="0.94"/><text x="242.5" y="118" text-anchor="middle" font-size="11.5" fill="#334155">安装 Install</text>
+<line x1="465" y1="126" x2="560" y2="126" stroke="#64748b" stroke-width="1.5"  marker-end="url(#arrowhead)"/>
+<rect x="450.7" y="104" width="123.60000000000001" height="20" rx="4" fill="#ffffff" opacity="0.94"/><text x="512.5" y="118" text-anchor="middle" font-size="11.5" fill="#334155">启用 Enable</text>
+<line x1="755" y1="110" x2="855" y2="110" stroke="#64748b" stroke-width="1.5"  marker-end="url(#arrowhead)"/>
+<rect x="737" y="88" width="136" height="20" rx="4" fill="#ffffff" opacity="0.94"/><text x="805" y="102" text-anchor="middle" font-size="11.5" fill="#334155">停用 Disable</text>
+<line x1="855" y1="146" x2="755" y2="146" stroke="#64748b" stroke-width="1.5"  marker-end="url(#arrowhead)"/>
+<rect x="774.2" y="152" width="61.6" height="20" rx="4" fill="#ffffff" opacity="0.94"/><text x="805" y="166" text-anchor="middle" font-size="11.5" fill="#334155">重新启用</text>
+<line x1="855" y1="172" x2="205" y2="195" stroke="#64748b" stroke-width="1.5"  marker-end="url(#arrowhead)"/>
+<rect x="213.39999999999998" y="191.96" width="607.2" height="20" rx="4" fill="#ffffff" opacity="0.94"/><text x="517" y="205.96" text-anchor="middle" font-size="11.5" fill="#334155">卸载 Uninstall：DROP Meta.DropTables + 清理菜单/迁移/目录记录</text>
+<text x="30" y="235" font-size="12" font-weight="600" fill="#64748b" letter-spacing="1">关键约束</text>
+<rect x="30" y="252" width="330" height="165" rx="10" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.2"/>
+<text x="195" y="276" text-anchor="middle" font-size="14" font-weight="600" fill="#1e3a8a">Builtin 系统核心保护</text>
+<text x="195" y="297" text-anchor="middle" font-size="12" fill="#475569">system 插件 Builtin = true</text>
+<text x="195" y="316" text-anchor="middle" font-size="12" fill="#475569">不可停用、不可卸载</text>
+<text x="195" y="335" text-anchor="middle" font-size="12" fill="#475569">依赖缺失的内置插件启动直接失败</text>
+<text x="195" y="354" text-anchor="middle" font-size="12" fill="#475569">普通插件依赖被停用会自动停用并记错</text>
+<rect x="390" y="252" width="330" height="165" rx="10" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.2"/>
+<text x="555" y="276" text-anchor="middle" font-size="14" font-weight="600" fill="#5b21b6">NoUninstall 保护（如 member）</text>
+<text x="555" y="297" text-anchor="middle" font-size="12" fill="#475569">可以停用（数据完整保留）</text>
+<text x="555" y="316" text-anchor="middle" font-size="12" fill="#475569">禁止通过界面/接口卸载</text>
+<text x="555" y="335" text-anchor="middle" font-size="12" fill="#475569">避免误删会员与积分流水资产</text>
+<text x="555" y="354" text-anchor="middle" font-size="12" fill="#475569">卸载前必须先停用</text>
+<rect x="750" y="252" width="300" height="165" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="900" y="276" text-anchor="middle" font-size="14" font-weight="600" fill="#334155">多副本收敛窗口</text>
+<text x="900" y="297" text-anchor="middle" font-size="12" fill="#475569">每副本内存快照 + 5s Watch</text>
+<text x="900" y="316" text-anchor="middle" font-size="12" fill="#475569">A 副本开关最迟 5s 在 B 副本生效</text>
+<text x="900" y="335" text-anchor="middle" font-size="12" fill="#475569">权限变更通过 Redis epoch 广播</text>
+<text x="900" y="354" text-anchor="middle" font-size="12" fill="#475569">依赖停用启动自检失败则非内置插件停用</text>
+</svg>
