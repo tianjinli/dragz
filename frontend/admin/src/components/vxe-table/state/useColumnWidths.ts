@@ -4,7 +4,7 @@ import type { VxeLeafColumn } from '../types';
 
 export const DEFAULT_MIN_COLUMN_WIDTH = 40;
 
-export interface UseColumnWidthsOptions<Row> {
+interface UseColumnWidthsOptions<Row> {
   columns: Array<VxeLeafColumn<Row>>;
   /** whether header-edge drag resizing is enabled */
   resizable: boolean;

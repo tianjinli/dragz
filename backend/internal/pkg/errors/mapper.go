@@ -108,9 +108,6 @@ func MapDictionary(err error) HTTPError {
 	if errors.Is(err, store.ErrDictCodeLocked) {
 		return HTTPError{Status: http.StatusConflict, Code: CodeProtected, Message: "errors.dict.code_locked"}
 	}
-	if errors.Is(err, store.ErrDictItemInUse) {
-		return HTTPError{Status: http.StatusConflict, Code: CodeProtected, Message: "errors.dict.item_in_use"}
-	}
 	if errors.Is(err, store.ErrDictHasItems) || errors.Is(err, store.ErrProtected) {
 		return HTTPError{Status: http.StatusConflict, Code: CodeProtected, Message: "errors.dict.protected"}
 	}
@@ -124,6 +121,9 @@ func MapDictionary(err error) HTTPError {
 func MapSettings(err error) HTTPError {
 	if errors.Is(err, store.ErrReadonly) || errors.Is(err, store.ErrNotOverridable) {
 		return HTTPError{Status: http.StatusConflict, Code: CodeProtected, Message: "errors.settings.readonly"}
+	}
+	if errors.Is(err, store.ErrAuthProviderDuplicateEnabled) {
+		return HTTPError{Status: http.StatusConflict, Code: CodeConflict, Message: "errors.oauth_provider_duplicate_enabled"}
 	}
 	if errors.Is(err, store.ErrNotFound) || errors.Is(err, sql.ErrNoRows) {
 		return HTTPError{Status: http.StatusNotFound, Code: CodeNotFound, Message: "errors.settings.not_found"}
@@ -171,15 +171,4 @@ func MapNotice(err error) HTTPError {
 		return HTTPError{Status: http.StatusConflict, Code: CodeConflict, Message: "errors.notice.conflict"}
 	}
 	return HTTPError{Status: http.StatusInternalServerError, Code: CodeInternal, Message: "errors.notice.failed"}
-}
-
-// MapStore is a generic sentinel mapper for domains without a specialized mapper.
-func MapStore(err error, notFoundKey, failedKey string) HTTPError {
-	if errors.Is(err, store.ErrNotFound) || errors.Is(err, sql.ErrNoRows) {
-		return HTTPError{Status: http.StatusNotFound, Code: CodeNotFound, Message: notFoundKey}
-	}
-	if errors.Is(err, store.ErrDuplicateEntry) {
-		return HTTPError{Status: http.StatusConflict, Code: CodeDuplicate, Message: "errors.rbac.duplicate"}
-	}
-	return HTTPError{Status: http.StatusInternalServerError, Code: CodeInternal, Message: failedKey}
 }

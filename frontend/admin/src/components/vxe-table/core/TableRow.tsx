@@ -5,7 +5,7 @@ import type { StickyOffsets, FixedEdges } from './sticky';
 import { fixedBlockEdgeClasses, stickyCellStyle } from './sticky';
 import { TableCell } from './TableCell';
 
-export interface TableRowProps<Row> {
+interface TableRowProps<Row> {
   row: Row;
   rowIndex: number;
   columns: Array<VxeLeafColumn<Row>>;

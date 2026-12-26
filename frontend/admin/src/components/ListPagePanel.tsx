@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { listBanners } from "@/plugins/registry";
 import { usePluginsStore } from "@/stores/plugins";
 
-export interface ListPagePanelProps {
+interface ListPagePanelProps {
   title?: ReactNode;
   /** Optional group/filter tabs rendered flush atop the list surface. */
   headerTabs?: ReactNode;

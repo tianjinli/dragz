@@ -7,7 +7,7 @@ import { paginationPageWindow } from '@/utils/pagination';
 
 const PAGE_SIZE = 30;
 
-export interface IconPickerProps {
+interface IconPickerProps {
   'aria-label'?: string;
   disabled?: boolean;
   id?: string;

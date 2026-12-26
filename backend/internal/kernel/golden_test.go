@@ -8,10 +8,26 @@ import (
 	"testing"
 
 	"dragz-admin/backend/internal/kernel"
+	"dragz-admin/backend/internal/plugin"
 	"dragz-admin/backend/plugins/all"
 )
 
 var update = flag.Bool("update", false, "rewrite testdata/routes.golden")
+
+// auditAttribution mirrors internal/httpapi/audit.go: explicit AuditPermission
+// first, then Permission, then AnyOf[0].
+func auditAttribution(route plugin.Route) string {
+	if route.AuditPermission != "" {
+		return route.AuditPermission
+	}
+	if route.Permission != "" {
+		return route.Permission
+	}
+	if len(route.AnyOf) > 0 {
+		return route.AnyOf[0]
+	}
+	return ""
+}
 
 // TestRoutesGolden locks the route table to the P0 baseline. Any change to
 // METHOD, PATH, auth requirement or audit attribution must be reflected in
@@ -38,7 +54,7 @@ func TestRoutesGolden(t *testing.T) {
 		// GET/HEAD/OPTIONS are never audited (auditRoute no-ops), so the
 		// attribution column stays "-" for them, matching the old index.
 		if route.Method != "GET" && route.Method != "HEAD" && route.Method != "OPTIONS" {
-			audit = kernel.AuditAttribution(route)
+			audit = auditAttribution(route)
 			if audit == "" {
 				audit = "-"
 			}

@@ -6,7 +6,7 @@ import { ALIGN_CLASS, joinClassNames, renderHeaderContent } from './renderCell';
 import type { StickyOffsets } from './sticky';
 import { stickyCellStyle } from './sticky';
 
-export interface TableHeaderProps<Row> {
+interface TableHeaderProps<Row> {
   headerRows: Array<Array<HeaderCellMeta<Row>>>;
   /** fixed-block outline classes per header cell key (see fixedBlockEdgeClasses) */
   edgeClasses: Record<string, string | undefined>;

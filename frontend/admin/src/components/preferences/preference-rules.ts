@@ -1,7 +1,7 @@
 import { effectiveDark } from '@/stores/preferences';
 import type { Preferences } from '@/types';
 
-export interface PreferenceDisabledRules {
+interface PreferenceDisabledRules {
   darkHeader: boolean;
   darkSidebar: boolean;
   sidebar: boolean;

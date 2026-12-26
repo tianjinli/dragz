@@ -651,4 +651,21 @@ describe('LoginPage 社交账号登录图标', () => {
     const google = await screen.findByRole('button', { name: /Google/ });
     expect(google.querySelector('.auth-oauth-provider-icon')).not.toBeNull();
   });
+
+  it('只显示图标不显示厂商名称，无障碍名称用厂商名而非自定义配置名，并按类型去重', async () => {
+    mocks.publicAuthProvidersApi.mockResolvedValue([
+      { id: 1, name: '公司内网 GitHub', providerType: 'github' },
+      { id: 2, name: '备用 GitHub', providerType: 'github' },
+      { id: 3, name: '微信扫码登录', providerType: 'wechat' },
+    ]);
+    render(<LoginPage />);
+    const buttons = await screen.findAllByRole('button', { name: /GitHub|微信扫码/ });
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]).toHaveAccessibleName('GitHub');
+    expect(buttons[0].textContent).toBe('');
+    expect(buttons[0].querySelector('.auth-oauth-provider-icon svg')).not.toBeNull();
+    expect(buttons[1]).toHaveAccessibleName('微信扫码');
+    expect(buttons[1].textContent).toBe('');
+    expect(buttons[1].querySelector('.auth-oauth-provider-icon svg')).not.toBeNull();
+  });
 });

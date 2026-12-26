@@ -117,7 +117,7 @@ function kebabToPascal(name: string) {
   return name.replace(/(^|-)([a-z0-9])/g, (_, __, ch) => ch.toUpperCase());
 }
 
-export interface LucideIconOption { Component: LucideIcon; search: string; value: string }
+interface LucideIconOption { Component: LucideIcon; search: string; value: string }
 
 const lucideIcons = lucideIconsSource as Record<string, LucideIcon>;
 

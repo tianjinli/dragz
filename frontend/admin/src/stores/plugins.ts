@@ -45,7 +45,3 @@ export const usePluginsStore = create<PluginsState>((set, get) => ({
   },
   clear: () => set({ enabled: [], loaded: false }),
 }));
-
-export function isPluginEnabled(id: string) {
-  return usePluginsStore.getState().enabled.includes(id);
-}

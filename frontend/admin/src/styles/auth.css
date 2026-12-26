@@ -1559,6 +1559,245 @@
   margin-top: 0;
 }
 
+/* Social sign-in result confirmation: one status hero (processing / success /
+   error) with a clear return destination, then the single confirm action.
+   Accent follows antd's semantic success/error tokens so custom themes work. */
+.auth-oauth-result-card {
+  --oauth-result-accent: var(--primary);
+  text-align: center;
+}
+
+.auth-oauth-result-card.is-success {
+  --oauth-result-accent: var(--ant-color-success, #16a34a);
+}
+
+.auth-oauth-result-card.is-error {
+  --oauth-result-accent: var(--ant-color-error, #cf1322);
+}
+
+.auth-oauth-result-card .auth-title {
+  margin-bottom: 12px;
+}
+
+.auth-oauth-result-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 20px 18px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-soft);
+  overflow: hidden;
+}
+
+.auth-oauth-result-panel::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--oauth-result-accent) 85%, transparent),
+    transparent
+  );
+}
+
+.auth-oauth-result-emblem {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 10px;
+  border-radius: 50%;
+  color: var(--oauth-result-accent);
+  background: color-mix(in srgb, var(--oauth-result-accent) 12%, transparent);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--oauth-result-accent) 6%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .auth-oauth-result-emblem {
+    animation: auth-oauth-pop 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .auth-oauth-result-spinner {
+    animation: auth-oauth-spin 1s linear infinite;
+  }
+}
+
+@keyframes auth-oauth-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes auth-oauth-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.auth-oauth-result-title {
+  margin: 0 0 4px;
+  color: var(--text);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.auth-oauth-result-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.auth-oauth-result-details {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  margin: 14px 0 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+  text-align: left;
+  font-size: 0.8125rem;
+}
+
+.auth-oauth-result-detail-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  padding: 8px 12px;
+}
+
+.auth-oauth-result-detail-row + .auth-oauth-result-detail-row {
+  border-top: 1px solid var(--border);
+}
+
+.auth-oauth-result-detail-row dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: var(--muted);
+}
+
+.auth-oauth-result-detail-row dt svg {
+  flex: none;
+  color: color-mix(in srgb, var(--text) 45%, transparent);
+}
+
+.auth-oauth-result-identity-provider {
+  display: inline-flex;
+  align-items: center;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.auth-oauth-result-identity-provider svg {
+  width: 14px;
+  height: 14px;
+}
+
+.auth-oauth-result-detail-row dd {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 8px;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.auth-oauth-result-identity-value {
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.auth-oauth-result-identity-external {
+  color: var(--muted);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.auth-oauth-result-identity-placeholder {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.auth-oauth-result-destination-value {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.auth-oauth-result-destination-value svg {
+  flex: 0 0 auto;
+  color: var(--oauth-result-accent);
+}
+
+.auth-oauth-result-progress {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  margin-top: 16px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  overflow: hidden;
+}
+
+.auth-oauth-result-progress > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  border-radius: inherit;
+  background: var(--primary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .auth-oauth-result-progress > span {
+    animation: auth-oauth-progress 1.2s ease-in-out infinite;
+  }
+}
+
+@keyframes auth-oauth-progress {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(350%); }
+}
+
+.auth-oauth-result-card .auth-login-action-surface {
+  height: 40px;
+  min-height: 40px;
+  max-height: 40px;
+  margin-top: 12px;
+}
+
+.auth-oauth-result-submit {
+  height: 40px;
+  min-height: 40px;
+  max-height: 40px;
+}
+
 /* 验证遮罩调淡：antd 默认 0.45 会把淡蓝表单压成脏灰，0.28 既能衬托弹窗，
    又保留表单内容清晰可辨；居中布局没有介绍侧，同样适用。 */
 .auth-captcha-root .ant-modal-mask {
@@ -2237,17 +2476,37 @@
   font-size: 0.8125rem;
 }
 
+/* 社交登录只展示厂商图标，横向居中排成一排无背景、无边框的纯图标按钮 */
 .auth-oauth-list {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.auth-oauth-list .auth-oauth-provider {
-  display: inline-flex;
-  align-items: center;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
+}
+
+.auth-oauth-list .ant-btn.auth-oauth-provider,
+.auth-oauth-list .ant-btn.auth-oauth-provider:hover,
+.auth-oauth-list .ant-btn.auth-oauth-provider:active {
+  display: inline-flex;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.auth-oauth-list .ant-btn.auth-oauth-provider:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.auth-oauth-list .ant-btn.auth-oauth-provider:hover .auth-oauth-provider-icon {
+  opacity: 0.72;
 }
 
 .auth-oauth-provider-icon {
@@ -2259,6 +2518,7 @@
   height: 20px;
   font-size: 20px;
   line-height: 1;
+  transition: opacity 0.15s ease;
 }
 
 @media (min-width: 768px) {

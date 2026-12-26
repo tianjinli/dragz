@@ -108,6 +108,19 @@ pnpm typecheck && pnpm lint && pnpm check:i18n && pnpm test && pnpm build
 
 Machines with `make` can run `make verify` (the backend group above).
 
+**A commit is only allowed after tests pass.** A pre-commit hook enforces this:
+backend gofmt / go vet / go test in full, plus frontend typecheck / lint and the
+vitest tests related to the staged files. The full frontend suite still runs in
+CI on every push/PR. Enable the hook once per clone — hooks are not versioned
+by git:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+Skipping it with `--no-verify` is reserved for broken builds that CI must catch,
+not a routine shortcut.
+
 ## Architecture rules
 
 1. **Three layers, one direction**: `plugins/ → platform/ → kernel/`. Plugins never import each other; they communicate only through eventbus / platform interfaces, and kernel and platform know no concrete plugin. `scripts/check-imports.sh` enforces this.

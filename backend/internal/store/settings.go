@@ -652,6 +652,15 @@ func (r *AuthRepository) AuthProviderUserType(ctx context.Context, providerID ui
 	return r.queries.GetAuthProviderUserType(ctx, int64(providerID))
 }
 
+// wrapAuthProviderDuplicate maps the partial unique index on enabled
+// (user_type, provider_type) rows to a sentinel the API can explain.
+func wrapAuthProviderDuplicate(err error) error {
+	if ConstraintName(err) == "uk_social_provider_one_enabled" {
+		return errors.Join(ErrAuthProviderDuplicateEnabled, err)
+	}
+	return err
+}
+
 // CreateAuthProvider inserts a third-party login provider.
 func (r *AuthRepository) CreateAuthProvider(ctx context.Context, input SaveAuthProviderInput, operatorID uint64) (uint64, error) {
 	id, err := r.queries.CreateAuthProvider(ctx, sqlcstore.CreateAuthProviderParams{
@@ -662,7 +671,7 @@ func (r *AuthRepository) CreateAuthProvider(ctx context.Context, input SaveAuthP
 		Enabled: input.Enabled, Sort: int32(input.Sort),
 		CreatedBy: operatorID,
 	})
-	return uint64(id), err
+	return uint64(id), wrapAuthProviderDuplicate(err)
 }
 
 // UpdateAuthProvider rewrites a provider, including its encrypted client
@@ -683,7 +692,7 @@ func (r *AuthRepository) UpdateAuthProvider(ctx context.Context, providerID uint
 		UpdatedBy: operatorID,
 	})
 	if err != nil {
-		return err
+		return wrapAuthProviderDuplicate(err)
 	}
 	if affected != 1 {
 		return ErrNotFound
@@ -712,7 +721,7 @@ func (r *AuthRepository) UpdateAuthProviderStatus(ctx context.Context, providerI
 		Enabled: enabled, ID: int64(providerID), UpdatedBy: actorID(ctx),
 	})
 	if err != nil {
-		return err
+		return wrapAuthProviderDuplicate(err)
 	}
 	if affected != 1 {
 		return ErrNotFound

@@ -1,7 +1,7 @@
 import type { LayoutType } from '@/types';
 
 /** Header brand / breadcrumb / sider-toggle visibility by layout mode. */
-export type HeaderChrome = {
+type HeaderChrome = {
   showHeaderBrand: boolean;
   showHeaderBreadcrumbInMenuSlot: boolean;
   showHeaderBreadcrumbInHeaderLeft: boolean;

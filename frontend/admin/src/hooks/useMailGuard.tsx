@@ -30,7 +30,7 @@ function MailExclamationIcon() {
 
 /**
  * Capability to create a default SMTP account, i.e. to resolve the guide. */
-export const MAIL_CONFIG_CREATE_CODE = 'system:config:mail:create';
+const MAIL_CONFIG_CREATE_CODE = 'system:config:mail:create';
 /**
  * Deep link that lands on the mail-config tab. Must use the menu route path,
  * not the component path: CachedViews resolves a page via
@@ -45,7 +45,7 @@ export const MAIL_GUARD_RESUME_KEY = 'mailGuard:resume';
 /** Router state key stamped on the return navigation to trigger auto-resume. */
 export const MAIL_GUARD_STATE_KEY = 'mailGuardResume';
 
-export interface MailGuardResume {
+interface MailGuardResume {
   /** Path (with query) of the page that sent the operator to configure mail. */
   from: string;
   /** Stable id of the operation to reopen on return. */
@@ -80,7 +80,7 @@ function saveResume(resume: MailGuardResume) {
   }
 }
 
-export interface UseMailGuardOptions {
+interface UseMailGuardOptions {
   /** Stable id used both for the reason copy and the resume handshake. */
   action: 'invite' | 'createTenant' | 'sendTest' | 'editEmail';
   /** Reopen the guarded operation after an account is saved and we return. */

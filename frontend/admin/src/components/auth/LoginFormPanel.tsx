@@ -7,7 +7,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { Alert, Button, Checkbox, Divider, Form, Input, Modal } from 'antd';
+import { Alert, Button, Checkbox, Divider, Form, Input, Modal, Tooltip } from 'antd';
 import type { AxiosError } from 'axios';
 import { ArrowRight, CheckCircle2, Loader2, Lock, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -45,6 +45,7 @@ import { useAuthStore } from '@/stores/auth';
 import { usePreferencesStore } from '@/stores/preferences';
 import { SocialProviderIcon } from '@/pages/profile/SocialProviderIcon';
 import type { ApiEnvelope } from '@/types';
+import { PROVIDER_TYPE_LABEL_KEYS } from '@/utils/provider-label';
 import { safeRedirectPath } from '@/utils/redirect';
 import { asciiCredentialError, asciiCredentialFromInput, formValidator } from '@/utils/user-validation';
 
@@ -678,15 +679,26 @@ export function LoginFormPanel() {
 
   useEffect(() => {
     void publicAuthProvidersApi()
-      .then((items) => setProviders(
-        items
+      .then((items) => {
+        // Only one config per provider type can be enabled, but guard against
+        // stale/legacy data by keeping the first entry for each type so the
+        // login page never shows two identical vendor buttons.
+        const seen = new Set<string>();
+        return items
           .filter((item): item is OAuthProvider => typeof item.id === 'number' && typeof item.name === 'string')
           .map((item) => ({
             id: item.id,
             name: item.name,
             providerType: typeof item.providerType === 'string' ? item.providerType : '',
-          })),
-      ))
+          }))
+          .filter((item) => {
+            const key = item.providerType || String(item.id);
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          });
+      })
+      .then((list) => setProviders(list))
       .catch(() => setProviders([]));
   }, []);
 
@@ -738,6 +750,14 @@ export function LoginFormPanel() {
     const timer = window.setTimeout(() => setFeedback('idle'), 1200);
     return () => window.clearTimeout(timer);
   }, [feedback]);
+
+  // Vendor name drives the accessible/hover label (GitHub / 微信扫码 …), matching
+  // the binding cards; the button itself shows only the provider icon, so the
+  // admin-chosen config name never appears next to the icon.
+  const providerLabel = (providerType: string, name: string) => {
+    const key = PROVIDER_TYPE_LABEL_KEYS[providerType];
+    return key ? t(key) : name;
+  };
 
   const startOAuth = async (provider: OAuthProvider) => {
     setStartingId(provider.id);
@@ -1016,12 +1036,21 @@ export function LoginFormPanel() {
         <div className="auth-oauth-block">
           <Divider plain>{t('auth.oauthDivider')}</Divider>
           <div className="auth-oauth-list">
-            {providers.map((provider) => (
-              <Button block className="auth-oauth-provider" key={provider.id} loading={startingId === provider.id} onClick={() => void startOAuth(provider)}>
-                <SocialProviderIcon className="auth-oauth-provider-icon" providerType={provider.providerType ?? ''} />
-                <span>{provider.name}</span>
-              </Button>
-            ))}
+            {providers.map((provider) => {
+              const label = providerLabel(provider.providerType ?? '', provider.name);
+              return (
+                <Tooltip key={provider.id} title={label}>
+                  <Button
+                    aria-label={label}
+                    className="auth-oauth-provider"
+                    loading={startingId === provider.id}
+                    onClick={() => void startOAuth(provider)}
+                  >
+                    <SocialProviderIcon className="auth-oauth-provider-icon" providerType={provider.providerType ?? ''} />
+                  </Button>
+                </Tooltip>
+              );
+            })}
           </div>
         </div>
       ) : null}

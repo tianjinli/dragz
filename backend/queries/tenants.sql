@@ -19,18 +19,6 @@ SELECT EXISTS (
     AND m.tenant_id = sqlc.arg(tenant_id)
 ) AS is_member;
 
--- name: CountTenantMembers :one
-SELECT COUNT(*) FROM sys_tenant_member
-WHERE tenant_id = sqlc.arg(tenant_id) AND enabled = TRUE;
-
--- name: ListTenantMembers :many
-SELECT m.user_id, m.department_id, m.is_tenant_admin,
-       m.enabled, m.created_at, u.username, u.nickname, u.email, u.mobile
-FROM sys_tenant_member m
-INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
-WHERE m.tenant_id = sqlc.arg(tenant_id)
-ORDER BY m.created_at, m.user_id;
-
 -- name: GetTenantMember :one
 SELECT m.user_id, m.department_id, m.is_tenant_admin,
        m.enabled, m.created_at, u.username, u.nickname, u.email, u.mobile
@@ -51,11 +39,6 @@ SET department_id = EXCLUDED.department_id,
     -- created_by keeps the first writer: an upsert is an edit, not a creation.
     updated_by = EXCLUDED.updated_by;
 
--- name: SetTenantMemberStatus :execrows
-UPDATE sys_tenant_member SET enabled = sqlc.arg(enabled), updated_at = NOW(),
-  updated_by = sqlc.arg(actor)
-WHERE tenant_id = sqlc.arg(tenant_id) AND user_id = sqlc.arg(user_id);
-
 -- name: UpdateTenantMemberDepartment :exec
 UPDATE sys_tenant_member SET department_id = sqlc.narg(department_id), updated_at = NOW(),
   updated_by = sqlc.arg(actor)
@@ -74,14 +57,6 @@ WHERE user_id = sqlc.arg(user_id);
 UPDATE sys_tenant_quota
 SET used_value = GREATEST(used_value - sqlc.arg(amount)::bigint, 0), updated_at = NOW()
 WHERE tenant_id = sqlc.arg(tenant_id) AND quota_key = sqlc.arg(quota_key);
-
--- name: DeleteTenantMember :execrows
-DELETE FROM sys_tenant_member
-WHERE tenant_id = sqlc.arg(tenant_id) AND user_id = sqlc.arg(user_id);
-
--- name: CountTenantAdmins :one
-SELECT COUNT(*) FROM sys_tenant_member
-WHERE tenant_id = sqlc.arg(tenant_id) AND enabled = TRUE AND is_tenant_admin = TRUE;
 
 -- name: ListTenantsForUser :many
 -- Stable UI order (tenant id). Login default uses FirstTenantForUser instead.
@@ -168,9 +143,6 @@ WHERE tenant_id = sqlc.arg(tenant_id)
   AND (limit_value = 0 OR used_value + sqlc.arg(amount) <= limit_value)
 RETURNING used_value, limit_value;
 
--- name: GetPlanIDByCode :one
-SELECT id FROM sys_plan WHERE code = sqlc.arg(code) LIMIT 1;
-
 -- name: ListPlanQuotaEntitlements :many
 -- quota.<name> entitlements become sys_tenant_quota rows. The value stays
 -- text here; the caller parses it and skips anything that is not an integer.
@@ -184,4 +156,3 @@ ORDER BY entitlement_key;
 INSERT INTO sys_tenant_quota (tenant_id, quota_key, limit_value, used_value)
 VALUES (sqlc.arg(tenant_id), sqlc.arg(quota_key), sqlc.arg(limit_value), 0)
 ON CONFLICT (tenant_id, quota_key) DO NOTHING;
-

@@ -147,14 +147,6 @@ func (c Config) encryption() string {
 	}
 }
 
-// contentType normalizes the body mode; empty means plain text.
-func (c Config) contentType() string {
-	if strings.Contains(strings.ToLower(c.ContentType), "html") {
-		return ContentTypeHTML
-	}
-	return ContentTypeText
-}
-
 // Sender is the capability core features consume through app.Context. The
 // interface stays in this package so callers depend only on platform code;
 // the system-level implementation reads deployment config, and tests can

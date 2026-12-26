@@ -11,7 +11,7 @@ function ExternalLink({ href, children }: { href: string; children: ReactNode })
 
 /** Footer identity. All fields come from the deployment-wide sys_config so a
  * single admin edit updates every user's footer and the login page. */
-export interface CopyrightInfo {
+interface CopyrightInfo {
   companyName: string;
   companySiteLink: string;
   copyright: string;

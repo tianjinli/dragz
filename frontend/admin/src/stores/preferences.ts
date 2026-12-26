@@ -3,7 +3,7 @@ import { persist } from 'zustand/middleware';
 import type { Preferences } from '@/types';
 import { storageKey } from './storage';
 
-export interface BuiltinThemePreset {
+interface BuiltinThemePreset {
   color: string;
   darkPrimaryColor?: string;
   primaryColor?: string;
@@ -76,8 +76,6 @@ export const TIMEZONE_OPTIONS = [
   { value: 'Asia/Tokyo' },
   { value: 'Asia/Seoul' },
 ] as const;
-
-export type TimezoneValue = (typeof TIMEZONE_OPTIONS)[number]['value'];
 
 export const defaultPreferences: Preferences = {
   app: {
@@ -169,7 +167,7 @@ export const defaultPreferences: Preferences = {
   custom: { defaultTableSize: 20, enableFormFullscreen: true, reportTitle: '', tenantMode: 'single' },
 };
 
-export function mergePreferences(base: Preferences, next: Partial<Preferences>): Preferences {
+function mergePreferences(base: Preferences, next: Partial<Preferences>): Preferences {
   const merged = { ...base } as Preferences;
   for (const key of Object.keys(next) as (keyof Preferences)[]) {
     const value = next[key];
@@ -233,7 +231,7 @@ export function effectiveDark(preferences: Preferences) {
   );
 }
 
-export function findBuiltinTheme(type: string) {
+function findBuiltinTheme(type: string) {
   return BUILT_IN_THEME_PRESETS.find((item) => item.type === type);
 }
 

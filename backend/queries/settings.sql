@@ -44,10 +44,6 @@ WHERE c.tenant_overridable = TRUE
   ))
 ORDER BY c.config_group, c.id;
 
--- name: GetFeatureConfigValue :one
-SELECT config_value FROM sys_config
-WHERE config_key = $1 AND config_group = 'feature';
-
 -- name: ListAllConfigs :many
 SELECT id, config_group, config_key, name, value_type, config_value,
   COALESCE(default_value, '') AS default_value, is_secret, is_readonly, tenant_overridable, effect_mode, remark,
@@ -228,20 +224,6 @@ UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucke
   updated_by = $15
 WHERE id = $16 AND deleted_at IS NULL;
 
--- name: UpdateStorageConfigWithAccessKey :execrows
-UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
-  region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, enabled = $14,
-  access_key_encrypted = $15, updated_by = $16
-WHERE id = $17 AND deleted_at IS NULL;
-
--- name: UpdateStorageConfigWithSecretKey :execrows
-UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
-  region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, enabled = $14,
-  secret_key_encrypted = $15, updated_by = $16
-WHERE id = $17 AND deleted_at IS NULL;
-
 -- name: UpdateStorageConfigWithBothKeys :execrows
 UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
   region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
@@ -281,10 +263,6 @@ SELECT id, name, smtp_host, smtp_port, encryption, username,
 FROM sys_mail_config
 WHERE is_default = TRUE AND enabled = TRUE AND deleted_at IS NULL
 LIMIT 1;
-
--- name: GetMailConfigPassword :one
-SELECT COALESCE(password_encrypted, '') AS password_encrypted
-FROM sys_mail_config WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ClearDefaultMailConfigs :exec
 UPDATE sys_mail_config SET is_default = FALSE WHERE deleted_at IS NULL;
@@ -353,10 +331,6 @@ SELECT id, name, provider,
 FROM sys_sms_config
 WHERE is_default = TRUE AND enabled = TRUE AND deleted_at IS NULL
 LIMIT 1;
-
--- name: GetSmsConfigSecrets :one
-SELECT access_key_encrypted, secret_key_encrypted
-FROM sys_sms_config WHERE id = $1 AND deleted_at IS NULL;
 
 -- name: ClearDefaultSmsConfigs :exec
 UPDATE sys_sms_config SET is_default = FALSE WHERE deleted_at IS NULL;

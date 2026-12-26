@@ -86,8 +86,3 @@ export function useMixedMenu() {
     tertiaryMenus,
   };
 }
-
-export function useActiveMenu(path = ''): MenuRoute | undefined {
-  const menus = useAccessStore((state) => state.menus);
-  return findMenu(menus, path);
-}

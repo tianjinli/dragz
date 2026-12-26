@@ -21,10 +21,3 @@ func actorID(ctx context.Context) uint64 {
 	}
 	return ActorUnknown
 }
-
-// ActorID is the plugin-facing alias of actorID. A plugin owns its tables and
-// writes them with plain database/sql, so it cannot reuse the sqlc queries
-// here, but the audit rule must stay identical.
-func ActorID(ctx context.Context) uint64 {
-	return actorID(ctx)
-}

@@ -1512,37 +1512,6 @@ func nullableUint64(v *uint64) sql.NullInt64 {
 	return sql.NullInt64{Int64: int64(*v), Valid: true}
 }
 
-func nullUint64(v uint64) sql.NullInt64 {
-	if v == 0 {
-		return sql.NullInt64{}
-	}
-	return sql.NullInt64{Int64: int64(v), Valid: true}
-}
-
-func scanInvite(scanner interface{ Scan(...any) error }) (Invite, error) {
-	var (
-		item Invite
-		dept sql.NullInt64
-		adm  bool
-	)
-	err := scanner.Scan(&item.ID, &item.TenantID, &item.Email, &item.InvitedUserID, pq.Array(&item.RoleIDs), &dept,
-		pq.Array(&item.PositionIDs), &adm, &item.Status, &item.InvitedBy, &item.ExpiresAt, &item.AcceptedBy,
-		&item.AcceptedAt, &item.CreatedAt)
-	if err != nil {
-		return Invite{}, err
-	}
-	item.DepartmentID = nullInt64Ptr(dept)
-	item.IsTenantAdmin = adm
-	item.HasTargetUser = item.InvitedUserID != 0
-	if item.RoleIDs == nil {
-		item.RoleIDs = []int64{}
-	}
-	if item.PositionIDs == nil {
-		item.PositionIDs = []int64{}
-	}
-	return item, nil
-}
-
 func scanInviteWithTenant(scanner interface{ Scan(...any) error }) (Invite, error) {
 	var (
 		item     Invite
@@ -1604,38 +1573,6 @@ func scanInviteWithNames(scanner interface{ Scan(...any) error }) (Invite, error
 	item.RoleNames = splitCodes(roleText)
 	item.DepartmentName = deptName
 	item.PositionNames = splitCodes(postNames)
-	if item.RoleIDs == nil {
-		item.RoleIDs = []int64{}
-	}
-	if item.PositionIDs == nil {
-		item.PositionIDs = []int64{}
-	}
-	return item, nil
-}
-
-// scanInviteWithDelivery reads the ListInvites row shape: the base columns
-// plus delivery tracking.
-func scanInviteWithDelivery(scanner interface{ Scan(...any) error }) (Invite, error) {
-	var (
-		item     Invite
-		dept     sql.NullInt64
-		adm      bool
-		accepted sql.NullInt64
-		at       sql.NullTime
-		at2      sql.NullTime
-	)
-	err := scanner.Scan(&item.ID, &item.TenantID, &item.Email, &item.InvitedUserID, pq.Array(&item.RoleIDs),
-		&dept, pq.Array(&item.PositionIDs), &adm, &item.Status, &item.InvitedBy, &item.ExpiresAt, &accepted, &at, &item.CreatedAt,
-		&item.DeliveryStatus, &at2, &item.DeliveryError)
-	if err != nil {
-		return Invite{}, err
-	}
-	item.DepartmentID = nullInt64Ptr(dept)
-	item.AcceptedBy = nullInt64Ptr(accepted)
-	item.AcceptedAt = nullTimePtr(at)
-	item.DeliveredAt = nullTimePtr(at2)
-	item.IsTenantAdmin = adm
-	item.HasTargetUser = item.InvitedUserID != 0
 	if item.RoleIDs == nil {
 		item.RoleIDs = []int64{}
 	}

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 /** Slot renderers, aligned with vxe-table column slots. */
-export interface VxeColumnSlots<Row> {
+interface VxeColumnSlots<Row> {
   /** custom body cell content; wins over formatter and raw value */
   default?: (params: { row: Row; rowIndex: number; column: VxeLeafColumn<Row>; value: unknown }) => ReactNode;
   /** custom header cell content */

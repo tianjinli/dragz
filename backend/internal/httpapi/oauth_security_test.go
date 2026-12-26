@@ -212,6 +212,49 @@ func TestDerivedCallbackURL(t *testing.T) {
 	}
 }
 
+func TestOAuthExchangeResponseCarriesIdentity(t *testing.T) {
+	payload, err := json.Marshal(oauthExchangeResponse{
+		tokenResponse: tokenResponse{AccessToken: "tok", TokenType: "Bearer", ExpiresIn: 3600},
+		Identity: oauthExchangeIdentity{
+			ProviderType:     "github",
+			ExternalUsername: "octocat",
+			ExternalEmail:    "octo@example.com",
+			ExternalUserID:   "u-1",
+			Username:         "admin",
+			Nickname:         "Admin",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal exchange response: %v", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(payload, &raw); err != nil {
+		t.Fatalf("decode exchange response: %v", err)
+	}
+	if raw["accessToken"] != "tok" || raw["tokenType"] != "Bearer" {
+		t.Fatalf("token fields must stay at top level: %s", payload)
+	}
+	identity, ok := raw["identity"].(map[string]any)
+	if !ok {
+		t.Fatalf("missing identity object: %s", payload)
+	}
+	if identity["providerType"] != "github" || identity["externalUsername"] != "octocat" ||
+		identity["username"] != "admin" || identity["nickname"] != "Admin" ||
+		identity["externalEmail"] != "octo@example.com" || identity["externalUserId"] != "u-1" {
+		t.Fatalf("unexpected identity: %v", identity)
+	}
+
+	// Cached payloads written before this field existed still decode cleanly
+	// (identity simply stays zero-valued).
+	var legacy oauthExchangeResponse
+	if err := json.Unmarshal([]byte(`{"accessToken":"old","tokenType":"Bearer"}`), &legacy); err != nil {
+		t.Fatalf("decode legacy payload: %v", err)
+	}
+	if legacy.AccessToken != "old" || legacy.Identity.ProviderType != "" {
+		t.Fatalf("legacy payload mis-decoded: %+v", legacy)
+	}
+}
+
 func TestOAuthHTTPClientBlocksPrivateAddresses(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("ok"))

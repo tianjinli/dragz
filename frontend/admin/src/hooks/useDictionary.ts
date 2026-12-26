@@ -5,7 +5,7 @@ import {
   type DictionaryValueRecord,
 } from '@/api/system';
 
-export interface DictionaryView {
+interface DictionaryView {
   items: DictionaryValueRecord[];
   displayType: string;
   loading: boolean;

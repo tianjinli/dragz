@@ -29,15 +29,6 @@ func tenantFilter(ctx context.Context) sql.NullInt64 {
 	return sql.NullInt64{Int64: int64(tenantID), Valid: true}
 }
 
-func smallIntBool(v int16) bool { return v != 0 }
-
-func boolSmallInt16(v bool) int16 {
-	if v {
-		return 1
-	}
-	return 0
-}
-
 func nullInt64Ptr(v sql.NullInt64) *uint64 {
 	if !v.Valid {
 		return nil
@@ -79,13 +70,6 @@ func optionalPattern(keyword string) sql.NullString {
 	// character, so no ESCAPE clause is needed in the queries that take this
 	// pattern. Mirrors escapeLikePattern used by the file list.
 	return sql.NullString{String: "%" + escapeLikePattern(keyword) + "%", Valid: true}
-}
-
-func optionalInt16(v *int8) sql.NullInt16 {
-	if v == nil {
-		return sql.NullInt16{}
-	}
-	return sql.NullInt16{Int16: int16(*v), Valid: true}
 }
 
 func optionalBool(v *bool) sql.NullBool {
@@ -149,10 +133,6 @@ func nullTimeFromPtr(v *time.Time) sql.NullTime {
 		return sql.NullTime{}
 	}
 	return sql.NullTime{Time: *v, Valid: true}
-}
-
-func nullBoolSmallInt(v bool) sql.NullInt16 {
-	return sql.NullInt16{Int16: boolSmallInt16(v), Valid: true}
 }
 
 // nullRawArray decodes a nullable JSON column that holds an array, returning an

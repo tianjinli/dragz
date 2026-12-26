@@ -31,7 +31,7 @@ export const createdAtColumn = (): ColumnConfig => ({
       ? "—"
       : formatDateTime(value as string | number | Date),
 });
-export interface ResourceOptions {
+interface ResourceOptions {
   cascadeEnabled?: boolean;
   /** Guard for the delete action (rows owned by the route-table sync). */
   deleteDisabled?: (row: ResourceRecord) => boolean;
@@ -59,7 +59,7 @@ export interface ResourceOptions {
   tree?: boolean;
 }
 
-export interface ResourceConfig {
+interface ResourceConfig {
   code: string;
   columns: ColumnConfig[];
   defaultValues?: Record<string, unknown>;

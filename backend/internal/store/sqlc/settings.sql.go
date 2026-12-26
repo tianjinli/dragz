@@ -599,18 +599,6 @@ func (q *Queries) GetEffectiveConfigValue(ctx context.Context, arg GetEffectiveC
 	return config_value, err
 }
 
-const getFeatureConfigValue = `-- name: GetFeatureConfigValue :one
-SELECT config_value FROM sys_config
-WHERE config_key = $1 AND config_group = 'feature'
-`
-
-func (q *Queries) GetFeatureConfigValue(ctx context.Context, configKey string) (string, error) {
-	row := q.db.QueryRowContext(ctx, getFeatureConfigValue, configKey)
-	var config_value string
-	err := row.Scan(&config_value)
-	return config_value, err
-}
-
 const getMailConfigByID = `-- name: GetMailConfigByID :one
 SELECT id, name, smtp_host, smtp_port, encryption, username,
   COALESCE(password_encrypted, '') AS password_encrypted, sender_name,
@@ -652,18 +640,6 @@ func (q *Queries) GetMailConfigByID(ctx context.Context, id int64) (GetMailConfi
 		&i.UpdatedAt,
 	)
 	return i, err
-}
-
-const getMailConfigPassword = `-- name: GetMailConfigPassword :one
-SELECT COALESCE(password_encrypted, '') AS password_encrypted
-FROM sys_mail_config WHERE id = $1 AND deleted_at IS NULL
-`
-
-func (q *Queries) GetMailConfigPassword(ctx context.Context, id int64) (string, error) {
-	row := q.db.QueryRowContext(ctx, getMailConfigPassword, id)
-	var password_encrypted string
-	err := row.Scan(&password_encrypted)
-	return password_encrypted, err
 }
 
 const getSmsConfigByID = `-- name: GetSmsConfigByID :one
@@ -709,23 +685,6 @@ func (q *Queries) GetSmsConfigByID(ctx context.Context, id int64) (GetSmsConfigB
 		&i.Enabled,
 		&i.UpdatedAt,
 	)
-	return i, err
-}
-
-const getSmsConfigSecrets = `-- name: GetSmsConfigSecrets :one
-SELECT access_key_encrypted, secret_key_encrypted
-FROM sys_sms_config WHERE id = $1 AND deleted_at IS NULL
-`
-
-type GetSmsConfigSecretsRow struct {
-	AccessKeyEncrypted string `json:"access_key_encrypted"`
-	SecretKeyEncrypted string `json:"secret_key_encrypted"`
-}
-
-func (q *Queries) GetSmsConfigSecrets(ctx context.Context, id int64) (GetSmsConfigSecretsRow, error) {
-	row := q.db.QueryRowContext(ctx, getSmsConfigSecrets, id)
-	var i GetSmsConfigSecretsRow
-	err := row.Scan(&i.AccessKeyEncrypted, &i.SecretKeyEncrypted)
 	return i, err
 }
 
@@ -2015,60 +1974,6 @@ func (q *Queries) UpdateStorageConfigStatus(ctx context.Context, arg UpdateStora
 	return result.RowsAffected()
 }
 
-const updateStorageConfigWithAccessKey = `-- name: UpdateStorageConfigWithAccessKey :execrows
-UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
-  region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, enabled = $14,
-  access_key_encrypted = $15, updated_by = $16
-WHERE id = $17 AND deleted_at IS NULL
-`
-
-type UpdateStorageConfigWithAccessKeyParams struct {
-	Name               string         `json:"name"`
-	StorageType        string         `json:"storage_type"`
-	Endpoint           string         `json:"endpoint"`
-	Bucket             string         `json:"bucket"`
-	Region             string         `json:"region"`
-	BasePath           string         `json:"base_path"`
-	PublicBaseUrl      string         `json:"public_base_url"`
-	UseHttps           bool           `json:"use_https"`
-	PrivateAccess      bool           `json:"private_access"`
-	MaxFileSize        uint64         `json:"max_file_size"`
-	AllowedExtensions  sql.NullString `json:"allowed_extensions"`
-	IsDefault          bool           `json:"is_default"`
-	PathStyle          bool           `json:"path_style"`
-	Enabled            bool           `json:"enabled"`
-	AccessKeyEncrypted sql.NullString `json:"access_key_encrypted"`
-	UpdatedBy          uint64         `json:"updated_by"`
-	ID                 int64          `json:"id"`
-}
-
-func (q *Queries) UpdateStorageConfigWithAccessKey(ctx context.Context, arg UpdateStorageConfigWithAccessKeyParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateStorageConfigWithAccessKey,
-		arg.Name,
-		arg.StorageType,
-		arg.Endpoint,
-		arg.Bucket,
-		arg.Region,
-		arg.BasePath,
-		arg.PublicBaseUrl,
-		arg.UseHttps,
-		arg.PrivateAccess,
-		arg.MaxFileSize,
-		arg.AllowedExtensions,
-		arg.IsDefault,
-		arg.PathStyle,
-		arg.Enabled,
-		arg.AccessKeyEncrypted,
-		arg.UpdatedBy,
-		arg.ID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const updateStorageConfigWithBothKeys = `-- name: UpdateStorageConfigWithBothKeys :execrows
 UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
   region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
@@ -2115,60 +2020,6 @@ func (q *Queries) UpdateStorageConfigWithBothKeys(ctx context.Context, arg Updat
 		arg.PathStyle,
 		arg.Enabled,
 		arg.AccessKeyEncrypted,
-		arg.SecretKeyEncrypted,
-		arg.UpdatedBy,
-		arg.ID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const updateStorageConfigWithSecretKey = `-- name: UpdateStorageConfigWithSecretKey :execrows
-UPDATE sys_storage_config SET name = $1, storage_type = $2, endpoint = $3, bucket = $4,
-  region = $5, base_path = $6, public_base_url = $7, use_https = $8, private_access = $9,
-  max_file_size = $10, allowed_extensions = $11, is_default = $12, path_style = $13, enabled = $14,
-  secret_key_encrypted = $15, updated_by = $16
-WHERE id = $17 AND deleted_at IS NULL
-`
-
-type UpdateStorageConfigWithSecretKeyParams struct {
-	Name               string         `json:"name"`
-	StorageType        string         `json:"storage_type"`
-	Endpoint           string         `json:"endpoint"`
-	Bucket             string         `json:"bucket"`
-	Region             string         `json:"region"`
-	BasePath           string         `json:"base_path"`
-	PublicBaseUrl      string         `json:"public_base_url"`
-	UseHttps           bool           `json:"use_https"`
-	PrivateAccess      bool           `json:"private_access"`
-	MaxFileSize        uint64         `json:"max_file_size"`
-	AllowedExtensions  sql.NullString `json:"allowed_extensions"`
-	IsDefault          bool           `json:"is_default"`
-	PathStyle          bool           `json:"path_style"`
-	Enabled            bool           `json:"enabled"`
-	SecretKeyEncrypted sql.NullString `json:"secret_key_encrypted"`
-	UpdatedBy          uint64         `json:"updated_by"`
-	ID                 int64          `json:"id"`
-}
-
-func (q *Queries) UpdateStorageConfigWithSecretKey(ctx context.Context, arg UpdateStorageConfigWithSecretKeyParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateStorageConfigWithSecretKey,
-		arg.Name,
-		arg.StorageType,
-		arg.Endpoint,
-		arg.Bucket,
-		arg.Region,
-		arg.BasePath,
-		arg.PublicBaseUrl,
-		arg.UseHttps,
-		arg.PrivateAccess,
-		arg.MaxFileSize,
-		arg.AllowedExtensions,
-		arg.IsDefault,
-		arg.PathStyle,
-		arg.Enabled,
 		arg.SecretKeyEncrypted,
 		arg.UpdatedBy,
 		arg.ID,

@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react';
-import { Alert, Button, Form, Input } from 'antd';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Button, Form, Input } from 'antd';
 import type { AxiosError } from 'axios';
+import { ArrowRight, Check, LayoutDashboard, LoaderCircle, LogIn, UserRound, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { bindOAuthApi, exchangeOAuthApi } from '@/api/auth';
+import { bindOAuthApi, exchangeOAuthApi, type OAuthExchangeIdentity } from '@/api/auth';
 import { AuthLoginActionSurface, authToast } from '@/components/auth/AuthToast';
 import { LoginFormPanel } from '@/components/auth/LoginFormPanel';
 import { AuthLayout, AuthTitle } from '@/layout/AuthLayout';
+import { SocialProviderIcon } from '@/pages/profile/SocialProviderIcon';
 import {
   loginLockAccentFromRatio,
   loginLockProgressScale,
@@ -16,6 +18,7 @@ import {
 import { useAccessStore } from '@/stores/access';
 import { useAuthStore } from '@/stores/auth';
 import type { ApiEnvelope } from '@/types';
+import { PROVIDER_TYPE_LABEL_KEYS } from '@/utils/provider-label';
 import { workspaceHomePath } from '@/utils/workspace';
 import { asciiCredentialError, asciiCredentialFromInput, formValidator } from '@/utils/user-validation';
 
@@ -46,7 +49,29 @@ type OAuthCallbackResult = {
   kind: 'success' | 'error';
   message: string;
   target: string;
+  identity?: OAuthExchangeIdentity;
 };
+
+/** Same rule as the invite page: show username and nickname when distinct. */
+function localAccountLabel(username: string, nickname?: string) {
+  const user = username.trim();
+  const nick = nickname?.trim() ?? '';
+  if (!user) return nick;
+  if (!nick || nick === user) return user;
+  return `${user}（${nick}）`;
+}
+
+/** Vendor label first, then the external account (username / email / id). */
+function socialAccountLabel(identity: OAuthExchangeIdentity, t: (key: string) => string) {
+  const key = PROVIDER_TYPE_LABEL_KEYS[identity.providerType];
+  const provider = key ? t(key) : identity.providerType;
+  const external =
+    identity.externalUsername?.trim() ||
+    identity.externalEmail?.trim() ||
+    identity.externalUserId?.trim() ||
+    '';
+  return { provider, external };
+}
 
 function OAuthExchangeCard() {
   const { t } = useTranslation();
@@ -74,7 +99,7 @@ function OAuthExchangeCard() {
         const target = fromProfile
           ? '/profile'
           : workspaceHomePath(useAccessStore.getState().userInfo);
-        setResult({ kind: 'success', message: t('auth.oauthSuccess'), target });
+        setResult({ kind: 'success', message: t('auth.oauthSuccess'), target, identity: token.identity });
       })
       .catch((error: unknown) => {
         // Keep the business message on screen until the user confirms; an
@@ -87,28 +112,106 @@ function OAuthExchangeCard() {
         });
       });
   }, [location.search, t]);
+
+  const state: 'processing' | 'success' | 'error' = result?.kind ?? 'processing';
+  const statusIcon: ReactNode =
+    state === 'processing' ? (
+      <LoaderCircle className="auth-oauth-result-spinner" size={24} strokeWidth={2.2} />
+    ) : state === 'success' ? (
+      <Check size={24} strokeWidth={2.6} />
+    ) : (
+      <X size={24} strokeWidth={2.4} />
+    );
+  const heading = result ? result.message : t('auth.oauthResultProcessingTitle');
+  const hint =
+    state === 'success'
+      ? t('auth.oauthResultSuccessHint')
+      : state === 'error'
+        ? t('auth.oauthResultErrorHint')
+        : t('auth.oauthProcessing');
+
+  const destination =
+    result?.target === '/profile'
+      ? { icon: <UserRound size={14} />, label: t('auth.oauthResultDestProfile') }
+      : result?.target === '/auth/login'
+        ? { icon: <LogIn size={14} />, label: t('auth.oauthResultDestLogin') }
+        : { icon: <LayoutDashboard size={14} />, label: t('auth.oauthResultDestWorkspace') };
+
+  const identity = state === 'success' ? result?.identity : undefined;
+  const social = identity ? socialAccountLabel(identity, t) : undefined;
+  const local = identity ? localAccountLabel(identity.username, identity.nickname) : '';
+
   return (
     <AuthLayout>
-      <div className="auth-form-card">
-        <AuthTitle subtitle={t('auth.oauthSubtitle')} title={t('auth.oauthTitle')} />
-        <Alert
-          showIcon
-          type={result?.kind === 'error' ? 'error' : result ? 'success' : 'info'}
-          title={result ? result.message : t('auth.oauthProcessing')}
-        />
+      <div className={`auth-form-card auth-oauth-result-card is-${state}`}>
+        <AuthTitle title={t('auth.oauthTitle')} />
+        <div aria-live="polite" className="auth-oauth-result-panel" role="status">
+          <div aria-hidden className="auth-oauth-result-emblem">
+            {statusIcon}
+          </div>
+          <h3 className="auth-oauth-result-title">{heading}</h3>
+          <p className="auth-oauth-result-hint">{hint}</p>
+          {result ? (
+            <dl className="auth-oauth-result-details">
+              <div className="auth-oauth-result-detail-row">
+                <dt>
+                  <SocialProviderIcon className="auth-oauth-result-identity-provider" providerType={identity?.providerType ?? ''} />
+                  {t('auth.oauthResultSocialAccount')}
+                </dt>
+                <dd>
+                  {social ? (
+                    <>
+                      <span className="auth-oauth-result-identity-value">{social.provider}</span>
+                      {social.external ? (
+                        <span className="auth-oauth-result-identity-external">{social.external}</span>
+                      ) : null}
+                    </>
+                  ) : (
+                    <span className="auth-oauth-result-identity-placeholder">—</span>
+                  )}
+                </dd>
+              </div>
+              <div className="auth-oauth-result-detail-row">
+                <dt>
+                  <UserRound size={14} />
+                  {t('auth.oauthResultLocalAccount')}
+                </dt>
+                <dd>
+                  {local ? (
+                    <span className="auth-oauth-result-identity-value">{local}</span>
+                  ) : (
+                    <span className="auth-oauth-result-identity-placeholder">—</span>
+                  )}
+                </dd>
+              </div>
+              <div className="auth-oauth-result-detail-row auth-oauth-result-destination">
+                <dt>{t('auth.oauthResultDestination')}</dt>
+                <dd className="auth-oauth-result-destination-value">
+                  {destination.icon}
+                  {destination.label}
+                </dd>
+              </div>
+            </dl>
+          ) : (
+            <div aria-hidden className="auth-oauth-result-progress">
+              <span />
+            </div>
+          )}
+        </div>
         {result ? (
           <AuthLoginActionSurface>
-            <div className="auth-login-action">
-              <Button
-                block
-                className="auth-login-submit"
-                onClick={() => navigate(result.target, { replace: true })}
-                size="large"
-                type="primary"
-              >
+            <Button
+              block
+              className="auth-login-submit auth-oauth-result-submit"
+              onClick={() => navigate(result.target, { replace: true })}
+              size="large"
+              type="primary"
+            >
+              <span className="auth-login-submit-inner">
                 {t('auth.oauthResultConfirm')}
-              </Button>
-            </div>
+                <ArrowRight aria-hidden size={16} />
+              </span>
+            </Button>
           </AuthLoginActionSurface>
         ) : null}
       </div>

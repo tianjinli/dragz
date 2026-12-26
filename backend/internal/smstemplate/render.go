@@ -54,15 +54,6 @@ func Render(lang string, def Definition, override *Content, vars map[string]stri
 	return substitute(def, effective.Content, vars), nil
 }
 
-// RenderCode renders a registered template by code.
-func RenderCode(code, lang string, override *Content, vars map[string]string) (string, error) {
-	def, ok := Get(code)
-	if !ok {
-		return "", ErrInvalidTemplate
-	}
-	return Render(lang, def, override, vars)
-}
-
 // substitute replaces whitelisted {{name}} placeholders in a single
 // left-to-right pass. Substituted values are emitted verbatim and never
 // re-scanned, so a value that itself contains "{{...}}" cannot expand into
@@ -119,19 +110,6 @@ func MockVars(def Definition, lang string) map[string]string {
 		}
 	}
 	return out
-}
-
-// OrderedParams projects vars onto the template's declaration order and drops
-// unknown or empty entries. Tencent Cloud templates use positional ${1} ${2}
-// placeholders, so parameter order must follow the registered variable order.
-func OrderedParams(def Definition, vars map[string]string) []string {
-	params := make([]string, 0, len(def.Variables))
-	for _, variable := range def.Variables {
-		if value, ok := vars[variable.Name]; ok && strings.TrimSpace(value) != "" {
-			params = append(params, value)
-		}
-	}
-	return params
 }
 
 // ParamOrder returns the template's variable names that carry a value, in

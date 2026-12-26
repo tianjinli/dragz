@@ -1,5 +1,5 @@
-import { useEffect, useState, type DragEvent, type ReactNode } from "react";
-import { Image, Popover, Upload, message } from "antd";
+import { useEffect, useState, type DragEvent } from "react";
+import { Upload, message } from "antd";
 import { LoadingOutlined } from "@ant-design/icons";
 import { Plus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -15,7 +15,7 @@ function isAbsoluteHttpUrl(value: string) {
   return /^https?:\/\//i.test(value);
 }
 
-export type StorageImagePreset =
+type StorageImagePreset =
   | "icon"
   | "thumb"
   | "cover"
@@ -24,7 +24,7 @@ export type StorageImagePreset =
   | "photo";
 
 /** Resolve a stored cover/url value to a public absolute http(s) content URL when possible. */
-export function resolveStorageImageSrc(urlOrId?: string | number | null) {
+function resolveStorageImageSrc(urlOrId?: string | number | null) {
   if (urlOrId == null || urlOrId === "") return "";
   const raw = String(urlOrId).trim();
   // 客服二维码这类内联图本身就是 data URI，绝对化会把整串拼坏
@@ -67,51 +67,6 @@ function useStoragePreviewSrc(urlOrId?: string | number | null) {
   }, [fileId, fallback]);
 
   return src;
-}
-
-export function StorageImageThumb({
-  url,
-  size = 48,
-  alt,
-}: {
-  url?: string | number | null;
-  size?: number;
-  alt?: string;
-}) {
-  const { t } = useTranslation();
-  const src = useStoragePreviewSrc(url);
-  if (!url) return <span>—</span>;
-  if (!src) return <span style={{ fontSize: '0.75rem', color: "#999" }}>…</span>;
-  return (
-    <Popover
-      trigger="hover"
-      placement="right"
-      mouseEnterDelay={0.15}
-      content={
-        <Image
-          alt={t("common.preview")}
-          src={src}
-          width={280}
-          style={{ maxHeight: 280, objectFit: "contain", display: "block" }}
-          preview={false}
-        />
-      }
-    >
-      <Image
-        alt={alt ?? t("common.image")}
-        src={src}
-        width={size}
-        height={size}
-        style={{
-          objectFit: "cover",
-          borderRadius: 4,
-          cursor: "zoom-in",
-          display: "block",
-        }}
-        preview={false}
-      />
-    </Popover>
-  );
 }
 
 async function fileToDataURI(file: Blob, preset: StorageImagePreset, errorMessage: string): Promise<string> {
@@ -262,34 +217,5 @@ export function StorageImageUpload({
         </button>
       ) : null}
     </div>
-  );
-}
-
-/** fileId-based preview (home banners). */
-export function StorageFileImage({
-  fileId,
-  width = 72,
-  height,
-  alt,
-  empty = <span>—</span>,
-}: {
-  fileId?: number;
-  width?: number;
-  height?: number;
-  alt?: string;
-  empty?: ReactNode;
-}) {
-  const { t } = useTranslation();
-  const src = useStoragePreviewSrc(fileId);
-  if (!fileId) return <>{empty}</>;
-  if (!src) return <span style={{ fontSize: '0.75rem', color: "#999" }}>{t("common.loading")}</span>;
-  return (
-    <Image
-      alt={alt ?? t("common.image")}
-      src={src}
-      width={width}
-      height={height ?? Math.round(width * 0.5)}
-      style={{ objectFit: "cover", borderRadius: 4 }}
-    />
   );
 }

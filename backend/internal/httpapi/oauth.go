@@ -40,6 +40,25 @@ type oauthExchangeRequest struct {
 	Code string `json:"code"`
 }
 
+// oauthExchangeIdentity describes who signed in so the callback result page
+// can confirm "this social identity signs in as that local account" before the
+// visitor returns to the app.
+type oauthExchangeIdentity struct {
+	ProviderType     string `json:"providerType"`
+	ExternalUsername string `json:"externalUsername,omitempty"`
+	ExternalEmail    string `json:"externalEmail,omitempty"`
+	ExternalUserID   string `json:"externalUserId,omitempty"`
+	Username         string `json:"username"`
+	Nickname         string `json:"nickname,omitempty"`
+}
+
+// oauthExchangeResponse embeds tokenResponse so the token fields stay at the
+// top level of the payload cached for exchangeOAuthHandler.
+type oauthExchangeResponse struct {
+	tokenResponse
+	Identity oauthExchangeIdentity `json:"identity"`
+}
+
 type oauthTokenResponse struct {
 	AccessToken string
 	IDToken     string
@@ -253,7 +272,17 @@ func oauthCallbackHandler(ctx *app.Context) http.HandlerFunc {
 		_ = ctx.Auth.RecordOAuthLogin(r.Context(), user.ID, tenantID, user.Username, loginMethod, clientIP(r), r.UserAgent())
 		touchTenantLastUsed(ctx, r.Context(), user.ID, tenantID)
 		exchangeCode := uuid.NewString()
-		payload, _ := json.Marshal(pairResponse(ctx, pair))
+		payload, _ := json.Marshal(oauthExchangeResponse{
+			tokenResponse: pairResponse(ctx, pair),
+			Identity: oauthExchangeIdentity{
+				ProviderType:     provider.ProviderType,
+				ExternalUsername: profile.Username,
+				ExternalEmail:    profile.Email,
+				ExternalUserID:   profile.ExternalUserID,
+				Username:         user.Username,
+				Nickname:         user.Nickname,
+			},
+		})
 		if err := ctx.Cache.SetexCtx(r.Context(), "oauth:exchange:"+exchangeCode, string(payload), 60); err != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.oauth_result_store_failed")
 			return
@@ -279,7 +308,7 @@ func exchangeOAuthHandler(ctx *app.Context) http.HandlerFunc {
 			fail(w, r, http.StatusUnauthorized, 40112, "errors.oauth_exchange_invalid")
 			return
 		}
-		var response tokenResponse
+		var response oauthExchangeResponse
 		if json.Unmarshal([]byte(payload), &response) != nil {
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.oauth_result_read_failed")
 			return

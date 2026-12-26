@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/zeromicro/go-zero/core/logx"
@@ -75,20 +74,4 @@ func (e *Executor) ExecuteOnce(parent context.Context, job store.ScheduledJob, t
 	}
 	result.Error = errorMessage
 	return result, runErr
-}
-
-// ExecuteWithRetries retries ExecuteOnce until max_retries is exhausted and returns the last result together with the last error.
-func (e *Executor) ExecuteWithRetries(parent context.Context, job store.ScheduledJob, triggerType string) (ExecutionResult, error) {
-	var lastResult ExecutionResult
-	var lastErr error
-	for attempt := 1; attempt <= job.MaxRetries+1; attempt++ {
-		lastResult, lastErr = e.ExecuteOnce(parent, job, triggerType, attempt)
-		if lastErr == nil {
-			return lastResult, nil
-		}
-	}
-	if lastErr == nil {
-		lastErr = errors.New(lastResult.Error)
-	}
-	return lastResult, lastErr
 }

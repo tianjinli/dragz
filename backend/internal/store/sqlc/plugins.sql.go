@@ -64,46 +64,6 @@ func (q *Queries) EnablePlugin(ctx context.Context, arg EnablePluginParams) (int
 	return result.RowsAffected()
 }
 
-const getPlugin = `-- name: GetPlugin :one
-SELECT plugin_id, name, version, description, is_builtin, enabled, last_error, enabled_at,
-  installed_at, created_at, updated_at
-FROM sys_plugin
-WHERE plugin_id = $1
-`
-
-type GetPluginRow struct {
-	PluginID    string       `json:"plugin_id"`
-	Name        string       `json:"name"`
-	Version     string       `json:"version"`
-	Description string       `json:"description"`
-	IsBuiltin   bool         `json:"is_builtin"`
-	Enabled     bool         `json:"enabled"`
-	LastError   string       `json:"last_error"`
-	EnabledAt   sql.NullTime `json:"enabled_at"`
-	InstalledAt sql.NullTime `json:"installed_at"`
-	CreatedAt   time.Time    `json:"created_at"`
-	UpdatedAt   time.Time    `json:"updated_at"`
-}
-
-func (q *Queries) GetPlugin(ctx context.Context, pluginID string) (GetPluginRow, error) {
-	row := q.db.QueryRowContext(ctx, getPlugin, pluginID)
-	var i GetPluginRow
-	err := row.Scan(
-		&i.PluginID,
-		&i.Name,
-		&i.Version,
-		&i.Description,
-		&i.IsBuiltin,
-		&i.Enabled,
-		&i.LastError,
-		&i.EnabledAt,
-		&i.InstalledAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const listAllPluginMigrations = `-- name: ListAllPluginMigrations :many
 SELECT plugin_id, version FROM sys_plugin_migration
 ORDER BY plugin_id, version

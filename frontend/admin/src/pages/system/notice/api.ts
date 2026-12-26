@@ -10,9 +10,7 @@ import type { ResourceRecord } from "@/api/system";
 
 export type { ResourceRecord };
 
-export const listNoticesApi = (params?: ListQuery) =>
-  apiGet<PagedResult<ResourceRecord>>("/system/notices", { params });
-export interface NoticeTargetOption {
+interface NoticeTargetOption {
   id: number;
   label: string;
   /** Departments only: parent id, so the picker can render the tree. */
@@ -43,17 +41,3 @@ export const listMyNotificationsApi = (
 ) => apiGet<PagedResult<ResourceRecord>>("/system/my-notifications", { params });
 export const markNotificationReadApi = (id: number) =>
   apiPost<void>(`/system/my-notifications/${id}/read`);
-export const markAllNotificationsReadApi = (channel?: string) =>
-  apiPost<void>("/system/my-notifications/read-all", undefined, {
-    params: channel ? { channel } : undefined,
-  });
-export const testNotificationApi = (data: {
-  channel: string;
-  title: string;
-  content?: string;
-  userId?: number;
-}) =>
-  apiPost<{ id: number; created: boolean }>(
-    "/system/notifications/test",
-    data,
-  );

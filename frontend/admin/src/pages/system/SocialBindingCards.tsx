@@ -17,7 +17,7 @@ import "./users.css";
 
 // Social provider labels name the vendor (GitHub / 企业微信 …); the
 // admin-chosen custom name only appears as a hover tip.
-export function socialProviderLabel(
+function socialProviderLabel(
   type: string,
   providerName: string,
 ): string {
@@ -28,7 +28,7 @@ export function socialProviderLabel(
 
 // The external account shown for a binding: username first, then email, then
 // the raw provider user id.
-export function socialAccountLabel(binding: UserSocialBinding): string {
+function socialAccountLabel(binding: UserSocialBinding): string {
   const name = String(binding.externalUsername ?? "").trim();
   const email = String(binding.externalEmail ?? "").trim();
   const externalId = String(binding.externalUserId ?? "").trim();
@@ -38,7 +38,7 @@ export function socialAccountLabel(binding: UserSocialBinding): string {
 // Hover / detail handle: the provider username prefixed with `@`. When the
 // provider exposes no username, fall back to the plain account label so an
 // email or numeric id is not decorated as a handle.
-export function socialAccountHandle(binding: UserSocialBinding): string {
+function socialAccountHandle(binding: UserSocialBinding): string {
   const name = String(binding.externalUsername ?? "").trim();
   return name ? `@${name}` : socialAccountLabel(binding);
 }

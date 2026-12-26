@@ -192,9 +192,3 @@ func Get(code string) (Definition, bool) {
 	}
 	return Definition{}, false
 }
-
-// Exists reports whether code is a registered template.
-func Exists(code string) bool {
-	_, ok := Get(code)
-	return ok
-}

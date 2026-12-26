@@ -8,7 +8,7 @@ export type CompressPreset =
   | 'evidence'
   | 'photo';
 
-export type CompressPresetConfig = {
+type CompressPresetConfig = {
   maxEdge: number;
   quality: number;
   /** Skip re-encode when already small enough (bytes). */

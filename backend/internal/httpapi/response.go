@@ -1,13 +1,11 @@
 package httpapi
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
 	"github.com/zeromicro/go-zero/rest/pathvar"
 
-	"dragz-admin/backend/internal/pkg/ctxkey"
 	apierrors "dragz-admin/backend/internal/pkg/errors"
 	platformhttpx "dragz-admin/backend/platform/httpx"
 )
@@ -42,12 +40,6 @@ func failHTTP(w http.ResponseWriter, r *http.Request, mapped apierrors.HTTPError
 
 func decode(w http.ResponseWriter, r *http.Request, value any) bool {
 	return platformhttpx.Decode(w, r, value)
-}
-
-func currentUsername(ctx context.Context) string {
-	value := ctx.Value(ctxkey.Username)
-	username, _ := value.(string)
-	return username
 }
 
 type updateEnabledRequest struct {

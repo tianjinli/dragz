@@ -8,7 +8,7 @@ import type { PagedResult, PositionRef } from '@/types';
  * administration.
  */
 
-export interface SignupStatus {
+interface SignupStatus {
   enabled: boolean;
   /** Server-side minimum password length, so the form validates the same rule. */
   passwordMinLength: number;
@@ -81,14 +81,14 @@ export interface Invite {
   positionRefs?: PositionRef[];
 }
 
-export interface InviteCandidate {
+interface InviteCandidate {
   id: number;
   username: string;
   nickname: string;
   email: string;
 }
 
-export interface CreateInviteInput {
+interface CreateInviteInput {
   email: string;
   roleIds: number[];
   departmentId?: number | null;
@@ -97,13 +97,13 @@ export interface CreateInviteInput {
   ttlHours?: number;
 }
 
-export interface RegisterInviteInput {
+interface RegisterInviteInput {
   username: string;
   password: string;
   nickname?: string;
 }
 
-export interface RegisterInviteResult {
+interface RegisterInviteResult {
   accessToken: string;
   tokenType: string;
   expiresIn: number;
@@ -136,7 +136,7 @@ export interface Member {
   createdAt: string;
 }
 
-export interface MemberUpdate {
+interface MemberUpdate {
   enabled?: boolean;
   isTenantAdmin?: boolean;
   departmentId?: number | null;
@@ -144,7 +144,7 @@ export interface MemberUpdate {
   positionIds?: number[];
 }
 
-export interface AcceptInviteResult {
+interface AcceptInviteResult {
   tenantId: number;
   tenantName: string;
 }
@@ -171,7 +171,7 @@ export const updateMember = (userId: number, data: MemberUpdate) =>
 
 export const removeMember = (userId: number) => apiDelete<{ success: boolean }>(`/tenant/members/${userId}`);
 
-export interface InviteListQuery {
+interface InviteListQuery {
   page?: number;
   pageSize?: number;
   status?: InviteStatus;

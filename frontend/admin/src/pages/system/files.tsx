@@ -1,16 +1,13 @@
 import { useCallback, useState } from "react";
 import {
   Button,
-  Drawer,
   Modal,
-  Tag,
   Tooltip,
   message,
 } from "antd";
 import {
   Copy,
   Download,
-  ListTree,
   Trash2,
   Upload as UploadIcon,
 } from "lucide-react";
@@ -18,7 +15,6 @@ import { useTranslation } from "react-i18next";
 import {
   deleteFileApi,
   downloadFileApi,
-  getFileDetailApi,
   getUploadLimitApi,
   listFilesApi,
   storageFileContentUrl,
@@ -32,7 +28,6 @@ import {
 import { FilePreviewCell } from "@/components/FilePreviewCell";
 import { FilePreviewOverlay } from "@/components/FilePreviewOverlay";
 import { FileUploadModal } from "@/components/FileUploadModal";
-import { displayText } from "@/utils/display";
 import { fileTypeLabel } from "@/utils/file-type";
 import { formatFileSize } from "@/utils/format-file-size";
 
@@ -226,69 +221,6 @@ export function FilePage() {
         file={previewFile}
         onClose={() => setPreviewFile(null)}
       />
-    </>
-  );
-}
-export function FileReferencesPage() {
-  const { t } = useTranslation();
-  const [current, setCurrent] = useState<{
-    file: ResourceRecord;
-    references: ResourceRecord[];
-  } | null>(null);
-  const load = useCallback(
-    (q: DataTableQuery) =>
-      listFilesApi({
-        keyword: q.keyword,
-        page: q.page,
-        pageSize: q.pageSize,
-        status: "ready",
-      }),
-    [],
-  );
-  const columns = [
-    { title: t("system.content.fileName"), dataIndex: "originalName" },
-    {
-      title: t("system.content.referenceCount"),
-      dataIndex: "referenceCount",
-    },
-    { title: t("system.content.uploader"), dataIndex: "uploaderName" },
-    { title: t("system.content.time"), dataIndex: "createdAt" },
-  ];
-  const actions = [
-    {
-      icon: <ListTree size={16} />,
-      label: t("system.content.viewReferences"),
-      onClick: async (row: ResourceRecord) => {
-        setCurrent(await getFileDetailApi(row.id));
-      },
-    },
-  ];
-  return (
-    <>
-      <DataTablePage
-        title={t("system.content.referencesTitle")}
-        loadData={load}
-        columns={columns}
-        actions={actions}
-      />
-      <Drawer
-        open={!!current}
-        title={String(
-          current?.file?.originalName || t("system.content.referenceDetail"),
-        )}
-        size={640}
-        onClose={() => setCurrent(null)}
-      >
-        {(current?.references ?? []).map((ref) => (
-          <div key={String(ref.id)}>
-            <Tag>{displayText(ref.businessType)}</Tag>
-            {displayText(ref.businessId)} · {displayText(ref.fieldName)}
-          </div>
-        ))}
-        {(current?.references ?? []).length === 0 && (
-          <div>{t("system.content.noReferences")}</div>
-        )}
-      </Drawer>
     </>
   );
 }

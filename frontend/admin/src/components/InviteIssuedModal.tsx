@@ -2,7 +2,7 @@ import { Alert, Button, Modal, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import { inviteLink } from "@/api/lifecycle";
 
-export interface InviteIssuedModalProps {
+interface InviteIssuedModalProps {
   token?: string;
   open: boolean;
   onClose: () => void;

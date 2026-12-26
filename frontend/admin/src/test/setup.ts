@@ -3,7 +3,7 @@ import { configure } from '@testing-library/react';
 // Components translate through a shared i18next singleton; initialise it for
 // every test file so t() returns real copy instead of raw keys.
 import '@/i18n';
-import { afterEach, vi } from 'vitest';
+import { afterAll, afterEach, vi } from 'vitest';
 
 // jsdom has no ResizeObserver. Provide a no-op stub so antd Input/Drawer can
 // mount. Do not auto-fire callbacks: eager observe→setState storms remount
@@ -17,13 +17,34 @@ vi.stubGlobal('ResizeObserver', ResizeObserverStub);
 
 // antd's Form debounce (useDebounce -> @rc-component/util useDelayState)
 // schedules state updates on setTimeout(<=10ms) and never cancels the pending
-// timer on unmount. When the last test of a file ends, vitest tears the jsdom
-// environment down before such a timer fires, and react-dom then crashes with
-// "ReferenceError: window is not defined" — an unhandled error that fails the
-// run even though every test passed. Flushing 20ms here lets those timers
-// resolve while window still exists.
+// timer on unmount. React 19 commits those updates through its scheduler, which
+// uses Node's setImmediate (not cancelled by jsdom's window.close()) and reads
+// `window.event` in the passive-effect callback. When vitest tears the jsdom
+// environment down, `globalThis.window` is deleted; a scheduler tick landing
+// afterwards throws "ReferenceError: window is not defined" as an unhandled
+// error that fails the run even though every test passed.
 afterEach(async () => {
   await new Promise((resolve) => setTimeout(resolve, 50));
+});
+
+const nextImmediate = () =>
+  new Promise<void>((resolve) => {
+    const immediate = (globalThis as { setImmediate?: (cb: () => void) => void })
+      .setImmediate;
+    if (immediate) immediate(() => resolve());
+    else setTimeout(resolve, 0);
+  });
+
+// With sequence.hooks = 'stack' (vitest default), setup's afterAll runs last,
+// after every file-local afterEach(cleanup) and afterAll hook, immediately
+// before jsdom teardown. Drain both debounce timers and React's setImmediate
+// scheduler queue here so no callback can land after `window` is deleted.
+// Do not add these extra event-loop turns to afterEach: flushing the React
+// scheduler between tests changes antd Form validation timing and makes
+// unrelated tests (e.g. SettingsForms) flaky.
+afterAll(async () => {
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  for (let i = 0; i < 5; i++) await nextImmediate();
 });
 
 // antd drawers and vxe tables render slowly under jsdom; the 1s default

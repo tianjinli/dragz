@@ -4,7 +4,7 @@ import type { CellClickEvent, RowClickEvent, VxeLeafColumn, VxeRowConfig } from 
 import type { FixedEdges, StickyOffsets } from './sticky';
 import { TableRow } from './TableRow';
 
-export interface TableBodyProps<Row> {
+interface TableBodyProps<Row> {
   rows: Row[];
   columns: Array<VxeLeafColumn<Row>>;
   edges: FixedEdges;

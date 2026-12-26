@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 import type { ResourceRecord } from "@/api/system";
 
 /** 文件类型的展示分组，对应列表「类型」列的人类可读标签。 */
-export type FileTypeCategory =
+type FileTypeCategory =
   | "image"
   | "audio"
   | "video"
@@ -17,7 +17,7 @@ export type FileTypeCategory =
   | "file"
   | "unknown";
 
-export interface FileTypeInfo {
+interface FileTypeInfo {
   category: FileTypeCategory;
   /** 展示用格式缩写（大写，如 PNG / MP4 / ZIP），无可用格式时为空串。 */
   format: string;

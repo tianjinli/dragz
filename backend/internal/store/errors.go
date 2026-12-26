@@ -108,10 +108,6 @@ var (
 	// entity keys (dict.<code>.<value>) and the seed tenant template both key
 	// off the code, so renaming it would silently orphan every reference.
 	ErrDictCodeLocked = errors.New("system dictionary code is locked")
-	// ErrDictItemInUse means the item value is still referenced by business
-	// rows registered through RegisterDictReference, so disabling it would
-	// leave historical data without a label and deleting it would orphan them.
-	ErrDictItemInUse = errors.New("dictionary item is still referenced")
 	// ErrDepartmentProtected means the row is the root department, which the
 	// tree is anchored on and therefore cannot be moved or deleted.
 	ErrDepartmentProtected = errors.New("root department is protected")
@@ -203,6 +199,10 @@ var (
 	// overrides (sys_config.tenant_overridable), so no sys_tenant_config row
 	// may be written for it.
 	ErrNotOverridable = errors.New("config key is not tenant overridable")
+	// ErrAuthProviderDuplicateEnabled means another enabled social config of
+	// the same user_type + provider_type already exists (the partial unique
+	// index uk_social_provider_one_enabled). Disable the old one first.
+	ErrAuthProviderDuplicateEnabled = errors.New("another enabled provider of this type exists")
 )
 
 // ConstraintName returns the unique-index name behind a duplicate-key error.

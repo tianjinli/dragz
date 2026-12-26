@@ -46,31 +46,6 @@ func loginAttemptsRemaining(failedCount, maxAttempts int) int {
 	return remaining
 }
 
-// formatRetryAfterKey returns an i18n key and template data for a duration label.
-func formatRetryAfterKey(d time.Duration) (string, map[string]any) {
-	if d < 0 {
-		d = 0
-	}
-	d = d.Round(time.Second)
-	totalSec := int(d.Seconds())
-	if totalSec < 60 {
-		return "errors.duration.seconds", map[string]any{"Seconds": totalSec}
-	}
-	hours := totalSec / 3600
-	mins := (totalSec % 3600) / 60
-	secs := totalSec % 60
-	if hours > 0 {
-		if mins == 0 {
-			return "errors.duration.hours", map[string]any{"Hours": hours}
-		}
-		return "errors.duration.hours_minutes", map[string]any{"Hours": hours, "Minutes": mins}
-	}
-	if secs == 0 {
-		return "errors.duration.minutes", map[string]any{"Minutes": mins}
-	}
-	return "errors.duration.minutes_seconds", map[string]any{"Minutes": mins, "Seconds": secs}
-}
-
 func loginFailureMessageKey(failedCount int, locked bool, maxAttempts int) (string, map[string]any) {
 	if locked {
 		return "errors.locked", nil

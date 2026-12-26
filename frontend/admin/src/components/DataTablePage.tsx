@@ -64,7 +64,7 @@ export interface DataTableSelectOption {
 }
 
 /** Search controls for DataTablePage (mirrors ResourceCrudPage filter shapes). */
-export interface DataTableSearchFilter {
+interface DataTableSearchFilter {
   key: string;
   label: string;
   placeholder?: string;
@@ -85,7 +85,7 @@ export type DataTableQuery = {
 };
 
 /** 多选状态：当前选中的行 id 与清空回调，供页面工具栏渲染批量操作。 */
-export interface DataTableSelection {
+interface DataTableSelection {
   selectedKeys: number[];
   clear: () => void;
 }

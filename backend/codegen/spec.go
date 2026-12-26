@@ -271,22 +271,6 @@ func (f Field) sqlType() string {
 	}
 }
 
-// zeroValue is the Go literal used when a non-nullable field is absent.
-func (f Field) zeroValue() string {
-	switch f.Type {
-	case "int", "decimal":
-		return "0"
-	case "bool":
-		return "false"
-	case "time":
-		return "time.Time{}"
-	case "json":
-		return "nil"
-	default:
-		return `""`
-	}
-}
-
 type fieldType struct {
 	Go string
 }

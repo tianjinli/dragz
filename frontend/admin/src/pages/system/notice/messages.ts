@@ -31,7 +31,7 @@ const WS_CLOSE_ACCESS_REVOKED = 4403;
  */
 const MAX_RECONNECT_ATTEMPTS = 6;
 
-export type InboxKind = "notice" | "notification";
+type InboxKind = "notice" | "notification";
 export type InboxTab = "notification" | "announcement";
 
 export interface InboxItem {

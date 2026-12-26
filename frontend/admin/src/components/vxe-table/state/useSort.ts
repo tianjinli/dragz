@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SortChangeEvent, SortOrder, VxeLeafColumn } from '../types';
 
-export interface SortState {
+interface SortState {
   field: string;
   order: SortOrder;
 }
@@ -14,7 +14,7 @@ function defaultSorter(a: unknown, b: unknown): number {
   return String(a).localeCompare(String(b), 'zh-Hans-CN', { numeric: true });
 }
 
-export interface UseSortOptions<Row> {
+interface UseSortOptions<Row> {
   columns: Array<VxeLeafColumn<Row>>;
   data: Row[];
   /** controlled sort state; when provided the hook never mutates it */

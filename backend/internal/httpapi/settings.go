@@ -460,6 +460,10 @@ func createAuthProviderHandler(ctx *app.Context) http.HandlerFunc {
 		applyProviderDefaults(&input)
 		id, err := ctx.Auth.CreateAuthProvider(r.Context(), input, operatorID)
 		if err != nil {
+			if errors.Is(err, store.ErrAuthProviderDuplicateEnabled) {
+				failHTTP(w, r, apierrors.MapSettings(err))
+				return
+			}
 			fail(w, r, http.StatusInternalServerError, 50000, "errors.oauth_provider_save_failed")
 			return
 		}

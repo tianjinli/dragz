@@ -102,15 +102,6 @@ func Render(lang string, def Definition, override *Content, vars map[string]stri
 	return subject, htmlBody, textBody, nil
 }
 
-// RenderCode renders a registered template by code.
-func RenderCode(code, lang string, override *Content, vars map[string]string) (subject, htmlBody, textBody string, err error) {
-	def, ok := Get(code)
-	if !ok {
-		return "", "", "", fmt.Errorf("%w: %s", ErrInvalidTemplate, code)
-	}
-	return Render(lang, def, override, vars)
-}
-
 // substitute replaces whitelisted {{name}} placeholders in a single
 // left-to-right pass. Substituted values are emitted verbatim and never
 // re-scanned, so a value that itself contains "{{...}}" (a tenant name, an

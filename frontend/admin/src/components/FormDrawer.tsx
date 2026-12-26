@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { FORM_DRAWER_WIDTH } from '@/constants/layout';
 import { usePreferencesStore } from '@/stores/preferences';
 
-export interface FormDrawerProps {
+interface FormDrawerProps {
   afterClose?: () => void;
   cancelText?: string;
   children: ReactNode;

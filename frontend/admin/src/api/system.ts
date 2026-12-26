@@ -8,7 +8,7 @@ export interface DictionaryValueRecord {
   label: string;
   value: string;
 }
-export interface DictionaryValuesResponse {
+interface DictionaryValuesResponse {
   /** `segmented` | `dropdown` | `checkbox` — the control the type is rendered with. */
   displayType: string;
   items: DictionaryValueRecord[];
@@ -220,46 +220,18 @@ export const installPluginApi = (id: string) =>
  */
 export const uninstallPluginApi = (id: string) =>
   apiDelete<void>(`/system/plugins/${encodeURIComponent(id)}`, { data: { confirm: id } });
-export const listAuthProvidersApi = () =>
-  apiGet<ResourceRecord[]>("/system/auth-providers");
-export const listStorageConfigsApi = () =>
-  apiGet<ResourceRecord[]>("/system/storage-configs");
 export const testStorageConfigApi = (id: number) =>
   apiPost<void>(`/system/storage-configs/${id}/test`);
 export const setDefaultStorageConfigApi = (id: number) =>
   apiPut<void>(`/system/storage-configs/${id}/default`);
 
 /** One saved SMTP account. `password` is echoed in plaintext for the edit form. */
-export interface MailConfigRecord extends ResourceRecord {
-  name: string;
-  smtpHost: string;
-  smtpPort: number;
-  encryption: "tls" | "starttls";
-  username: string;
-  password: string;
-  senderName: string;
-  senderEmail: string;
-  isDefault: boolean;
-  enabled: boolean;
-}
 export const setDefaultMailConfigApi = (id: number) =>
   apiPut<void>(`/system/mail-configs/${id}/default`);
 /** Demotes the default; zero mail configurations/defaults is a valid state. */
 export const unsetDefaultMailConfigApi = (id: number) =>
   apiDelete<void>(`/system/mail-configs/${id}/default`);
 /** One saved SMS gateway. Keys are echoed in plaintext for the edit form. */
-export interface SmsConfigRecord extends ResourceRecord {
-  name: string;
-  provider: "aliyun" | "tencent" | "custom";
-  accessKey: string;
-  secretKey: string;
-  signName: string;
-  templateId: string;
-  region: string;
-  endpoint: string;
-  isDefault: boolean;
-  enabled: boolean;
-}
 export const setDefaultSmsConfigApi = (id: number) =>
   apiPut<void>(`/system/sms-configs/${id}/default`);
 /** Demotes the default gateway; zero SMS configurations/defaults is valid. */
@@ -381,8 +353,6 @@ export const listSessionsApi = (
     "/system/sessions",
     { params },
   );
-export const revokeSessionApi = (id: number) =>
-  apiPost<void>(`/system/sessions/${id}/revoke`);
 export const revokeUserSessionsApi = (userId: number) =>
   apiPost<void>(`/system/sessions/by-user/${userId}/revoke`);
 export const revokeSessionsBatchApi = (ids: number[]) =>
@@ -441,7 +411,7 @@ export interface DashboardSummary {
   todayLogins: number;
   todayFailures: number;
 }
-export interface DashboardTrendItem {
+interface DashboardTrendItem {
   date: string;
   success: number;
   failure: number;
@@ -452,7 +422,7 @@ export interface DashboardAccessCount {
   /** Distinct users (UV) — only populated for the daily trend. */
   unique: number;
 }
-export interface DashboardAccess {
+interface DashboardAccess {
   trend: DashboardAccessCount[];
   hours: DashboardAccessCount[];
   terminals: DashboardAccessCount[];
@@ -466,7 +436,7 @@ export interface DashboardLoginRecord {
   ip: string;
   createdAt: string;
 }
-export interface DashboardData {
+interface DashboardData {
   summary: DashboardSummary;
   loginTrend: DashboardTrendItem[];
   access: DashboardAccess;
@@ -480,7 +450,7 @@ export const getDashboardApi = () =>
 export const recordPageViewApi = (path: string) =>
   apiPost<{ recorded: boolean }>("/analytics/page-view", { path }, { silent: true });
 
-export interface JobRunnerQueueStatus {
+interface JobRunnerQueueStatus {
   name: string;
   pending: number;
   active: number;
@@ -508,20 +478,6 @@ export const updateJobApi = (id: number, data: unknown) =>
 export const listJobLogsApi = (id: number, params?: ListQuery) =>
   apiGet<PagedResult<ResourceRecord>>(`/system/jobs/${id}/logs`, { params });
 
-export interface UserInput {
-  departmentId?: number;
-  nickname: string;
-  email?: string;
-  gender: number;
-  mobile?: string;
-  mustChangePassword: boolean;
-  password?: string;
-  positionIds: number[];
-  remark?: string;
-  roleIds: number[];
-  enabled: boolean;
-  username?: string;
-}
 export const listUsersApi = (params: ListQuery) =>
   apiGet<PagedResult<ResourceRecord>>("/system/users", { params });
 export const getUserApi = (id: number) =>
@@ -550,16 +506,6 @@ export const listUserTenantsApi = (id: number) =>
   apiGet<{ items: UserTenant[] }>(`/system/users/${id}/tenants`);
 export const unbindUserSocialBindingApi = (userId: number, bindingId: number) =>
   apiDelete<void>(`/system/users/${userId}/social-bindings/${bindingId}`);
-export const createUserApi = (data: UserInput) =>
-  apiPost<{ id: number }>("/system/users", data);
-export const updateUserApi = (id: number, data: UserInput) =>
-  apiPut<void>(`/system/users/${id}`, data);
-export const updateUserEnabledApi = (id: number, enabled: boolean) =>
-  apiPut<void>(`/system/users/${id}/enabled`, { enabled });
-/** @deprecated Use `updateUserEnabledApi`. */
-export const updateUserStatusApi = updateUserEnabledApi;
-export const deleteUserApi = (id: number) =>
-  apiDelete<void>(`/system/users/${id}`);
 export const resetUserPasswordApi = (
   id: number,
   password: string,
@@ -569,10 +515,7 @@ export const resetUserPasswordApi = (
     password,
     mustChangePassword,
   });
-export const forceLogoutUserApi = (id: number) =>
-  apiPost<void>(`/system/users/${id}/logout`);
-
-export interface MailTemplateVariable {
+interface MailTemplateVariable {
   name: string;
   label: Record<string, string>;
   description: Record<string, string>;
@@ -604,7 +547,7 @@ export interface MailTemplateContent {
   variables: MailTemplateVariable[];
 }
 
-export interface MailTemplateContentPayload {
+interface MailTemplateContentPayload {
   lang: string;
   subject: string;
   content: string;
@@ -682,7 +625,7 @@ export interface SmsTemplateContent {
   variables: MailTemplateVariable[];
 }
 
-export interface SmsTemplateContentPayload {
+interface SmsTemplateContentPayload {
   lang: string;
   content: string;
   /** Omit to leave the scene's provider template id untouched; a value

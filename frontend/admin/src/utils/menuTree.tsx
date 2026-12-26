@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 /** Minimal shape the tree builder needs: any record with a numeric id. */
-export interface MenuTreeRecord {
+interface MenuTreeRecord {
   id: number;
 }
 
@@ -13,7 +13,7 @@ export interface MenuTreeNode {
   children?: MenuTreeNode[];
 }
 
-export interface MenuTreeOptions<T extends MenuTreeRecord> {
+interface MenuTreeOptions<T extends MenuTreeRecord> {
   /** Which parent level to expand; the root call uses 0. */
   parentId?: number;
   title?: (item: T) => ReactNode;
@@ -56,14 +56,6 @@ export function buildMenuTree<T extends MenuTreeRecord>(
         ...(children.length ? { children } : {}),
       };
     });
-}
-
-// menuTreeNumericKeys collects every node key, used to check a whole tree.
-export function menuTreeNumericKeys(nodes: MenuTreeNode[]): number[] {
-  return nodes.flatMap((node) => [
-    node.key,
-    ...(node.children ? menuTreeNumericKeys(node.children) : []),
-  ]);
 }
 
 export function menuTreeExpandableKeys(nodes: MenuTreeNode[]): number[] {

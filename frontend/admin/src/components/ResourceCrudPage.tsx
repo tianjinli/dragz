@@ -101,8 +101,6 @@ export const ENABLED_OPTIONS = (): SelectOption[] => [
   { label: i18n.t("common.enabled"), value: true },
   { label: i18n.t("crud.disabled"), value: false },
 ];
-/** @deprecated Use `ENABLED_OPTIONS`. */
-export const STATUS_OPTIONS = ENABLED_OPTIONS;
 
 export interface SelectOption {
   className?: string;
@@ -117,8 +115,6 @@ export interface SelectOption {
 export function isEnabled(enabled: unknown): boolean {
   return enabled !== false;
 }
-/** @deprecated Use `isEnabled`. */
-export const isEnabledStatus = isEnabled;
 
 /**
  * Flat picker rows: enabled rows plus the current ids that have since been
@@ -281,7 +277,7 @@ interface FieldChangeContext {
 interface FieldSuffixContext extends FieldChangeContext {
   editing: ResourceRecord | null;
 }
-export type FieldType =
+type FieldType =
   | "datetime"
   | "icon"
   | "image"
@@ -332,7 +328,7 @@ function applyCreateEmptyDefaults(
   return next;
 }
 
-export function isListOperableSwitchField(field: FieldConfig): boolean {
+function isListOperableSwitchField(field: FieldConfig): boolean {
   if (field.type !== "switch") return false;
   if (field.listOnly) return true;
   return field.key === "enabled";

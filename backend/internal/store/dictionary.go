@@ -166,24 +166,6 @@ func (r *AuthRepository) UpdateDictionaryType(ctx context.Context, dictTypeID ui
 	if current.IsSystem && current.Code != input.Code {
 		return ErrDictCodeLocked
 	}
-	// Disabling a whole type hides every value from consumers just like
-	// disabling a single item hides one. Apply the same reference guard so a
-	// dictionary a business table still stores cannot silently disappear.
-	if current.Enabled && !input.Enabled {
-		items, err := r.ListDictionaryItems(ctx, dictTypeID, false)
-		if err != nil {
-			return err
-		}
-		for _, item := range items {
-			inUse, err := r.dictItemInUse(ctx, current.Code, item.Value)
-			if err != nil {
-				return err
-			}
-			if inUse {
-				return ErrDictItemInUse
-			}
-		}
-	}
 	affected, err := r.queries.UpdateDictionaryType(ctx, sqlcstore.UpdateDictionaryTypeParams{
 		Code: input.Code, Name: input.Name, DisplayType: input.DisplayType, Enabled: input.Enabled, Remark: input.Remark, ID: int64(dictTypeID),
 		UpdatedBy: actorID(ctx),
@@ -333,31 +315,11 @@ func (r *AuthRepository) CreateDictionaryItem(ctx context.Context, dictTypeID ui
 }
 
 // UpdateDictionaryItem rewrites an item and reports a duplicate value as ErrDuplicateEntry.
-//
-// Two changes are guarded by the reference check: disabling an item, and
-// changing its value. Both leave business rows carrying a value no enabled —
-// or existing — item explains. Label, color and sort changes are free, since
-// historical rows keep rendering through the same item row. A value change
-// that passes the check carries the item's translations to the new key.
+// A value change carries the item's translations to the new key.
 func (r *AuthRepository) UpdateDictionaryItem(ctx context.Context, itemID uint64, input SaveDictionaryItemInput) error {
 	current, err := r.DictionaryItemByID(ctx, itemID)
 	if err != nil {
 		return err
-	}
-	dictType, err := r.DictionaryTypeByID(ctx, current.DictTypeID)
-	if err != nil {
-		return err
-	}
-	valueChanged := current.Value != input.Value
-	disabled := current.Enabled && !input.Enabled
-	if (valueChanged || disabled) && dictType.Code != "" {
-		inUse, err := r.dictItemInUse(ctx, dictType.Code, current.Value)
-		if err != nil {
-			return err
-		}
-		if inUse {
-			return ErrDictItemInUse
-		}
 	}
 	// Setting this item as the type's default is a two-step write inside one
 	// transaction (see CreateDictionaryItem): clear the type's other defaults
@@ -428,15 +390,6 @@ func (r *AuthRepository) DeleteDictionaryItem(ctx context.Context, itemID uint64
 	}
 	if dictType.IsSystem {
 		return ErrDictHasItems
-	}
-	if dictType.Code != "" {
-		inUse, err := r.dictItemInUse(ctx, dictType.Code, current.Value)
-		if err != nil {
-			return err
-		}
-		if inUse {
-			return ErrDictItemInUse
-		}
 	}
 	affected, err := r.queries.SoftDeleteDictionaryItem(ctx, sqlcstore.SoftDeleteDictionaryItemParams{
 		ID: int64(itemID), UpdatedBy: actorID(ctx),

@@ -1,7 +1,7 @@
 export type LayoutType = 'header-mixed-nav' | 'header-nav' | 'header-sidebar-nav' | 'mixed-nav' | 'sidebar-mixed-nav' | 'sidebar-nav';
-export type ThemeMode = 'auto' | 'dark' | 'light';
+type ThemeMode = 'auto' | 'dark' | 'light';
 export type LocaleCode = 'en-US' | 'zh-CN';
-export type TabStyle = 'brisk' | 'card' | 'chrome' | 'plain';
+type TabStyle = 'brisk' | 'card' | 'chrome' | 'plain';
 
 export interface ApiEnvelope<T> { code: number; data: T; message: string }
 export interface PagedResult<T> { items: T[]; page: number; pageSize: number; total: number }
@@ -14,14 +14,14 @@ export interface ListQuery { keyword?: string; page?: number; pageSize?: number;
  */
 export interface PositionRef { id?: number; name?: string; enabled?: boolean }
 
-export interface RouteMeta {
+interface RouteMeta {
   icon?: string; order?: number; title?: string;
 }
 export interface MenuRoute {
   children?: MenuRoute[]; component?: string; meta?: RouteMeta; name?: string;
   path: string; redirect?: string;
 }
-export interface TenantMembership {
+interface TenantMembership {
   id: number; code: string; name: string;
 }
 export interface AdminUserInfo {
@@ -52,7 +52,7 @@ export interface TabDefinition {
 }
 
 export type WidgetPosition = 'header' | 'none' | 'user-dropdown';
-export type PreferencesButtonPosition = 'auto' | 'fixed' | 'header' | 'none' | 'user-dropdown';
+type PreferencesButtonPosition = 'auto' | 'fixed' | 'header' | 'none' | 'user-dropdown';
 export type WidgetKey =
   | 'fullscreen' | 'globalSearch' | 'languageToggle' | 'lockScreenBtn' | 'logoutBtn'
   | 'notification' | 'preferences' | 'refresh' | 'themeToggle' | 'timezone';

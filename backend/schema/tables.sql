@@ -797,6 +797,12 @@ CREATE INDEX idx_tenant_config_tenant ON sys_tenant_config (tenant_id);
 
 CREATE INDEX idx_social_provider_type ON sys_social_provider (provider_type);
 
+-- At most one enabled social config per (account type, provider type). Disabled
+-- and soft-deleted rows do not hold the key, so keys can be rotated by disabling
+-- the old config before enabling the new one.
+CREATE UNIQUE INDEX uk_social_provider_one_enabled
+  ON sys_social_provider (user_type, provider_type) WHERE enabled AND deleted_at IS NULL;
+
 CREATE INDEX idx_storage_default ON sys_storage_config (is_default, enabled);
 
 CREATE UNIQUE INDEX uk_storage_config_default

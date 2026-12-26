@@ -11,7 +11,7 @@
  */
 import { apiPost } from "@/api/request";
 
-export interface UploadRequest {
+interface UploadRequest {
   file: File;
   /** 最终文件名（含扩展名）。 */
   fileName: string;
@@ -19,7 +19,7 @@ export interface UploadRequest {
   signal?: AbortSignal;
 }
 
-export interface UploadResult {
+interface UploadResult {
   id?: number;
 }
 

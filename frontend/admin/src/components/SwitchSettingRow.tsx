@@ -3,7 +3,7 @@ import type { SwitchProps } from "antd";
 import { CircleHelp } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-export type SwitchSettingRowProps = Omit<
+type SwitchSettingRowProps = Omit<
   SwitchProps,
   "checkedChildren" | "unCheckedChildren"
 > & {

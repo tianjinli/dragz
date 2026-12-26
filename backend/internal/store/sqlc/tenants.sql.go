@@ -27,48 +27,6 @@ func (q *Queries) CountMembershipsForUser(ctx context.Context, userID uint64) (i
 	return count, err
 }
 
-const countTenantAdmins = `-- name: CountTenantAdmins :one
-SELECT COUNT(*) FROM sys_tenant_member
-WHERE tenant_id = $1 AND enabled = TRUE AND is_tenant_admin = TRUE
-`
-
-func (q *Queries) CountTenantAdmins(ctx context.Context, tenantID uint64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countTenantAdmins, tenantID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const countTenantMembers = `-- name: CountTenantMembers :one
-SELECT COUNT(*) FROM sys_tenant_member
-WHERE tenant_id = $1 AND enabled = TRUE
-`
-
-func (q *Queries) CountTenantMembers(ctx context.Context, tenantID uint64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countTenantMembers, tenantID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const deleteTenantMember = `-- name: DeleteTenantMember :execrows
-DELETE FROM sys_tenant_member
-WHERE tenant_id = $1 AND user_id = $2
-`
-
-type DeleteTenantMemberParams struct {
-	TenantID uint64 `json:"tenant_id"`
-	UserID   uint64 `json:"user_id"`
-}
-
-func (q *Queries) DeleteTenantMember(ctx context.Context, arg DeleteTenantMemberParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteTenantMember, arg.TenantID, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const ensureTenantQuota = `-- name: EnsureTenantQuota :exec
 INSERT INTO sys_tenant_quota (tenant_id, quota_key, limit_value, used_value)
 VALUES ($1, $2, $3, 0)
@@ -112,17 +70,6 @@ func (q *Queries) FirstTenantForUser(ctx context.Context, userID uint64) (FirstT
 	var i FirstTenantForUserRow
 	err := row.Scan(&i.ID, &i.Code, &i.Name)
 	return i, err
-}
-
-const getPlanIDByCode = `-- name: GetPlanIDByCode :one
-SELECT id FROM sys_plan WHERE code = $1 LIMIT 1
-`
-
-func (q *Queries) GetPlanIDByCode(ctx context.Context, code string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getPlanIDByCode, code)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
 }
 
 const getTenantMember = `-- name: GetTenantMember :one
@@ -321,60 +268,6 @@ func (q *Queries) ListPlanQuotaEntitlements(ctx context.Context, planID uint64) 
 	return items, nil
 }
 
-const listTenantMembers = `-- name: ListTenantMembers :many
-SELECT m.user_id, m.department_id, m.is_tenant_admin,
-       m.enabled, m.created_at, u.username, u.nickname, u.email, u.mobile
-FROM sys_tenant_member m
-INNER JOIN sys_user u ON u.id = m.user_id AND u.deleted_at IS NULL
-WHERE m.tenant_id = $1
-ORDER BY m.created_at, m.user_id
-`
-
-type ListTenantMembersRow struct {
-	UserID        uint64        `json:"user_id"`
-	DepartmentID  sql.NullInt64 `json:"department_id"`
-	IsTenantAdmin bool          `json:"is_tenant_admin"`
-	Enabled       bool          `json:"enabled"`
-	CreatedAt     time.Time     `json:"created_at"`
-	Username      string        `json:"username"`
-	Nickname      string        `json:"nickname"`
-	Email         string        `json:"email"`
-	Mobile        string        `json:"mobile"`
-}
-
-func (q *Queries) ListTenantMembers(ctx context.Context, tenantID uint64) ([]ListTenantMembersRow, error) {
-	rows, err := q.db.QueryContext(ctx, listTenantMembers, tenantID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListTenantMembersRow{}
-	for rows.Next() {
-		var i ListTenantMembersRow
-		if err := rows.Scan(
-			&i.UserID,
-			&i.DepartmentID,
-			&i.IsTenantAdmin,
-			&i.Enabled,
-			&i.CreatedAt,
-			&i.Username,
-			&i.Nickname,
-			&i.Email,
-			&i.Mobile,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listTenantsForUser = `-- name: ListTenantsForUser :many
 SELECT t.id, t.code, t.name
 FROM sys_tenant_member m
@@ -445,32 +338,6 @@ WHERE id = $1
 // imp claim lose tenant access on their next request.
 func (q *Queries) RevokeImpersonation(ctx context.Context, impersonationID int64) (int64, error) {
 	result, err := q.db.ExecContext(ctx, revokeImpersonation, impersonationID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const setTenantMemberStatus = `-- name: SetTenantMemberStatus :execrows
-UPDATE sys_tenant_member SET enabled = $1, updated_at = NOW(),
-  updated_by = $2
-WHERE tenant_id = $3 AND user_id = $4
-`
-
-type SetTenantMemberStatusParams struct {
-	Enabled  bool   `json:"enabled"`
-	Actor    uint64 `json:"actor"`
-	TenantID uint64 `json:"tenant_id"`
-	UserID   uint64 `json:"user_id"`
-}
-
-func (q *Queries) SetTenantMemberStatus(ctx context.Context, arg SetTenantMemberStatusParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setTenantMemberStatus,
-		arg.Enabled,
-		arg.Actor,
-		arg.TenantID,
-		arg.UserID,
-	)
 	if err != nil {
 		return 0, err
 	}

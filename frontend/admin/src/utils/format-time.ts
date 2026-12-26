@@ -5,26 +5,6 @@ import {
   getDateTimeFormat,
 } from '@/stores/system-config';
 
-export function formatInTimezone(
-  value: string | number | Date,
-  options: Intl.DateTimeFormatOptions = {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  },
-) {
-  const timezone = usePreferencesStore.getState().preferences.app.timezone || 'Asia/Shanghai';
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
-  try {
-    return new Intl.DateTimeFormat(undefined, { ...options, timeZone: timezone }).format(date);
-  } catch {
-    return date.toLocaleString();
-  }
-}
-
 /** True when a column dataIndex looks like a timestamp field (…At / …Time / …Date). */
 export function isDateTimeField(dataIndex: unknown): boolean {
   if (dataIndex == null) return false;

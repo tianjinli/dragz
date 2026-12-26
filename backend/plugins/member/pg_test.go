@@ -56,6 +56,26 @@ func setupMemberPG(t *testing.T) (*app.Context, func()) {
 	t.Cleanup(func() { _ = admin.Close() })
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	t.Cleanup(cancel)
+	// A disposable server (CI service container, fresh cluster) only has the
+	// bootstrap superuser; the three runtime identities come from
+	// deploy/postgres-init.sql. Create any missing role here so the suite is
+	// self-contained. Existing roles are left untouched.
+	if _, err := admin.ExecContext(ctx, `
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dragz_app') THEN
+    CREATE ROLE dragz_app LOGIN PASSWORD 'dragz_app' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dragz_migrate') THEN
+    CREATE ROLE dragz_migrate LOGIN PASSWORD 'dragz_migrate' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dragz_platform') THEN
+    CREATE ROLE dragz_platform LOGIN PASSWORD 'dragz_platform' NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE;
+  END IF;
+END
+$$;`); err != nil {
+		t.Fatalf("bootstrap roles: %v", err)
+	}
 	if _, err := admin.ExecContext(ctx, `DROP DATABASE IF EXISTS `+pgTestDB); err != nil {
 		t.Fatalf("drop test db: %v", err)
 	}

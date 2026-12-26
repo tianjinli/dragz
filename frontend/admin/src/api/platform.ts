@@ -22,14 +22,14 @@ export interface PlatformTenant {
   seatsLimit?: number;
 }
 
-export interface PlatformTenantPage {
+interface PlatformTenantPage {
   items: PlatformTenant[];
   total: number;
   page: number;
   pageSize: number;
 }
 
-export interface TenantListQuery {
+interface TenantListQuery {
   keyword?: string;
   enabled?: boolean;
   page?: number;
@@ -60,7 +60,7 @@ export interface PlatformPlan {
   storageBytes: number;
 }
 
-export interface ImpersonationToken {
+interface ImpersonationToken {
   accessToken: string;
   tokenType: string;
   expiresIn: number;
@@ -71,7 +71,7 @@ export interface ImpersonationToken {
 export const listTenants = (params?: TenantListQuery) =>
   apiGet<PlatformTenantPage>("/platform/tenants", { params });
 
-export interface CreateTenantResult {
+interface CreateTenantResult {
   tenant: PlatformTenant;
   inviteToken: string;
   /** sent / failed / skipped; empty when the invite link is shown instead. */
@@ -138,7 +138,7 @@ export interface PlanWrite {
   quotas?: PlanEntitlement[];
 }
 
-export interface PlanUpdateResult extends PlatformPlan {
+interface PlanUpdateResult extends PlatformPlan {
   /** False when the submitted form matched the stored plan; no write happened. */
   changed: boolean;
 }

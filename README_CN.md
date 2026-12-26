@@ -108,6 +108,17 @@ pnpm typecheck && pnpm lint && pnpm check:i18n && pnpm test && pnpm build
 
 有 `make` 的机器可以直接 `make verify`（等价于上面后端那组）。
 
+**测试没通过，不允许提交。** pre-commit 钩子会强制执行：后端 gofmt / go vet /
+go test 全量，前端 typecheck / lint 加上与本次暂存文件相关的 vitest 测试
+（`vitest related`）。前端全量套件仍由 CI 在每次 push / PR 时兜底。每个克隆
+启用一次（钩子本身不进版本库）：
+
+```bash
+git config core.hooksPath .githooks
+```
+
+`--no-verify` 只保留给本地环境坏掉、需要 CI 兜底的场景，不要当作日常捷径。
+
 ## 架构铁律
 
 1. **三层单向依赖**：`plugins/ → platform/ → kernel/`。插件之间不互相 import，只通过 eventbus / platform 接口通信；kernel 和 platform 不认识任何具体插件。`scripts/check-imports.sh` 强制这一条。

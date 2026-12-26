@@ -11,7 +11,7 @@ import { Table, type TableColumnGroupType, type TableColumnsType, type TableProp
 import type { TableRef } from "antd/es/table";
 import { MIN_LIST_COLUMN_WIDTH } from "@/utils/table-columns";
 
-export type TablePanelProps<RecordType> = TableProps<RecordType>;
+type TablePanelProps<RecordType> = TableProps<RecordType>;
 
 const MEASURE_HEADER = "list-table-measure-header";
 const MEASURE_PAGINATION = "list-table-measure-pagination";

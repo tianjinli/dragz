@@ -6,7 +6,7 @@ import { useTagOverflow } from "@/hooks/useTagOverflow";
 import { EMPTY_CELL } from "@/utils/display";
 
 /** Anything that can be shown as one tag: a position, a role, a group name… */
-export type EntityTagRef = {
+type EntityTagRef = {
   id?: number | string | null;
   name?: string | null;
   /** Only `false` counts as disabled; a missing flag means "no state". */

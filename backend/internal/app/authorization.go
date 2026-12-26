@@ -151,11 +151,6 @@ func PermissionCacheKeyPattern(tenantID uint64) string {
 	return fmt.Sprintf("%s%d:*", permissionCachePrefix, tenantID)
 }
 
-// PermissionCacheKeyPrefix is the literal namespace of one tenant's cache keys.
-func PermissionCacheKeyPrefix(tenantID uint64) string {
-	return fmt.Sprintf("%s%d:", permissionCachePrefix, tenantID)
-}
-
 // permissionCacheKey namespaces by tenant first. The cache administration
 // endpoints scan by prefix, so a user-first key would let one tenant list and
 // delete another tenant's entries.

@@ -1,11 +1,54 @@
 package auditlog_test
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
 	"dragz-admin/backend/internal/auditlog"
 )
+
+// TestCheckCatalogueMatchesCode guards against drift between the Go catalogue
+// and the sys_audit_catalog seed rows in the consolidated core baseline
+// (001_system_init.sql), which backs the function-backed CHECK constraints.
+func TestCheckCatalogueMatchesCode(t *testing.T) {
+	codes := func(entries []auditlog.Entry) []string {
+		out := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			out = append(out, entry.Code)
+		}
+		return out
+	}
+	moduleList, actionList := codes(auditlog.Modules()), codes(auditlog.Actions())
+	path001 := filepath.Join("..", "..", "migrations", "001_system_init.sql")
+	body001, err := os.ReadFile(path001)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const prefix = "INSERT INTO public.sys_audit_catalog VALUES ("
+	seedModules, seedActions := []string{}, []string{}
+	for _, line := range strings.Split(string(body001), "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, prefix) {
+			continue
+		}
+		parts := strings.Split(strings.TrimPrefix(line, prefix), ",")
+		kind := strings.Trim(parts[0], "' ")
+		code := strings.Trim(parts[1], "' ")
+		if kind == "module" {
+			seedModules = append(seedModules, code)
+		} else {
+			seedActions = append(seedActions, code)
+		}
+	}
+	if strings.Join(seedModules, "|") != strings.Join(moduleList, "|") ||
+		strings.Join(seedActions, "|") != strings.Join(actionList, "|") {
+		t.Fatalf("%s: catalogue seed drifted from internal/auditlog:\nmodules: %v\nwant:    %v\nactions: %v\nwant:    %v",
+			path001, seedModules, moduleList, seedActions, actionList)
+	}
+}
 
 func TestContributionsExtendActiveCatalog(t *testing.T) {
 	defer func() {

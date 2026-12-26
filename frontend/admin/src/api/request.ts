@@ -20,7 +20,7 @@ export const requestClient = axios.create({ baseURL, timeout: 30_000, withCreden
  * Request config plus the flags this layer understands. `silent` suppresses the
  * global error toast for optional reads whose caller already has a fallback.
  */
-export type ApiRequestConfig = AxiosRequestConfig & { silent?: boolean };
+type ApiRequestConfig = AxiosRequestConfig & { silent?: boolean };
 
 type RetriableConfig = InternalAxiosRequestConfig & {
   _retried?: boolean;

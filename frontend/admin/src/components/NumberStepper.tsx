@@ -1,7 +1,7 @@
 import { Minus, Plus } from 'lucide-react';
 import type { InputHTMLAttributes } from 'react';
 
-export interface NumberStepperProps {
+interface NumberStepperProps {
   className?: string;
   disabled?: boolean;
   label?: string;

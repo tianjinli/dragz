@@ -1,6 +1,6 @@
 import dayjs, { type Dayjs } from "dayjs";
 
-export type SearchDateRangeValue = [Dayjs, Dayjs] | null;
+type SearchDateRangeValue = [Dayjs, Dayjs] | null;
 
 function asDayjs(value: unknown): Dayjs | undefined {
   if (value == null || value === "") return undefined;

@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 import type { CellClickEvent, VxeLeafColumn } from '../types';
 import { ALIGN_CLASS, cellText, joinClassNames, renderBodyContent } from './renderCell';
 
-export interface TableCellProps<Row> {
+interface TableCellProps<Row> {
   column: VxeLeafColumn<Row>;
   row: Row;
   rowIndex: number;

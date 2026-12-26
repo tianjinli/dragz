@@ -62,18 +62,3 @@ func TestShouldRequireCaptcha(t *testing.T) {
 		t.Fatal("enabled captcha must be required on every login attempt")
 	}
 }
-
-func TestFormatRetryAfterKey(t *testing.T) {
-	key, data := formatRetryAfterKey(45 * time.Second)
-	if key != "errors.duration.seconds" || data["Seconds"] != 45 {
-		t.Fatalf("got %s %#v", key, data)
-	}
-	key, data = formatRetryAfterKey(90 * time.Second)
-	if key != "errors.duration.minutes_seconds" || data["Minutes"] != 1 || data["Seconds"] != 30 {
-		t.Fatalf("got %s %#v", key, data)
-	}
-	key, data = formatRetryAfterKey(2 * time.Hour)
-	if key != "errors.duration.hours" || data["Hours"] != 2 {
-		t.Fatalf("got %s %#v", key, data)
-	}
-}

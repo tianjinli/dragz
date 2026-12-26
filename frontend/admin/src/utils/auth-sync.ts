@@ -16,7 +16,7 @@
  */
 import { storageKey } from '@/stores/storage';
 
-export type AuthSyncMessage =
+type AuthSyncMessage =
   | { type: 'token'; token: string }
   | { type: 'logout' }
   /** Menus / permission codes / plugin enablement changed on the server. */
@@ -79,7 +79,7 @@ export function isFreshAccessToken(token: string | null | undefined, skewMs = 5_
  * it here wakes waiters immediately instead of letting them run their own
  * refresh on an already-rotated cookie (which trips reuse detection).
  */
-export function requestPeerToken(timeoutMs = PEER_TOKEN_TIMEOUT_MS): Promise<string | null> {
+function requestPeerToken(timeoutMs = PEER_TOKEN_TIMEOUT_MS): Promise<string | null> {
   if (!getChannel()) return Promise.resolve(null);
   const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   return new Promise((resolve) => {
@@ -141,7 +141,7 @@ function readRefreshLock(): { id: string; at: number } | null {
   }
 }
 
-export interface AcquiredToken {
+interface AcquiredToken {
   token: string;
   /** True when another tab produced it, so the caller must not re-broadcast. */
   fromPeer: boolean;

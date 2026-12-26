@@ -133,7 +133,7 @@ function mapHeadersToAntdColumns<TData extends object>(
   });
 }
 
-export interface ResizableTableProps<TData extends object> {
+interface ResizableTableProps<TData extends object> {
   /** TanStack column defs. Use `meta.antd` for antd-only props (align, ellipsis, fixed…). */
   columns: Array<ColumnDef<TData, unknown>>;
   data: TData[];

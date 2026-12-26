@@ -19,7 +19,7 @@ export function formFieldValueEmpty(
   return false;
 }
 
-export type FormFieldPlaceholderKind = "input" | "select";
+type FormFieldPlaceholderKind = "input" | "select";
 
 /**
  * Resting placeholders that only repeat the visible field label
@@ -77,7 +77,7 @@ function controlMeta(child: ReactNode): ControlMeta | null {
   return null;
 }
 
-export interface ValidatedFormItemProps extends FormItemProps {
+interface ValidatedFormItemProps extends FormItemProps {
   defaultPlaceholder?: string;
   isEmptyValue?: (value: unknown) => boolean;
   /** Kept for call-site compatibility; resting placeholders are no longer derived. */

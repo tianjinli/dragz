@@ -1,5 +1,5 @@
 /** Dual-column / mixed sidebar visibility: icon rail vs secondary submenu column. */
-export type MixedSiderVisibility = {
+type MixedSiderVisibility = {
   showMixedRail: boolean;
   showSubMenuColumn: boolean;
   /** Pass to Ant Design Layout `hasSider` so rail-only mode stays row layout. */

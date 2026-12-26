@@ -1,7 +1,6 @@
 package pluginapi
 
 import (
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -51,23 +50,4 @@ func copyDir(src, dst string) error {
 		}
 		return copyFile(path, target)
 	})
-}
-
-func ensureUnder(root, path string) (string, error) {
-	absRoot, err := filepath.Abs(root)
-	if err != nil {
-		return "", err
-	}
-	absPath, err := filepath.Abs(path)
-	if err != nil {
-		return "", err
-	}
-	rel, err := filepath.Rel(absRoot, absPath)
-	if err != nil {
-		return "", err
-	}
-	if rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
-		return "", fmt.Errorf("path %s escapes root %s", path, root)
-	}
-	return absPath, nil
 }

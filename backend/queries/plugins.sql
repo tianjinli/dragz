@@ -26,12 +26,6 @@ SELECT plugin_id, name, version, description, is_builtin, enabled, last_error, e
 FROM sys_plugin
 ORDER BY plugin_id;
 
--- name: GetPlugin :one
-SELECT plugin_id, name, version, description, is_builtin, enabled, last_error, enabled_at,
-  installed_at, created_at, updated_at
-FROM sys_plugin
-WHERE plugin_id = $1;
-
 -- name: EnablePlugin :execrows
 -- Builtins are excluded in SQL as well as in Go: defense in depth, so a bug in
 -- the service cannot brick the platform plugin. Enabling also marks installed

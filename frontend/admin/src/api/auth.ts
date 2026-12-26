@@ -9,9 +9,21 @@ export interface LoginInput {
   password: string;
   username: string;
 }
-export interface TokenResult { accessToken: string; expiresIn: number; refreshExpiresIn: number; tokenType: 'Bearer' }
+interface TokenResult { accessToken: string; expiresIn: number; refreshExpiresIn: number; tokenType: 'Bearer' }
+/** Who signed in, attached to the OAuth exchange result for the confirmation page. */
+export interface OAuthExchangeIdentity {
+  providerType: string;
+  externalUsername?: string;
+  externalEmail?: string;
+  externalUserId?: string;
+  username: string;
+  nickname?: string;
+}
+export interface OAuthExchangeResult extends TokenResult {
+  identity?: OAuthExchangeIdentity;
+}
 export type CaptchaKind = 'slide' | 'click' | 'rotate';
-export interface CaptchaIssueResult {
+interface CaptchaIssueResult {
   captchaId: string;
   captchaType: CaptchaKind;
   imageBase64: string;
@@ -25,7 +37,7 @@ export interface CaptchaIssueResult {
   expiresIn: number;
 }
 /** Public login policy from GET /auth/login-challenge (includes security.login.lockMinutes). */
-export interface LoginChallengeResult { captchaRequired: boolean; lockMinutes?: number }
+interface LoginChallengeResult { captchaRequired: boolean; lockMinutes?: number }
 
 export const loginApi = (data: LoginInput) => apiPost<TokenResult>('/auth/login', data);
 export const switchTenantApi = (tenantId: number) => apiPost<TokenResult>('/auth/switch-tenant', { tenantId });
@@ -63,7 +75,7 @@ export const updateMobileApi = (data: { code: string; mobile: string }) =>
 export const changePasswordApi = (data: { newPassword: string; oldPassword: string }) => apiPost<{ reloginRequired?: boolean; success: boolean }>('/auth/change-password', data);
 export const verifyPasswordApi = (data: { password: string }) => apiPost<{ success: boolean }>('/auth/verify-password', data);
 export const publicAuthProvidersApi = () => apiGet<Array<Record<string, unknown>>>('/auth/providers');
-export interface TenantContext {
+interface TenantContext {
   name: string;
   resolved: boolean;
   slug: string;
@@ -71,7 +83,7 @@ export interface TenantContext {
 }
 export const getTenantContextApi = () => apiGet<TenantContext>('/auth/tenant-context');
 export const startOAuthApi = (id: number, returnPath = '/auth/oauth-callback') => apiGet<{ authorizationUrl: string }>(`/auth/oauth/${id}/start`, { params: { returnPath } });
-export const exchangeOAuthApi = (code: string) => apiPost<TokenResult>('/auth/oauth/exchange', { code });
+export const exchangeOAuthApi = (code: string) => apiPost<OAuthExchangeResult>('/auth/oauth/exchange', { code });
 /**
  * Manual binding: swaps a one-time bindToken (issued by the callback when the
  * external identity is unbound) plus existing account credentials for a full
