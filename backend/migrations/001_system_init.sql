@@ -5,7 +5,9 @@
 -- social config cleanup, 006 oauth audit location, 007 auth provider remark,
 -- 008 rename social bind log, 009 rename social tables, 010 operation-log
 -- module check, 011 plugin table guards, 012 plugin audit catalog, 013 plugin
--- tenant settings were folded in): it creates the final schema, seed rows,
+-- tenant settings) and the later 002_social_provider_one_enabled incremental
+-- migration (at most one enabled social config per (user_type, provider_type)):
+-- it creates the final schema, seed rows,
 -- functions, triggers, indexes, constraints and RLS policies directly. Apply it
 -- to an empty database; admin-api records it in schema_migration and refuses to
 -- start if its checksum changes, so any future schema change must be a new
@@ -3049,6 +3051,10 @@ CREATE UNIQUE INDEX uk_role_code ON public.sys_role USING btree (tenant_id, code
 -- Name: uk_sms_config_default; Type: INDEX; Schema: public; Owner: -
 
 CREATE UNIQUE INDEX uk_sms_config_default ON public.sys_sms_config USING btree (is_default) WHERE (is_default AND (deleted_at IS NULL));
+
+-- Name: uk_social_provider_one_enabled; Type: INDEX; Schema: public; Owner: -
+
+CREATE UNIQUE INDEX uk_social_provider_one_enabled ON public.sys_social_provider USING btree (user_type, provider_type) WHERE (enabled AND (deleted_at IS NULL));
 
 -- Name: uk_storage_config_default; Type: INDEX; Schema: public; Owner: -
 
